@@ -19,6 +19,7 @@ import { ensureDraftVersion } from "@/lib/agent/service";
 import { CARD_REPLY, OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { CALL_CARD_REPLY } from "@/lib/voice-guarded/welcome";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
@@ -151,8 +152,10 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         expect(c.logs.some((l) => l.endsWith("note skipped: card number on a spoken turn (the model answers it)"))).toBe(true);
         await c.typed("הכרטיס שלי 4111 1111 1111 1111");
         expect(c.conn().responses).toHaveLength(2);
-        expect(c.conn().responses[1]).toContain(`"${CARD_REPLY.he}"`);
-        expect(c.conn().responses[1]).not.toContain(CARD_REPLY.en);
+        // The New engine on a test call (call wiring v2, B3): the same fixed reply, worded for a call.
+        const card = profile ? CALL_CARD_REPLY : CARD_REPLY;
+        expect(c.conn().responses[1]).toContain(`"${card.he}"`);
+        expect(c.conn().responses[1]).not.toContain(card.en);
         // Never stored unmasked.
         const rows = await db.select().from(messages).where(eq(messages.conversationId, c.conversationId));
         expect(rows.some((m) => /4111 1111/.test(m.body))).toBe(false);

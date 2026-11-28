@@ -23,6 +23,7 @@ import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
+import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
 import { realtimeTools as currentTools } from "@/lib/voice/tool-schema";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { micPcm, SCRIPTED_MARKER, ScriptedRealtime, type ScriptedConnection } from "@/lib/voice/scripted-realtime";
@@ -167,7 +168,13 @@ describe("Classic + guards", () => {
       // 1. Instructions: Classic's plus the guarded lines (tests/unit/voice-guarded-instructions.test.ts lists them).
       // (and, on a test call, call wiring v2's quote-flow sentence swaps: lib/voice-guarded/quote-flow.ts; B1: the
       // objection method and the non-safety objection cards out, the 5-line rule in: lib/voice-guarded/objection-card.ts).
-      conn.cfg.instructions = guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" } });
+      // (B3: on a fresh test call the opener is named as the reference, and the welcome is asked for as a checklist with
+      // Classic's opener as its reference: checked below.)
+      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" } }));
+      const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
+      expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
+      expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
+      conn.responses = [...g[0].responses];
       // 2. Tools: Classic's plus order_form_status (K12).
       conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!];
       for (const r of conn.toolResults) {
@@ -203,7 +210,7 @@ describe("Classic + guards", () => {
     // What was compared: the opener request, four tool results (update_deal_state with its full stage block, T1),
     // no notes, no typed lines. The guards stayed silent (the buyer asked for the form; nothing lowered or removed).
     expect(g[0].responses).toHaveLength(1);
-    expect(g[0].responses[0]).toMatch(/^The call has just connected\. Say your opening line now/);
+    expect(a[0].responses[0]).toMatch(/^The call has just connected\. Say your opening line now/);
     expect(g[0].toolResults.map((r) => r.name)).toEqual(["update_deal_state", "search_catalog", "create_quote", "send_order_form"]);
     expect(String(g[0].toolResults[0].result.stage)).toMatch(/^## Stage now: /);
     expect(g[0].toolResults[3].result).toMatchObject({ ok: true, link: "shown in the chat" });
@@ -656,7 +663,8 @@ describe("Classic + guards", () => {
       expect(c.model.conns[0].responses).toHaveLength(0);
       c.engine.onClientMessage({ t: "ready" });
       await c.settle();
-      expect(c.model.conns[0].responses).toEqual([expect.stringMatching(/^The call has just connected\. Say your opening line now, in your own voice: "/)]);
+      // A test call (call wiring v2, B3): the welcome as a checklist.
+      expect(c.model.conns[0].responses).toEqual([expect.stringMatching(/^The call has just connected\. Speak first, in one short turn, in English\./)]);
       await c.end();
       const late = await fakeCall([], { waitForClientAudio: true });
       await late.startNow();
@@ -705,8 +713,10 @@ describe("Classic + guards", () => {
     expect(cfg.instructions).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
     const opener = c.model.connections[0].sent.responses[0]!;
     expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
-    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: true });
+    // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
+    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await c.run(15_000);
+    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: true });
     await c.speak();
     await c.run(30_000);
     await c.end();

@@ -1,0 +1,107 @@
+/**
+ * B3 (call wiring v2, test calls; owner-approved 28 Nov 2026): fixed sentences only where a mistake costs.
+ * (a) the welcome as a checklist and the free pick-up line; (b) a quote framed in the model's own words around fixed
+ * amount phrases, checked before it is spoken; (c) the recording notice marked as said only when it was said.
+ */
+import { describe, expect, it } from "vitest";
+import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
+import { RECORDING_NOTICE } from "@/lib/voice/recording-settings";
+import { CARD_REPLY } from "@/lib/agent/safety";
+
+const OPENER = "Hi Test, this is Maya, the automated assistant of Polar Demo. You asked about monitoring your fridge temperatures. How do you check them today?";
+
+describe("B3 (a): the welcome as a checklist", () => {
+  it("the required elements, the notice word for word when recorded, the topic, one question; the written opener as the reference", () => {
+    const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
+    expect(w.topic).toBe("monitoring your fridge temperatures");
+    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en" })).toBe([
+      "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
+      "- your name, Maya, and that you are the automated assistant of Polar Demo;",
+      "- this sentence, word for word: \"Some calls may be recorded for quality review.\"",
+      "- that they asked about monitoring your fridge temperatures;",
+      "- one opening question.",
+      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${OPENER}"`,
+    ].join("\n"));
+    // Not recorded, no topic: those lines out; another language: the notice said in it.
+    const plain = welcomePrompt({ ...w, topic: null }, { notice: null, language: "en" });
+    expect(plain).not.toMatch(/word for word|- that they asked about/);
+    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "fr" })).toContain("- this sentence, word for word (in French): ");
+    expect(topicOf("Hi Test, this is Maya. You asked to hear from us. What made you get in touch today?", "en")).toBeNull();
+    expect(topicOf("היי טסט, כאן מאיה מהשירות האוטומטי של פולאר. פנית אלינו בנושא ניטור טמפרטורה. איך אתם בודקים היום?", "he")).toBe("ניטור טמפרטורה");
+  });
+
+  it("the pick-up line of a call that continues a chat is free (the notice first when it is to be said)", () => {
+    expect(pickUpPrompt({ notice: RECORDING_NOTICE.en, language: "en" })).toBe([
+      "The call has just connected; the buyer switched the chat to voice. Do not greet them as if new, do not introduce yourself and do not say you are an automated assistant.",
+      "First say this sentence, word for word: \"Some calls may be recorded for quality review.\"",
+      "Then pick up where the chat was: answer the buyer's last open message or re-ask your last open question, in one or two sentences, in English.",
+    ].join("\n"));
+    expect(pickUpPrompt({ notice: null, language: "he" })).not.toContain("word for word");
+  });
+
+  it("the instructions name the opener as the reference", () => {
+    const text = `Your opening line, which you say first when the call connects: "${OPENER}"\nAfter it...\n## This call\nWhen the call connects, say your opening line, then listen.`;
+    expect(welcomeInstructions(text)).toBe(
+      `Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): "${OPENER}"\nAfter it...\n## This call\nWhen the call connects, say your welcome as the system asks, then listen.`,
+    );
+  });
+
+  it("the card-number reply stays fixed, worded for a call", () => {
+    expect(CALL_CARD_REPLY.en).toBe("For your security, please don't share card details on this call. You'll pay on a secure page from the order form link.");
+    expect(CARD_REPLY.en).toContain("don't send card details here");
+  });
+});
+
+describe("B3 (c): the recording notice said only when the first line said it", () => {
+  it("normalised text, the whole sentence (a cut line does not count); Hebrew too", () => {
+    expect(lineHasNotice("Hi, this is Maya, Polar's automated assistant. Some calls may be recorded for quality review. How do you check them today?", RECORDING_NOTICE.en)).toBe(true);
+    expect(lineHasNotice("Hi! some calls MAY be recorded, for quality review…", RECORDING_NOTICE.en)).toBe(true);
+    expect(lineHasNotice("Hi, this is Maya. Some calls may be recorded for…", RECORDING_NOTICE.en)).toBe(false);
+    expect(lineHasNotice("Hi, this is Maya. How do you check them today?", RECORDING_NOTICE.en)).toBe(false);
+    expect(lineHasNotice(`שלום, כאן מאיה. ${RECORDING_NOTICE.he} איך אתם בודקים היום?`, RECORDING_NOTICE.he)).toBe(true);
+  });
+});
+
+describe("B3 (b): a quote framed in the model's own words, checked before it is spoken", () => {
+  const q = quoteSpokenText({
+    currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800, discountBp: 0, period: "month", deliveryBy: "by about 10 December", language: "en",
+    lines: [
+      { sku: "SNS-200", name: "Wireless fridge sensor", plainName: "wireless fridge sensor", qty: 12, recurring: false, unitMinor: 55_000, totalMinor: 660_000 },
+      { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 2, recurring: false, unitMinor: 66_000, totalMinor: 132_000 },
+      { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 2, recurring: true, unitMinor: 9_000, totalMinor: 18_000 },
+    ],
+    oneTimeTotalMinor: 934_560, recurringTotalMinor: 21_240,
+  });
+  const check = (reply: string) => checkQuoteFraming(reply, { allowed: q.allowed, required: q.totals });
+
+  it("the fixed say_this passes; so does the same in other words with every amount phrase as given", () => {
+    expect(check(q.sayThis)).toEqual({ ok: true });
+    expect(check(
+      "So for both cafés: twelve wireless fridge sensors at five hundred and fifty shekels each and two kitchen hubs at six hundred and sixty shekels each, plus ninety shekels a month each. "
+      + "All in, nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT. The exact figures are in the chat. Shall I send the order form?",
+    )).toEqual({ ok: true });
+  });
+
+  it("any other money figure, a recomputed amount, digits or a sign, or a total missing: fallback", () => {
+    expect(check(q.sayThis.replace("five hundred and fifty shekels", "five hundred and sixty shekels"))).toEqual({ ok: false, reason: "amount not from the quote" });
+    expect(check(`${q.sayThis} That's about ₪9,346.`)).toEqual({ ok: false, reason: "amount not from the quote" });
+    expect(check(`${q.sayThis} Or 590 shekels each on their own.`)).toEqual({ ok: false, reason: "amount not from the quote" });
+    // A longer amount that ends with an allowed phrase is another amount.
+    expect(check(`${q.sayThis} The sensors alone are one thousand five hundred and fifty shekels.`)).toEqual({ ok: false, reason: "amount not from the quote" });
+    expect(check("Twelve sensors and two hubs. It's all in the chat. Shall I send the form?")).toEqual({ ok: false, reason: "total missing" });
+  });
+
+  it("on a fallback the fixed say_this is spoken, with the reply's closing question when it carries no money", () => {
+    expect(fallbackLine("That's ₪9,346 in total. Shall I send the order form?", q.sayThis)).toBe(`${q.sayThis} Shall I send the order form?`);
+    expect(fallbackLine("Total ₪9,346. Want it for 9,000?", q.sayThis)).toBe(q.sayThis);
+    expect(fallbackLine("That's ₪9,346 in total.", q.sayThis)).toBe(q.sayThis);
+  });
+
+  it("the message asks for the totals last and every amount only as written in say_exactly", () => {
+    expect(framedQuoteMessage("Q-1005 v1")).toBe(
+      "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.",
+    );
+  });
+});

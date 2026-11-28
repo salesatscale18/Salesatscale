@@ -68,6 +68,8 @@ import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
 import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
 import type { QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -737,6 +739,16 @@ export class VoiceEngine {
     chars: 0,
     times: [] as RtTimes[],
   };
+  /**
+   * Call wiring v2 (test calls), B3 (c): the recording notice asked for in the first line, marked as said on the session
+   * only once that line, as stored (and as heard, after a cut), contains it. `messageId`: the first line's row.
+   */
+  private noticeCheck: { notice: string; messageId: string | null; said: boolean } | null = null;
+  /**
+   * Call wiring v2 (test calls), B3 (b), text output only: the quote just made, whose framing the next spoken reply
+   * may word freely around its fixed amount phrases (lib/voice-guarded/quote-framing.ts); null otherwise.
+   */
+  private quoteFraming: { sayThis: string; allowed: string[]; required: string[] } | null = null;
   /**
    * The after-question guard (BOOKKEEPING_TOOLS). `afterQ`: the tool calls since the agent's last spoken output, with
    * the results still out, and (once all are in) whether that output ended with a question, the agent's text then
@@ -1410,12 +1422,20 @@ export class VoiceEngine {
     }
     // The recording notice: the first sentence of the agent's first line, once per call, in the call's language.
     const noticeSaid = recording.on && recording.notice;
-    const openerPrompt = noticeSaid
+    // Call wiring v2 (test calls), B3: the welcome as a checklist, the pick-up line free (lib/voice-guarded/welcome.ts);
+    // the notice is marked as said only once the agent's first line has said it (English and Hebrew; another
+    // language: as before, when it is asked for).
+    const notice = noticeSaid ? recordingNoticeText(this.spokenLanguage) : null;
+    const openerPrompt = ctx.welcome && this.wiringV2()
+      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage })
+      : noticeSaid
       ? withRecordingNotice(ctx.openerPrompt, recordingNoticeText(this.spokenLanguage), {
         position: ctx.continuing ? "pickup" : "opener",
         languageName: /^(en|he)\b/i.test(this.spokenLanguage) ? null : languageNameEn(this.spokenLanguage),
       })
       : ctx.openerPrompt;
+    const checkNotice = !!notice && !!ctx.welcome && this.wiringV2() && /^(en|he)\b/i.test(this.spokenLanguage);
+    this.noticeCheck = checkNotice ? { notice: notice!, messageId: null, said: false } : null;
     this.modelUp(conn);
     this.callStart = this.clock.now();
     if (openerProtectionFor(resolveVoiceSettings(this.loaded!.version.voiceSettings), this.loaded!.session.isTest)) {
@@ -1438,7 +1458,7 @@ export class VoiceEngine {
       // A live call records the model it ran on; a scripted call keeps its version's model (the scripted model stands in).
       .set({
         status: "live", connectedAt: new Date(this.callStart), ...(this.model.mode === "live" ? { model: this.model.modelId } : {}), mode: this.model.mode, settings: this.settingsSnapshot(),
-        recordingState: recording.on ? "recording" : "off", recordingRef: recording.prefix, recordingNoticeSaid: noticeSaid, recordingKeepDays: recording.keepDays,
+        recordingState: recording.on ? "recording" : "off", recordingRef: recording.prefix, recordingNoticeSaid: noticeSaid && !checkNotice, recordingKeepDays: recording.keepDays,
         ...(recording.on ? { recordingChunks: 0, recordingBytes: 0, recordingSec: 0 } : {}),
       })
       .where(and(eq(voiceSessions.id, this.sessionId), eq(voiceSessions.status, "pending")));
@@ -2230,7 +2250,21 @@ export class VoiceEngine {
       this.endAfterQDrop("done");
       return;
     }
-    this.startSpeech(this.clean(text));
+    this.startSpeech(this.clean(this.framedQuote(text)));
+  }
+
+  /**
+   * B3 (b) (call wiring v2, text output): the reply right after a quote, checked before it is spoken: every amount one
+   * of the quote's phrases word for word, the totals there; else the fixed say_this is spoken instead. One check per
+   * quote; any other reply passes as it is.
+   */
+  private framedQuote(text: string): string {
+    const f = this.quoteFraming;
+    if (!f) return text;
+    this.quoteFraming = null;
+    const check = checkQuoteFraming(text, { allowed: f.allowed, required: f.required });
+    this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : `fallback (${check.reason})`}`));
+    return check.ok ? text : fallbackLine(text, f.sayThis);
   }
 
   /** Hands a reply to the speaker: its spoken form, as ONE speech stream. The turn's line is exactly that text. */
@@ -2359,6 +2393,8 @@ export class VoiceEngine {
       if (!r.messageId || !this.loaded) return;
       const { account, conv } = this.loaded;
       await this.db.update(messages).set({ body, language: lineLanguage(body, conv.language) }).where(and(eq(messages.id, r.messageId), eq(messages.accountId, account.id)));
+      // B3 (c): the first line cut before the notice finished: not said (the next call says it again).
+      if (this.noticeCheck?.messageId === r.messageId) await this.markNotice(lineHasNotice(heard, this.noticeCheck.notice), "cut");
       const i = this.lines.findLastIndex((l) => l.role === "agent" && l.text === r.said);
       if (i >= 0) this.lines[i] = { role: "agent", text: body };
       if (this.lastLine?.messageId === r.messageId) this.lastLine = { ...this.lastLine, raw: body, cut: true };
@@ -2757,7 +2793,9 @@ export class VoiceEngine {
     } else if (masked.found) {
       // Card details never belong in a call: the fixed security reply, as in chat.
       this.noteSent("card number", true);
-      this.conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en}"`);
+      // (Call wiring v2, B3: the same fixed reply, worded for a call.)
+      const reply = this.profile && this.wiringV2() ? CALL_CARD_REPLY[this.spokenLanguage] ?? CALL_CARD_REPLY.en : CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en;
+      this.conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${reply}"`);
     } else if (typed) {
       this.noteSent("typed line", schemaFamilyOf(this.model.modelId) !== "gemini");
       this.conn.sendText(masked.text);
@@ -3048,6 +3086,8 @@ export class VoiceEngine {
     const args = await this.voiceToolArgs(name, rawArgs).catch(() => rawArgs);
     if (name === "check_fit" || name === "create_quote" || name === "check_offer") this.noteQuoteLines(args);
     const v2 = this.wiringV2();
+    // B3 (b): a new create_quote replaces the framing of an earlier one (a held or refused quote has none).
+    if (name === "create_quote") this.quoteFraming = null;
     const lang = this.spokenLanguage === "he" ? "he" : "en";
     const t0 = this.clock.now();
     // The order form on a call goes only after the buyer agreed to it (or asked for it): see orderFormAgreed.
@@ -3361,10 +3401,15 @@ export class VoiceEngine {
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
         // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
         if (spoken) {
+          // B3 (b): on the text-output path the model frames the quote itself around the fixed amount phrases; the
+          // reply is checked before it is spoken (onResponseText). Audio-out models keep the fixed say_this.
+          const framed = !!this.speaker && !!summary;
           forModel = {
             ...forModel, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
-            message: `${String(forModel.message ?? "")} ${LINES_SPOKEN_LINE}`.trim(),
+            ...(framed ? { say_exactly: spoken.sayExactly } : {}),
+            message: `${framed ? framedQuoteMessage(String(r.result.quote ?? "")) : String(forModel.message ?? "")} ${LINES_SPOKEN_LINE}`.trim(),
           };
+          this.quoteFraming = framed ? { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals } : null;
         }
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
@@ -3443,6 +3488,8 @@ export class VoiceEngine {
       const body = last.cut ? cutLine(text) : text;
       const { account, conv } = this.loaded;
       await this.db.update(messages).set({ body, language: lineLanguage(body, conv.language) }).where(and(eq(messages.id, last.messageId), eq(messages.accountId, account.id)));
+      // B3 (c): the first line's late transcript decides whether the notice was said.
+      if (this.noticeCheck?.messageId === last.messageId) await this.markNotice(lineHasNotice(text, this.noticeCheck.notice), "late transcript");
       this.lastLine = { ...last, raw: text };
       const i = this.lines.findLastIndex((l) => l.role === "agent");
       if (i >= 0) this.lines[i] = { role: "agent", text: body };
@@ -3497,6 +3544,16 @@ export class VoiceEngine {
    * lib/agent/turn.ts. A turn the buyer cut short ends with "…". One stored message per spoken agent turn, in
    * order: a line said again after a cut is a row of its own (the buyer heard both).
    */
+  /** B3 (c): the session's "notice said" from what the first line said (logged either way; written only when it changes). */
+  private async markNotice(said: boolean, why: string) {
+    const check = this.noticeCheck;
+    if (!check || !this.loaded) return;
+    this.log.info(voiceLine(this.sessionId, `recording notice: ${said ? "said" : "not said"} (${why})`));
+    if (said === check.said) return;
+    check.said = said;
+    await this.db.update(voiceSessions).set({ recordingNoticeSaid: said }).where(and(eq(voiceSessions.id, this.sessionId), eq(voiceSessions.accountId, this.loaded.account.id)));
+  }
+
   private async finalizeAgentTurn(reason: FinalizeReason = "done") {
     const turn = this.agentTurn;
     if (!turn || !this.loaded) return;
@@ -3552,6 +3609,11 @@ export class VoiceEngine {
     ]);
     this.agentMessages++;
     this.firstLineStored = true;
+    // B3 (c): the first line said the recording notice (whole, before any cut): marked on the session now.
+    if (this.noticeCheck && this.noticeCheck.messageId === null && raw) {
+      this.noticeCheck.messageId = messageId;
+      await this.markNotice(lineHasNotice(raw, this.noticeCheck.notice), cut ? "cut" : "first line");
+    }
     if (raw) this.lastLine = { messageId, turnId: turn.id, raw, cut, tools: turn.tools.length, startMs: turn.startMs };
     // Text output: the reply handed to the speaker has its row now (its first audio and a cut update it).
     if (this.speaker) for (const r of this.rtReplies.values()) if (r.turn === turn) r.messageId = messageId;

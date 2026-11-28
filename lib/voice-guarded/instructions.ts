@@ -28,6 +28,9 @@ import { callWiringV2For } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
+import { topicOf, welcomeInstructions } from "./welcome";
+import { buyerNames } from "@/lib/agent/core/names";
+import { isLocale } from "@/lib/i18n";
 
 /** Classic's hand-off line (lib/voice-classic/voice-block.ts): replaced (K7). */
 export const CLASSIC_HANDOFF_LINE = "- If the buyer is upset, complains, raises a legal or existing-customer issue, or insists: stop selling, call hand_off_to_human at once, say someone from the team will get back to them, and say goodbye: the call ends there.";
@@ -216,8 +219,13 @@ export async function loadGuardedInstructions(
       history: await callHistoryText(db, a.account.id, a.conv.id, opts.resumed || opts.woke ? opts.recap ?? [] : []).catch(() => ""),
     })
     : guarded;
+  // B3 (call wiring v2): the welcome as a checklist (the first connection only; a reconnect or wake asks as before).
+  const first = v2 && !opts.resumed && !opts.woke;
+  const names = first ? buyerNames(a.version.playbook, a.account, isLocale(ctx.language) ? ctx.language : "en") : null;
+  const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
   return {
-    instructions: whole,
+    instructions: first && !ctx.continuing ? welcomeInstructions(whole) : whole,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
+    ...(welcome ? { welcome } : {}),
   };
 }

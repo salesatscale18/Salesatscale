@@ -401,7 +401,11 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect(lines.some((l) => /rt text before tool dropped len=38 tools=1$/.test(l))).toBe(true);
     expect(said).not.toContain("One moment");
     expect(rows.some((r) => r.body.includes("One moment"))).toBe(false);
-    expect(rows.some((r) => r.body.startsWith("Your total today is"))).toBe(true);
+    // A test call (call wiring v2, B3): the script's "Your total today is ₪…" says an amount in digits, not one of the
+    // quote's amount phrases, so the fixed say_this is spoken instead (with the script's closing question).
+    expect(rows.some((r) => r.body.startsWith("Your total today is"))).toBe(false);
+    expect(lines.some((l) => l.endsWith("quote framing: fallback (amount not from the quote)"))).toBe(true);
+    expect(rows.some((r) => /^One Temperature sensor at .*, including VAT\. The exact figures are in the chat\. Shall I send the order form now\?$/.test(r.body))).toBe(true);
   });
 
   it("the relay runs an rt_eleven session: text output, the scripted speaker, the engine on the session", async () => {

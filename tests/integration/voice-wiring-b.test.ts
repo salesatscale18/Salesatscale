@@ -313,3 +313,102 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
     await k.end();
   });
 });
+
+const sessionNotice = async (id: string) => (await db.select({ said: voiceSessions.recordingNoticeSaid }).from(voiceSessions).where(eq(voiceSessions.id, id)))[0].said;
+
+describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
+  it("(a) a fresh recorded test call: the welcome as a checklist with the notice word for word; a buyer call: the fixed line as before", async () => {
+    const k = await call();
+    const prompt = String(k.conn().responses[0]);
+    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\. Say, in your own words and in this order:\n- your name, Maya, and that you are the automated assistant of Polar Demo;\n- this sentence, word for word: "Some calls may be recorded for quality review\."\n/);
+    expect(prompt).toContain("\n- one opening question.\nNothing else: no offer, no price and no second question. The written opener, for reference: \"");
+    expect(k.conn().cfg.instructions).toContain("Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): \"");
+    await k.end();
+    const b = await call({ buyer: true });
+    expect(String(b.conn().responses[0])).toMatch(/^The call has just connected\. Say your opening line now, in your own voice: ".*Some calls may be recorded for quality review\..*" Say all of it\.$/);
+    expect(b.conn().cfg.instructions).toContain("Your opening line, which you say first when the call connects: \"");
+    await b.end();
+  });
+
+  it("(a) a test call that continues a chat: the pick-up line is free", async () => {
+    const k = await call({ chat: [{ actor: "agent", body: "Hi Test, this is Maya. How do you check your fridges today?" }, { actor: "buyer", body: "On paper." }] });
+    expect(String(k.conn().responses[0])).toMatch(/\nThen pick up where the chat was: answer the buyer's last open message or re-ask your last open question, in one or two sentences, in English\.$/);
+    await k.end();
+  });
+
+  it("(c) the notice is marked as said only when the first line said it; else the next call says it again; a line cut before it does not count", async () => {
+    // Said: marked.
+    const said = await call({ speaker: false });
+    expect(await sessionNotice(said.s.sessionId)).toBe(false);
+    said.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+    said.conn().emit({ type: "agent-transcript", text: "Hi Test, this is Maya, Polar Demo's automated assistant. Some calls may be recorded for quality review. How do you check your fridges today?", final: true });
+    said.conn().emit({ type: "turn-done" });
+    await said.run(300);
+    expect(await sessionNotice(said.s.sessionId)).toBe(true);
+    expect(said.logs.some((l) => l.endsWith("recording notice: said (first line)"))).toBe(true);
+    await said.end();
+    // Left out: not marked; the next call on that conversation asks for it again.
+    const left = await call({ speaker: false });
+    left.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+    left.conn().emit({ type: "agent-transcript", text: "Hi Test, this is Maya from Polar Demo. How do you check your fridges today?", final: true });
+    left.conn().emit({ type: "turn-done" });
+    await left.run(300);
+    expect(await sessionNotice(left.s.sessionId)).toBe(false);
+    await left.end();
+    const again = await call({ speaker: false, conversationId: left.conversationId });
+    expect(String(again.conn().responses[0])).toContain("this sentence, word for word: \"Some calls may be recorded for quality review.\"");
+    await again.end();
+    // Cut before the notice finished: not marked.
+    const cut = await call({ speaker: false });
+    cut.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+    cut.conn().emit({ type: "agent-transcript", text: "Hi Test, this is Maya, Polar Demo's automated assistant. Some calls may be", final: false });
+    cut.conn().emit({ type: "turn-done", interrupted: true });
+    await cut.run(300);
+    expect(await sessionNotice(cut.s.sessionId)).toBe(false);
+    expect(cut.logs.some((l) => l.endsWith("recording notice: not said (cut)"))).toBe(true);
+    await cut.end();
+    // A buyer call: marked when asked for, as before.
+    const buyer = await call({ buyer: true, speaker: false });
+    expect(await sessionNotice(buyer.s.sessionId)).toBe(true);
+    await buyer.end();
+  });
+
+  it("(b) text output: a framed quote with the amount phrases as given is spoken as written; another amount falls back to say_this", async () => {
+    for (const framedOk of [true, false]) {
+      const k = await call();
+      await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. Some calls may be recorded for quality review. How do you check your fridges today?");
+      await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+      await k.tool("update_deal_state", facts);
+      const q = await k.tool("create_quote", quoteArgs);
+      expect(Array.isArray(q.say_exactly)).toBe(true);
+      expect(String(q.message)).toMatch(/^The quote Q-\d+ v1 is in the chat\. Tell the buyer, in your own words: /);
+      const say = q.say_exactly as string[];
+      const reply = framedOk
+        ? `For your two sites that's twelve wireless fridge sensors at ${say[0]} each and two kitchen hubs at ${say[1]} each, plus ${say[2]} a month each. All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`
+        : "That comes to about ₪9,936 today. Shall I send the order form?";
+      await k.respond(reply);
+      await k.run(4_000);
+      const rows = await db.select({ body: messages.body }).from(messages).where(eq(messages.conversationId, k.conversationId));
+      if (framedOk) {
+        expect(k.logs.some((l) => l.endsWith("quote framing: ok"))).toBe(true);
+        expect(rows.some((r) => r.body === reply)).toBe(true);
+      } else {
+        expect(k.logs.some((l) => l.endsWith("quote framing: fallback (amount not from the quote)"))).toBe(true);
+        expect(rows.some((r) => r.body === `${String(q.say_this)} Shall I send the order form?`)).toBe(true);
+        expect(rows.some((r) => r.body.includes("₪9,936"))).toBe(false);
+      }
+      await k.end();
+    }
+  });
+
+  it("(b) audio output (the model's own voice): the fixed say_this, no say_exactly", async () => {
+    const k = await call({ speaker: false });
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    expect(q).toMatchObject({ ok: true, status: "ready" });
+    expect(q.say_exactly).toBeUndefined();
+    expect(String(q.message)).toMatch(/Say say_this now, as written/);
+    await k.end();
+  });
+});
