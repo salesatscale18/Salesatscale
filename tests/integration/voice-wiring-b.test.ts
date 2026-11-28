@@ -57,7 +57,7 @@ afterAll(async () => t.close());
 type ChatLine = { actor: "buyer" | "agent"; body: string };
 
 /** A call on the Polar demo (a test call unless `buyer`), the conversation seeded with `chat`. */
-export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: boolean; conversationId?: string; recorded?: boolean } = {}) {
+export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: boolean; conversationId?: string; recorded?: boolean; modelId?: string } = {}) {
   await db.delete(rateLimits);
   const c = o.conversationId
     ? { conversationId: o.conversationId }
@@ -71,7 +71,7 @@ export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: bo
   if (!s.ok) throw new Error(s.reason);
   if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
   const clock = new ManualClock(Date.UTC(2026, 10, 26, 10, 0, 0));
-  const model = new FakeModel("openai/gpt-realtime-mini");
+  const model = new FakeModel(o.modelId ?? "openai/gpt-realtime-mini");
   const logs: string[] = [];
   const log = { info: (l: string) => logs.push(l), warn: (l: string) => logs.push(l), error: (l: string) => logs.push(l) };
   const speaker = o.speaker === false ? null : new ScriptedSpeaker("elevenlabs/eleven-v4-turbo");
@@ -433,15 +433,102 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     }
   });
 
-  it("(b) audio output (the model's own voice): the fixed say_this, no say_exactly", async () => {
-    const k = await call({ speaker: false });
+  it("(b) audio output, buyer call: the fixed say_this, no say_exactly", async () => {
+    const k = await call({ speaker: false, buyer: true });
     await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
     await k.tool("update_deal_state", facts);
     const q = await k.tool("create_quote", quoteArgs);
     expect(q).toMatchObject({ ok: true, status: "ready" });
     expect(q.say_exactly).toBeUndefined();
+    expect(String(q.say_this)).toMatch(/The exact figures are in the chat\.$/);
     expect(String(q.message)).toMatch(/Say say_this now, as written/);
     await k.end();
+  });
+});
+
+/** The quote's reply on an audio-out model: its audio and transcript, then the turn's end. */
+async function audioReply(k: Awaited<ReturnType<typeof call>>, text: string, o: { final?: boolean } = {}) {
+  k.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+  if (text) k.conn().emit({ type: "agent-transcript", text, final: o.final ?? true });
+  k.conn().emit({ type: "turn-done" });
+  await k.run(300);
+}
+const CORRECTION = /Correct it now in one short sentence: the quote is /;
+const corrections = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => CORRECTION.test(String(r)));
+
+describe("W1: quote framing free on audio-out models too, checked after the reply (test calls)", () => {
+  /** A test call on an audio-out model up to its quote: the result and the totals phrase the note gives. */
+  async function quoted(modelId?: string) {
+    const k = await call({ speaker: false, ...(modelId ? { modelId } : {}) });
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    const say = q.say_exactly as string[];
+    return { k, q, say, totals: `${say[4]} today and ${say[5]} a month, including VAT` };
+  }
+
+  it("the result: the amount phrases, per-line phrases and the seller's order; no say_this script", async () => {
+    const { k, q } = await quoted();
+    expect(q).toMatchObject({ ok: true, status: "ready" });
+    expect(q.say_this).toBeUndefined();
+    expect(Array.isArray(q.say_exactly)).toBe(true);
+    expect(Array.isArray(q.lines_spoken)).toBe(true);
+    expect(String(q.message)).toMatch(/^The quote Q-\d+ v1 is in the chat\. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question\. Say every amount only as written in say_exactly, word for word \(never worked out again from digits\), and no other amount\. If the buyer later asks/);
+    expect(String(q.message)).not.toContain("say_this");
+    expect(String(q.lines_basis ?? "")).not.toContain("say_this");
+    await k.end();
+  });
+
+  it("correct framing: no note", async () => {
+    const { k, say } = await quoted();
+    await audioReply(k, `For your two sites that's twelve wireless fridge sensors at ${say[0]} each and two kitchen hubs at ${say[1]} each, plus ${say[2]} a month each. All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    expect(k.logs.some((l) => l.endsWith("quote framing: ok (audio)"))).toBe(true);
+    expect(corrections(k)).toEqual([]);
+    await k.end();
+  });
+
+  it("a wrong amount: ONE corrective note, as a response request; never a second one for that quote", async () => {
+    const { k, say, totals } = await quoted();
+    await audioReply(k, `All in, ${say[4]} today and two hundred shekels a month. Shall I send the order form?`);
+    expect(k.logs.some((l) => l.endsWith("quote framing: mismatch (audio)"))).toBe(true);
+    expect(corrections(k)).toEqual([`You said an amount that is not on the quote. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`]);
+    expect(k.logs.some((l) => l.endsWith("note sent: quote correction"))).toBe(true);
+    // The correction itself, and any later reply, is not checked again: no loop.
+    await audioReply(k, "Sorry, I misspoke: it's about two hundred shekels a month. The exact figures are in the chat.");
+    await k.buyerSays("OK.");
+    await audioReply(k, "It's three hundred shekels a month. Shall I send the form?");
+    expect(corrections(k)).toHaveLength(1);
+    expect(k.logs.filter((l) => l.includes("quote framing:"))).toHaveLength(1);
+    await k.end();
+  });
+
+  it("a missing total: the note", async () => {
+    const { k, say, totals } = await quoted();
+    await audioReply(k, `Twelve wireless fridge sensors at ${say[0]} each and two kitchen hubs at ${say[1]} each. The exact figures are in the chat. Shall I send the order form?`);
+    expect(corrections(k)).toEqual([`You left out the quote's total. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`]);
+    await k.end();
+  });
+
+  it("a transcript too unreliable to judge (a marker only): nothing", async () => {
+    const { k } = await quoted();
+    await audioReply(k, "<no speech detected>");
+    expect(k.logs.some((l) => l.endsWith("quote framing: not judged (audio, no transcript)"))).toBe(true);
+    expect(corrections(k)).toEqual([]);
+    await k.end();
+  });
+
+  it("Gemini: the check waits for the late transcript (a partial one at the turn's end is no missing total); a wrong amount in it: the note", async () => {
+    for (const wrong of [false, true]) {
+      const { k, say, totals } = await quoted("google/gemini-3.8-live");
+      await audioReply(k, `Twelve wireless fridge sensors at ${say[0]} each`, { final: false });
+      expect(corrections(k)).toEqual([]);
+      const whole = `Twelve wireless fridge sensors at ${say[0]} each. All in, ${wrong ? "nine thousand shekels" : say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`;
+      k.conn().emit({ type: "agent-transcript", text: whole, final: true, late: true });
+      await k.run(2_000);
+      expect(corrections(k)).toEqual(wrong ? [`You said an amount that is not on the quote. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`] : []);
+      expect(k.logs.some((l) => l.endsWith(wrong ? "quote framing: mismatch (audio)" : "quote framing: ok (audio)"))).toBe(true);
+      await k.end();
+    }
   });
 });
 
@@ -579,8 +666,18 @@ describe("Q: how we present a quote (the seller's setting, test calls)", () => {
     const note = "Mention that installation is done by our own team.";
     for (const v of vs) await db.update(agentVersions).set({ playbook: { ...v.playbook, quotePresentation: { order: "totals_then_items", note } } as never }).where(eq(agentVersions.id, v.id));
     try {
+      // W1: an audio-out test call gets no say_this; the order is in its message.
+      const audio = await call({ speaker: false });
+      await audio.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+      await audio.tool("update_deal_state", facts);
+      const aq = await audio.tool("create_quote", quoteArgs);
+      expect(aq.say_this).toBeUndefined();
+      expect(String(aq.message)).toContain("Tell the buyer, in your own words: the totals first, then each item with its price, then the delivery");
+      expect(String(aq.message)).toContain(`never read it out): "${note}"`);
+      await audio.end();
       for (const buyer of [false, true]) {
-        const k = await call({ buyer, speaker: false });
+        // A test call on text output (say_this is its fallback); a buyer call on audio output, as before.
+        const k = await call({ buyer, speaker: !buyer });
         await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
         await k.tool("update_deal_state", facts);
         const q = await k.tool("create_quote", quoteArgs);

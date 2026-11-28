@@ -86,14 +86,14 @@ describe("A4 (b): the stage block on a call", () => {
     expect(quoteFlowStage(b)).toEqual({ block: b, lines: [] });
   });
 
-  it("C2: a quote made (5 Order form): prices only from the quote result (lines_spoken, say_this) or check_offer", () => {
+  it("C2: a quote made (5 Order form): prices only from the quote result (lines_spoken, say_exactly) or check_offer", () => {
     const b = block({ sites: { value: "2" }, biz: { value: "x" } }, "ready");
     expect(b).toMatch(/^## Stage now: 5 Order form/);
     expect(b).toContain(`\n${PRICES_ALLOWED_LINE}`);
     const out = quoteFlowStage(b);
     expect(out).toEqual({ block: b.replace(PRICES_ALLOWED_LINE, PRICES_AFTER_QUOTE_LINE), lines: [] });
     expect(PRICES_AFTER_QUOTE_LINE).toBe(
-      "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_this gives them, or an offer from check_offer. Never work a price out yourself.",
+      "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_exactly gives them, or an offer from check_offer. Never work a price out yourself.",
     );
     // Only inside the 5 Order form block.
     expect(orderFormPrices(`${PRICES_ALLOWED_LINE}\n${b}\n## Next\n${PRICES_ALLOWED_LINE}`))

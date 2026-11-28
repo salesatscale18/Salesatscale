@@ -70,7 +70,7 @@ import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-fie
 import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
@@ -518,6 +518,12 @@ export const HELD_QUOTE_SAY: Readonly<Record<"en" | "he", string>> = {
 };
 
 /** C2 (call wiring v2, test calls): the create_quote message's line on per-item prices. */
+/**
+ * W1 (call wiring v2, audio output): how long the check of a quote's reply waits for Gemini's late transcript (it
+ * comes after the turn ends, in no guaranteed order).
+ */
+export const AUDIO_FRAMING_SETTLE_MS = 1_500;
+
 export const LINES_SPOKEN_LINE = "If the buyer later asks what one item costs, answer from lines_spoken, every amount as written there.";
 
 export const HELD_QUOTE_MESSAGE = "The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
@@ -753,6 +759,18 @@ export class VoiceEngine {
    */
   private quoteFraming: { sayThis: string; allowed: string[]; required: string[] } | null = null;
   /**
+   * Call wiring v2 (test calls), W1, audio output (Gemini, GPT's own voice): the quote just made, framed by the model
+   * with no script and checked AFTER the reply on its transcript (judgeAudioFraming): at most one corrective note per
+   * quote. `turnId`: the reply's turn, once it ended (null: not yet); `late`: the row its late transcript goes to
+   * (Gemini); `text`: what it said, as stored (a late transcript replaces it); `cut`: the buyer cut it.
+   */
+  private audioFraming: {
+    allowed: string[]; required: string[]; totalsSay: string;
+    turnId: string | null; late: string | null; text: string; cut: boolean;
+  } | null = null;
+  /** W1: the corrective note waiting for the agent's response to end (sent once, then null). */
+  private framingNote: string | null = null;
+  /**
    * The after-question guard (BOOKKEEPING_TOOLS). `afterQ`: the tool calls since the agent's last spoken output, with
    * the results still out, and (once all are in) whether that output ended with a question, the agent's text then
    * and when. `afterQDrop`: the continuation being dropped now. `lastSaid`: the agent's latest spoken output since the
@@ -901,8 +919,8 @@ export class VoiceEngine {
   private reconnecting = false;
   private lastStamp = 0;
   private errorCode: VoiceErrorCode | null = null;
-  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener", TimerHandle | null> = {
-    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null,
+  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener" | "framing", TimerHandle | null> = {
+    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null, framing: null,
   };
   /**
    * "Protect the opening line" (test calls only for now: lib/voice/settings.ts openerProtectionFor): from the call's
@@ -2503,7 +2521,8 @@ export class VoiceEngine {
       this.afterQResult(!plainSave("ok", first.result));
       return;
     }
-    const { say_this: _say, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    const { say_this: _say, say_exactly: _exact, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    void _exact;
     void _say;
     void _msg;
     void _sch;
@@ -3148,8 +3167,12 @@ export class VoiceEngine {
     const args = await this.voiceToolArgs(name, rawArgs).catch(() => rawArgs);
     if (name === "check_fit" || name === "create_quote" || name === "check_offer") this.noteQuoteLines(args);
     const v2 = this.wiringV2();
-    // B3 (b): a new create_quote replaces the framing of an earlier one (a held or refused quote has none).
-    if (name === "create_quote") this.quoteFraming = null;
+    // B3 (b), W1: a new create_quote replaces the framing of an earlier one (a held or refused quote has none).
+    if (name === "create_quote") {
+      this.quoteFraming = null;
+      this.audioFraming = null;
+      this.clearTimer("framing");
+    }
     const lang = this.spokenLanguage === "he" ? "he" : "en";
     const t0 = this.clock.now();
     // The order form on a call goes only after the buyer agreed to it (or asked for it): see orderFormAgreed.
@@ -3465,16 +3488,22 @@ export class VoiceEngine {
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
         // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
         if (spoken) {
-          // B3 (b): on the text-output path the model frames the quote itself around the fixed amount phrases; the
-          // reply is checked before it is spoken (onResponseText). Audio-out models keep the fixed say_this.
-          const framed = !!this.speaker && !!summary;
+          // B3 (b): the model frames the quote itself around the fixed amount phrases. Text output: the reply is checked
+          // before it is spoken (onResponseText), say_this is the fallback. W1, audio output (it cannot be checked
+          // before it plays): no say_this script; the transcript is checked after the reply (judgeAudioFraming).
+          const audio = !this.speaker;
+          const { say_this: _script, ...withoutScript } = forModel;
+          void _script;
           forModel = {
-            ...forModel, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
-            ...(framed ? { say_exactly: spoken.sayExactly } : {}),
-            message: [framed ? framedQuoteMessage(String(r.result.quote ?? ""), presentation.order) : String(forModel.message ?? ""), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
+            ...(audio ? withoutScript : forModel), lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+            say_exactly: spoken.sayExactly,
+            message: [framedQuoteMessage(String(r.result.quote ?? ""), presentation.order, { script: !audio }), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
               .filter(Boolean).join(" ").trim(),
           };
-          this.quoteFraming = framed ? { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals } : null;
+          this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
+          this.audioFraming = audio
+            ? { allowed: spoken.allowed, required: spoken.totals, totalsSay: spoken.totalsSay, turnId: null, late: null, text: "", cut: false }
+            : null;
         }
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
@@ -3548,6 +3577,9 @@ export class VoiceEngine {
    */
   private async storeLateTranscript(text: string) {
     if (this.ended || !this.loaded || this.agentTurn || this.lateTarget === null) return;
+    // W1: the late transcript of the quote's reply is what its check reads (it is the whole text of that response).
+    const framing = this.audioFraming?.turnId && this.audioFraming.late === this.lateTarget ? this.audioFraming : null;
+    if (framing) framing.text = text;
     const last = this.lastLine;
     if (this.lateTarget !== "none" && last && last.messageId === this.lateTarget) {
       if (text === last.raw) return;
@@ -3568,6 +3600,7 @@ export class VoiceEngine {
     turn.finalText = true;
     await this.finalizeAgentTurn("done");
     this.lateTarget = this.lastLine?.turnId === turn.id ? this.lastLine.messageId : null;
+    if (framing) framing.late = this.lateTarget;
   }
 
   private async storeAppMessage(body: string): Promise<string> {
@@ -3587,6 +3620,8 @@ export class VoiceEngine {
     await this.finalizeAgentTurn(interrupted ? "interrupted" : "done");
     // Late transcription of this response (Gemini) goes to its row: the row it stored, or a new one when none.
     this.lateTarget = turn ? (this.lastLine && this.lastLine.turnId === turn.id ? this.lastLine.messageId : "none") : null;
+    // W1: the quote's reply on an audio-out model ended: its transcript is checked (after the late one, on Gemini).
+    if (turn) this.armAudioFraming(turn);
     // Text output: the reply's speech may still be playing: the rest waits for its end (afterSpeech).
     if (this.player?.active) {
       this.openerDone = true;
@@ -3602,7 +3637,63 @@ export class VoiceEngine {
     this.setState("listening");
     // The time-limit announcement held while the agent spoke goes now.
     if (this.warnHeld) this.warnLimit();
+    // W1: a quote correction held while the agent spoke goes now.
+    if (this.framingNote) this.sendFramingNote();
     this.startQuiet();
+  }
+
+  /**
+   * W1 (call wiring v2, audio output): the turn that ended is the quote's reply when it is the first turn since the
+   * quote with words or audio (a turn of tool calls only is not). Its check waits for Gemini's late transcript
+   * (AUDIO_FRAMING_SETTLE_MS); other models' transcript is complete when the turn ends.
+   */
+  private armAudioFraming(turn: AgentTurn) {
+    const f = this.audioFraming;
+    if (!f || f.turnId !== null) return;
+    const raw = maskCardNumbers(turn.text.trim()).text;
+    if (!raw && !turn.heardAudio) return;
+    f.turnId = turn.id;
+    f.late = this.lateTarget;
+    f.text = raw;
+    f.cut = !!this.lastLine && this.lastLine.turnId === turn.id && this.lastLine.cut;
+    const gemini = schemaFamilyOf(this.model.modelId) === "gemini";
+    this.timer("framing", gemini ? AUDIO_FRAMING_SETTLE_MS : 0, () => void this.enqueue(async () => this.judgeAudioFraming()));
+  }
+
+  /**
+   * W1: the quote's reply as the transcript has it, checked once (lib/voice-guarded/quote-framing.ts checkQuoteFraming).
+   * A mismatch gets ONE corrective note; no transcript (only a marker, or none): nothing; a reply the buyer cut is
+   * judged only on what it said (a total it did not reach is not missing).
+   */
+  private judgeAudioFraming() {
+    const f = this.audioFraming;
+    if (!f || f.turnId === null || this.ended) return;
+    this.audioFraming = null;
+    const text = f.text.trim();
+    if (!text) {
+      this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, no transcript)"));
+      return;
+    }
+    const check = checkQuoteFraming(text, { allowed: f.allowed, required: f.required });
+    if (check.ok || (f.cut && check.reason === "total missing")) {
+      this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : "not judged (cut)"} (audio)`));
+      return;
+    }
+    this.log.info(voiceLine(this.sessionId, "quote framing: mismatch (audio)"));
+    this.trace(`quote framing mismatch reason=${check.reason.replace(/ /g, "_")}`);
+    if (!f.totalsSay) return;
+    this.framingNote = `${audioCorrectionNote(f.totalsSay, check.reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
+    this.sendFramingNote();
+  }
+
+  /** W1: the corrective note, as a response request (Gemini answers it as a turn): now, or after the agent's response. */
+  private sendFramingNote() {
+    const note = this.framingNote;
+    if (!note || this.ended || !this.conn || this.reconnecting || this.waking || this.standbySince !== null) return;
+    if (this.agentMidResponse()) return;
+    this.framingNote = null;
+    this.noteSent("quote correction", true);
+    this.conn.requestResponse(note);
   }
 
   /** B3 (c): the session's "notice said" from what the first line said (logged either way; written only when it changes). */

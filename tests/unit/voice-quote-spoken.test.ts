@@ -90,7 +90,7 @@ describe("C2: each line's price as fixed phrases (lines_spoken)", () => {
       { item: "kitchen hub", qty: 2, unit_price_say: "six hundred and sixty shekels each, one time, plus ninety shekels a month each", total_say: "one thousand three hundred and twenty shekels one time, plus one hundred and eighty shekels a month" },
       { item: "installation", qty: 2, unit_price_say: "two hundred and fifty shekels each, one time", total_say: "five hundred shekels, one time" },
     ]);
-    expect(s.linesBasis).toBe("Item prices are before VAT; the totals in say_this include VAT.");
+    expect(s.linesBasis).toBe("Item prices are before VAT; the totals include VAT.");
     expect(s.allowed).toEqual(expect.arrayContaining([...s.sayExactly, "two thousand three hundred and sixty shekels", "one hundred and eighty shekels"]));
   });
 });

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
 import { RECORDING_NOTICE } from "@/lib/voice/recording-settings";
 import { CARD_REPLY } from "@/lib/agent/safety";
@@ -103,5 +103,17 @@ describe("B3 (b): a quote framed in the model's own words, checked before it is 
     expect(framedQuoteMessage("Q-1005 v1")).toBe(
       "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.",
     );
+  });
+
+  it("W1, audio output: no script in the message; the one corrective note names the totals as one phrase", () => {
+    expect(framedQuoteMessage("Q-1005 v1", "items_then_totals", { script: false })).toBe(
+      "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.",
+    );
+    expect(q.totalsSay).toBe("nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT");
+    expect(q.sayThis).toContain(`That's ${q.totalsSay}.`);
+    expect(audioCorrectionNote(q.totalsSay, "amount not from the quote")).toBe(
+      "You said an amount that is not on the quote. Correct it now in one short sentence: the quote is nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT. The exact figures are in the chat.",
+    );
+    expect(audioCorrectionNote(q.totalsSay, "total missing")).toMatch(/^You left out the quote's total\. Correct it now in one short sentence: the quote is nine thousand /);
   });
 });

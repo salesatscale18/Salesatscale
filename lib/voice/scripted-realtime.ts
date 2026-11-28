@@ -137,6 +137,11 @@ const dealUpdate = (ctx: ScriptCtx) => ({
 function totalLine(ctx: ScriptCtx): string {
   const q = ctx.last("create_quote");
   const totals = q?.totals as Record<string, unknown> | string | undefined;
+  // Call wiring v2 (test calls), W1: a quote framed by the model on an audio-out model (no say_this): its amount
+  // phrases as given, so the check after the reply passes (lib/voice-guarded/quote-framing.ts).
+  if (q?.ok && q.say_this === undefined && Array.isArray(q.say_exactly) && q.say_exactly.length) {
+    return `The quote is in the chat, every amount as on it: ${q.say_exactly.map(String).join("; ")}. Shall I send the order form now?`;
+  }
   if (q?.ok && totals && typeof totals === "object" && typeof totals.total_today_including_vat === "string") {
     return `Your total today is ${totals.total_today_including_vat}. The quote is in the chat. Shall I send the order form now?`;
   }

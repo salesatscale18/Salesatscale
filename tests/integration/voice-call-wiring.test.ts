@@ -21,7 +21,8 @@ import { fitRefusedMessage, LINES_SPOKEN_LINE, removalKeepLine, removalNotAsked,
 import { quantityNotGiven } from "@/lib/voice/quote-quantities";
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { micPcm, ScriptedRealtime } from "@/lib/voice/scripted-realtime";
-import { GUARDED_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
+import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
@@ -158,7 +159,9 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(q.quote_id).toBeUndefined();
         expect(q.quote_message_id).toBeUndefined();
         expect(String(q.quote)).toMatch(/^Q-\d+ v1$/);
-        expect(typeof q.say_this).toBe("string");
+        // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script.
+        if (buyer) expect(typeof q.say_this).toBe("string");
+        else expect(Array.isArray(q.say_exactly) && q.say_this === undefined).toBe(true);
         await c.said("That is the quote. Shall I send the order form?");
         await c.buyer("That's a bit much, can you do anything on the price?");
         await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "a bit much", step: 4, attempt: true, status: "open" } });
@@ -223,9 +226,10 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       const fit = await c.tool("c1", "check_fit", { lines: [{ sku: "SENSOR", qty: 6 }], sites: 1 });
       expect(fit.ok).toBe(true);
       expect(fit.stage).toBe("unchanged: 4 Quote and close");
-      // The quote is made: the model is told it is at 5 Order form, with its Do line; say_this and its message first.
+      // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
+      // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", message: `${guardedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}` });
+      expect(q).toMatchObject({ ok: true, status: "ready", message: `${framedQuoteMessage(String(q.quote), "items_then_totals", { script: false })} ${LINES_SPOKEN_LINE}` });
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);

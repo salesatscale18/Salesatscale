@@ -1,21 +1,40 @@
 /**
  * Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS, lib/voice/settings.ts), B3 (b) (owner-approved, 28 Nov
- * 2026): on the text-output path (a realtime model that writes, our speaker speaks: GPT-Realtime + ElevenLabs), the
- * model may frame a new quote in its own words around fixed amount phrases (`say_exactly`, lib/voice-guarded/
- * quote-spoken.ts). Before the reply is spoken the engine checks it (checkQuoteFraming): every amount in it must be
- * one of the result's amount phrases, word for word, each totals phrase must be there, and no other money figure (a
- * currency word or sign with any other number, digits included). On any mismatch the engine speaks the fixed
- * say_this instead (log "quote framing: ok|fallback"). Audio-out models (Gemini, GPT's own voice) keep the fixed
- * say_this. Pure.
+ * 2026): the model frames a new quote in its own words around fixed amount phrases (`say_exactly`, lib/voice-guarded/
+ * quote-spoken.ts); checkQuoteFraming checks a reply: every amount in it must be one of the result's amount phrases,
+ * word for word, each totals phrase must be there, and no other money figure (a currency word or sign with any other
+ * number, digits included).
+ * - Text output (a realtime model that writes, our speaker speaks: GPT-Realtime + ElevenLabs): checked BEFORE it is
+ *   spoken; on any mismatch the engine speaks the fixed say_this instead (log "quote framing: ok|fallback").
+ * - Audio output (Gemini, GPT's own voice), W1 (owner, 28 Nov 2026: mistakes are sorted after the fact, not by
+ *   scripts): no say_this script; the agent's transcript is checked AFTER the turn, and on a mismatch the model gets
+ *   ONE corrective note (audioCorrectionNote) to correct it in one short sentence (log "quote framing: mismatch
+ *   (audio)"). Once per quote; a transcript too unreliable to judge is left alone.
+ * Pure.
  */
 
-/** create_quote's message when the model may frame the quote (text output, test calls). */
-export function framedQuoteMessage(quote: string, order: "items_then_totals" | "totals_then_items" | "monthly_first" = "items_then_totals"): string {
+export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_first";
+
+/**
+ * create_quote's message when the model frames the quote (test calls). `script`: the result also carries say_this
+ * (text output: it is what is spoken on a fallback); audio output has none.
+ */
+export function framedQuoteMessage(quote: string, order: QuoteOrder = "items_then_totals", o: { script?: boolean } = {}): string {
   // Q: the seller's order (lib/voice-guarded/quote-spoken.ts quotePresentationForCall).
   const how = order === "totals_then_items" ? "the totals first, then each item with its price"
     : order === "monthly_first" ? "the monthly total first, then each item with its price, then what is paid today"
       : "each item with its price first, then the totals last";
-  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.`;
+  const script = o.script ?? true;
+  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.${script ? " say_this is one good way to say it." : ""}`;
+}
+
+/**
+ * W1: the one corrective note after a mis-framed quote on an audio-out model (the model answers it with a short spoken
+ * correction). `totals`: the quote's totals as one phrase (QuoteSpoken.totalsSay).
+ */
+export function audioCorrectionNote(totals: string, reason: FramingMiss): string {
+  const what = reason === "total missing" ? "You left out the quote's total." : "You said an amount that is not on the quote.";
+  return `${what} Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`;
 }
 
 /** A currency as spoken or written: a word or a sign (English and Hebrew). */
@@ -70,7 +89,8 @@ export function fallbackLine(reply: string, sayThis: string): string {
   return clean ? `${sayThis} ${q}` : sayThis;
 }
 
-export type FramingCheck = { ok: true } | { ok: false; reason: "amount not from the quote" | "total missing" };
+export type FramingMiss = "amount not from the quote" | "total missing";
+export type FramingCheck = { ok: true } | { ok: false; reason: FramingMiss };
 
 /**
  * Whether a framed reply keeps the quote's amounts: every currency mention is inside one of `allowed`, said whole and

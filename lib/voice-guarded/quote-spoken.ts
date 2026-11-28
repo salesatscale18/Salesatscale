@@ -79,6 +79,11 @@ export type QuoteSpoken = {
   sayExactly: string[];
   /** The totals' amount phrases (a framed reply must say each). */
   totals: string[];
+  /**
+   * The totals as one phrase ("… today and … a month, including VAT"; "" when there is nothing to pay): what the
+   * corrective note after a mis-framed quote on an audio-out model gives (W1, lib/voice-guarded/quote-framing.ts).
+   */
+  totalsSay: string;
   /** Every amount phrase the result gives (say_exactly and each line's total). */
   allowed: string[];
 };
@@ -193,7 +198,8 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const monthWords = recurring ? (he ? `${recurring} ${perWord}` : `${recurring} ${perWord}`) : "";
   const thats = he ? `${discount ? "אחרי ההנחה, " : ""}זה` : discount ? "With the discount, that's" : "That's";
   const free = he ? "זה ללא עלות." : "That's free of charge.";
-  const sum = nothingToPay ? free : `${thats} ${[oneTimePart ? todayWords : "", monthWords].filter(Boolean).join(he ? " ו" : " and ")}${incl}.`;
+  const totalsSay = nothingToPay ? "" : `${[oneTimePart ? todayWords : "", monthWords].filter(Boolean).join(he ? " ו" : " and ")}${incl}`;
+  const sum = nothingToPay ? free : `${thats} ${totalsSay}.`;
   let parts: string[];
   if (order === "totals_then_items" && !nothingToPay) {
     parts = [sum, he ? `פירוט: ${itemsLine}` : `Item by item: ${join(said)}.`, vatLine];
@@ -207,9 +213,9 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   }
   const text = [...parts, ...tail].filter(Boolean).join(" ");
   const linesBasis = beforeVat
-    ? (he ? "המחירים של הפריטים לפני מע״מ; הסכומים הכוללים ב-say_this כוללים מע״מ." : "Item prices are before VAT; the totals in say_this include VAT.")
+    ? (he ? "המחירים של הפריטים לפני מע״מ; הסכומים הכוללים כוללים מע״מ." : "Item prices are before VAT; the totals include VAT.")
     : null;
-  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, allowed: [...new Set([...phrases, ...lineTotals])] };
+  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed: [...new Set([...phrases, ...lineTotals])] };
 }
 
 /**
