@@ -17,7 +17,7 @@ import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
-import { fitRefusedMessage, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { fitRefusedMessage, LINES_SPOKEN_LINE, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { quantityNotGiven } from "@/lib/voice/quote-quantities";
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { micPcm, ScriptedRealtime } from "@/lib/voice/scripted-realtime";
@@ -225,7 +225,7 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       expect(fit.stage).toBe("unchanged: 4 Quote and close");
       // The quote is made: the model is told it is at 5 Order form, with its Do line; say_this and its message first.
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", message: guardedQuoteMessage(String(q.quote)) });
+      expect(q).toMatchObject({ ok: true, status: "ready", message: `${guardedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}` });
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);

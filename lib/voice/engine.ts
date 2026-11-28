@@ -508,7 +508,10 @@ export const HELD_QUOTE_SAY: Readonly<Record<"en" | "he", string>> = {
   he: "ביקשתי מהצוות לאשר את המחיר הזה. התשובה שלהם תופיע כאן בצ'אט, ואני נשאר כאן על הקו.",
 };
 
-export const HELD_QUOTE_MESSAGE = "The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
+/** C2 (call wiring v2, test calls): the create_quote message's line on per-item prices. */
+export const LINES_SPOKEN_LINE = "If the buyer later asks what one item costs, answer from lines_spoken, every amount as written there.";
+
+export const HELD_QUOTE_MESSAGE ="The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
 
 /**
  * check_fit on a call (any engine but the frozen Classic): no money figure reaches the model. Two calls (23 Nov 2026)
@@ -3341,6 +3344,13 @@ export class VoiceEngine {
           : await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
             .catch(() => null);
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
+        // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
+        if (spoken) {
+          forModel = {
+            ...forModel, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+            message: `${String(forModel.message ?? "")} ${LINES_SPOKEN_LINE}`.trim(),
+          };
+        }
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
         await this.putOrderFormInChat(r.result.link);

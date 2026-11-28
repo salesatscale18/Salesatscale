@@ -10,7 +10,7 @@ import { deriveStage, NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { buildVoiceInstructions as classicInstructions, classicStageText, expectedCallLanguages as classicLanguages } from "@/lib/voice-classic/instructions";
 import { GPT_TOOL_RULES, guardedInstructions } from "@/lib/voice-guarded/instructions";
 import {
-  applySwaps, INSTRUCTION_SWAPS, PRICES_FROM_QUOTE_LINE, QUOTE_STRAIGHT_LINE, quoteFlowInstructions, quoteFlowStage, RECOMMEND_LINE, STAGE_SWAPS, swapsFound,
+  applySwaps, INSTRUCTION_SWAPS, orderFormPrices, PRICES_AFTER_QUOTE_LINE, PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE, QUOTE_STRAIGHT_LINE, quoteFlowInstructions, quoteFlowStage, RECOMMEND_LINE, STAGE_SWAPS, swapsFound,
 } from "@/lib/voice-guarded/quote-flow";
 import { fitRefusedMessage, searchForCall, SEARCH_PRICES_FOR_CALL } from "@/lib/voice/engine";
 import { callWiringV2For } from "@/lib/voice/settings";
@@ -81,11 +81,23 @@ describe("A4 (b): the stage block on a call", () => {
     const asking = quoteFlowStage(block({ sites: { value: "2" }, _recommendation_confirmed: { value: "yes" } }));
     expect(asking.lines).toEqual([QUOTE_STRAIGHT_LINE]);
   });
-  it("a quote made or waiting for approval: prices as before, nothing added", () => {
-    for (const quote of ["ready", "awaiting_approval"] as const) {
-      const b = block({ sites: { value: "2" }, biz: { value: "x" } }, quote);
-      expect(quoteFlowStage(b)).toEqual({ block: b, lines: [] });
-    }
+  it("a quote waiting for approval: prices as before, nothing added", () => {
+    const b = block({ sites: { value: "2" }, biz: { value: "x" } }, "awaiting_approval");
+    expect(quoteFlowStage(b)).toEqual({ block: b, lines: [] });
+  });
+
+  it("C2: a quote made (5 Order form): prices only from the quote result (lines_spoken, say_this) or check_offer", () => {
+    const b = block({ sites: { value: "2" }, biz: { value: "x" } }, "ready");
+    expect(b).toMatch(/^## Stage now: 5 Order form/);
+    expect(b).toContain(`\n${PRICES_ALLOWED_LINE}`);
+    const out = quoteFlowStage(b);
+    expect(out).toEqual({ block: b.replace(PRICES_ALLOWED_LINE, PRICES_AFTER_QUOTE_LINE), lines: [] });
+    expect(PRICES_AFTER_QUOTE_LINE).toBe(
+      "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_this gives them, or an offer from check_offer. Never work a price out yourself.",
+    );
+    // Only inside the 5 Order form block.
+    expect(orderFormPrices(`${PRICES_ALLOWED_LINE}\n${b}\n## Next\n${PRICES_ALLOWED_LINE}`))
+      .toBe(`${PRICES_ALLOWED_LINE}\n${b.replace(PRICES_ALLOWED_LINE, PRICES_AFTER_QUOTE_LINE)}\n## Next\n${PRICES_ALLOWED_LINE}`);
   });
 });
 

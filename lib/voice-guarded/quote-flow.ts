@@ -39,6 +39,23 @@ export const STAGE_SWAPS: readonly Swap[] = [
 export const PRICES_ALLOWED_LINE = "Prices: allowed. Take every number from the tools.";
 export const PRICES_FROM_QUOTE_LINE = "Prices: only from create_quote. State no price and no total before the quote is made.";
 
+/**
+ * The prices line once a quote exists (5 Order form), C2 (owner's live call, 28 Nov 2026: asked "how much is each
+ * sensor?", the agent said it could not break down per unit costs, since search_catalog gives no prices on a call).
+ */
+export const PRICES_AFTER_QUOTE_LINE = "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_this gives them, or an offer from check_offer. Never work a price out yourself.";
+
+/** The 5 Order form block's prices line, swapped (pure; any other block as it is). */
+export function orderFormPrices(block: string): string {
+  if (!/^## Stage now: 5 Order form\b/m.test(block)) return block;
+  // Only inside the 5 Order form block (the instructions hold other text around it).
+  const at = block.search(/^## Stage now: 5 Order form\b/m);
+  const end = block.indexOf("\n## ", at + 1);
+  const stage = block.slice(at, end < 0 ? undefined : end);
+  const swapped = stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_AFTER_QUOTE_LINE : l)).join("\n");
+  return `${block.slice(0, at)}${swapped}${end < 0 ? "" : block.slice(end)}`;
+}
+
 /** Added to the 3 Recommend block on a call. */
 export const RECOMMEND_LINE = "Present one set in plain words, no prices, and ask if it fits. You have no prices yet.";
 /** Added to a 4 Quote and close block that still asks for something first (its Do line has no "call create_quote now"). */
@@ -92,7 +109,7 @@ export const swapsFound = (text: string, swaps: readonly Swap[]) => swaps.filter
 
 /** The up-front instructions of a test call (call wiring v2): the instruction and stage swaps. */
 export function quoteFlowInstructions(instructions: string): string {
-  return applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS);
+  return orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS));
 }
 
 const STAGE = /^## Stage now: ([^\n]+)/;
@@ -105,7 +122,7 @@ const HELD = /waits for the seller's approval/;
  */
 export function quoteFlowStage(block: string): { block: string; lines: string[] } {
   const title = STAGE.exec(block)?.[1] ?? "";
-  let out = applySwaps(block, STAGE_SWAPS);
+  let out = orderFormPrices(applySwaps(block, STAGE_SWAPS));
   const beforeQuote = /^(2 Understand|3 Recommend|4 Quote and close)\b/.test(title) && !HELD.test(block);
   if (beforeQuote) out = out.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_FROM_QUOTE_LINE : l)).join("\n");
   const lines: string[] = [];
