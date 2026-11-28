@@ -11,6 +11,7 @@
  * to the golden inputs. Buyer calls get none of it while the constant is off.
  */
 import { plainPausedLine } from "./objection-card";
+import { describedStage } from "./wording";
 
 export type Swap = { readonly from: string; readonly to: string };
 
@@ -123,7 +124,8 @@ const HELD = /waits for the seller's approval/;
  */
 export function quoteFlowStage(block: string): { block: string; lines: string[] } {
   const title = STAGE.exec(block)?.[1] ?? "";
-  let out = plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS)));
+  // W2: the stage block's example as a description (lib/voice-guarded/wording.ts).
+  let out = describedStage(plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS))));
   const beforeQuote = /^(2 Understand|3 Recommend|4 Quote and close)\b/.test(title) && !HELD.test(block);
   if (beforeQuote) out = out.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_FROM_QUOTE_LINE : l)).join("\n");
   const lines: string[] = [];

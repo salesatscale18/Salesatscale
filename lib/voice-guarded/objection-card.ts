@@ -19,6 +19,7 @@ import { callRoleOf, withCallRole } from "@/lib/agent/core/call-role";
 import { objectionAttemptsOf, OBJECTION_PLAYS, readObjections } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { applyVoiceReplacements, PLAYS_VOICE } from "@/lib/voice-classic/voice-block";
+import { cardDescription } from "./wording";
 
 /** The objection cards that stay up front on a test call: they need an immediate, correct reaction. */
 export const SAFETY_PLAYS = ["asks_for_person", "handoff", "no_answer"] as const satisfies readonly PlayKey[];
@@ -36,7 +37,7 @@ export const objectionRule = (role: string) => [
 ].join("\n");
 
 /** The Sales plays header on a test call (the objection cards are no longer listed here). */
-export const PLAYS_HEADER_TEST = "One card per situation. When what the buyer says matches a \"When\", build your reply from that card, then return to the stage. An example shows the form of a good reply: use this seller's products and approved facts, never the example's. <angle brackets> in an example mark a value you take from the tools. The card for any other objection comes in the update_deal_state result when you save it.";
+export const PLAYS_HEADER_TEST = "One card per situation. When what the buyer says matches a \"When\", follow that card in your own words, with this seller's products and approved facts, then return to the stage. \"Good move\" says what a good reply does and \"Avoid\" what not to do (a seller's own card may give an example instead: its form, never its words). The card for any other objection comes in the update_deal_state result when you save it.";
 
 /** The voice-block lines about objections that the rule replaces. */
 export const OBJECTION_VOICE_LINES = ["- An objection on a call", "- Record each objection while the call is on"] as const;
@@ -165,8 +166,14 @@ export type ObjectionCard = {
   buyer_words: string;
   do_now: string;
   card: string[];
-  example: string;
-  not_this: string;
+  /**
+   * W2 (test calls): a default card's example and "not this" as descriptions (lib/voice-guarded/wording.ts), no
+   * quotable sentence; a seller's own card gives its own `example` and `not_this` instead.
+   */
+  good_move?: string;
+  avoid?: string;
+  example?: string;
+  not_this?: string;
   seller_facts: string | null;
   /** Only the seller's answers that match this concern; absent when none does. */
   approved_answers?: { buyer_says: string; answer: string }[];
@@ -191,8 +198,7 @@ export function objectionCard(i: ObjectionCardInput): ObjectionCard {
     buyer_words: i.words,
     do_now: doNow,
     card: steps.map((s, n) => (i.done.includes(n + 1) ? `Done already: ${s}` : s)),
-    example: plainStep(raw.example, role),
-    not_this: plainStep(raw.notThis, role),
+    ...(cardDescription(i.play, raw, own) ?? { example: plainStep(raw.example, role), not_this: plainStep(raw.notThis, role) }),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
     price_offer: priceOfferLine(i.play, i.quote),

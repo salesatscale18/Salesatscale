@@ -33,6 +33,7 @@ import { buyerNames } from "@/lib/agent/core/names";
 import { isLocale } from "@/lib/i18n";
 import { leadContactSettings } from "@/lib/markets/lead-settings";
 import { callLanguagesOf, languageInstructions } from "./language";
+import { describedInstructions } from "./wording";
 
 /** Classic's hand-off line (lib/voice-classic/voice-block.ts): replaced (K7). */
 export const CLASSIC_HANDOFF_LINE = "- If the buyer is upset, complains, raises a legal or existing-customer issue, or insists: stop selling, call hand_off_to_human at once, say someone from the team will get back to them, and say goodbye: the call ends there.";
@@ -136,6 +137,11 @@ export function guardedInstructions(
      * (lib/voice-guarded/language.ts): `call`, the language the call speaks now; `languages`, the call's languages.
      */
     languages?: { call: string; languages: readonly string[] };
+    /**
+     * Call wiring v2 (with `quoteFlow`), W2: the quoted example sentences as descriptions of what to say
+     * (lib/voice-guarded/wording.ts); `playbook`: a seller's own card keeps its own words.
+     */
+    described?: { playbook: Pick<Playbook, "plays"> };
   } = {},
 ): string {
   const out = guardedBody(classic, o);
@@ -148,6 +154,7 @@ export function guardedInstructions(
     if (o.objections.openBlock !== undefined) test = withPlainOpenObjection(test, o.objections.openBlock);
   }
   if (o.languages) test = languageInstructions(test, o.languages).text;
+  if (o.described) test = describedInstructions(test, o.described.playbook);
   return test;
 }
 
@@ -223,6 +230,7 @@ export async function loadGuardedInstructions(
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
     ...(callLanguages ? { languages: { call: ctx.language, languages: callLanguages } } : {}),
   });
   // B2 (call wiring v2): the whole conversation and its facts instead of Classic's clipped recap (a reconnect or wake

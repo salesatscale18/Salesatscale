@@ -172,7 +172,8 @@ describe("Classic + guards", () => {
       // (B3: on a fresh test call the opener is named as the reference, and the welcome is asked for as a checklist with
       // Classic's opener as its reference: checked below.)
       // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
-      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] } }));
+      // (W2: the quoted examples as descriptions: lib/voice-guarded/wording.ts.)
+      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } }));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
       expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
