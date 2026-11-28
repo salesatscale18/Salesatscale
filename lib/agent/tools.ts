@@ -41,6 +41,7 @@ import { followUpNextStep, scheduleFollowUp } from "@/lib/follow-ups/schedule";
 import { bookNamedTime, offerBooking } from "@/lib/team-calls/service";
 import { callRoleOf } from "./core/call-role";
 import { askTeam } from "@/lib/team-questions/service";
+import { ROUND_TEXT_KEY } from "./round-text";
 import { nextOffer, offerSkipText, offersOf, type OfferOption, type OfferPricing, type OfferType } from "./offers";
 import { findOffer, highestOfferedBp, leadOfferCalls, offerHistory, offerRef, standingOfferMatch, standingOfferOnLiveQuote, type NoOfferRecord, type OfferCall, type OfferRecord, type StandingMatch } from "./offer-records";
 
@@ -618,11 +619,15 @@ function figuresBreakdown(f: OfferOption["after"], taxRateBp: number, money: (m:
   return totalsBreakdown({ oneTime: f.oneTime, recurring: f.recurring, period: f.recurringPeriod === "year" ? "year" : "month", taxRateBp, complete: true }, money);
 }
 
-/** The model's view of a result: the app's own record (binding, seller card) is left out. */
+/**
+ * The model's view of a result: the app's own record (binding, seller card) is left out, and so is the text the
+ * model wrote in that call's round (stored with the call, lib/agent/round-text.ts; replayed as text, not as a result).
+ */
 export function resultForModel(result: Record<string, unknown>): Record<string, unknown> {
-  if (!("record" in result)) return result;
-  const { record: _r, ...rest } = result;
+  if (!("record" in result) && !(ROUND_TEXT_KEY in result)) return result;
+  const { record: _r, [ROUND_TEXT_KEY]: _t, ...rest } = result;
   void _r;
+  void _t;
   return rest;
 }
 
