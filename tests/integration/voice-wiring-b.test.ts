@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
-import { agentVersions, conversations, messages, rateLimits, users, voiceSessions, type User } from "@/db/schema";
+import { agentVersions, conversations, messages, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
@@ -292,6 +292,32 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
     expect(bi).not.toContain("## Conversation so far (oldest first");
     expect(bi).not.toContain("## Facts of this conversation");
     await buyer.end();
+  });
+
+  it("a chat turn's round text (dee33a8): rendered before its tool-call line, the reply line is the rest; a guard-changed reply stays whole", async () => {
+    const c = (await startVoiceTestConversation(db, acc, admin.id, { scenario: null, language: "en" }))!;
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, c.conversationId));
+    let ms = Date.UTC(2026, 10, 26, 9, 0, 0);
+    const add = async (actor: "buyer" | "agent", body: string) => {
+      const [m] = await db.insert(messages).values({ accountId: acc, conversationId: c.conversationId, actor, body, language: "en", createdAt: new Date(ms += 30_000), ...(actor === "agent" ? { agentVersionId: conv.agentVersionId } : {}) } as never).returning();
+      return m.id;
+    };
+    const search = { name: "search_catalog", input: { query: "battery" }, outcome: "ok" as const };
+    await add("buyer", "Does it run on a battery?");
+    const placed = await add("agent", "Let me check that.\n\nYes, it runs on a replaceable battery.");
+    await db.insert(toolCalls).values({ accountId: acc, conversationId: c.conversationId, messageId: placed, sequence: 1, ...search, result: { ok: true, roundText: "Let me check that.", items: [] } });
+    await add("buyer", "How long?");
+    // A guard changed the reply: it is not the round texts joined, so it stays whole and no round text is placed.
+    const changed = await add("agent", "It lasts for years.");
+    await db.insert(toolCalls).values({ accountId: acc, conversationId: c.conversationId, messageId: changed, sequence: 2, ...search, result: { ok: true, roundText: "It costs ₪1,180.00 before VAT.", items: [] } });
+    const k = await call({ conversationId: c.conversationId });
+    const lines = historyPart(k.conn().cfg.instructions).split("\n").map((l) => l.replace(/^(Tool call: \S+).*$/, "$1"));
+    expect(lines.slice(lines.findIndex((l) => l.startsWith("Buyer: Does it")))).toEqual([
+      "Buyer: Does it run on a battery?", "Agent: Let me check that.", "Tool call: search_catalog", "Agent: Yes, it runs on a replaceable battery.",
+      "Buyer: How long?", "Tool call: search_catalog", "Agent: It lasts for years.",
+    ]);
+    expect(k.conn().cfg.instructions).not.toMatch(/roundText|1,180\.00/);
+    await k.end();
   });
 
   it("a reconnect mid-call: the new connection gets the whole conversation (the chat before the call too), not only the call's last lines", async () => {

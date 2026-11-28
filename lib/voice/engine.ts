@@ -518,7 +518,7 @@ export const HELD_QUOTE_SAY: Readonly<Record<"en" | "he", string>> = {
 /** C2 (call wiring v2, test calls): the create_quote message's line on per-item prices. */
 export const LINES_SPOKEN_LINE = "If the buyer later asks what one item costs, answer from lines_spoken, every amount as written there.";
 
-export const HELD_QUOTE_MESSAGE ="The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
+export const HELD_QUOTE_MESSAGE = "The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
 
 /**
  * check_fit on a call (any engine but the frozen Classic): no money figure reaches the model. Two calls (23 Nov 2026)
@@ -3539,11 +3539,6 @@ export class VoiceEngine {
     this.startQuiet();
   }
 
-  /**
-   * Stores the agent's turn: ONE message with the text actually spoken, and its tool calls, like
-   * lib/agent/turn.ts. A turn the buyer cut short ends with "…". One stored message per spoken agent turn, in
-   * order: a line said again after a cut is a row of its own (the buyer heard both).
-   */
   /** B3 (c): the session's "notice said" from what the first line said (logged either way; written only when it changes). */
   private async markNotice(said: boolean, why: string) {
     const check = this.noticeCheck;
@@ -3554,6 +3549,11 @@ export class VoiceEngine {
     await this.db.update(voiceSessions).set({ recordingNoticeSaid: said }).where(and(eq(voiceSessions.id, this.sessionId), eq(voiceSessions.accountId, this.loaded.account.id)));
   }
 
+  /**
+   * Stores the agent's turn: ONE message with the text actually spoken, and its tool calls, like
+   * lib/agent/turn.ts. A turn the buyer cut short ends with "…". One stored message per spoken agent turn, in
+   * order: a line said again after a cut is a row of its own (the buyer heard both).
+   */
   private async finalizeAgentTurn(reason: FinalizeReason = "done") {
     const turn = this.agentTurn;
     if (!turn || !this.loaded) return;
