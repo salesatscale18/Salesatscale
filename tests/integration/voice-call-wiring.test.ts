@@ -602,3 +602,40 @@ describe("offer next-action line (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS off
     });
   }
 });
+
+describe("C3/C4: the owner's live call of 28 Nov 2026 (guarded engine)", () => {
+  it('C3: "I have two sites and two each": the quote of 4 sensors passes the quantities guard before and after sites = 2 is saved', async () => {
+    const c = await fakeCall({ accountId: accSites });
+    await c.said("How many sites do you have, and how many fridges at each site?");
+    await c.buyer("I have two sites and two each");
+    const lines = [{ sku: "SNS-200", qty: 4 }, { sku: "GW-10", qty: 2 }, { sku: "INST-1", qty: 2 }];
+    // First try: the guard passes it; the tool refuses it (the site count is not saved yet).
+    const first = await c.tool("q1", "create_quote", quoteArgs(lines));
+    expect(first.ok, JSON.stringify(first)).toBe(false);
+    expect(first.rule).not.toBe("Quantity not given");
+    await c.tool("u1", "update_deal_state", basics("2"));
+    // The same quote after sites = 2 was saved: still grounded (the bug: "refused item=SNS-200 qty=4").
+    const second = await c.tool("q2", "create_quote", quoteArgs(lines));
+    expect(second, JSON.stringify(second)).toMatchObject({ ok: true, status: "ready" });
+    expect(c.logs.filter((l) => /quote quantities: /.test(l)).map((l) => l.replace(/^.*quote quantities: /, ""))).toEqual(["ok", "ok"]);
+    await c.end();
+  });
+
+  for (const buyer of [false, true]) {
+    it(`C4: an update_deal_state key that is a catalog SKU: ${buyer ? "a buyer call gets the result as before" : "a test call is told quantities go on create_quote"}`, async () => {
+      const c = await fakeCall({ accountId: accSites, buyer });
+      const only = await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "SNS-200", value: "4", provenance: "buyer" }] });
+      expect(only).toMatchObject({ ok: false, rule: "Unknown deal-state fields", unknown: ["SNS-200"] });
+      const mixed = await c.tool("u2", "update_deal_state", { ...noUpdate, updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "kitchen hub", value: "2", provenance: "buyer" }] });
+      expect(mixed).toMatchObject({ ok: true, saved: ["sites"], ignored_unknown: ["kitchen hub"] });
+      if (buyer) {
+        expect(only.next).toBeUndefined();
+        expect(mixed.next).toBeUndefined();
+      } else {
+        expect(only.next).toBe("SNS-200 is not a deal field: quantities are not saved with update_deal_state. Put each item and its quantity on the create_quote lines (sku and qty) instead.");
+        expect(mixed.next).toBe("kitchen hub is not a deal field: quantities are not saved with update_deal_state. Put each item and its quantity on the create_quote lines (sku and qty) instead.");
+      }
+      await c.end();
+    });
+  }
+});

@@ -66,6 +66,7 @@ import { medianOf, type RtElevenUsage } from "@/lib/voice-rt-eleven/summary";
 import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
+import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
 import type { QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
@@ -3121,6 +3122,12 @@ export class VoiceEngine {
     if (this.profile && this.wiringV2()) {
       const next = offerNextLine(name, r.result);
       if (next) forModel = { ...forModel, next };
+      // ...and an update_deal_state key that is a catalog SKU or item (28 Nov 2026: `SNS-200 = 4`, "Saved 0"): quantities go on create_quote.
+      if (name === "update_deal_state" && unknownDealKeys(r.result).length) {
+        const catalog = await publishedCatalog(this.db, this.loaded!.account.id).catch(() => null);
+        const itemNext = dealFieldNextLine(name, r.result, catalog?.items ?? []);
+        if (itemNext) forModel = { ...forModel, next: typeof forModel.next === "string" ? `${forModel.next} ${itemNext}` : itemNext };
+      }
     }
     // Every call on a profile (guarded): no internal id (create_quote's quote_id / quote_message_id, any uuid) reaches
     // the model; the stored rows and the browser's messages are made from the tool's own result above.
