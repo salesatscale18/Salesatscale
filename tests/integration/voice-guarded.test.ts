@@ -165,8 +165,9 @@ describe("Classic + guards", () => {
     const gq = g[0].toolResults.find((r) => r.name === "create_quote")!.result;
     for (const conn of expected) {
       // 1. Instructions: Classic's plus the guarded lines (tests/unit/voice-guarded-instructions.test.ts lists them).
-      // (and, on a test call, call wiring v2's quote-flow sentence swaps: lib/voice-guarded/quote-flow.ts).
-      conn.cfg.instructions = guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true });
+      // (and, on a test call, call wiring v2's quote-flow sentence swaps: lib/voice-guarded/quote-flow.ts; B1: the
+      // objection method and the non-safety objection cards out, the 5-line rule in: lib/voice-guarded/objection-card.ts).
+      conn.cfg.instructions = guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" } });
       // 2. Tools: Classic's plus order_form_status (K12).
       conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!];
       for (const r of conn.toolResults) {
@@ -791,7 +792,9 @@ describe("Classic + guards", () => {
     expect(row.settings).toMatchObject({ engine: "guarded" });
     // The guarded model side: order_form_status is offered, Classic's voice block is there.
     expect(model.connections[0].cfg.tools.map((x) => x.name)).toContain("order_form_status");
-    expect(model.connections[0].cfg.instructions).toContain("- Record each objection while the call is on");
+    // (A test call, B1: the objection lines of the voice block are replaced by the 5-line rule.)
+    expect(model.connections[0].cfg.instructions).toContain("- If the buyer starts reading out a card number");
+    expect(model.connections[0].cfg.instructions).toContain("its objection_card gives what to do now");
     // A buyer session (not a test) never runs it, even if the field were stored.
     await db.update(voiceSessions).set({ isTest: false }).where(and(eq(voiceSessions.id, s.sessionId)));
   });

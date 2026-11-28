@@ -236,6 +236,11 @@ export type VoiceProfile = {
    * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
    */
   quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he" }): Promise<QuoteSpoken | null>;
+  /**
+   * Call wiring v2 (test calls), B1: update_deal_state's result with the card of the objection it saved (the profile's
+   * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
+   */
+  objectionCard?(db: Db, a: { accountId: string; leadId: string; playbook: AgentVersion["playbook"]; result: Record<string, unknown>; args: unknown; forModel: Record<string, unknown> }): Promise<Record<string, unknown>>;
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -3125,6 +3130,15 @@ export class VoiceEngine {
     if (this.profile && this.wiringV2()) {
       const next = offerNextLine(name, r.result);
       if (next) forModel = { ...forModel, next };
+      // B1: an objection saved comes back with its card (what to do now, what may be offered, tries left in plain words).
+      if (name === "update_deal_state" && r.outcome === "ok" && this.profile.objectionCard && r.result.objection_recorded) {
+        const { account, conv, version } = this.loaded!;
+        forModel = await this.profile.objectionCard(this.db, { accountId: account.id, leadId: conv.leadId, playbook: version.playbook, result: r.result, args, forModel })
+          .catch((e) => {
+            this.log.warn(voiceLine(this.sessionId, `tool update_deal_state objection card not attached: ${errorSummary(e)}`));
+            return forModel;
+          });
+      }
       // ...and an update_deal_state key that is a catalog SKU or item (28 Nov 2026: `SNS-200 = 4`, "Saved 0"): quantities go on create_quote.
       if (name === "update_deal_state" && unknownDealKeys(r.result).length) {
         const catalog = await publishedCatalog(this.db, this.loaded!.account.id).catch(() => null);

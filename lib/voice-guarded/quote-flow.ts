@@ -10,6 +10,7 @@
  * not there (another playbook, another version of the text) is simply not swapped; tests pin that every swap applies
  * to the golden inputs. Buyer calls get none of it while the constant is off.
  */
+import { plainPausedLine } from "./objection-card";
 
 export type Swap = { readonly from: string; readonly to: string };
 
@@ -109,7 +110,7 @@ export const swapsFound = (text: string, swaps: readonly Swap[]) => swaps.filter
 
 /** The up-front instructions of a test call (call wiring v2): the instruction and stage swaps. */
 export function quoteFlowInstructions(instructions: string): string {
-  return orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS));
+  return plainPausedLine(orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS)));
 }
 
 const STAGE = /^## Stage now: ([^\n]+)/;
@@ -122,7 +123,7 @@ const HELD = /waits for the seller's approval/;
  */
 export function quoteFlowStage(block: string): { block: string; lines: string[] } {
   const title = STAGE.exec(block)?.[1] ?? "";
-  let out = orderFormPrices(applySwaps(block, STAGE_SWAPS));
+  let out = plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS)));
   const beforeQuote = /^(2 Understand|3 Recommend|4 Quote and close)\b/.test(title) && !HELD.test(block);
   if (beforeQuote) out = out.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_FROM_QUOTE_LINE : l)).join("\n");
   const lines: string[] = [];

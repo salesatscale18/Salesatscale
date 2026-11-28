@@ -64,10 +64,12 @@ const noUpdate = { updates: [], next_step: null, objection: null, recommendation
 const objection = (step: number, attempt: boolean) => ({ ...noUpdate, objection: { play: "too_expensive", buyer_words: "It's too expensive.", step, attempt, status: "open" } });
 
 /** One fake call on an engine and a model family, driven the same way every time; what the model got, and the logs. */
-async function run(engine: "guarded" | "guarded_silent", modelId: string) {
+async function run(engine: "guarded" | "guarded_silent", modelId: string, buyer = false) {
   const c = (await startVoiceTestConversation(db, acc, me.id, { scenario: null }))!;
   const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, engine });
   if (!s.ok) throw new Error(s.reason);
+  // A buyer call: the same session, not a test.
+  if (buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
   const clock = new ManualClock(Date.UTC(2026, 10, 23, 10, 0, 0));
   const model = new FakeModel(modelId);
   const logs: string[] = [];
@@ -116,8 +118,22 @@ const withoutScheduling = (r: { name: string; result: Record<string, unknown> })
 };
 
 describe("Classic + guards: objection notes on a call", () => {
-  it("the model gets plain next-action guidance and no attempt counts; the stored rows keep the tool's own result", async () => {
+  it("a test call (call wiring v2, B1): the objection card instead of the note, tries left in plain words, no counts", async () => {
     const g = await run("guarded", GEMINI);
+    const deal = g.results.filter((r) => r.name === "update_deal_state").map((r) => r.result);
+    expect(deal).toHaveLength(4);
+    expect(deal.map((r) => r.objection_note)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(deal.map((r) => (r.objection_card as { tries_left: string }).tries_left)).toEqual([
+      "One more answer, then offer a time to come back.",
+      "One more answer, then offer a time to come back.",
+      "This is your last answer to this concern: if it does not settle it, offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+      "Do not argue this concern again: offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+    ]);
+    for (const r of deal) expect(JSON.stringify(r.objection_recorded)).not.toMatch(/attempts|steps_used/);
+  });
+
+  it("a buyer call: the model gets plain next-action guidance and no attempt counts; the stored rows keep the tool's own result", async () => {
+    const g = await run("guarded", GEMINI, true);
     const deal = g.results.filter((r) => r.name === "update_deal_state").map((r) => r.result);
     expect(deal).toHaveLength(4);
     expect(deal.map((r) => r.objection_note)).toEqual([

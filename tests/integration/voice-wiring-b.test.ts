@@ -1,0 +1,230 @@
+/**
+ * Call wiring v2, part B (owner-approved design changes, 28 Nov 2026), on the Polar demo seed with the guarded engine,
+ * PGlite and a fake realtime model whose tool calls the test emits by hand. No paid call.
+ * B1: objection cards arrive with the save (test calls); the safety cards stay up front; buyer calls unchanged.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { eq } from "drizzle-orm";
+import { agentVersions, conversations, messages, rateLimits, users, voiceSessions, type User } from "@/db/schema";
+import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
+import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
+import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
+import { MemoryRecordingStore } from "@/lib/voice/recording";
+import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
+import { createTestDb, type TestDb } from "../helpers/db";
+
+const SCRIPTED = { VOICE_REALTIME: "scripted" };
+const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
+const DUMP = process.env.WIRING_B_DUMP;
+
+type Conn = { cfg: RealtimeSessionConfig; emit: (e: RealtimeEvent) => void; results: { id: string; name: string; result: Record<string, unknown> }[]; responses: (string | undefined)[]; notes: string[]; texts: string[] };
+class FakeModel implements RealtimeModel {
+  readonly conns: Conn[] = [];
+  constructor(readonly modelId: string, readonly mode: "scripted" | "live" = "scripted") {}
+  async connect(cfg: RealtimeSessionConfig, onEvent: (e: RealtimeEvent) => void): Promise<RealtimeConnection> {
+    const c: Conn = { cfg, emit: onEvent, results: [], responses: [], notes: [], texts: [] };
+    this.conns.push(c);
+    return {
+      sendAudio: () => undefined, sendText: (t) => void c.texts.push(t), close: () => undefined, requestResponse: (t) => void c.responses.push(t), sendNote: (n) => void c.notes.push(n),
+      cancelResponse: () => undefined, sendToolResult: (id, name, result) => void c.results.push({ id, name, result: structuredClone(result) as Record<string, unknown> }),
+    };
+  }
+}
+
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: TestDb;
+let admin: User;
+let acc: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  [admin] = await db.insert(users).values({ clerkId: "c_wb", email: "wb@platform.test", role: "super_admin" }).returning();
+  const { createDemoAccount } = await import("@/lib/demo/seed");
+  const a = await createDemoAccount(db, admin, { name: "Polar Demo", ownerEmail: "owner-wb@platform.test", now: new Date(Date.UTC(2026, 10, 26, 8, 0, 0)) });
+  if (!a.ok) throw new Error("refused");
+  acc = a.summary.accountId;
+  const vs = await db.select().from(agentVersions).where(eq(agentVersions.accountId, acc));
+  for (const v of vs) await db.update(agentVersions).set({ voiceSettings: { ...(v.voiceSettings ?? {}), model: "openai/gpt-realtime-mini", speech: "elevenlabs" } as never }).where(eq(agentVersions.id, v.id));
+}, 180_000);
+afterAll(async () => t.close());
+
+type ChatLine = { actor: "buyer" | "agent"; body: string };
+
+/** A call on the Polar demo (a test call unless `buyer`), the conversation seeded with `chat`. */
+export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: boolean; conversationId?: string; recorded?: boolean } = {}) {
+  await db.delete(rateLimits);
+  const c = o.conversationId
+    ? { conversationId: o.conversationId }
+    : (await startVoiceTestConversation(db, acc, admin.id, { scenario: null, language: "en" }))!;
+  const [conv] = await db.select().from(conversations).where(eq(conversations.id, c.conversationId));
+  let ms = Date.UTC(2026, 10, 26, 9, 0, 0);
+  for (const m of o.chat ?? []) {
+    await db.insert(messages).values({ accountId: acc, conversationId: c.conversationId, actor: m.actor, body: m.body, language: "en", createdAt: new Date(ms += 30_000), ...(m.actor === "agent" ? { agentVersionId: conv.agentVersionId } : {}) } as never);
+  }
+  const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED, engine: "guarded" });
+  if (!s.ok) throw new Error(s.reason);
+  if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
+  const clock = new ManualClock(Date.UTC(2026, 10, 26, 10, 0, 0));
+  const model = new FakeModel("openai/gpt-realtime-mini");
+  const logs: string[] = [];
+  const log = { info: (l: string) => logs.push(l), warn: (l: string) => logs.push(l), error: (l: string) => logs.push(l) };
+  const speaker = o.speaker === false ? null : new ScriptedSpeaker("elevenlabs/eleven-v4-turbo");
+  const engine = new VoiceEngine({
+    db, model, sessionId: s.sessionId, clock, send: () => undefined, log, limits: QUIET,
+    recording: o.recorded === false ? { store: null, reason: "test" } : { store: new MemoryRecordingStore(), reason: "test store" }, profile: GUARDED_PROFILE, ...(speaker ? { speaker } : {}),
+  });
+  const settle = async () => { for (let i = 0; i < 4; i++) { await flushAsync(); await engine.idle(); } };
+  const run = (ms2: number) => clock.advance(ms2, settle);
+  await engine.start();
+  await settle();
+  const conn = () => model.conns.at(-1)!;
+  let n = 0;
+  const respond = async (text: string, toolCalls = 0) => {
+    conn().emit({ type: "response-started" });
+    conn().emit({ type: "response-text", text, toolCalls });
+    conn().emit({ type: "turn-done" });
+    await run(300);
+  };
+  return {
+    s, conversationId: c.conversationId, leadId: conv.leadId, engine, clock, model, conn, logs, settle, run, respond,
+    buyerSays: async (text: string) => {
+      conn().emit({ type: "speech-started" });
+      conn().emit({ type: "trace", what: "buyer speech stopped" });
+      conn().emit({ type: "buyer-transcript", text, final: true });
+      await run(50);
+    },
+    tool: async (name: string, args: unknown) => {
+      const callId = `c${++n}`;
+      conn().emit({ type: "tool-call", callId, name, args });
+      await respond("", 1);
+      return conn().results.filter((r) => r.id === callId).at(-1)!.result;
+    },
+    end: async () => { engine.onClientMessage({ t: "end" }); await settle(); },
+  };
+}
+
+const obj = (play: string, words: string, step: number | null, attempt: boolean, status = "open") =>
+  ({ updates: [], next_step: null, objection: { play, buyer_words: words, step, attempt, status }, recommendation_confirmed: null, price_asked: null, asked: null });
+const facts = { updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "12", provenance: "buyer" }, { key: "current_monitoring", value: "Paper logs", provenance: "buyer" }], next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null };
+const quoteArgs = { lines: [{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], discount_percent: 0, offer: null, sites: 2, remove_auto_added: null, exception: null, headline: "Monitoring for your two sites", assumed: null };
+
+describe("B1: objection cards arrive with the save (test calls)", () => {
+  it("the up-front instructions: the method and 11 cards out (test call ~46.9k → ~34k chars); the safety cards kept; buyer calls as before", async () => {
+    const test = await call();
+    const buyer = await call({ buyer: true });
+    const ti = test.conn().cfg.instructions;
+    const bi = buyer.conn().cfg.instructions;
+    expect(bi.length).toBeGreaterThan(46_000);
+    expect(bi.length).toBeLessThan(47_500);
+    expect(ti.length).toBeGreaterThan(32_500);
+    expect(ti.length).toBeLessThan(35_500);
+    expect(bi).toContain("The four moves");
+    expect(bi).toContain("### \"Too expensive\"\n");
+    expect(ti).not.toContain("The four moves");
+    expect(ti).not.toContain("### \"Too expensive\"\n");
+    for (const t of ["The buyer asks for a person", "The buyer is upset", "A question with no approved answer"]) expect(ti).toContain(`### ${t}\n`);
+    expect(ti).toContain("save it first: call update_deal_state with objection before you say anything.");
+    await test.end();
+    await buyer.end();
+  });
+
+  it("a save gives its card: what to do now, the seller's facts and approved answer, no price offer; a buyer call gets the plain note only", async () => {
+    for (const buyer of [false, true]) {
+      const k = await call({ buyer });
+      await k.respond("Hi, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+      await k.buyerSays("We already pay for an alarm company, that's enough.");
+      const r = await k.tool("update_deal_state", obj("existing_solution", "We already pay for an alarm company", 1, false));
+      if (buyer) {
+        expect(r.objection_card).toBeUndefined();
+        expect(r.objection_recorded).toMatchObject({ play: "existing_solution", status: "open", steps_used: [1] });
+      } else {
+        const card = r.objection_card as Record<string, unknown>;
+        expect(card).toMatchObject({
+          concern: "\"I already have something\"", buyer_words: "We already pay for an alarm company",
+          do_now: "Say what their current solution does well, and ask what they would improve about it if they could.",
+          approved_answers: [{ buyer_says: "We already pay for an alarm company." }],
+          price_offer: "No price offer for this concern. A smaller first step or other terms only from approved information.",
+          tries_left: "A couple more answers at most, then offer a time to come back.",
+        });
+        expect(String(card.seller_facts)).toMatch(/alarm company covers doors/);
+        expect(r.objection_recorded).toEqual({ play: "existing_solution", status: "open" });
+        expect(String(r.stage)).toMatch(/\nPaused: the buyer has an open objection \("I already have something": "We already pay for an alarm company"\)\. Do what its card says now/);
+      }
+      await k.end();
+    }
+  });
+
+  it("a scripted price objection: too expensive → the card allows check_offer on the quote → the offer → a quote with its id", async () => {
+    const k = await call();
+    await k.respond("Hi, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much would it cost?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    expect(q).toMatchObject({ ok: true, status: "ready" });
+    const number = String(q.quote).split(" ")[0];
+    await k.respond(`${String(q.say_this)} Shall I send you the order form?`);
+    await k.buyerSays("That's too expensive for us. Can you do anything on the price?");
+    const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
+    const card = saved.objection_card as Record<string, string>;
+    expect(card.concern).toBe("\"Too expensive\"");
+    expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${number} with the trade the buyer named \\(or next\\)\\.`));
+    const offer = await k.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
+    expect(offer, JSON.stringify(offer)).toMatchObject({ ok: true });
+    const id = (offer.offer as { offer_id?: string } | null)?.offer_id;
+    expect(id).toMatch(/^OF-/);
+    await k.respond("I can do that if you sign this week. Shall I update the quote?");
+    await k.buyerSays("Yes, do that.");
+    const again = await k.tool("update_deal_state", obj("too_expensive", "", 4, true, "settled"));
+    expect(again.objection_card).toBeUndefined();
+    const lines = (offer.offer as { lines?: { sku: string; qty: number }[] }).lines ?? quoteArgs.lines;
+    const pct = (offer.offer as { discount_percent?: number }).discount_percent ?? 0;
+    const q2 = await k.tool("create_quote", { ...quoteArgs, lines, offer: id, discount_percent: pct });
+    expect(q2, JSON.stringify(q2)).toMatchObject({ ok: true, status: "ready" });
+    await k.end();
+  });
+
+  it("a call that continues with an open objection: the open objection in the same plain words; a buyer call keeps Classic's block", async () => {
+    const k = await call();
+    await k.respond("Hi, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+    await k.buyerSays("Let me think about it.");
+    await k.tool("update_deal_state", obj("need_to_think", "Let me think about it", 1, true));
+    await k.end();
+    const next = await call({ conversationId: k.conversationId });
+    const ti = next.conn().cfg.instructions;
+    expect(ti).toContain("## Open objection\n\"I need to think\" or \"I'll ask my partner\", in the buyer's words: \"Let me think about it\".\nWhat to do now: ");
+    expect(ti).toContain("\nTries left: One more answer, then offer a time to come back.");
+    expect(ti).not.toMatch(/Attempts used|\[used\]|Last rung/);
+    await next.end();
+    const buyerNext = await call({ conversationId: k.conversationId, buyer: true });
+    expect(buyerNext.conn().cfg.instructions).toMatch(/Attempts used: 1 of 2\./);
+    await buyerNext.end();
+  });
+
+  it("dump", async () => {
+    if (!DUMP) return;
+    for (const buyer of [false, true]) {
+      const k = await call({ buyer });
+      writeFileSync(`${DUMP}/instructions-${buyer ? "buyer" : "test"}.txt`, k.conn().cfg.instructions);
+      await k.end();
+    }
+    const k = await call();
+    await k.respond("Hi, this is Maya, Polar Demo's automated assistant. Some calls may be recorded for quality review. How do you check them today?");
+    await k.buyerSays("We already pay for an alarm company, that's enough.");
+    const r1 = await k.tool("update_deal_state", obj("existing_solution", "We already pay for an alarm company", 1, false));
+    await k.buyerSays("We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", { ...facts, objection: { play: "existing_solution", buyer_words: "", step: null, attempt: false, status: "settled" } });
+    const q = await k.tool("create_quote", quoteArgs);
+    await k.respond(String(q.say_this));
+    await k.buyerSays("That's too expensive for us.");
+    const r2 = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
+    writeFileSync(`${DUMP}/cards.json`, JSON.stringify({ r1, q, r2 }, null, 2));
+    await k.end();
+    const k2 = await call({ conversationId: k.conversationId });
+    writeFileSync(`${DUMP}/instructions-continuing.txt`, k2.conn().cfg.instructions);
+    await k2.end();
+    expect(true).toBe(true);
+  });
+});
