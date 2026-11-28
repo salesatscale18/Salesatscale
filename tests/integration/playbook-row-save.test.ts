@@ -85,6 +85,8 @@ const DRAFTS: Record<string, Playbook> = {
   "full + unknown keys": { ...FULL, ...EXTRA } as Playbook,
   "full + offers list": { ...FULL, offers: OFFERS } as Playbook,
   "legacy + offers list, limit 0": { ...LEGACY, maxDiscountBp: 0, offers: OFFERS.map((o) => (o.type === "general" ? { ...o, on: false } : o)) } as Playbook,
+  // How a deal closes: "How we present a quote" stored (with its note).
+  "full + quote presentation": { ...FULL, quotePresentation: { order: "monthly_first", note: "Say setup is paid once." } } as Playbook,
 };
 
 const LIST_ITEMS = {
@@ -151,6 +153,10 @@ function changesFor(p: Playbook): { name: string; change: Change }[] {
   out.push({ name: "offerSwitch (decide now)", change: { kind: "offerSwitch", type: "decide_now", on: !offers.find((o) => o.type === "decide_now")!.on } });
   out.push({ name: "offerSwitch (general)", change: { kind: "offerSwitch", type: "general", on: !general.on } });
   if (active.length >= 2) out.push({ name: "offerMove", change: { kind: "offerMove", type: active[0].type, to: active.length - 1 } });
+  // How we present a quote: the order and the note (absent = the default order).
+  const quoted = (p as Playbook & { quotePresentation?: { order: string } }).quotePresentation;
+  out.push({ name: "quotePresentation", change: { kind: "quotePresentation", order: quoted?.order === "totals_then_items" ? "monthly_first" : "totals_then_items", note: "Say the total twice." } });
+  if (quoted) out.push({ name: "quotePresentation back to the default", change: { kind: "quotePresentation", order: "items_then_totals", note: "" } });
   return out;
 }
 

@@ -12,6 +12,7 @@ import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { unpaidRemindersOf, type PlaybookWithUnpaid } from "@/lib/orders/unpaid-reminders";
 import type { PlaybookPart } from "@/lib/agent/playbook-parts";
 import { activeOffers, offersOf, type StoredOffer } from "@/lib/agent/offer-settings";
+import { DEFAULT_QUOTE_ORDER, quotePresentationOf } from "@/lib/agent/quote-presentation";
 import type { PlaysSummary } from "./plays/overview";
 
 export const PART_LABEL: Record<PlaybookPart, MessageKey> = {
@@ -76,6 +77,9 @@ export function partLines(p: Playbook, ctx: { plays: PlaysSummary }): Record<Pla
   const objections = p.objections.length;
   const ways = [p.outcomes.orderForm, p.outcomes.bankTransfer, p.outcomes.meeting].filter(Boolean).length;
   const handOff = oneLine(p.handOffWhen);
+  // "How we present a quote" is named on home only when its order is not the default.
+  const quote = quotePresentationOf(p);
+  const quoteNote = quote.order === DEFAULT_QUOTE_ORDER ? "" : ` · ${t(`playbook.quote_presentation.order.${quote.order}`)}`;
   return {
     agent: { summary: [p.agentName, t(`playbook.sum.speaks.${gender}` as MessageKey), tone].filter(Boolean).join(" · "), short: p.agentName },
     opening: { summary: opener, short: count(o.topics.length, "playbook.sum.topics_one", "playbook.sum.topics", "playbook.sum.topics_none") },
@@ -89,7 +93,7 @@ export function partLines(p: Playbook, ctx: { plays: PlaysSummary }): Record<Pla
       short: count(objections, "playbook.sum.objections_one", "playbook.sum.objections", "playbook.sum.objections_none"),
     },
     offers: offersLine(p),
-    close: { summary: closeLine(p.outcomes), short: count(ways, "playbook.sum.ways_one", "playbook.sum.ways", "playbook.sum.ways_none") },
+    close: { summary: `${closeLine(p.outcomes)}${quoteNote}`, short: count(ways, "playbook.sum.ways_one", "playbook.sum.ways", "playbook.sum.ways_none") },
     limits: {
       // Discounts live in Offers (set per offer); Limits is the hand-over rules.
       summary: handOff ? `${t("playbook.sum.limits")} · ${t("playbook.sum.hands_over", { text: handOff })}` : t("playbook.sum.limits"),

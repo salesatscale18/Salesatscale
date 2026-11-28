@@ -17,6 +17,7 @@ import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
 import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/agent/offer-settings";
+import { quotePresentationOf } from "@/lib/agent/quote-presentation";
 import { t, type MessageKey } from "@/lib/i18n";
 import { callLimitShort } from "@/lib/voice/lab";
 import { callVoice, resolveVoiceSettings, voiceCapabilities, voiceModelLabel } from "@/lib/voice/settings";
@@ -358,7 +359,7 @@ function diffLimits(r: Rows, a: Playbook, b: Playbook) {
   }
 }
 
-/** How a deal closes: the sales goal and the ways a sale can end. */
+/** How a deal closes: the sales goal, the ways a sale can end, and how a quote is presented (missing = the default order). */
 function diffClose(r: Rows, a: Playbook, b: Playbook) {
   r.in("close");
   r.text(L("playbook.goal"), a.goal, b.goal);
@@ -368,6 +369,10 @@ function diffClose(r: Rows, a: Playbook, b: Playbook) {
   for (const [k, label] of outcomes) {
     if (!!a.outcomes?.[k] !== !!b.outcomes?.[k]) r.text(`${L("playbook.outcomes")} · ${L(label)}`, yesNo(a.outcomes?.[k]), yesNo(b.outcomes?.[k]));
   }
+  const qa = quotePresentationOf(a);
+  const qb = quotePresentationOf(b);
+  r.text(L("playbook.quote_presentation"), L(`playbook.quote_presentation.order.${qa.order}` as MessageKey), L(`playbook.quote_presentation.order.${qb.order}` as MessageKey));
+  r.text(`${L("playbook.quote_presentation")} · ${L("playbook.quote_presentation.note")}`, qa.note, qb.note);
 }
 
 const LANG_NAME: Record<string, string> = { en: "English", he: "Hebrew" };
@@ -443,6 +448,7 @@ function diffAfter(r: Rows, a: Playbook, b: Playbook) {
 const COVERED = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
+  "quotePresentation",
 ]);
 
 /** Anything else a playbook holds (a part added later): compared as its stored value. */

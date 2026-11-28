@@ -8,6 +8,7 @@ import { CALL_ROLE_MAX } from "./core/call-role";
 import { MAX_OBJECTION_ATTEMPTS, MIN_OBJECTION_ATTEMPTS } from "./core/objections";
 import { parseUnpaidRows, unpaidRowsFromForm, type PlaybookWithUnpaid, type UnpaidRowsInput } from "@/lib/orders/unpaid-reminders";
 import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type PlaybookWithOffers } from "./offer-settings";
+import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
 
 export function defaultPlaybook(tradeName: string, maxDiscountBp: number): Playbook {
   return {
@@ -83,6 +84,11 @@ export type PlaybookRowsInput = {
   exceptions?: PlaybookException[];
   /** "Signed, not paid yet" (After the order). Undefined when the form did not show the card (the stored settings are kept). */
   unpaidReminders?: UnpaidRowsInput;
+  /**
+   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note`.
+   * Undefined when the form did not show it (the stored one is kept).
+   */
+  quotePresentation?: QuotePresentationInput;
 };
 
 /**
@@ -219,6 +225,7 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
     neverDo: ordered(never),
     ...(opener ? { opener } : {}),
     ...(unpaidRowsFromForm(scalar) ? { unpaidReminders: unpaidRowsFromForm(scalar) } : {}),
+    ...("quotePresentation.order" in scalar ? { quotePresentation: { order: scalar["quotePresentation.order"], note: scalar["quotePresentation.note"] ?? "" } } : {}),
     ...(plays.size ? {
       plays: Object.fromEntries([...plays].map(([k, r]) => [k, {
         ...(facts.has(k) || r.factsShown ? { facts: facts.has(k) ? ordered(facts.get(k)!) : [] } : { content: r.content ?? "" }),
@@ -322,7 +329,7 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
  * keyed by input name: `agentName`, `field.<i>.label`, `objection.<i>.answer`,
  * `maxDiscount`, `never.<i>`, …
  */
-export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers } | { ok: false; errors: PlaybookErrors } {
+export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation } | { ok: false; errors: PlaybookErrors } {
   const errors: PlaybookErrors = {};
   const agentName = input.agentName.trim();
   if (!agentName) errors.agentName = "Give the agent a name it uses to introduce itself.";
@@ -422,6 +429,8 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   const opener = input.opener ? parseOpenerRows(input.opener, errors) : undefined;
   // After the order: the three "Signed, not paid yet" steps (each later than the one before).
   const unpaidReminders = input.unpaidReminders ? parseUnpaidRows(input.unpaidReminders, errors) : undefined;
+  // How a deal closes: "How we present a quote" (the default is not stored).
+  const quotePresentation = input.quotePresentation ? parseQuotePresentation(input.quotePresentation, errors) : undefined;
 
   let plays: Playbook["plays"];
   if (input.plays) {
@@ -462,6 +471,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       ...(opener ? { opener } : {}),
       ...(plays ? { plays } : {}),
       ...(unpaidReminders ? { unpaidReminders } : {}),
+      ...(quotePresentation ? { quotePresentation } : {}),
     },
   };
 }

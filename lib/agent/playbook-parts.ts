@@ -38,7 +38,7 @@ export function partNeighbours(part: PlaybookPart): { previous: PlaybookPart | n
 export function partOfKey(key: string): PlaybookPart | null {
   const k = key.replace(/^pb-/, "");
   if (/^(agentName|agentNameLocal|agentGender|tone|callRole)(\.|$)/.test(k)) return "agent";
-  if (/^(goal|outcomes|orderForm|bankTransfer|meeting)(\.|$)/.test(k)) return "close";
+  if (/^(goal|outcomes|orderForm|bankTransfer|meeting|quotePresentation)(\.|$)/.test(k)) return "close";
   if (/^opener(\.|$)/.test(k)) return "opening";
   if (/^(field|fields|questionBudget)(\.|$)/.test(k)) return "asks";
   if (/^(objection|objections|objectionAttempts)(\.|$)/.test(k)) return "objections";
