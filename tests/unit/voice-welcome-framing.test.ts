@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { audioCorrectionNote, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
 import { RECORDING_NOTICE } from "@/lib/voice/recording-settings";
 import { CARD_REPLY } from "@/lib/agent/safety";
@@ -65,15 +65,16 @@ describe("B3 (c): the recording notice said only when the first line said it", (
 });
 
 describe("B3 (b): a quote framed in the model's own words, checked before it is spoken", () => {
-  const q = quoteSpokenText({
-    currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800, discountBp: 0, period: "month", deliveryBy: "by about 10 December", language: "en",
+  const input = {
+    currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800, discountBp: 0, period: "month" as const, deliveryBy: "by about 10 December", language: "en" as const,
     lines: [
       { sku: "SNS-200", name: "Wireless fridge sensor", plainName: "wireless fridge sensor", qty: 12, recurring: false, unitMinor: 55_000, totalMinor: 660_000 },
       { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 2, recurring: false, unitMinor: 66_000, totalMinor: 132_000 },
       { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 2, recurring: true, unitMinor: 9_000, totalMinor: 18_000 },
     ],
     oneTimeTotalMinor: 934_560, recurringTotalMinor: 21_240,
-  });
+  };
+  const q = quoteSpokenText(input);
   const check = (reply: string) => checkQuoteFraming(reply, { allowed: q.allowed, required: q.totals });
 
   it("the fixed say_this passes; so does the same in other words with every amount phrase as given", () => {
@@ -115,5 +116,47 @@ describe("B3 (b): a quote framed in the model's own words, checked before it is 
       "You said an amount that is not on the quote. Correct it now in one short sentence: the quote is nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT. The exact figures are in the chat.",
     );
     expect(audioCorrectionNote(q.totalsSay, "total missing")).toMatch(/^You left out the quote's total\. Correct it now in one short sentence: the quote is nine thousand /);
+  });
+
+  describe("W1, audio output: the transcript's amounts compared by value", () => {
+    const audio = (reply: string) => checkQuoteAmounts(reply, { allowed: q.allowedValues, required: q.totalValues });
+    it("the values come from where the phrases are built (major units, exact)", () => {
+      expect([...q.allowedValues].sort((a, b) => a - b)).toEqual([90, 180, 212.4, 550, 660, 1320, 6600, 9345.6]);
+      expect(q.totalValues).toEqual([9345.6, 212.4]);
+    });
+    it("the quote said right, transcribed as digits, words, or both: ok", () => {
+      expect(audio(q.sayThis)).toEqual({ ok: true });
+      expect(audio("Twelve sensors at 550 shekels each and two hubs at ₪660 each, plus NIS 90 a month each. That's ₪9,346 today and 212 shekels a month, including VAT.")).toEqual({ ok: true });
+      expect(audio("All in, 9,346 shekels today and ₪212 a month. The exact figures are in the chat.")).toEqual({ ok: true });
+      expect(audio("All in, 9346 ILS today and two hundred and twelve shekels a month.")).toEqual({ ok: true });
+      expect(audio("The exact total is ₪9,345.60 today and 212.40 shekels a month.")).toEqual({ ok: true });
+      // "and" dropped by the transcript.
+      expect(audio("Sensors at five hundred fifty shekels each. That's nine thousand three hundred forty-six shekels today and two hundred twelve shekels a month.")).toEqual({ ok: true });
+      // The currency dropped from a total: the total is still there by value.
+      expect(audio("Sensors at 550 shekels each. That's 9,346 today and 212 a month.")).toEqual({ ok: true });
+    });
+    it("a wrong amount (digits or words): amount not from the quote; a total missing: total missing", () => {
+      expect(audio("That's ₪9,936 today and 212 shekels a month.")).toEqual({ ok: false, reason: "amount not from the quote" });
+      expect(audio("That's nine thousand shekels today and 212 shekels a month.")).toEqual({ ok: false, reason: "amount not from the quote" });
+      expect(audio("Twelve sensors at 550 shekels each and two hubs at ₪660 each. The exact figures are in the chat.")).toEqual({ ok: false, reason: "total missing" });
+    });
+    it("an amount that cannot be read with confidence: unclear (never a correction)", () => {
+      expect(audio("That's nine thousand three hundred forty six twelve shekels today and 212 shekels a month.")).toEqual({ ok: false, reason: "unclear amount" });
+      expect(audio("That's 9.346 shekels today and 212 shekels a month.")).toEqual({ ok: false, reason: "unclear amount" });
+      expect(audio("That's ₪9,346 and sixty agorot today and 212 shekels a month.")).toEqual({ ok: false, reason: "unclear amount" });
+      expect(audio("That's ₪9,346 today and two million shekels a month.")).toEqual({ ok: false, reason: "unclear amount" });
+    });
+    it("Hebrew: digits by value; number words when spoken-numbers reads them, else unclear", () => {
+      expect(audio("סך הכול ₪9,346 היום ו-212 ש״ח לחודש, כולל מע״מ.")).toEqual({ ok: true });
+      expect(audio("סך הכול 9,000 שקלים היום ו-212 ש״ח לחודש.")).toEqual({ ok: false, reason: "amount not from the quote" });
+      expect(audio("מאתיים ושנים עשר שקלים לחודש ו-9,346 שקלים היום.")).toEqual({ ok: true });
+      // The Hebrew quote said as given (number words): never a correction (ok, or unclear where the words are not read).
+      const he = quoteSpokenText({ ...input, language: "he" });
+      const r = checkQuoteAmounts(he.sayThis, { allowed: he.allowedValues, required: he.totalValues });
+      expect(r.ok || r.reason === "unclear amount", JSON.stringify(r)).toBe(true);
+    });
+    it("the text path stays strict: the same digit transcript falls back there", () => {
+      expect(checkQuoteFraming("That's ₪9,346 today and 212 shekels a month.", { allowed: q.allowed, required: q.totals })).toEqual({ ok: false, reason: "amount not from the quote" });
+    });
   });
 });

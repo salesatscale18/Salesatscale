@@ -509,6 +509,33 @@ describe("W1: quote framing free on audio-out models too, checked after the repl
     await k.end();
   });
 
+  it("by value: the quote said right but transcribed as digits, mixed, or without an \"and\": no note", async () => {
+    const replies = [
+      "Twelve wireless fridge sensors at 550 shekels each and two kitchen hubs at ₪660 each, plus NIS 90 a month each. All in, ₪9,936 today and 212 shekels a month, including VAT. The exact figures are in the chat. Shall I send the order form?",
+      "All in, 9,936 shekels today and two hundred and twelve shekels a month, including VAT. Shall I send the order form?",
+      "Sensors at five hundred fifty shekels each. All in, nine thousand nine hundred thirty-six shekels today and two hundred twelve shekels a month. Shall I send the order form?",
+    ];
+    for (const reply of replies) {
+      const { k } = await quoted();
+      await audioReply(k, reply);
+      expect(k.logs.some((l) => l.endsWith("quote framing: ok (audio)")), reply).toBe(true);
+      expect(corrections(k)).toEqual([]);
+      await k.end();
+    }
+  });
+
+  it("by value: a wrong amount in digits gets one note; an amount that cannot be read is not judged", async () => {
+    const wrong = await quoted();
+    await audioReply(wrong.k, "All in, ₪9,000 today and 212 shekels a month. Shall I send the order form?");
+    expect(corrections(wrong.k)).toEqual([`You said an amount that is not on the quote. Correct it now in one short sentence: the quote is ${wrong.totals}. The exact figures are in the chat.`]);
+    await wrong.k.end();
+    const unclear = await quoted();
+    await audioReply(unclear.k, "All in, nine thousand nine hundred thirty six twelve shekels today and 212 shekels a month. Shall I send the order form?");
+    expect(unclear.k.logs.some((l) => l.endsWith("quote framing: not judged (audio, unclear amount)"))).toBe(true);
+    expect(corrections(unclear.k)).toEqual([]);
+    await unclear.k.end();
+  });
+
   it("a transcript too unreliable to judge (a marker only): nothing", async () => {
     const { k } = await quoted();
     await audioReply(k, "<no speech detected>");

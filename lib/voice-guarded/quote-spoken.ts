@@ -22,7 +22,7 @@ import { estimateDelivery } from "@/lib/delivery/eta";
 import { deliveryPlanFor } from "@/lib/delivery/plan";
 import { resolveMarket } from "@/lib/markets/service";
 import { deliveryByPhrase } from "@/lib/agent/quote-message";
-import { quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
+import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
 import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
 
@@ -86,6 +86,13 @@ export type QuoteSpoken = {
   totalsSay: string;
   /** Every amount phrase the result gives (say_exactly and each line's total). */
   allowed: string[];
+  /**
+   * W1 (audio output): the values of `allowed` and of `totals`, in major units as the quote has them (9935.6, not
+   * rounded): the check of an audio transcript compares amounts by value (lib/voice-guarded/quote-framing.ts
+   * checkQuoteAmounts), since a transcript writes "₪9,936" or "five hundred fifty" for what was said right.
+   */
+  allowedValues: number[];
+  totalValues: number[];
 };
 
 /** An item: the lines of one SKU (one-time and recurring together), in the quote's order. */
@@ -128,7 +135,14 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const he = lang === "he";
   const all = items(q.lines);
   const short = all.length > MAX_FULL_ITEMS;
-  const money = (m: number) => wholeMoneyWords(m, q.currency, lang);
+  // Each phrase's value (major units), kept where the phrase is built (W1: the audio check compares by value).
+  const scale = 10 ** minorDigits(q.currency);
+  const valueOf = new Map<string, Set<number>>();
+  const money = (m: number) => {
+    const p = wholeMoneyWords(m, q.currency, lang);
+    valueOf.set(p, (valueOf.get(p) ?? new Set<number>()).add(m / scale));
+    return p;
+  };
   const perWord = q.period === "year" ? (he ? "לשנה" : "a year") : (he ? "לחודש" : "a month");
   const phrases: string[] = [];
   const note = (p: string) => {
@@ -215,7 +229,9 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const linesBasis = beforeVat
     ? (he ? "המחירים של הפריטים לפני מע״מ; הסכומים הכוללים כוללים מע״מ." : "Item prices are before VAT; the totals include VAT.")
     : null;
-  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed: [...new Set([...phrases, ...lineTotals])] };
+  const allowed = [...new Set([...phrases, ...lineTotals])];
+  const values = (ps: string[]) => [...new Set(ps.flatMap((p) => [...(valueOf.get(p) ?? [])]))];
+  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed, allowedValues: values(allowed), totalValues: values(totals) };
 }
 
 /**

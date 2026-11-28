@@ -7,11 +7,15 @@
  * - Text output (a realtime model that writes, our speaker speaks: GPT-Realtime + ElevenLabs): checked BEFORE it is
  *   spoken; on any mismatch the engine speaks the fixed say_this instead (log "quote framing: ok|fallback").
  * - Audio output (Gemini, GPT's own voice), W1 (owner, 28 Nov 2026: mistakes are sorted after the fact, not by
- *   scripts): no say_this script; the agent's transcript is checked AFTER the turn, and on a mismatch the model gets
+ *   scripts): no say_this script; the agent's transcript is checked AFTER the turn, by VALUE (checkQuoteAmounts: a
+ *   transcript writes "₪9,936" or "five hundred fifty" for amounts said right), and on a mismatch the model gets
  *   ONE corrective note (audioCorrectionNote) to correct it in one short sentence (log "quote framing: mismatch
- *   (audio)"). Once per quote; a transcript too unreliable to judge is left alone.
+ *   (audio)"). Once per quote; a transcript too unreliable to judge (no words, or an amount that cannot be read with
+ *   confidence) is left alone.
  * Pure.
  */
+
+import { spokenNumbers } from "@/lib/voice/spoken-numbers";
 
 export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_first";
 
@@ -105,5 +109,109 @@ export function checkQuoteFraming(reply: string, o: { allowed: readonly string[]
     if (!spans.some(([a, b]) => a <= s && b >= e)) return { ok: false, reason: "amount not from the quote" };
   }
   for (const r of o.required.map(norm)) if (!places(text, r).length) return { ok: false, reason: "total missing" };
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// W1, audio output: the transcript's amounts compared by VALUE
+// ---------------------------------------------------------------------------
+
+export type AmountCheck = FramingCheck | { ok: false; reason: "unclear amount" };
+
+/** A word, digits, a currency sign, or a mark that ends an amount. */
+const TOKEN = /[₪$€£]|\d+(?:[.,]\d+)*|[\p{L}][\p{L}'"״-]*|[.!?;:,()]/gu;
+/** A minor unit ("sixty agorot"): its value is not compared (unclear). */
+const MINOR_UNIT = /^(?:agorot|agora|cents?|pence|penny|אגורות|אגורה|סנטים|סנט)$/u;
+/** Words that join number words ("five hundred and fifty", "a hundred"). */
+const CONNECTOR = new Set(["and", "a", "an"]);
+/** Scales spoken-numbers does not read: such an amount is unclear. */
+const TOO_BIG = /^(?:million|millions|billion|billions|ו?מיליון|ו?מיליונים)$/u;
+
+type Tok = { t: string; kind: "currency" | "minor" | "digits" | "number" | "connector" | "break" | "word" };
+const clean = (w: string) => w.replace(/^["'-]+|["'-]+$/g, "");
+function tokensOf(text: string): Tok[] {
+  return [...text.matchAll(TOKEN)].map((m) => {
+    const raw = m[0];
+    const t = /^\p{L}/u.test(raw) ? clean(raw) : raw;
+    if (/^[₪$€£]$/.test(t)) return { t, kind: "currency" };
+    if (/^\d/.test(t)) return { t, kind: "digits" };
+    if (/^[.!?;:,()]$/.test(t)) return { t, kind: "break" };
+    if (MINOR_UNIT.test(t)) return { t, kind: "minor" };
+    if (new RegExp(`^(?:${CURRENCY.source})$`, "iu").test(t)) return { t, kind: "currency" };
+    if (CONNECTOR.has(t)) return { t, kind: "connector" };
+    if (isNumberWord(t) || TOO_BIG.test(t)) return { t, kind: "number" };
+    return { t, kind: "word" };
+  });
+}
+
+/** A digit amount's value ("9,936", "9936", "9,935.60"), or null when its form is ambiguous ("9.936"). */
+function digitValue(t: string): number | null {
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(t)) return null;
+  if (/^\d+(?:\.\d+)?$/.test(t)) return Number(t);
+  return null;
+}
+
+/** A run of number tokens as one value; null when it is not one clear amount. */
+function runValue(run: Tok[]): number | null {
+  const toks = [...run];
+  while (toks.length && toks[0].kind === "connector" && toks[0].t === "and") toks.shift();
+  while (toks.length && toks.at(-1)!.kind === "connector") toks.pop();
+  const digits = toks.filter((x) => x.kind === "digits");
+  const words = toks.filter((x) => x.kind === "number");
+  if (!digits.length && !words.length) return null;
+  if (digits.length) return digits.length === 1 && !words.length && toks.length === 1 ? digitValue(digits[0].t) : null;
+  if (words.some((x) => TOO_BIG.test(x.t))) return null;
+  const values = spokenNumbers(toks.map((x) => x.t).join(" "));
+  return values.size === 1 ? [...values][0] : null;
+}
+
+/** The number tokens right before `i` (backwards) or right after it, up to anything else. */
+function runAt(toks: Tok[], i: number, dir: -1 | 1): Tok[] {
+  const run: Tok[] = [];
+  for (let j = i + dir; j >= 0 && j < toks.length; j += dir) {
+    const k = toks[j].kind;
+    if (k !== "digits" && k !== "number" && k !== "connector") break;
+    if (dir < 0) run.unshift(toks[j]);
+    else run.push(toks[j]);
+  }
+  return run;
+}
+
+/** Whether an amount said matches a quote amount: the exact value, or the whole units the phrase rounds it to. */
+const sameAmount = (said: number, amount: number) => Math.abs(said - amount) < 0.005 || said === Math.floor(amount + 0.5);
+
+/**
+ * W1 (audio output): the quote's reply as its TRANSCRIPT has it, checked by value, since a transcript writes amounts
+ * said right as "₪9,936", "9,936 shekels", "NIS 9936" or "five hundred fifty". Every money figure (a number in digits
+ * or in words next to a currency word or sign, before or after it; English and Hebrew) must have the value of one of
+ * the quote's amounts (`allowed`, major units), and each total (`required`) must be there by value (as a money figure,
+ * or as a bare number: a transcript may drop the currency). A figure that cannot be read with confidence (a minor unit,
+ * a run of number words that is not one amount, an ambiguous digit form) makes the whole check "unclear amount":
+ * a false correction is worse than none. A clear wrong amount is reported first. Pure.
+ */
+export function checkQuoteAmounts(reply: string, o: { allowed: readonly number[]; required: readonly number[] }): AmountCheck {
+  const toks = tokensOf(norm(reply));
+  const said: number[] = [];
+  let unclear = false;
+  toks.forEach((tok, i) => {
+    if (tok.kind === "minor") {
+      if (runAt(toks, i, -1).length || runAt(toks, i, 1).length) unclear = true;
+      return;
+    }
+    if (tok.kind !== "currency") return;
+    // A sign goes before its amount ("₪9,936"); a word after it ("9,936 shekels"), or before ("NIS 9936").
+    const sign = /^[₪$€£]$/.test(tok.t);
+    const first = runAt(toks, i, sign ? 1 : -1);
+    const run = runValue(first) !== null || first.some((x) => x.kind !== "connector") ? first : runAt(toks, i, sign ? -1 : 1);
+    if (!run.some((x) => x.kind !== "connector")) return;
+    const v = runValue(run);
+    if (v === null) unclear = true;
+    else said.push(v);
+  });
+  if (said.some((v) => !o.allowed.some((a) => sameAmount(v, a)))) return { ok: false, reason: "amount not from the quote" };
+  if (unclear) return { ok: false, reason: "unclear amount" };
+  const bare = [...toks.filter((x) => x.kind === "digits").map((x) => digitValue(x.t)).filter((v): v is number => v !== null), ...spokenNumbers(norm(reply))];
+  for (const r of o.required) if (![...said, ...bare].some((v) => sameAmount(v, r))) return { ok: false, reason: "total missing" };
   return { ok: true };
 }

@@ -70,7 +70,7 @@ import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-fie
 import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { audioCorrectionNote, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
@@ -765,7 +765,7 @@ export class VoiceEngine {
    * (Gemini); `text`: what it said, as stored (a late transcript replaces it); `cut`: the buyer cut it.
    */
   private audioFraming: {
-    allowed: string[]; required: string[]; totalsSay: string;
+    allowedValues: number[]; totalValues: number[]; totalsSay: string;
     turnId: string | null; late: string | null; text: string; cut: boolean;
   } | null = null;
   /** W1: the corrective note waiting for the agent's response to end (sent once, then null). */
@@ -3502,7 +3502,7 @@ export class VoiceEngine {
           };
           this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
           this.audioFraming = audio
-            ? { allowed: spoken.allowed, required: spoken.totals, totalsSay: spoken.totalsSay, turnId: null, late: null, text: "", cut: false }
+            ? { allowedValues: spoken.allowedValues, totalValues: spoken.totalValues, totalsSay: spoken.totalsSay, turnId: null, late: null, text: "", cut: false }
             : null;
         }
       }
@@ -3661,7 +3661,7 @@ export class VoiceEngine {
   }
 
   /**
-   * W1: the quote's reply as the transcript has it, checked once (lib/voice-guarded/quote-framing.ts checkQuoteFraming).
+   * W1: the quote's reply as the transcript has it, checked once, by value (lib/voice-guarded/quote-framing.ts checkQuoteAmounts).
    * A mismatch gets ONE corrective note; no transcript (only a marker, or none): nothing; a reply the buyer cut is
    * judged only on what it said (a total it did not reach is not missing).
    */
@@ -3674,7 +3674,12 @@ export class VoiceEngine {
       this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, no transcript)"));
       return;
     }
-    const check = checkQuoteFraming(text, { allowed: f.allowed, required: f.required });
+    // By value, not word for word: a transcript writes "₪9,936" or "five hundred fifty" for amounts said right.
+    const check = checkQuoteAmounts(text, { allowed: f.allowedValues, required: f.totalValues });
+    if (!check.ok && check.reason === "unclear amount") {
+      this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, unclear amount)"));
+      return;
+    }
     if (check.ok || (f.cut && check.reason === "total missing")) {
       this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : "not judged (cut)"} (audio)`));
       return;
