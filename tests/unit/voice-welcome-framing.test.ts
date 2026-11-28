@@ -100,14 +100,8 @@ describe("B3 (b): a quote framed in the model's own words, checked before it is 
     expect(fallbackLine("That's ₪9,346 in total.", q.sayThis)).toBe(q.sayThis);
   });
 
-  it("the message asks for the totals last and every amount only as written in say_exactly", () => {
+  it("W1/W3, audio and text output: no sample sentence in the message; the one corrective note names the totals as one phrase", () => {
     expect(framedQuoteMessage("Q-1005 v1")).toBe(
-      "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.",
-    );
-  });
-
-  it("W1, audio output: no script in the message; the one corrective note names the totals as one phrase", () => {
-    expect(framedQuoteMessage("Q-1005 v1", "items_then_totals", { script: false })).toBe(
       "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.",
     );
     expect(q.totalsSay).toBe("nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT");

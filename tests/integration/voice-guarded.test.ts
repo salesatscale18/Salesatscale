@@ -187,7 +187,7 @@ describe("Classic + guards", () => {
         // (W1, an audio-out model on a test call: no say_this; the amount phrases and the framing message.)
         if (r.name === "create_quote") {
           r.result = {
-            ...r.result, say_exactly: gq.say_exactly, message: `${framedQuoteMessage(String(r.result.quote), "items_then_totals", { script: false })} ${LINES_SPOKEN_LINE}`, lines_spoken: gq.lines_spoken,
+            ...r.result, say_exactly: gq.say_exactly, message: `${framedQuoteMessage(String(r.result.quote))} ${LINES_SPOKEN_LINE}`, lines_spoken: gq.lines_spoken,
             ...(gq.lines_basis ? { lines_basis: gq.lines_basis } : {}),
           };
         }
@@ -548,7 +548,7 @@ describe("Classic + guards", () => {
             { item: "Temperature sensor", qty: 6, unit_price_say: "four hundred and fifty shekels each, one time, plus eighteen shekels a month each", total_say: "two thousand seven hundred shekels one time, plus one hundred and six shekels a month" },
             { item: "kitchen hub", qty: 2, unit_price_say: "nine hundred shekels each, one time", total_say: "one thousand eight hundred shekels, one time" },
           ]);
-          expect(q.message).toBe(`${framedQuoteMessage(String(q.quote), "items_then_totals", { script: false })} ${LINES_SPOKEN_LINE}`);
+          expect(q.message).toBe(`${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}`);
         } else {
           expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
         }

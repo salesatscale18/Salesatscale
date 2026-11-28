@@ -75,7 +75,7 @@ export function callStageResult(o: { forModel: Record<string, unknown>; block: s
   if (o.own) return { forModel: o.forModel, key };
   const title = o.title ?? stageTitleOf(o.block) ?? "";
   if (key === o.last) return { forModel: { ...o.forModel, stage: unchangedStage(title) }, key };
-  // A ready quote framed by the model (say_exactly, no say_this on audio output, W1) gives the words just the same.
+  // A ready quote framed by the model (say_exactly, no say_this: W1 audio output, W3 text output) gives the words just the same.
   const saying = typeof o.forModel.say_this === "string" || Array.isArray(o.forModel.say_exactly);
   const block = saying && conflictsWithSayThis(o.block) ? trimmedStage(o.block) : o.block;
   return { forModel: { ...o.forModel, stage: block }, key };

@@ -15,7 +15,7 @@ import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import { quoteFlowStage, swapsFound } from "@/lib/voice-guarded/quote-flow";
 import { objectionCard } from "@/lib/voice-guarded/objection-card";
 import {
-  avoidLine, CARD_DESCRIPTIONS, describedCards, describedInstructions, EXAMPLE_PATTERNS, EXAMPLE_SWAPS, goodMoveLine, patternsFound, STAGE_EXAMPLE_SWAPS,
+  avoidLine, CARD_DESCRIPTIONS, describedCards, describedInstructions, EXAMPLE_PATTERNS, EXAMPLE_SWAPS, goodMoveLine, patternsFound, STAGE_EXAMPLE_SWAPS, STEP_SWAPS,
 } from "@/lib/voice-guarded/wording";
 
 const input = JSON.parse(readFileSync(path.join(__dirname, "../fixtures/voice-classic/input.json"), "utf8"));
@@ -112,6 +112,95 @@ describe("W2: the cards' examples, described", () => {
     });
     expect(own).toMatchObject({ example: "What budget did you plan?", not_this: "Cheaper elsewhere?" });
     expect(own).not.toHaveProperty("good_move");
+  });
+});
+
+/**
+ * W3: the whole default step each step swap reads, word for word (lib/agent/core/plays.ts; a change there fails here).
+ * [play, step index (0-based), the step].
+ */
+const STEP_SOURCES: [PlayKey, number, string][] = [
+  ["too_expensive", 2, "Ask: \"If the price worked, is anything else in the way?\" If something else is, handle that first."],
+  ["existing_solution", 2, "If they name none: give the one gap it usually leaves, as a question (\"How do you handle <the gap> today?\")."],
+  ["need_to_think", 0, "Agree without pressure, and find what is behind it: \"Usually it is the price, whether it fits, or someone else needs to agree. Which is closest for you?\""],
+  ["not_now", 0, "Accept it, and ask one question: \"Is it the timing, or is this not a priority right now?\" and what would need to change."],
+  ["not_now", 2, "Offer to come back at a time tied to their reason (\"after your budget is set\"), not a random date. Call schedule_follow_up and confirm in their words."],
+];
+/** The no-answer card's steps 3 and 4, swapped up front by EXAMPLE_SWAPS / EXAMPLE_PATTERNS and in a delivered card too. */
+const NO_ANSWER_SOURCES: [number, string][] = [
+  [2, "In the same message, promise the outcome in one short line (\"I'll make sure you get an exact answer on that\") and move the sale forward with the next question or step. Good to know: carry on to the close; the answer follows in writing afterwards. Must-have: carry on with everything that does not depend on it."],
+  [3, "Bring it up again only if the buyer does, or at the close when it is a must-have and still open: then book a short call with the right person, named by the title the seller set, who arrives with the answer. Frame it as progress: \"That point matters for your decision, so I'll set a short call with our <role>, who will have the exact answer. Here is a link to pick a time.\""],
+];
+
+describe("W3: quoted questions in the default cards' steps, described", () => {
+  const pb = (plays: object = {}) => ({ plays, questionBudget: 3, callRole: null, objectionAttempts: 2, objections: [] }) as unknown as Playbook;
+
+  it("each source step, word for word, and each swap's sentence in it", () => {
+    expect(STEP_SWAPS.map((s) => s.play)).toEqual(STEP_SOURCES.map(([p]) => p));
+    STEP_SWAPS.forEach((s, n) => {
+      const [play, at, step] = STEP_SOURCES[n];
+      expect(DEFAULT_PLAYS[play].do[at], `${play} ${at + 1}`).toBe(step);
+      expect(step).toContain(s.from);
+      // A description: no quoted sentence, no question to read out.
+      expect(s.to, s.play).not.toMatch(/"|\?/);
+    });
+    for (const [at, step] of NO_ANSWER_SOURCES) expect(DEFAULT_PLAYS.no_answer.do[at]).toBe(step);
+  });
+
+  it("the card delivered with a save: every default card's steps without a quoted sentence (a card named by its title kept)", () => {
+    for (const k of Object.keys(DEFAULT_PLAYS) as PlayKey[]) {
+      const c = objectionCard({ play: k, words: "w", done: [], attempts: 0, playbook: pb(), quote: null });
+      expect(c.card.filter((s) => s.includes("\"") && s !== "If the difference is price: go to \"Too expensive\"."), k).toEqual([]);
+      for (const s of STEP_SWAPS.filter((x) => x.play === k)) expect(c.card.join("\n"), k).toContain(s.to);
+    }
+    // Before → after, whole steps (call wording applied).
+    const card = (k: PlayKey) => objectionCard({ play: k, words: "w", done: [], attempts: 0, playbook: pb(), quote: null }).card;
+    expect(card("too_expensive")[2]).toBe("Ask whether anything else would be in the way if the price worked. If something else is, handle that first.");
+    expect(card("existing_solution")[2]).toBe("If they name none: ask how they handle today the one gap it usually leaves.");
+    expect(card("need_to_think")[0]).toBe("Agree without pressure, and find what is behind it: ask which is closest for them: the price, whether it fits, or someone else who needs to agree.");
+    expect(card("not_now")[0]).toBe("Accept it, and ask one question: whether it is the timing or this is not a priority right now, and what would need to change.");
+    expect(card("not_now")[2]).toBe("Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.");
+    expect(card("no_answer")[2]).toContain("promise in one short line that they will get an exact answer, and move the sale forward");
+    expect(card("no_answer")[3]).toContain("Frame it as progress: the point matters for their decision, so you set a short call with a member of our team, who will have the exact answer, and the link to pick a time is in the chat.");
+    // The step to do now is the described one too.
+    const c = objectionCard({ play: "too_expensive", words: "w", done: [1, 2], attempts: 1, playbook: pb(), quote: null });
+    expect(c.do_now).toBe(card("too_expensive")[2]);
+  });
+
+  it("a seller's own card keeps its own steps as written, quotes included; a step copied from the default word for word is described", () => {
+    const own = pb({ not_now: { own: { when: "w", do: ["Ask: \"Is it the timing, or is this not a priority right now?\"", DEFAULT_PLAYS.not_now.do[2]], example: "e?", notThis: "n" } } });
+    const c = objectionCard({ play: "not_now", words: "w", done: [], attempts: 0, playbook: own, quote: null });
+    expect(c.card).toEqual([
+      "Ask: \"Is it the timing, or is this not a priority right now?\"",
+      "Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.",
+    ]);
+  });
+
+  it("up front: the steps shown (Classic's open-objection block in the golden new-call input) described; buyer calls keep every source step", () => {
+    const c = input.cases.find((x: { id: string }) => x.id === "new-call");
+    const v2 = { recorded: true, gptToolRules: true, quoteFlow: true, objections: { playbook: c.playbook } } as const;
+    const before = build(c, v2);
+    const after = build(c, { ...v2, described: { playbook: c.playbook } });
+    expect(before).toContain(STEP_SWAPS[0].from);
+    expect(after).not.toContain(STEP_SWAPS[0].from);
+    expect(after).toContain(`3) ${STEP_SWAPS[0].to} If something else is, handle that first.`);
+    for (const s of STEP_SWAPS) expect(after).not.toContain(s.from);
+    // Buyer calls: the full Classic cards, every quoted step as it is.
+    const buyer = build(c, { recorded: true, gptToolRules: true });
+    for (const s of STEP_SWAPS) expect(buyer, s.play).toContain(s.from);
+    expect(buyer).toContain("\"I'll make sure you get an exact answer on that\"");
+  });
+
+  it("kept as written: quoted prohibitions, the seller's example questions and approved answers, opt-out words, time formats", () => {
+    for (const c of input.cases) {
+      const v2 = { recorded: true, gptToolRules: true, quoteFlow: true, objections: { playbook: c.playbook } } as const;
+      const after = build(c, { ...v2, described: { playbook: c.playbook } });
+      for (const kept of [
+        "Never ask \"Shall I prepare a quote?\"", "Not this: \"Great question!\"", "Never say \"our sales team will come back to you\"",
+        "Example question: \"How many people will use it?\"", "\"It is too expensive\" -> Most teams save the cost in the first month.",
+        "(for example \"stop\", \"unsubscribe\", \"leave me alone\", \"don't write to me again\")", "(\"tomorrow at ten\", \"Friday 20 November at half past twelve\")",
+      ]) expect(after, `${c.id}: ${kept}`).toContain(kept);
+    }
   });
 });
 

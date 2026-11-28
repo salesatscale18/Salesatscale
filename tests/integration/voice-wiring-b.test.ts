@@ -5,8 +5,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
-import { agentVersions, conversations, messages, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { agentVersions, conversations, messages, quotes, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type User } from "@/db/schema";
+import { loadQuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import type { QuoteOrder } from "@/lib/voice-guarded/quote-framing";
+import { STEP_SWAPS } from "@/lib/voice-guarded/wording";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
@@ -114,6 +117,19 @@ const obj = (play: string, words: string, step: number | null, attempt: boolean,
 const facts = { updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "12", provenance: "buyer" }, { key: "current_monitoring", value: "Paper logs", provenance: "buyer" }], next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null };
 const quoteArgs = { lines: [{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], discount_percent: 0, offer: null, sites: 2, remove_auto_added: null, exception: null, headline: "Monitoring for your two sites", assumed: null };
 
+/**
+ * W3: a ready quote's fixed sentence, as the engine keeps it for a text-output fallback (the model's result has no
+ * say_this): the same builder the engine uses (lib/voice-guarded/quote-spoken.ts).
+ */
+async function fixedSentence(q: Record<string, unknown>, order?: QuoteOrder): Promise<string> {
+  const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc));
+  // The model's result names the quote as "Q-<n> v<version>" (no ids).
+  const [, n, version] = /^Q-(\d+) v(\d+)/.exec(String(q.quote))!;
+  const [row] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, acc), eq(quotes.number, Number(n))));
+  const s = await loadQuoteSpoken(db, { account, quoteId: row.id, version: Number(version), language: "en", ...(order ? { order } : {}) });
+  return s!.sayThis;
+}
+
 describe("B1: objection cards arrive with the save (test calls)", () => {
   it("the up-front instructions: the method and 11 cards out (test call ~46.9k → ~34k chars); the safety cards kept; buyer calls as before", async () => {
     const test = await call();
@@ -168,11 +184,14 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     const q = await k.tool("create_quote", quoteArgs);
     expect(q).toMatchObject({ ok: true, status: "ready" });
     const number = String(q.quote).split(" ")[0];
-    await k.respond(`${String(q.say_this)} Shall I send you the order form?`);
+    await k.respond(`${await fixedSentence(q)} Shall I send you the order form?`);
     await k.buyerSays("That's too expensive for us. Can you do anything on the price?");
     const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
     const card = saved.objection_card as Record<string, string>;
     expect(card.concern).toBe("\"Too expensive\"");
+    // W3: the card's step question as a description (no quoted sentence to read out).
+    expect(card.card, JSON.stringify(card.card)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
+    expect(JSON.stringify(card)).not.toContain("If the price worked, is anything else in the way?");
     expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${number} with the trade the buyer named \\(or next\\)\\.`));
     const offer = await k.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
     expect(offer, JSON.stringify(offer)).toMatchObject({ ok: true });
@@ -220,7 +239,7 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     await k.buyerSays("We have two sites and twelve fridges. How much?");
     await k.tool("update_deal_state", { ...facts, objection: { play: "existing_solution", buyer_words: "", step: null, attempt: false, status: "settled" } });
     const q = await k.tool("create_quote", quoteArgs);
-    await k.respond(String(q.say_this));
+    await k.respond(await fixedSentence(q));
     await k.buyerSays("That's too expensive for us.");
     const r2 = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
     writeFileSync(`${DUMP}/cards.json`, JSON.stringify({ r1, q, r2 }, null, 2));
@@ -255,7 +274,7 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
     await first.tool("update_deal_state", facts);
     const q = await first.tool("create_quote", quoteArgs);
     const number = String(q.quote).split(" ")[0];
-    await first.respond(`${String(q.say_this)} Shall I send the order form?`);
+    await first.respond(`${await fixedSentence(q)} Shall I send the order form?`);
     await first.buyerSays("Too expensive. Any discount?");
     await first.tool("update_deal_state", obj("too_expensive", "Too expensive", 1, false));
     const offer = await first.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
@@ -405,7 +424,7 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     await buyer.end();
   });
 
-  it("(b) text output: a framed quote with the amount phrases as given is spoken as written; another amount falls back to say_this", async () => {
+  it("(b) text output: a framed quote with the amount phrases as given is spoken as written; another amount falls back to the fixed sentence", async () => {
     for (const framedOk of [true, false]) {
       const k = await call();
       await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. Some calls may be recorded for quality review. How do you check your fridges today?");
@@ -414,6 +433,14 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
       const q = await k.tool("create_quote", quoteArgs);
       expect(Array.isArray(q.say_exactly)).toBe(true);
       expect(String(q.message)).toMatch(/^The quote Q-\d+ v1 is in the chat\. Tell the buyer, in your own words: /);
+      // W3: the model gets no sample sentence on the text path either (the same shape as the audio path).
+      expect(q.say_this).toBeUndefined();
+      expect(Array.isArray(q.lines_spoken)).toBe(true);
+      expect(JSON.stringify(q)).not.toContain("say_this");
+      expect(JSON.stringify(q)).not.toContain("one good way to say it");
+      expect(JSON.stringify(q)).not.toContain("That's nine thousand");
+      // The stage block next to it still gives way to the amount phrases (no "Do:" asking for words of its own).
+      expect(String(q.stage ?? "")).not.toMatch(/^Do: (tell|say|answer|recommend|react|this is your first)/m);
       const say = q.say_exactly as string[];
       const reply = framedOk
         ? `For your two sites that's twelve wireless fridge sensors at ${say[0]} each and two kitchen hubs at ${say[1]} each, plus ${say[2]} a month each. All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`
@@ -426,7 +453,10 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
         expect(rows.some((r) => r.body === reply)).toBe(true);
       } else {
         expect(k.logs.some((l) => l.endsWith("quote framing: fallback (amount not from the quote)"))).toBe(true);
-        expect(rows.some((r) => r.body === `${String(q.say_this)} Shall I send the order form?`)).toBe(true);
+        // The engine still speaks the fixed sentence it kept (never given to the model), with the reply's close.
+        const fixed = await fixedSentence(q);
+        expect(fixed).toMatch(/^Twelve wireless fridge sensors at /);
+        expect(rows.some((r) => r.body === `${fixed} Shall I send the order form?`)).toBe(true);
         expect(rows.some((r) => r.body.includes("₪9,936"))).toBe(false);
       }
       await k.end();
@@ -703,7 +733,8 @@ describe("Q: how we present a quote (the seller's setting, test calls)", () => {
       expect(String(aq.message)).toContain(`never read it out): "${note}"`);
       await audio.end();
       for (const buyer of [false, true]) {
-        // A test call on text output (say_this is its fallback); a buyer call on audio output, as before.
+        // A test call on text output (W3: no say_this for the model; the engine's fixed sentence, totals first, is its
+        // fallback); a buyer call on audio output, as before.
         const k = await call({ buyer, speaker: !buyer });
         await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
         await k.tool("update_deal_state", facts);
@@ -713,9 +744,16 @@ describe("Q: how we present a quote (the seller's setting, test calls)", () => {
           expect(String(q.say_this)).not.toMatch(/^That's /);
           expect(String(q.message)).not.toContain(note);
         } else {
-          expect(String(q.say_this)).toMatch(/^That's nine thousand nine hundred and thirty-six shekels today and two hundred and twelve shekels a month, including VAT\. Item by item: twelve wireless fridge sensors at /);
-          expect(String(q.say_this)).not.toContain(note);
+          expect(q.say_this).toBeUndefined();
+          expect(String(q.message)).toContain("Tell the buyer, in your own words: the totals first, then each item with its price, then the delivery");
           expect(String(q.message)).toContain(`never read it out): "${note}"`);
+          await k.respond("That comes to about ₪9,936 today. Shall I send the order form?");
+          await k.run(4_000);
+          const rows = await db.select({ body: messages.body }).from(messages).where(eq(messages.conversationId, k.conversationId));
+          const spoken = rows.find((r) => r.body.endsWith("Shall I send the order form?"))?.body ?? "";
+          expect(spoken).toMatch(/^That's nine thousand nine hundred and thirty-six shekels today and two hundred and twelve shekels a month, including VAT\. Item by item: twelve wireless fridge sensors at /);
+          expect(spoken).not.toContain(note);
+          expect(spoken).toBe(`${await fixedSentence(q, "totals_then_items")} Shall I send the order form?`);
         }
         await k.end();
       }

@@ -229,7 +229,7 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
       // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", message: `${framedQuoteMessage(String(q.quote), "items_then_totals", { script: false })} ${LINES_SPOKEN_LINE}` });
+      expect(q).toMatchObject({ ok: true, status: "ready", message: `${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}` });
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);

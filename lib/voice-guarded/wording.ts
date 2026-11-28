@@ -4,7 +4,10 @@
  * be sorted differently"): the quoted example sentences a model copies become short descriptions of what to say, in
  * the up-front instructions of a test call, in the stage block of its tool results and in the objection cards that
  * come with a save. Kept word for word elsewhere: the recording notice and the answer about recording, the opt-out
- * reply, the card-number reply and the held-quote line (their own modules).
+ * reply, the card-number reply and the held-quote line (their own modules). W3: the quoted questions inside the default
+ * cards' steps likewise (STEP_SWAPS), up front and in a card delivered with a save. Kept as written too: quoted
+ * prohibitions (things never to say), the seller's own example questions, approved answers and card text, the buyer's
+ * opt-out words and the time formats.
  *
  * Nothing here edits lib/agent or lib/voice-classic: the guarded profile swaps sentences in ITS OWN output. A sentence
  * that is not there (another version of the text) is simply not swapped; tests pin that every swap applies to the
@@ -20,6 +23,22 @@ const applySwaps = (text: string, swaps: readonly Swap[]) => swaps.reduce((out, 
 
 /** A swap whose sentence carries this seller's own words (a product, a field, the call role): matched by a pattern. */
 export type PatternSwap = { readonly label: string; readonly find: RegExp; readonly to: string };
+
+/** The card "A question with no approved answer", step 3: up front and in a card delivered with a save. sentences.md 16. */
+const NO_ANSWER_PROMISE: Swap = {
+  from: "promise the outcome in one short line (\"I'll make sure you get an exact answer on that\") and move the sale forward",
+  to: "promise in one short line that they will get an exact answer, and move the sale forward",
+};
+
+/**
+ * The same card, step 4 (the seller's call role in it): up front (Classic's call wording: "I've put a link in the
+ * chat…") and in a card delivered with a save (the card's own "Here is a link to pick a time.").
+ */
+const NO_ANSWER_FRAME: PatternSwap = {
+  label: "no answer: framed as progress",
+  find: /Frame it as progress: "That point matters for your decision, so I'll set a short call with ([^,"\n]+), who will have the exact answer\. (?:I've put a link in the chat where you can pick a time|Here is a link to pick a time)\."/,
+  to: "Frame it as progress: the point matters for their decision, so you set a short call with $1, who will have the exact answer, and the link to pick a time is in the chat.",
+};
 
 /** Exact sentences of the up-front instructions (the core design, the playbook rules, the voice block) swapped. */
 export const EXAMPLE_SWAPS: readonly Swap[] = [
@@ -72,11 +91,8 @@ export const EXAMPLE_SWAPS: readonly Swap[] = [
     from: "Promise the outcome in one line (\"I'll make sure you get an exact answer on that\") and move the sale on.",
     to: "Promise in one line that they will get an exact answer, and move the sale on.",
   },
-  {
-    // ...and in its card (step 3).
-    from: "promise the outcome in one short line (\"I'll make sure you get an exact answer on that\") and move the sale forward",
-    to: "promise in one short line that they will get an exact answer, and move the sale forward",
-  },
+  // ...and in its card (step 3).
+  NO_ANSWER_PROMISE,
 ];
 
 /** Sentences of the up-front instructions built from this seller's data (catalog names, fields, the call role). */
@@ -112,13 +128,50 @@ export const EXAMPLE_PATTERNS: readonly PatternSwap[] = [
     find: /stop selling and first offer it, in one short sentence in (the call's|the buyer's) language, for example "I'll ask someone from the team to get back to you\. Would that be OK\?" \(in Hebrew: "אבקש שמישהו מהצוות יחזור אליך\. זה בסדר מבחינתך\?"\)\./,
     to: "stop selling and first offer, in one short sentence in $1 language, that someone from the team gets back to them, and ask if that is OK.",
   },
+  // The card "A question with no approved answer", step 4 (the seller's call role in it).
+  NO_ANSWER_FRAME,
+];
+
+/**
+ * W3 (test calls): the quoted questions and sentences inside the default cards' STEPS ("Do:"), as descriptions of what
+ * to ask or say. `play`: the card whose step it is (lib/agent/core/plays.ts DEFAULT_PLAYS, read only; tests pin each
+ * source sentence word for word, so a change upstream fails there). Applied to the up-front instructions (a card or
+ * Classic's open-objection block that shows the step) and to the steps of a default card delivered with a save; a
+ * seller's own card is never touched there. Kept as written: a card named by its title (`go to "Too expensive"`).
+ * The no-answer card's step 3 and 4 (NO_ANSWER_PROMISE, NO_ANSWER_FRAME) are swapped by the lists above up front, and
+ * by describedStep in a delivered card.
+ */
+export type StepSwap = Swap & { readonly play: PlayKey };
+export const STEP_SWAPS: readonly StepSwap[] = [
   {
-    // The card "A question with no approved answer", step 4 (the seller's call role in it).
-    label: "no answer: framed as progress",
-    find: /Frame it as progress: "That point matters for your decision, so I'll set a short call with ([^,"\n]+), who will have the exact answer\. I've put a link in the chat where you can pick a time\."/,
-    to: "Frame it as progress: the point matters for their decision, so you set a short call with $1, who will have the exact answer, and the link to pick a time is in the chat.",
+    play: "too_expensive",
+    from: "Ask: \"If the price worked, is anything else in the way?\"",
+    to: "Ask whether anything else would be in the way if the price worked.",
+  },
+  {
+    play: "existing_solution",
+    from: "give the one gap it usually leaves, as a question (\"How do you handle <the gap> today?\")",
+    to: "ask how they handle today the one gap it usually leaves",
+  },
+  {
+    play: "need_to_think",
+    from: "find what is behind it: \"Usually it is the price, whether it fits, or someone else needs to agree. Which is closest for you?\"",
+    to: "find what is behind it: ask which is closest for them: the price, whether it fits, or someone else who needs to agree.",
+  },
+  {
+    play: "not_now",
+    from: "ask one question: \"Is it the timing, or is this not a priority right now?\" and what would need to change.",
+    to: "ask one question: whether it is the timing or this is not a priority right now, and what would need to change.",
+  },
+  {
+    play: "not_now",
+    from: "Offer to come back at a time tied to their reason (\"after your budget is set\"), not a random date.",
+    to: "Offer to come back at a time tied to their reason, not a random date.",
   },
 ];
+
+/** One step of a default card delivered with a save (call wording already applied): its quoted sentences described. */
+export const describedStep = (step: string) => applySwaps(step, [...STEP_SWAPS, NO_ANSWER_PROMISE]).replace(NO_ANSWER_FRAME.find, NO_ANSWER_FRAME.to);
 
 /** The stage block's sentences swapped (lib/agent/core/stage.ts, on tool results and in the up-front stage block). */
 export const STAGE_EXAMPLE_SWAPS: readonly Swap[] = [
@@ -250,9 +303,9 @@ export function describedCards(text: string, playbook: Pick<Playbook, "plays">):
 /** The patterns that would apply to this text (tests: every one on the golden inputs). */
 export const patternsFound = (text: string) => EXAMPLE_PATTERNS.filter((p) => p.find.test(text));
 
-/** The up-front instructions of a test call with the examples as descriptions (exact swaps, patterns, cards). */
+/** The up-front instructions of a test call with the examples as descriptions (exact swaps, patterns, card steps, cards). */
 export function describedInstructions(text: string, playbook: Pick<Playbook, "plays">): string {
-  let out = applySwaps(applySwaps(text, EXAMPLE_SWAPS), STAGE_EXAMPLE_SWAPS);
+  let out = applySwaps(applySwaps(applySwaps(text, EXAMPLE_SWAPS), STAGE_EXAMPLE_SWAPS), STEP_SWAPS);
   for (const p of EXAMPLE_PATTERNS) out = out.replace(p.find, p.to);
   return describedCards(out, playbook).text;
 }

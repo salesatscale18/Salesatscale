@@ -19,7 +19,7 @@ import { callRoleOf, withCallRole } from "@/lib/agent/core/call-role";
 import { objectionAttemptsOf, OBJECTION_PLAYS, readObjections } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { applyVoiceReplacements, PLAYS_VOICE } from "@/lib/voice-classic/voice-block";
-import { cardDescription } from "./wording";
+import { cardDescription, describedStep } from "./wording";
 
 /** The objection cards that stay up front on a test call: they need an immediate, correct reaction. */
 export const SAFETY_PLAYS = ["asks_for_person", "handoff", "no_answer"] as const satisfies readonly PlayKey[];
@@ -186,7 +186,11 @@ export type ObjectionCard = {
 export function objectionCard(i: ObjectionCardInput): ObjectionCard {
   const role = callRoleOf(i.playbook);
   const { card: raw, own, content } = effectivePlay(i.playbook, i.play);
-  const steps = (own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook))).map((s) => plainStep(s, role));
+  // W3: a default card's quoted questions in its steps as descriptions. A seller's own card keeps its own words; a step
+  // it copied from the default word for word is the default's sentence and is described (as W2's example / not this).
+  const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
+  const steps = (own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook)))
+    .map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
   const max = objectionAttemptsOf(i.playbook);
   const finished = i.overLimit || i.attempts > max;
   const next = steps.findIndex((_, n) => !i.done.includes(n + 1));

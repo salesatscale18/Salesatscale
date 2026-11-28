@@ -755,7 +755,8 @@ export class VoiceEngine {
   private noticeCheck: { notice: string; messageId: string | null; said: boolean } | null = null;
   /**
    * Call wiring v2 (test calls), B3 (b), text output only: the quote just made, whose framing the next spoken reply
-   * may word freely around its fixed amount phrases (lib/voice-guarded/quote-framing.ts); null otherwise.
+   * may word freely around its fixed amount phrases (lib/voice-guarded/quote-framing.ts); null otherwise. `sayThis`:
+   * the fixed sentence spoken when the reply fails the check (engine-side only: the model's result has no say_this).
    */
   private quoteFraming: { sayThis: string; allowed: string[]; required: string[] } | null = null;
   /**
@@ -3488,16 +3489,18 @@ export class VoiceEngine {
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
         // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
         if (spoken) {
-          // B3 (b): the model frames the quote itself around the fixed amount phrases. Text output: the reply is checked
-          // before it is spoken (onResponseText), say_this is the fallback. W1, audio output (it cannot be checked
-          // before it plays): no say_this script; the transcript is checked after the reply (judgeAudioFraming).
+          // B3 (b): the model frames the quote itself around the fixed amount phrases, with no sample sentence (W1 on
+          // audio output; W3 on text output too, owner: "do not predefine the agent's wording"). Text output: the
+          // reply is checked before it is spoken (onResponseText) and the fixed sentence, kept engine-side only
+          // (quoteFraming.sayThis, never in the model's result), is spoken instead when it fails. Audio output (it
+          // cannot be checked before it plays): the transcript is checked after the reply (judgeAudioFraming).
           const audio = !this.speaker;
           const { say_this: _script, ...withoutScript } = forModel;
           void _script;
           forModel = {
-            ...(audio ? withoutScript : forModel), lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+            ...withoutScript, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
             say_exactly: spoken.sayExactly,
-            message: [framedQuoteMessage(String(r.result.quote ?? ""), presentation.order, { script: !audio }), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
+            message: [framedQuoteMessage(String(r.result.quote ?? ""), presentation.order), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
               .filter(Boolean).join(" ").trim(),
           };
           this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };

@@ -5,7 +5,8 @@
  * word for word, each totals phrase must be there, and no other money figure (a currency word or sign with any other
  * number, digits included).
  * - Text output (a realtime model that writes, our speaker speaks: GPT-Realtime + ElevenLabs): checked BEFORE it is
- *   spoken; on any mismatch the engine speaks the fixed say_this instead (log "quote framing: ok|fallback").
+ *   spoken; on any mismatch the engine speaks its fixed sentence (QuoteSpoken.sayThis) instead (log "quote framing:
+ *   ok|fallback"). W3 (owner, 28 Nov 2026): the model never sees that sentence (no say_this in its result).
  * - Audio output (Gemini, GPT's own voice), W1 (owner, 28 Nov 2026: mistakes are sorted after the fact, not by
  *   scripts): no say_this script; the agent's transcript is checked AFTER the turn, by VALUE (checkQuoteAmounts: a
  *   transcript writes "₪9,936" or "five hundred fifty" for amounts said right), and on a mismatch the model gets
@@ -20,16 +21,15 @@ import { spokenNumbers } from "@/lib/voice/spoken-numbers";
 export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_first";
 
 /**
- * create_quote's message when the model frames the quote (test calls). `script`: the result also carries say_this
- * (text output: it is what is spoken on a fallback); audio output has none.
+ * create_quote's message when the model frames the quote (test calls). No sample sentence on either output (W1 audio,
+ * W3 text): the text path's fixed sentence stays in the engine and is spoken only on a fallback.
  */
-export function framedQuoteMessage(quote: string, order: QuoteOrder = "items_then_totals", o: { script?: boolean } = {}): string {
+export function framedQuoteMessage(quote: string, order: QuoteOrder = "items_then_totals"): string {
   // Q: the seller's order (lib/voice-guarded/quote-spoken.ts quotePresentationForCall).
   const how = order === "totals_then_items" ? "the totals first, then each item with its price"
     : order === "monthly_first" ? "the monthly total first, then each item with its price, then what is paid today"
       : "each item with its price first, then the totals last";
-  const script = o.script ?? true;
-  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.${script ? " say_this is one good way to say it." : ""}`;
+  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.`;
 }
 
 /**
