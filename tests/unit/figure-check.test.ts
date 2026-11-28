@@ -57,6 +57,19 @@ describe("figure check: fallback and note", () => {
     expect(withoutSentences(only, unverifiedFigures(only, []))).toBe("");
   });
 
+  it("a period between digits (a decimal amount) does not end the sentence", () => {
+    const en = "The sensors come to ₪1,180.00 before VAT. Shall I send it?";
+    expect(withoutSentences(en, unverifiedFigures(en, []))).toBe("Shall I send it?");
+    const end = "Good news. The total is ₪1,180.00. Shall I send it?";
+    expect(withoutSentences(end, unverifiedFigures(end, []))).toBe("Good news. Shall I send it?");
+    const he = "החיישנים עולים ₪1,180.00 לפני מע״מ. לשלוח את הטופס?";
+    expect(withoutSentences(he, unverifiedFigures(he, []))).toBe("לשלוח את הטופס?");
+    const heEnd = "מצוין. הסך הכול ₪1,180.00. לשלוח?";
+    expect(withoutSentences(heEnd, unverifiedFigures(heEnd, []))).toBe("מצוין. לשלוח?");
+    const small = "On plan 3.0 it costs ₪1.5 a day. Anything else?";
+    expect(withoutSentences(small, unverifiedFigures(small, []))).toBe("Anything else?");
+  });
+
   it("the note names the figures and the tools to call", () => {
     expect(figureNote(extractFigures("₪7,000 and 6%"))).toMatch(/^\[Check from the system, not from the buyer\] Your reply states 7,000, 6%, which no tool returned/);
   });

@@ -14,7 +14,7 @@ export const ROUND_TEXT_KEY = "roundText";
 /** Between two rounds' texts in the joined reply. */
 export const ROUND_SEPARATOR = "\n\n";
 
-const SENTENCE_RE = /[^.!?\n]+(?:[.!?]+(?=\s|$)|\n|$)|[.!?\n]+/g;
+const SENTENCE_RE = /(?:[^.!?\n]|(?<=\d)\.(?=\d))+(?:[.!?]+(?=\s|$)|\n|$)|[.!?\n]+/g;
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**

@@ -12,6 +12,7 @@ import { ScriptedLlm, type Block, type LlmRequest } from "@/lib/agent/llm";
 import { ensureDraftVersion, saveDraftPlaybook, startTestConversation } from "@/lib/agent/service";
 import { HANDOFF_REPLY } from "@/lib/agent/safety";
 import { runBuyerTurn } from "@/lib/agent/turn";
+import { historySources, renderHistoryText } from "@/lib/agent/history";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
 
@@ -79,6 +80,10 @@ describe("round text in chat turns", () => {
     ]);
     const result = (next.requests[0].messages[2].content as { content: string }[])[0].content;
     expect(result).not.toContain("roundText");
+    // The text rendering (a voice call's start) places it the same way: the round text line before its tool-call line.
+    const { recent, calls } = await historySources(db, acc, c.conversationId);
+    const lines = renderHistoryText(recent, calls).split("\n").map((l) => l.replace(/^(Tool call: \S+).*$/, "$1"));
+    expect(lines).toEqual(["Buyer: Does it run on a battery?", "Agent: Let me check that.", "Tool call: search_catalog", "Agent: Yes, it runs on a replaceable battery.", "Buyer: How long?", "Agent: It lasts for years."]);
   });
 
   it("a later round repeating an earlier sentence is not sent twice", async () => {
@@ -126,7 +131,7 @@ describe("round text in chat turns", () => {
     const lines = [{ sku: "SNS-200", qty: 2 }];
     const llm = new ScriptedLlm([
       use("t0", "update_deal_state", { updates: [], next_step: null, objection: null, recommendation_confirmed: true, price_asked: true, asked: null }),
-      sayAndUse("The sensors come to ₪1,180 before VAT.", "t1", "create_quote", { lines, discount_percent: 0, offer: null, sites: null, remove_auto_added: null, exception: "exc1", headline: null, assumed: null }),
+      sayAndUse("The sensors come to ₪1,180.00 before VAT.", "t1", "create_quote", { lines, discount_percent: 0, offer: null, sites: null, remove_auto_added: null, exception: "exc1", headline: null, assumed: null }),
       say("I've asked the team to approve it."),
       say("I've asked the team to approve it."),
     ]);
@@ -134,11 +139,16 @@ describe("round text in chat turns", () => {
     expect(r).toMatchObject({ status: "replied", text: "I've asked the team to approve it." });
     expect(llm.requests).toHaveLength(4);
     const all = await rows(c.conversationId);
-    expect(all.filter((x) => x.name === "reply_figures").map((x) => [x.outcome, x.input])).toEqual([["refused", { figures: ["1,180"] }], ["failed", { figures: ["1,180"] }]]);
+    expect(all.filter((x) => x.name === "reply_figures").map((x) => [x.outcome, x.input])).toEqual([["refused", { figures: ["1,180.00"] }], ["failed", { figures: ["1,180.00"] }]]);
     // The reply no longer is the round texts joined: the next turn does not replay the removed figure as said.
     const next = new ScriptedLlm([say("Sure.")]);
     await turn(c.conversationId, next, "Ok");
-    expect(JSON.stringify(next.requests[0].messages)).not.toContain("1,180 before VAT");
+    expect(JSON.stringify(next.requests[0].messages)).not.toContain("1,180.00 before VAT");
+    // The text rendering (a voice call's start) falls back the same way: the stored reply, no round text line.
+    const { recent, calls } = await historySources(db, acc, c.conversationId);
+    const shown = renderHistoryText(recent, calls);
+    expect(shown).not.toContain("1,180.00 before VAT");
+    expect(shown).toContain("Agent: I've asked the team to approve it.");
   });
 
   it("the figure check on an empty final round: the note joins the tool results (no empty assistant message)", async () => {
