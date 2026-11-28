@@ -1,0 +1,220 @@
+/**
+ * Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS, lib/voice/settings.ts), the owner's live test call of
+ * 28 Nov 2026: "first mention how much each sensor costs a month and the one-off, and only then the totals; totals are
+ * always at the end of the answer". The spoken quote of a test call, for ANY catalog:
+ * - each quote line in the quote's order (lines of one SKU are one item: its one-time and recurring charge together):
+ *   its quantity, plain name and unit price in words as it is charged ("at five hundred and ninety shekels each, one
+ *   time", "at ninety shekels a month each", both when it has both; a free line is "free"; an auto-added line such as
+ *   installation is named with its price like the others);
+ * - "These prices are before VAT." once, when the quote card shows its lines before VAT (prices not including VAT);
+ * - the totals LAST ("That's … today and … a month, including VAT"), then delivery and "the exact figures are in the chat".
+ * More than MAX_FULL_ITEMS items: every item with its unit price, in shorter words; the totals are never dropped.
+ * English and Hebrew (as say_this). Whole currency units in words (wholeMoneyWords), as the buyer calls' summary.
+ *
+ * The same data gives the model, on the create_quote result, each line's price as fixed phrases (`lines_spoken`, C2:
+ * "how much is each sensor?" after the quote) and the amount phrases a framed reply may use (`say_exactly`, B3).
+ * Buyer calls keep lib/voice-guarded/quote-summary.ts quoteSummaryText, unchanged.
+ */
+import { and, asc, eq, inArray } from "drizzle-orm";
+import type { Db } from "@/db/types";
+import { catalogItems, quoteLines, quoteVersions, type SellerAccount } from "@/db/schema";
+import { estimateDelivery } from "@/lib/delivery/eta";
+import { deliveryPlanFor } from "@/lib/delivery/plan";
+import { resolveMarket } from "@/lib/markets/service";
+import { deliveryByPhrase } from "@/lib/agent/quote-message";
+import { quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
+import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
+
+/** Above this many items, each is named with its unit price in shorter words. */
+export const MAX_FULL_ITEMS = 4;
+
+/** One stored quote line: its charge, unit price and line total (null: not priced). */
+export type SpokenLine = {
+  sku: string; name: string; plainName?: string | null; qty: number; recurring: boolean;
+  unitMinor: number | null; totalMinor: number | null;
+};
+
+export type SpokenInput = {
+  lines: readonly SpokenLine[];
+  currency: string;
+  /** The quote card shows lines including VAT (prices include tax): no "before VAT". */
+  pricesIncludeTax: boolean;
+  taxRateBp: number;
+  discountBp: number;
+  oneTimeTotalMinor: number;
+  recurringTotalMinor: number;
+  period: "month" | "year";
+  deliveryBy: string | null;
+  language: WordsLanguage;
+};
+
+/** One line's prices as fixed phrases, for the model (C2). */
+export type LineSpoken = { item: string; qty: number; unit_price_say: string; total_say: string };
+
+export type QuoteSpoken = {
+  /** The fixed spoken quote (say_this): items with their unit prices, then the totals. */
+  sayThis: string;
+  /** Each item's unit price and line total in words. */
+  linesSpoken: LineSpoken[];
+  /** "Item prices are before VAT; the totals include VAT." (null: the card shows lines including VAT, or no VAT). */
+  linesBasis: string | null;
+  /** Every amount phrase say_this uses, in its order (unit prices, then the totals). */
+  sayExactly: string[];
+  /** The totals' amount phrases (a framed reply must say each). */
+  totals: string[];
+  /** Every amount phrase the result gives (say_exactly and each line's total). */
+  allowed: string[];
+};
+
+/** An item: the lines of one SKU (one-time and recurring together), in the quote's order. */
+type Item = { sku: string; name: string; qty: number; oneUnit: number | null; recUnit: number | null; oneTotal: number | null; recTotal: number | null; one: boolean; rec: boolean };
+
+const spokenName = (l: { name: string; plainName?: string | null }) => l.plainName?.trim() || l.name;
+const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+function items(lines: readonly SpokenLine[]): Item[] {
+  const out = new Map<string, Item & { oneQty: number; recQty: number; oneUnits: Set<number | null>; recUnits: Set<number | null> }>();
+  for (const l of lines) {
+    const it = out.get(l.sku) ?? {
+      sku: l.sku, name: spokenName(l), qty: 0, oneUnit: null, recUnit: null, oneTotal: null, recTotal: null, one: false, rec: false,
+      oneQty: 0, recQty: 0, oneUnits: new Set(), recUnits: new Set(),
+    };
+    const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+    if (l.recurring) {
+      it.rec = true; it.recQty += l.qty; it.recUnits.add(l.unitMinor); it.recTotal = add(it.recTotal, l.totalMinor);
+    } else {
+      it.one = true; it.oneQty += l.qty; it.oneUnits.add(l.unitMinor); it.oneTotal = add(it.oneTotal, l.totalMinor);
+    }
+    out.set(l.sku, it);
+  }
+  return [...out.values()].map((it) => {
+    // One unit price per charge; lines of one SKU at different unit prices are said by their total only.
+    const unit = (s: Set<number | null>) => (s.size === 1 ? [...s][0] : null);
+    return {
+      sku: it.sku, name: it.name, qty: it.one ? it.oneQty : it.recQty, one: it.one, rec: it.rec,
+      oneUnit: it.one ? unit(it.oneUnits) : null, recUnit: it.rec ? unit(it.recUnits) : null, oneTotal: it.oneTotal, recTotal: it.recTotal,
+    };
+  });
+}
+
+/** An item at no charge: every one of its prices is zero. */
+const isFree = (i: Item) => (i.oneTotal ?? 0) === 0 && (i.recTotal ?? 0) === 0 && (i.oneTotal !== null || i.recTotal !== null);
+
+/** The spoken quote of a test call (pure). */
+export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
+  const lang = q.language;
+  const he = lang === "he";
+  const all = items(q.lines);
+  const short = all.length > MAX_FULL_ITEMS;
+  const money = (m: number) => wholeMoneyWords(m, q.currency, lang);
+  const perWord = q.period === "year" ? (he ? "לשנה" : "a year") : (he ? "לחודש" : "a month");
+  const phrases: string[] = [];
+  const note = (p: string) => {
+    if (!phrases.includes(p)) phrases.push(p);
+    return p;
+  };
+  const linesSpoken: LineSpoken[] = [];
+  const lineTotals: string[] = [];
+  const said = all.map((i) => {
+    const count = he
+      ? (i.qty === 1 ? i.name : `${i.qty === 2 ? "שתי" : quantityWords(i.qty, "he")} יחידות ${i.name}`)
+      : `${quantityWords(i.qty, "en")} ${i.qty === 1 ? i.name : pluralName(i.name)}`;
+    const each = i.qty > 1 ? (he ? " ליחידה" : " each") : "";
+    const one = i.oneUnit !== null && i.oneUnit > 0 ? note(money(i.oneUnit)) : null;
+    const rec = i.recUnit !== null && i.recUnit > 0 ? note(money(i.recUnit)) : null;
+    const free = isFree(i);
+    let price = "";
+    let unitSay = "";
+    if (free) {
+      price = he ? " בחינם" : ", free";
+      unitSay = he ? "בחינם" : "free";
+    } else if (one && rec) {
+      price = he
+        ? `, ${one}${each} בתשלום חד-פעמי, ועוד ${rec} ${perWord}${each}`
+        : short ? `, ${one}${each} plus ${rec} ${perWord}${each}` : ` at ${one}${each}, one time, plus ${rec} ${perWord}${each}`;
+      unitSay = he ? `${one}${each} בתשלום חד-פעמי, ועוד ${rec} ${perWord}${each}` : `${one}${each}, one time, plus ${rec} ${perWord}${each}`;
+    } else if (one) {
+      price = he ? `, ${one}${each}${short ? "" : " בתשלום חד-פעמי"}` : short ? `, ${one}${each}` : ` at ${one}${each}, one time`;
+      unitSay = he ? `${one}${each} בתשלום חד-פעמי` : `${one}${each}, one time`;
+    } else if (rec) {
+      price = he ? `, ${rec} ${perWord}${each}` : short ? `, ${rec} ${perWord}${each}` : ` at ${rec} ${perWord}${each}`;
+      unitSay = he ? `${rec} ${perWord}${each}` : `${rec} ${perWord}${each}`;
+    }
+    // The line's total (before VAT as the card shows it), for the model only.
+    const oneT = i.oneTotal !== null && i.oneTotal > 0 ? money(i.oneTotal) : null;
+    const recT = i.recTotal !== null && i.recTotal > 0 ? money(i.recTotal) : null;
+    for (const p of [oneT, recT]) if (p && !lineTotals.includes(p)) lineTotals.push(p);
+    const totalSay = free ? unitSay
+      : oneT && recT ? (he ? `${oneT} בתשלום חד-פעמי, ועוד ${recT} ${perWord}` : `${oneT} one time, plus ${recT} ${perWord}`)
+        : oneT ? (he ? `${oneT} בתשלום חד-פעמי` : `${oneT}, one time`) : recT ? `${recT} ${perWord}` : "";
+    if (unitSay || totalSay) linesSpoken.push({ item: i.name, qty: i.qty, unit_price_say: unitSay, total_say: totalSay });
+    return `${count}${price}`;
+  });
+  const join = (xs: string[]) => {
+    if (xs.length < 2) return xs.join("");
+    if (he) return `${xs.slice(0, -1).join("; ")}; ו${xs.at(-1)}`;
+    return xs.length === 2 ? `${xs[0]}, and ${xs[1]}` : `${xs.slice(0, -1).join("; ")}; and ${xs.at(-1)}`;
+  };
+  const vat = q.taxRateBp > 0;
+  const beforeVat = vat && !q.pricesIncludeTax && phrases.length > 0;
+  const recurring = q.recurringTotalMinor > 0 ? money(q.recurringTotalMinor) : null;
+  const today = money(q.oneTimeTotalMinor);
+  const nothingToPay = q.oneTimeTotalMinor === 0 && !recurring;
+  const totals: string[] = [];
+  if (!nothingToPay && (q.oneTimeTotalMinor > 0 || !recurring)) totals.push(note(today));
+  if (recurring) totals.push(note(recurring));
+  const discount = q.discountBp > 0;
+  let text: string;
+  if (he) {
+    const parts = [q.oneTimeTotalMinor > 0 || !recurring ? `${today} היום` : "", recurring ? `${recurring} ${perWord}` : ""].filter(Boolean);
+    const sum = nothingToPay ? "זה ללא עלות." : `${discount ? "אחרי ההנחה, " : ""}זה ${parts.join(" ו")}${vat ? ", כולל מע״מ" : ""}.`;
+    text = [`${join(said)}.`, beforeVat ? "המחירים ליחידה לפני מע״מ." : "", sum, q.deliveryBy ? `אספקה ${q.deliveryBy}.` : "", nothingToPay ? "" : EXACT_IN_CHAT.he]
+      .filter(Boolean).join(" ");
+  } else {
+    const parts = [q.oneTimeTotalMinor > 0 || !recurring ? `${today} today` : "", recurring ? `${recurring} ${perWord}` : ""].filter(Boolean);
+    const sum = nothingToPay ? "That's free of charge." : `${discount ? "With the discount, that's" : "That's"} ${parts.join(" and ")}${vat ? ", including VAT" : ""}.`;
+    text = [`${capFirst(join(said))}.`, beforeVat ? (short ? "Prices before VAT." : "These prices are before VAT.") : "", sum, q.deliveryBy ? `Delivery ${q.deliveryBy}.` : "", nothingToPay ? "" : EXACT_IN_CHAT.en]
+      .filter(Boolean).join(" ");
+  }
+  const linesBasis = beforeVat
+    ? (he ? "המחירים של הפריטים לפני מע״מ; הסכומים הכוללים ב-say_this כוללים מע״מ." : "Item prices are before VAT; the totals in say_this include VAT.")
+    : null;
+  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, allowed: [...new Set([...phrases, ...lineTotals])] };
+}
+
+/**
+ * The spoken quote of a stored quote version (its lines in their order, unit prices and totals), with the delivery
+ * phrase as create_quote works it out. Null when the version is not found.
+ */
+export async function loadQuoteSpoken(
+  db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: WordsLanguage; now?: Date },
+): Promise<QuoteSpoken | null> {
+  const accountId = a.account.id;
+  const [v] = await db.select().from(quoteVersions)
+    .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, a.quoteId), eq(quoteVersions.version, a.version)));
+  if (!v) return null;
+  const rows = await db.select().from(quoteLines).where(and(eq(quoteLines.accountId, accountId), eq(quoteLines.quoteVersionId, v.id))).orderBy(asc(quoteLines.sortOrder));
+  const ids = [...new Set(rows.map((l) => l.catalogItemId).filter((x): x is string => !!x))];
+  const found = ids.length
+    ? await db.select({ id: catalogItems.id, plainName: catalogItems.plainName }).from(catalogItems)
+      .where(and(eq(catalogItems.accountId, accountId), inArray(catalogItems.id, ids)))
+    : [];
+  const plainOf = new Map(found.map((i) => [i.id, i.plainName]));
+  let deliveryBy: string | null = null;
+  try {
+    const market = await resolveMarket(db, accountId, v.marketId);
+    const plan = market ? deliveryPlanFor(a.account, market) : null;
+    if (plan) deliveryBy = deliveryByPhrase(estimateDelivery({ ...plan, from: a.now ?? new Date() }).latest, a.language);
+  } catch {
+    deliveryBy = null;
+  }
+  return quoteSpokenText({
+    lines: rows.map((l) => ({
+      sku: l.sku, name: l.name, plainName: l.catalogItemId ? plainOf.get(l.catalogItemId) ?? null : null, qty: l.qty, recurring: l.chargeType !== "one_time",
+      unitMinor: l.unitPriceMinor, totalMinor: l.lineTotalMinor,
+    })),
+    currency: v.currency, pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, discountBp: v.discountBp,
+    oneTimeTotalMinor: v.oneTimeTotalMinor, recurringTotalMinor: v.recurringTotalMinor,
+    period: v.recurringPeriod === "year" ? "year" : "month", deliveryBy, language: a.language,
+  });
+}

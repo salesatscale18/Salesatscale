@@ -200,7 +200,8 @@ describe("Classic + guards", () => {
     expect(String(g[0].toolResults[0].result.stage)).toMatch(/^## Stage now: /);
     expect(g[0].toolResults[3].result).toMatchObject({ ok: true, link: "shown in the chat" });
     expect(g[0].toolResults[0].result.kept_as_buyer_said).toBeUndefined();
-    expect(String(gq.say_this)).toMatch(/^One user seat\. That's one hundred shekels today, including VAT\./);
+    // A test call (call wiring v2, C1): the item with its unit price first, the totals last.
+    expect(String(gq.say_this)).toMatch(/^One user seat at [a-z -]+ shekels, one time\. (These prices are before VAT\. )?That's one hundred shekels today, including VAT\./);
     // The stored threads have the same shape.
     const shape = async (id: string) => (await thread(id)).map((m) => `${m.actor}${m.voiceSessionId ? ":call" : ""}`);
     expect(await shape(guarded.conversationId)).toEqual(await shape(classic.conversationId));
@@ -213,11 +214,13 @@ describe("Classic + guards", () => {
   });
 
   describe("(c) the guards", () => {
-    async function fakeCall(lines: { actor: "agent" | "buyer"; body: string; ageMs: number }[] = [], limits: VoiceLimits = {}, profile: VoiceProfile | null = GUARDED_PROFILE) {
+    async function fakeCall(lines: { actor: "agent" | "buyer"; body: string; ageMs: number }[] = [], limits: VoiceLimits & { buyer?: boolean } = {}, profile: VoiceProfile | null = GUARDED_PROFILE) {
       const c = (await startVoiceTestConversation(db, acc, me.id, { scenario: null }))!;
       for (const l of lines) await db.insert(messages).values({ accountId: acc, conversationId: c.conversationId, actor: l.actor, body: l.body, language: "en", createdAt: new Date(Date.now() - l.ageMs) });
       const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, ...(profile ? { engine: profile.engine as "guarded" | "guarded_silent" } : {}) });
       if (!s.ok) throw new Error(s.reason);
+      // A buyer call: the same session, not a test.
+      if (limits.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
       const clock = new ManualClock();
       const model = new FakeModel();
       const { lines: logs, log } = memLog();
@@ -464,9 +467,10 @@ describe("Classic + guards", () => {
       await c.end();
     });
 
-    it("K5/K6: a quote made on the call gives the spoken summary, every amount in words (English, then Hebrew)", async () => {
+    it("K5/K6: a quote made on a buyer call gives the spoken summary, every amount in words (English, then Hebrew)", async () => {
       for (const he of [false, true]) {
-        const c = await fakeCall();
+        // A buyer call (CALL_WIRING_V2_FOR_BUYER_CALLS off): the summary as before (a test call: C1, below).
+        const c = await fakeCall([], { buyer: true });
         await c.startNow();
         await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
         await c.buyer(he ? "כמה זה עולה לשישה חיישנים ושני גייטוויי?" : "How much for six sensors and two gateways?");
@@ -487,6 +491,31 @@ describe("Classic + guards", () => {
         } else {
           expect(say).toMatch(/^שש יחידות Temperature sensor ושתי יחידות kitchen hub\. זה ארבעת אלפים וחמש מאות שקלים היום ומאה ושישה שקלים לחודש, כולל מע״מ\./);
           expect(say).toMatch(/ הסכומים המדויקים מופיעים בצ'אט\.$/);
+        }
+        expect(say.replace(/\d+ (December|January|בדצמבר|בינואר)/g, "")).not.toMatch(/\d/);
+        await c.end();
+      }
+    });
+
+    it("C1: a quote made on a test call is said item by item with unit prices, the totals last (English, then Hebrew)", async () => {
+      for (const he of [false, true]) {
+        const c = await fakeCall();
+        await c.startNow();
+        await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
+        await c.buyer(he ? "כמה זה עולה לשישה חיישנים ושני גייטוויי?" : "How much for six sensors and two gateways?");
+        const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }, { sku: "GATEWAY", qty: 2 }]));
+        expect(q).toMatchObject({ ok: true, status: "ready" });
+        const say = String(q.say_this);
+        if (!he) {
+          expect(say).toBe(
+            "Six Temperature sensors at four hundred and fifty shekels each, one time, plus eighteen shekels a month each, and two kitchen hubs at nine hundred shekels each, one time. "
+            + "That's four thousand five hundred shekels today and one hundred and six shekels a month, including VAT. The exact figures are in the chat.",
+          );
+          // The totals last: after every item price, then delivery and the exact figures.
+          expect(say).toMatch(/\. That's four thousand five hundred shekels today and one hundred and six shekels a month, including VAT\.( Delivery [^.]+\.)? The exact figures are in the chat\.$/);
+        } else {
+          expect(say).toMatch(/^שש יחידות Temperature sensor, ארבע מאות וחמישים שקלים ליחידה בתשלום חד-פעמי, ועוד שמונה עשר שקלים לחודש ליחידה; ושתי יחידות kitchen hub, תשע מאות שקלים ליחידה בתשלום חד-פעמי\. זה/);
+          expect(say).toMatch(/זה ארבעת אלפים וחמש מאות שקלים היום ומאה ושישה שקלים לחודש, כולל מע״מ\.( אספקה [^.]+\.)? הסכומים המדויקים מופיעים בצ'אט\.$/);
         }
         expect(say.replace(/\d+ (December|January|בדצמבר|בינואר)/g, "")).not.toMatch(/\d/);
         await c.end();

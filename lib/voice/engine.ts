@@ -66,6 +66,7 @@ import { medianOf, type RtElevenUsage } from "@/lib/voice-rt-eleven/summary";
 import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
+import type { QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -229,6 +230,11 @@ export type VoiceProfile = {
    * quote-quantities guard checks them; called only when the profile wants it. Absent: the block as it is.
    */
   stageForCall?(block: string, needs: () => Promise<QuoteNeeds>): Promise<string>;
+  /**
+   * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
+   * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
+   */
+  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he" }): Promise<QuoteSpoken | null>;
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -3319,8 +3325,14 @@ export class VoiceEngine {
           ? ((args as { lines: unknown[] }).lines).map((l) => String((l as { sku?: unknown })?.sku ?? "")).filter(Boolean)
           : [];
         const language = this.spokenLanguage === "he" ? "he" : "en";
-        const summary = await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
-          .catch(() => null);
+        // Call wiring v2 (test calls): item by item with unit prices, the totals last (lib/voice-guarded/quote-spoken.ts).
+        const spoken = this.wiringV2() && profile.quoteSpoken
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language }).catch(() => null)
+          : null;
+        const summary = spoken
+          ? spoken.sayThis
+          : await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
+            .catch(() => null);
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
