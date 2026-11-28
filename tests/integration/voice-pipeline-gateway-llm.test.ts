@@ -55,7 +55,8 @@ describe("chat turn on GatewayLlm (scripted gateway model)", () => {
       ],
     });
     const r = await runBuyerTurn(db, new GatewayLlm({ model }), { accountId: acc, conversationId: c.conversationId, text: "We run 2 restaurant kitchens. What do I need?" });
-    expect(r).toMatchObject({ status: "replied", calls: 2, text: "For 2 kitchens you need the wireless fridge sensor and one site gateway per kitchen." });
+    // Round 1 text (owner, 28 Nov): every round's text is part of the reply.
+    expect(r).toMatchObject({ status: "replied", calls: 2, text: "Noting that.\n\nFor 2 kitchens you need the wireless fridge sensor and one site gateway per kitchen." });
 
     // Three model calls; every later one carries the earlier calls and their results, in order.
     const prompts = model.doGenerateCalls.map((o) => (o as LanguageModelV4CallOptions).prompt);

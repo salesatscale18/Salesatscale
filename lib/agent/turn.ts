@@ -37,6 +37,7 @@ import { supportedTurnLanguages, turnLanguage } from "@/lib/conversations/turn-l
 import { storedBuyerZone } from "@/lib/team-calls/zone";
 import { textTurnBlocked } from "@/lib/voice/one-agent";
 import { deriveStage, writtenByAgent } from "./core/stage";
+import { joinRoundTexts, ROUND_TEXT_KEY } from "./round-text";
 import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyArgDescriptionOf, splitSpokenReply, toolDefsWithSpokenReply } from "./call-reply";
 
 export const MAX_TOOL_ROUNDS = 8;
@@ -52,6 +53,13 @@ export type TurnResult =
   | { status: "error"; error: string };
 
 const pick = (map: Record<string, string>, lang: string) => map[lang] ?? map.en;
+/** A response's text blocks as one plain chat text. */
+const textOf = (content: readonly Block[]) => plainChatText(content.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n"));
+
+/** A chat turn that ended with no reply text and no hand-off (it goes the failed-turn way: no reply is sent). */
+class EmptyReplyError extends Error {
+  override name = "EmptyReplyError";
+}
 
 /**
  * `buyerMessageStored`: a real channel (WhatsApp webhook) already stored the
@@ -215,12 +223,17 @@ export async function runBuyerTurn(
     db, accountId: args.accountId, conversationId: conv.id, leadId: lead.id, playbook: version.playbook, currency: account.currency,
     callId, language: lang, memo, agentMessages,
   });
-  const pending: { name: string; input: unknown; r: ToolResult }[] = [];
+  // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
+  const pending: { name: string; input: unknown; r: ToolResult; roundText?: string }[] = [];
   const toolCallRows = (calls: typeof pending, messageId: string) => calls.map((p, i) => ({
     accountId: args.accountId, conversationId: conv.id, messageId, sequence: i + 1, name: p.name,
     input: (p.input && typeof p.input === "object" ? p.input : {}) as Record<string, unknown>,
-    result: p.r.result, outcome: p.r.outcome, rule: p.r.rule ?? null,
+    result: p.roundText ? { ...p.r.result, [ROUND_TEXT_KEY]: p.roundText } : p.r.result, outcome: p.r.outcome, rule: p.r.rule ?? null,
   }));
+  // Chat turns: the text of every round that called tools, in order, with where its round's calls start in pending.
+  const rounds: { text: string; at: number }[] = [];
+  // The one retry of a final round that came back with no text (chat turns).
+  let emptyRetried = false;
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, model: version.model };
   // Every model call checks the platform AI budget first (AI_PLATFORM_MONTHLY_BUDGET_USD; no check when unset).
   const model = budgetGuarded(db, llm);
@@ -284,11 +297,24 @@ export async function runBuyerTurn(
       const uses = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use" && typeof (b as { id?: unknown }).id === "string");
       history.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
       if (uses.length === 0 || round === MAX_TOOL_ROUNDS) {
-        const draft = plainChatText(res.content.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n"));
-        text = draft;
+        const draft = textOf(res.content);
+        // Chat turns (owner, 28 Nov): no text in this final round nor in any earlier one: the same request once more.
+        if (!callTurn && !optedOut && !draft && !rounds.length && !emptyRetried) {
+          emptyRetried = true;
+          history.pop();
+          console.warn(`[agent] the final round (${round + 1}) came back with no text; retrying it once`);
+          round--;
+          continue;
+        }
         // Call turns (a voice call's own session) are not checked: voice has no figure check in v1 (offers plan §4),
         // and a regeneration or a hand-off would hold up or end the spoken answer on a live call.
-        if (optedOut || callTurn || round === MAX_TOOL_ROUNDS || !draft) break;
+        if (callTurn) {
+          text = draft;
+          break;
+        }
+        // Chat turns: the reply is every round's text in order (lib/agent/round-text.ts); the guards check all of it.
+        text = joinRoundTexts([...rounds.map((r) => r.text), draft]).joined;
+        if (optedOut || round === MAX_TOOL_ROUNDS || !text) break;
         const allowed = allowedFigures([...chatFigures, ...factFigures.allowed, masked.text, ...earlierOk.map((c) => c.result), ...pending.filter((p) => p.r.outcome === "ok").map((p) => p.r.result)]);
         // A quote waiting for the seller's approval (made this turn, or the lead's latest when no quote was made this turn):
         // the totals of this turn's pricing (check_fit, check_offer, create_quote) may not be stated.
@@ -304,25 +330,31 @@ export async function runBuyerTurn(
           // A held create_quote's lines carry line prices (data for the agent), withheld like its totals.
           ? allowedFigures([...pricing.map((p) => [p.result.totals, (p.result.offer as { totals?: unknown } | null | undefined)?.totals, p.result.now, p.name === "create_quote" && p.result.status === "awaiting_seller_approval" ? p.result.lines : null]), ...factFigures.held])
           : [];
-        const bad = unverifiedFigures(draft, allowed, withheld);
+        const bad = unverifiedFigures(text, allowed, withheld);
         if (!bad.length) break;
         const figures = [...new Set(bad.map((f) => f.raw))];
         if (!figuresRetried) {
           // First time: the model writes the reply again (same tools and strict mode, so the turn's rules hold).
           figuresRetried = true;
           pending.push({ name: "reply_figures", input: { figures }, r: { outcome: "refused", rule: "Figures not from a tool", result: { ok: false, refused: true, rule: "Figures not from a tool", figures, rewritten: true } } });
-          history.push({ role: "user", content: figureNote(bad, { held }) });
+          // An empty final response (the figures were in an earlier round's text) is not sent back: the API refuses an
+          // empty assistant message. The note then joins the tool results before it.
+          if (!res.content.length) history.pop();
+          const last = history.at(-1);
+          if (last?.role === "user" && Array.isArray(last.content)) last.content = [...last.content, { type: "text", text: figureNote(bad, { held }) }];
+          else history.push({ role: "user", content: figureNote(bad, { held }) });
           text = "";
           continue;
         }
         // Second time: the sentences with unverified figures go; with nothing left, a person takes over with the draft.
-        const kept = withoutSentences(draft, bad);
+        const reply = text;
+        const kept = withoutSentences(reply, bad);
         if (kept) {
           text = kept;
           pending.push({ name: "reply_figures", input: { figures }, r: { outcome: "failed", rule: "Figures not from a tool", result: { ok: false, rule: "Figures not from a tool", figures, removed: true } } });
         } else {
-          const r = await runTool("hand_off_to_human", { reason: "Reply figures could not be verified", summary: "", suggested_reply: draft }, ctx("figures"));
-          pending.push({ name: "hand_off_to_human", input: { reason: "Reply figures could not be verified", suggested_reply: draft }, r });
+          const r = await runTool("hand_off_to_human", { reason: "Reply figures could not be verified", summary: "", suggested_reply: reply }, ctx("figures"));
+          pending.push({ name: "hand_off_to_human", input: { reason: "Reply figures could not be verified", suggested_reply: reply }, r });
           pending.push({ name: "reply_figures", input: { figures }, r: { outcome: "failed", rule: "Figures not from a tool", result: { ok: false, rule: "Figures not from a tool", figures, handedOff: true } } });
           text = pick(HANDOFF_REPLY, lang);
         }
@@ -342,6 +374,11 @@ export async function runBuyerTurn(
       if (spokenNow.length > 1) console.warn(`[agent] ${spokenNow.length} update_deal_state calls carry spoken_reply; the last one is the reply`);
       const replyNow = textNow.trim() ? textNow : spokenNow.at(-1) ?? "";
       let needsRound = !replyNow.trim();
+      // Chat turns: the text written next to these calls is part of the reply, stored with the round's first call.
+      if (!callTurn) {
+        const said = textOf(res.content);
+        if (said) rounds.push({ text: said, at: pending.length });
+      }
       // Every result of this response is checked against the block the model read before writing it.
       const stageBefore = seenStage;
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
@@ -368,6 +405,16 @@ export async function runBuyerTurn(
       }
       history.push({ role: "user", content: results });
     }
+    // Chat turns (owner, 28 Nov): the fixed hand-off line only when a hand-off happened; with no text and no
+    // hand-off the turn failed (below): the buyer gets no made-up reply.
+    if (!text && !optedOut && !callTurn && !pending.some((p) => p.name === "hand_off_to_human" && p.r.outcome === "ok")) {
+      throw new EmptyReplyError(`no reply text after ${emptyRetried ? "a retry of the final round" : "the turn's rounds"}`);
+    }
+    // Each round's text, without repeats, on the round's first call (the trace and the history read it there).
+    const parts = joinRoundTexts(rounds.map((r) => r.text)).parts;
+    rounds.forEach((r, i) => {
+      if (parts[i] && pending[r.at]) pending[r.at].roundText = parts[i];
+    });
   } catch (e) {
     if (e instanceof AiBudgetError) {
       // No model call was made: a person takes over and the buyer gets no automated reply.
@@ -392,6 +439,7 @@ export async function runBuyerTurn(
 
   // After an opt-out the buyer gets the fixed reply, whatever the model wrote.
   if (optedOut) text = pick(OPT_OUT_REPLY, lang);
+  // No text: a call turn (as before), or a chat turn that handed off (a chat turn without a hand-off failed above).
   if (!text) text = pick(HANDOFF_REPLY, lang);
   // An order-form link the agent got this turn goes out on its own line (WhatsApp previews it), even if the model left it out.
   const formLinks = optedOut ? [] : pending

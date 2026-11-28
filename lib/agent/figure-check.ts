@@ -97,7 +97,7 @@ export function unverifiedFigures(reply: string, allowed: AllowedFigures, withhe
 
 /** The reply without the sentences that state any of these figures ("" when nothing is left). */
 export function withoutSentences(reply: string, figures: readonly Figure[]): string {
-  const sentences = reply.match(/[^.!?\n]+(?:[.!?]+(?=\s|$)|\n|$)|[.!?\n]+/g) ?? [reply];
+  const sentences = reply.match(/(?:[^.!?\n]|(?<=\d)\.(?=\d))+(?:[.!?]+(?=\s|$)|\n|$)|[.!?\n]+/g) ?? [reply];
   let pos = 0;
   const kept: string[] = [];
   for (const s of sentences) {

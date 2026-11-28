@@ -8,9 +8,11 @@
  * - rows the app wrote, not the model: app messages (APP_MESSAGE_CALL), the reply figure check
  *   (reply_figures) and the hand-offs the turn makes itself (refusal, figures), which carry no `summary`;
  * - thinking blocks (never stored; they are bound to the tool list they were made with);
- * - the text the model wrote next to tool calls before its final reply, and which calls were made in one
- *   response (not stored): a message's calls are replayed as one or more rounds before its reply, and before
- *   the app messages (a quote card) that came just before that reply.
+ * - which calls were made in one response (not stored): a message's calls are replayed as one or more rounds
+ *   before its reply, and before the app messages (a quote card) that came just before that reply.
+ * The text the model wrote next to tool calls (stored on the round's first call, lib/agent/round-text.ts) is
+ * replayed in its round, before that call's tool_use block, while the stored reply is still exactly the joined
+ * round texts (placeRoundTexts); the reply line is then the final round's text. Before 28 Nov it was not stored.
  * The tool_use ids are made from the stored row ids (stable across turns). The result is what the model
  * received: resultForModel(result), marked as an error when the tool failed, except that an earlier
  * update_deal_state result loses its `stage` block ("## Stage now", stale by now: the current step is in the
@@ -24,6 +26,7 @@ import type { Db } from "@/db/types";
 import { messages, toolCalls, users, type Message, type User } from "@/db/schema";
 import { APP_MESSAGE_CALL } from "./app-message";
 import { resultForModel } from "./tools";
+import { placeRoundTexts, roundTextOf } from "./round-text";
 
 export type StoredCall = {
   id: string;
@@ -78,18 +81,28 @@ function textLine(m: Message, u: User | null): Param | null {
   return null;
 }
 
-/** A message's calls as rounds: assistant tool_use blocks, then the user's tool_result blocks (texts for unknown tools after them). */
-function callRounds(calls: StoredCall[], tools: ReadonlySet<string>): Param[] {
+/**
+ * A message's calls as rounds: assistant tool_use blocks, then the user's tool_result blocks (texts for unknown tools
+ * after them). `said`: the text the model wrote in a call's round, by call id: it starts that round, before its tool_use.
+ */
+function callRounds(calls: StoredCall[], tools: ReadonlySet<string>, said: ReadonlyMap<string, string> = new Map()): Param[] {
   const out: Param[] = [];
+  let text = "";
   let uses: Anthropic.Beta.BetaToolUseBlockParam[] = [];
   let results: UserBlock[] = [];
   const flush = () => {
-    if (uses.length) out.push({ role: "assistant", content: uses });
+    if (text || uses.length) out.push({ role: "assistant", content: [...(text ? [{ type: "text" as const, text }] : []), ...uses] });
     if (results.length) out.push({ role: "user", content: results });
+    text = "";
     uses = [];
     results = [];
   };
   for (const c of calls) {
+    const t = said.get(c.id);
+    if (t) {
+      flush();
+      text = t;
+    }
     if (!tools.has(c.name)) {
       results.push({ type: "text", text: callAsText(c) });
       continue;
@@ -131,11 +144,17 @@ export function buildHistory(
     const own = byMessage.get(m.id) ?? [];
     const line = textLine(m, u);
     if (m.actor === "agent" && own.length && m.body.trim()) {
+      // The text of each round, where it was written (when the reply is still those texts joined).
+      const withText = own.filter((c) => roundTextOf(c.result));
+      const placement = placeRoundTexts(m.body, withText.map((c) => roundTextOf(c.result)));
+      const said = new Map(withText.slice(0, placement.placed).map((c) => [c.id, roundTextOf(c.result)] as const));
+      const reply: Param = placement.placed ? { role: "assistant", content: placement.line } : line!;
       // The calls ran before the app messages their tools posted during the turn (a quote card): they go before them.
       let at = segments.length;
       while (at > 0 && segments[at - 1].app) at--;
-      segments.splice(at, 0, { params: callRounds(own, tools), calls: own, items: own.map(callItem), buyer: false, reply: false, app: false });
-      segments.push({ params: [line!], calls: [], items: [lineItem(line!)], buyer: false, reply: true, app: false });
+      const items = own.flatMap((c): HistoryItem[] => [...(said.has(c.id) ? [{ kind: "message" as const, role: "assistant" as const, text: said.get(c.id)! }] : []), callItem(c)]);
+      segments.splice(at, 0, { params: callRounds(own, tools, said), calls: own, items, buyer: false, reply: false, app: false });
+      segments.push({ params: [reply], calls: [], items: [lineItem(reply)], buyer: false, reply: true, app: false });
     } else if (m.actor === "system" && own.length) {
       // A turn that failed after its tools ran: the calls happened, no reply was written.
       segments.push({ params: callRounds(own, tools), calls: own, items: own.map(callItem), buyer: false, reply: false, app: false });
