@@ -153,4 +153,34 @@ describe("B3 (b): a quote framed in the model's own words, checked before it is 
       expect(checkQuoteFraming("That's ₪9,346 today and 212 shekels a month.", { allowed: q.allowed, required: q.totals })).toEqual({ ok: false, reason: "amount not from the quote" });
     });
   });
+
+  describe("W4, audio output: at least one item price said", () => {
+    const audio = (reply: string, items: readonly number[] = q.itemValues) => checkQuoteAmounts(reply, { allowed: q.allowedValues, required: q.totalValues, items });
+    it("the item values: each item's unit prices, not the line totals or the totals", () => {
+      expect([...q.itemValues].sort((a, b) => a - b)).toEqual([90, 550, 660]);
+    });
+    it("no item price: items missing; with a total missing too: both; any one item price: ok; a wrong amount first", () => {
+      expect(audio("That's ₪9,346 today and 212 shekels a month, including VAT.")).toEqual({ ok: false, reason: "items missing" });
+      expect(audio("That's ₪9,346 today.")).toEqual({ ok: false, reason: "items and total missing" });
+      expect(audio("Hubs at ₪660 each. That's ₪9,346 today and 212 shekels a month.")).toEqual({ ok: true });
+      expect(audio(q.sayThis)).toEqual({ ok: true });
+      expect(audio("That's ₪9,000 today.")).toEqual({ ok: false, reason: "amount not from the quote" });
+      expect(audio("That's nine thousand three hundred forty six twelve shekels today.")).toEqual({ ok: false, reason: "unclear amount" });
+      // Without items (the text path, an older caller): the totals only, as before.
+      expect(checkQuoteAmounts("That's ₪9,346 today and 212 shekels a month.", { allowed: q.allowedValues, required: q.totalValues })).toEqual({ ok: true });
+    });
+    it("a single-line quote: its unit price by value", () => {
+      const one = quoteSpokenText({ ...input, lines: [input.lines[0]], oneTimeTotalMinor: 778_800, recurringTotalMinor: 0 });
+      expect(one.itemValues).toEqual([550]);
+      const check = (reply: string) => checkQuoteAmounts(reply, { allowed: one.allowedValues, required: one.totalValues, items: one.itemValues });
+      expect(check("That's ₪7,788 today, including VAT.")).toEqual({ ok: false, reason: "items missing" });
+      expect(check("Twelve sensors at ₪550 each. That's ₪7,788 today, including VAT.")).toEqual({ ok: true });
+    });
+    it("the notes: items only, and items with the total, in one", () => {
+      expect(audioCorrectionNote(q.totalsSay, "items missing")).toBe("You did not say what each item costs. Say it now, briefly: each item with its price, as written in lines_spoken. The exact figures are in the chat.");
+      expect(audioCorrectionNote(q.totalsSay, "items and total missing")).toBe(
+        `You did not say what each item costs, and you left out the quote's total. Say it now, briefly: each item with its price, as written in lines_spoken, then the total: the quote is ${q.totalsSay}. The exact figures are in the chat.`,
+      );
+    });
+  });
 });

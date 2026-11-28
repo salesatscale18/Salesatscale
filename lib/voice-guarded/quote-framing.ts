@@ -12,7 +12,9 @@
  *   transcript writes "₪9,936" or "five hundred fifty" for amounts said right), and on a mismatch the model gets
  *   ONE corrective note (audioCorrectionNote) to correct it in one short sentence (log "quote framing: mismatch
  *   (audio)"). Once per quote; a transcript too unreliable to judge (no words, or an amount that cannot be read with
- *   confidence) is left alone.
+ *   confidence) is left alone. W4 (live finding, 28 Nov 2026: only the one-time total said): every seller order has
+ *   items, so no item unit price said at all (by value) is a miss too ("items missing"), in the same one note; not
+ *   on a cut reply, and an items-only note not once the buyer has spoken since the reply (engine).
  * Pure.
  */
 
@@ -37,6 +39,11 @@ export function framedQuoteMessage(quote: string, order: QuoteOrder = "items_the
  * correction). `totals`: the quote's totals as one phrase (QuoteSpoken.totalsSay).
  */
 export function audioCorrectionNote(totals: string, reason: FramingMiss): string {
+  // W4: no item price said (one note covers a missing total too; the item prices come from lines_spoken).
+  if (reason === "items missing") return "You did not say what each item costs. Say it now, briefly: each item with its price, as written in lines_spoken. The exact figures are in the chat.";
+  if (reason === "items and total missing") {
+    return `You did not say what each item costs, and you left out the quote's total. Say it now, briefly: each item with its price, as written in lines_spoken, then the total: the quote is ${totals}. The exact figures are in the chat.`;
+  }
   const what = reason === "total missing" ? "You left out the quote's total." : "You said an amount that is not on the quote.";
   return `${what} Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`;
 }
@@ -93,7 +100,8 @@ export function fallbackLine(reply: string, sayThis: string): string {
   return clean ? `${sayThis} ${q}` : sayThis;
 }
 
-export type FramingMiss = "amount not from the quote" | "total missing";
+/** What a reply missed. "items missing" / "items and total missing": W4, the audio check only (checkQuoteAmounts with `items`). */
+export type FramingMiss = "amount not from the quote" | "total missing" | "items missing" | "items and total missing";
 export type FramingCheck = { ok: true } | { ok: false; reason: FramingMiss };
 
 /**
@@ -188,9 +196,11 @@ const sameAmount = (said: number, amount: number) => Math.abs(said - amount) < 0
  * the quote's amounts (`allowed`, major units), and each total (`required`) must be there by value (as a money figure,
  * or as a bare number: a transcript may drop the currency). A figure that cannot be read with confidence (a minor unit,
  * a run of number words that is not one amount, an ambiguous digit form) makes the whole check "unclear amount":
- * a false correction is worse than none. A clear wrong amount is reported first. Pure.
+ * a false correction is worse than none. A clear wrong amount is reported first. W4: `items`, the quote's item unit
+ * prices (QuoteSpoken.itemValues): when given, at least one must be there by value (as for the totals), else "items
+ * missing" ("items and total missing" with a total missing too). Pure.
  */
-export function checkQuoteAmounts(reply: string, o: { allowed: readonly number[]; required: readonly number[] }): AmountCheck {
+export function checkQuoteAmounts(reply: string, o: { allowed: readonly number[]; required: readonly number[]; items?: readonly number[] }): AmountCheck {
   const toks = tokensOf(norm(reply));
   const said: number[] = [];
   let unclear = false;
@@ -212,6 +222,10 @@ export function checkQuoteAmounts(reply: string, o: { allowed: readonly number[]
   if (said.some((v) => !o.allowed.some((a) => sameAmount(v, a)))) return { ok: false, reason: "amount not from the quote" };
   if (unclear) return { ok: false, reason: "unclear amount" };
   const bare = [...toks.filter((x) => x.kind === "digits").map((x) => digitValue(x.t)).filter((v): v is number => v !== null), ...spokenNumbers(norm(reply))];
-  for (const r of o.required) if (![...said, ...bare].some((v) => sameAmount(v, r))) return { ok: false, reason: "total missing" };
+  const heard = [...said, ...bare];
+  const totalMissing = o.required.some((r) => !heard.some((v) => sameAmount(v, r)));
+  const itemsMissing = !!o.items?.length && !o.items.some((p) => heard.some((v) => sameAmount(v, p)));
+  if (itemsMissing) return { ok: false, reason: totalMissing ? "items and total missing" : "items missing" };
+  if (totalMissing) return { ok: false, reason: "total missing" };
   return { ok: true };
 }

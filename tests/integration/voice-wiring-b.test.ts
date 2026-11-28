@@ -542,7 +542,7 @@ describe("W1: quote framing free on audio-out models too, checked after the repl
   it("by value: the quote said right but transcribed as digits, mixed, or without an \"and\": no note", async () => {
     const replies = [
       "Twelve wireless fridge sensors at 550 shekels each and two kitchen hubs at ₪660 each, plus NIS 90 a month each. All in, ₪9,936 today and 212 shekels a month, including VAT. The exact figures are in the chat. Shall I send the order form?",
-      "All in, 9,936 shekels today and two hundred and twelve shekels a month, including VAT. Shall I send the order form?",
+      "Kitchen hubs at ₪660 each. All in, 9,936 shekels today and two hundred and twelve shekels a month, including VAT. Shall I send the order form?",
       "Sensors at five hundred fifty shekels each. All in, nine thousand nine hundred thirty-six shekels today and two hundred twelve shekels a month. Shall I send the order form?",
     ];
     for (const reply of replies) {
@@ -586,6 +586,116 @@ describe("W1: quote framing free on audio-out models too, checked after the repl
       expect(k.logs.some((l) => l.endsWith(wrong ? "quote framing: mismatch (audio)" : "quote framing: ok (audio)"))).toBe(true);
       await k.end();
     }
+  });
+});
+
+describe("W4: the item prices are checked after the reply too (audio output, test calls)", () => {
+  const ITEMS_NOTE = "You did not say what each item costs. Say it now, briefly: each item with its price, as written in lines_spoken. The exact figures are in the chat.";
+  const notes = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => /^You (did not|said|left)/.test(String(r)));
+  async function quoted(modelId?: string, o: { buyer?: boolean; speaker?: boolean } = {}) {
+    const k = await call({ speaker: o.speaker ?? false, buyer: o.buyer, ...(modelId ? { modelId } : {}) });
+    // The opening line first (it is protected from barge-in; the quote's reply is not).
+    if (o.speaker) await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+    else await audioReply(k, "Hi Test, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+    await k.run(1_000);
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    const say = (q.say_exactly ?? []) as string[];
+    return { k, q, say, totals: `${say[4]} today and ${say[5]} a month, including VAT` };
+  }
+  const traced = (k: Awaited<ReturnType<typeof call>>, reason: string) => k.logs.some((l) => l.endsWith(`quote framing mismatch reason=${reason}`));
+
+  it("the totals said but no item price: ONE items note (the live finding)", async () => {
+    const { k, say } = await quoted();
+    await audioReply(k, `All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    expect(k.logs.some((l) => l.endsWith("quote framing: mismatch (audio)"))).toBe(true);
+    expect(traced(k, "items_missing")).toBe(true);
+    expect(notes(k)).toEqual([ITEMS_NOTE]);
+    expect(k.logs.some((l) => l.endsWith("note sent: quote correction"))).toBe(true);
+    // Once per quote: a later reply is not checked again.
+    await audioReply(k, "Twelve sensors and two hubs. Shall I send it?");
+    expect(notes(k)).toHaveLength(1);
+    await k.end();
+  });
+
+  it("the items and the totals said: no note; one item price is enough", async () => {
+    for (const items of [`twelve wireless fridge sensors at ${"%0"} each and two kitchen hubs at ${"%1"} each`, `two kitchen hubs at ${"%1"} each`]) {
+      const { k, say } = await quoted();
+      await audioReply(k, `For your sites: ${items.replace("%0", say[0]).replace("%1", say[1])}. All in, ${say[4]} today and ${say[5]} a month, including VAT. Shall I send the order form?`);
+      expect(k.logs.some((l) => l.endsWith("quote framing: ok (audio)"))).toBe(true);
+      expect(notes(k)).toEqual([]);
+      await k.end();
+    }
+  });
+
+  it("no item price and a total missing: ONE combined note", async () => {
+    const { k, say, totals } = await quoted();
+    await audioReply(k, `That's ${say[4]} today. Shall I send the order form?`);
+    expect(traced(k, "items_missing+total_missing")).toBe(true);
+    expect(notes(k)).toEqual([
+      `You did not say what each item costs, and you left out the quote's total. Say it now, briefly: each item with its price, as written in lines_spoken, then the total: the quote is ${totals}. The exact figures are in the chat.`,
+    ]);
+    await k.end();
+  });
+
+  it("a wrong amount (no item price either): the existing note only", async () => {
+    const { k, say, totals } = await quoted();
+    await audioReply(k, `All in, ${say[4]} today and two hundred shekels a month. Shall I send the order form?`);
+    expect(traced(k, "amount_not_from_the_quote")).toBe(true);
+    expect(notes(k)).toEqual([`You said an amount that is not on the quote. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`]);
+    await k.end();
+  });
+
+  it("a reply the buyer cut, or an amount that cannot be read: no items note", async () => {
+    const cut = await quoted();
+    cut.k.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+    cut.k.conn().emit({ type: "agent-transcript", text: `All in, ${cut.say[4]} today and ${cut.say[5]} a month`, final: true });
+    cut.k.conn().emit({ type: "speech-started" });
+    cut.k.conn().emit({ type: "turn-done", interrupted: true });
+    await cut.k.run(300);
+    expect(cut.k.logs.some((l) => l.endsWith("quote framing: not judged (cut) (audio)"))).toBe(true);
+    expect(notes(cut.k)).toEqual([]);
+    await cut.k.end();
+    const unclear = await quoted();
+    await audioReply(unclear.k, `All in, nine thousand nine hundred thirty six twelve shekels today and ${unclear.say[5]} a month. Shall I send the order form?`);
+    expect(unclear.k.logs.some((l) => l.endsWith("quote framing: not judged (audio, unclear amount)"))).toBe(true);
+    expect(notes(unclear.k)).toEqual([]);
+    await unclear.k.end();
+  });
+
+  it("the buyer spoke before the check: no items-only note; with a total missing too, only the total's note", async () => {
+    for (const totalToo of [false, true]) {
+      const { k, say, totals } = await quoted("google/gemini-3.8-live");
+      await audioReply(k, totalToo ? `That's ${say[4]} today. Shall I send it?` : `All in, ${say[4]} today and ${say[5]} a month, including VAT. Shall I send it?`);
+      await k.buyerSays("How long is delivery?");
+      await k.run(2_000);
+      if (totalToo) {
+        expect(traced(k, "total_missing")).toBe(true);
+        expect(notes(k)).toEqual([`You left out the quote's total. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`]);
+      } else {
+        expect(k.logs.some((l) => l.endsWith("quote framing: not judged (audio, buyer spoke)"))).toBe(true);
+        expect(notes(k)).toEqual([]);
+      }
+      await k.end();
+    }
+  });
+
+  it("the text path is unchanged (checked word for word before speech, the totals only); a buyer call gets no check", async () => {
+    const text = await quoted(undefined, { speaker: true });
+    const reply = `All in, ${text.say[4]} today and ${text.say[5]} a month, including VAT. Shall I send the order form?`;
+    await text.k.respond(reply);
+    await text.k.run(4_000);
+    expect(text.k.logs.some((l) => l.endsWith("quote framing: ok"))).toBe(true);
+    const rows = await db.select({ body: messages.body }).from(messages).where(eq(messages.conversationId, text.k.conversationId));
+    expect(rows.some((r) => r.body === reply)).toBe(true);
+    expect(notes(text.k)).toEqual([]);
+    await text.k.end();
+    const buyer = await quoted(undefined, { buyer: true });
+    await audioReply(buyer.k, "All in, nine thousand nine hundred and thirty-six shekels today. Shall I send the order form?");
+    expect(buyer.k.logs.some((l) => l.includes("quote framing"))).toBe(false);
+    expect(notes(buyer.k)).toEqual([]);
+    await buyer.k.end();
   });
 });
 

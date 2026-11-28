@@ -93,6 +93,12 @@ export type QuoteSpoken = {
    */
   allowedValues: number[];
   totalValues: number[];
+  /**
+   * W4 (audio output): each item's unit price(s) by value, major units (not the line totals, not the totals); free
+   * items and items said by their total only (several unit prices) have none. The check after the reply needs at
+   * least one of them said when the seller's order has items (every order does).
+   */
+  itemValues: number[];
 };
 
 /** An item: the lines of one SKU (one-time and recurring together), in the quote's order. */
@@ -231,7 +237,8 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
     : null;
   const allowed = [...new Set([...phrases, ...lineTotals])];
   const values = (ps: string[]) => [...new Set(ps.flatMap((p) => [...(valueOf.get(p) ?? [])]))];
-  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed, allowedValues: values(allowed), totalValues: values(totals) };
+  const itemValues = [...new Set(all.filter((i) => !isFree(i)).flatMap((i) => [i.oneUnit, i.recUnit]).filter((m): m is number => m !== null && m > 0).map((m) => m / scale))];
+  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed, allowedValues: values(allowed), totalValues: values(totals), itemValues };
 }
 
 /**

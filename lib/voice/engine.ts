@@ -763,12 +763,16 @@ export class VoiceEngine {
    * Call wiring v2 (test calls), W1, audio output (Gemini, GPT's own voice): the quote just made, framed by the model
    * with no script and checked AFTER the reply on its transcript (judgeAudioFraming): at most one corrective note per
    * quote. `turnId`: the reply's turn, once it ended (null: not yet); `late`: the row its late transcript goes to
-   * (Gemini); `text`: what it said, as stored (a late transcript replaces it); `cut`: the buyer cut it.
+   * (Gemini); `text`: what it said, as stored (a late transcript replaces it); `cut`: the buyer cut it. W4:
+   * `itemValues`, the item unit prices (at least one must be said); `buyerLines`, the buyer lines stored when the
+   * reply ended (a later one: the buyer spoke since).
    */
   private audioFraming: {
-    allowedValues: number[]; totalValues: number[]; totalsSay: string;
-    turnId: string | null; late: string | null; text: string; cut: boolean;
+    allowedValues: number[]; totalValues: number[]; totalsSay: string; itemValues: number[];
+    turnId: string | null; late: string | null; text: string; cut: boolean; buyerLines: number;
   } | null = null;
+  /** W4: the buyer lines stored on this call so far (spoken or typed). */
+  private buyerLinesStored = 0;
   /** W1: the corrective note waiting for the agent's response to end (sent once, then null). */
   private framingNote: string | null = null;
   /**
@@ -2830,6 +2834,7 @@ export class VoiceEngine {
     if (!answering) await this.finalizeAgentTurn("buyer");
     this.buyerTurn = null;
     const buyerMessageId = randomUUID();
+    this.buyerLinesStored++;
     await this.db.insert(messages).values({
       id: buyerMessageId, accountId: account.id, conversationId: conv.id, actor: "buyer", body: masked.text, language: lineLanguage(masked.text, conv.language),
       voiceSessionId: this.sessionId, spokenAtMs: turn.startMs, typedInCall: typed, createdAt: await this.stamp(),
@@ -3505,7 +3510,10 @@ export class VoiceEngine {
           };
           this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
           this.audioFraming = audio
-            ? { allowedValues: spoken.allowedValues, totalValues: spoken.totalValues, totalsSay: spoken.totalsSay, turnId: null, late: null, text: "", cut: false }
+            ? {
+              allowedValues: spoken.allowedValues, totalValues: spoken.totalValues, totalsSay: spoken.totalsSay, itemValues: spoken.itemValues,
+              turnId: null, late: null, text: "", cut: false, buyerLines: 0,
+            }
             : null;
         }
       }
@@ -3659,6 +3667,7 @@ export class VoiceEngine {
     f.late = this.lateTarget;
     f.text = raw;
     f.cut = !!this.lastLine && this.lastLine.turnId === turn.id && this.lastLine.cut;
+    f.buyerLines = this.buyerLinesStored;
     const gemini = schemaFamilyOf(this.model.modelId) === "gemini";
     this.timer("framing", gemini ? AUDIO_FRAMING_SETTLE_MS : 0, () => void this.enqueue(async () => this.judgeAudioFraming()));
   }
@@ -3666,7 +3675,10 @@ export class VoiceEngine {
   /**
    * W1: the quote's reply as the transcript has it, checked once, by value (lib/voice-guarded/quote-framing.ts checkQuoteAmounts).
    * A mismatch gets ONE corrective note; no transcript (only a marker, or none): nothing; a reply the buyer cut is
-   * judged only on what it said (a total it did not reach is not missing).
+   * judged only on what it said (a total or an item price it did not reach is not missing). W4: every order the
+   * seller can set has items, so no item price said at all (by value) is a miss too, in the same one note; an
+   * items-only note is not sent once the buyer has started speaking since the reply (the conversation moved on, and
+   * lines_spoken answers "how much each?"); with a total missing too, only the total's note goes then.
    */
   private judgeAudioFraming() {
     const f = this.audioFraming;
@@ -3678,19 +3690,28 @@ export class VoiceEngine {
       return;
     }
     // By value, not word for word: a transcript writes "₪9,936" or "five hundred fifty" for amounts said right.
-    const check = checkQuoteAmounts(text, { allowed: f.allowedValues, required: f.totalValues });
+    const check = checkQuoteAmounts(text, { allowed: f.allowedValues, required: f.totalValues, items: f.itemValues });
     if (!check.ok && check.reason === "unclear amount") {
       this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, unclear amount)"));
       return;
     }
-    if (check.ok || (f.cut && check.reason === "total missing")) {
+    if (check.ok || (f.cut && check.reason !== "amount not from the quote")) {
       this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : "not judged (cut)"} (audio)`));
       return;
     }
+    let reason = check.reason;
+    if ((reason === "items missing" || reason === "items and total missing") && (this.buyerTurn !== null || this.buyerLinesStored > f.buyerLines)) {
+      if (reason === "items missing") {
+        this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, buyer spoke)"));
+        return;
+      }
+      reason = "total missing";
+    }
     this.log.info(voiceLine(this.sessionId, "quote framing: mismatch (audio)"));
-    this.trace(`quote framing mismatch reason=${check.reason.replace(/ /g, "_")}`);
+    const reasons = reason === "items and total missing" ? "items_missing+total_missing" : reason.replace(/ /g, "_");
+    this.trace(`quote framing mismatch reason=${reasons}`);
     if (!f.totalsSay) return;
-    this.framingNote = `${audioCorrectionNote(f.totalsSay, check.reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
+    this.framingNote = `${audioCorrectionNote(f.totalsSay, reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
     this.sendFramingNote();
   }
 
