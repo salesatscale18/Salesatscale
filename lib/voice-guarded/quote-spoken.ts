@@ -24,6 +24,21 @@ import { resolveMarket } from "@/lib/markets/service";
 import { deliveryByPhrase } from "@/lib/agent/quote-message";
 import { quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
+import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
+
+/**
+ * Q (call wiring v2, test calls): "how we present a quote", the seller's setting on the agent version's playbook
+ * (`playbook.quotePresentation`, read by lib/agent/quote-presentation.ts quotePresentationOf; absent: items then
+ * totals, the order of the owner's 28 Nov call). The one place a call reads it. `order` builds say_this; `note`
+ * (the seller's own words, at most 200 characters) goes into the guidance with the quote result, never said verbatim.
+ */
+export function quotePresentationForCall(playbook: object | null | undefined): QuotePresentation {
+  return quotePresentationOf(playbook);
+}
+
+/** The guidance line carrying the seller's note (null: no note). */
+export const presentationNoteLine = (p: QuotePresentation): string | null =>
+  p.note ? `The seller's own instruction for presenting a quote (follow it in your own words; never read it out): "${p.note}"` : null;
 
 /** Above this many items, each is named with its unit price in shorter words. */
 export const MAX_FULL_ITEMS = 4;
@@ -46,6 +61,8 @@ export type SpokenInput = {
   period: "month" | "year";
   deliveryBy: string | null;
   language: WordsLanguage;
+  /** Q: the seller's order (absent: DEFAULT_QUOTE_ORDER, items then totals). */
+  order?: QuoteOrder;
 };
 
 /** One line's prices as fixed phrases, for the model (C2). */
@@ -164,18 +181,31 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   if (!nothingToPay && (q.oneTimeTotalMinor > 0 || !recurring)) totals.push(note(today));
   if (recurring) totals.push(note(recurring));
   const discount = q.discountBp > 0;
-  let text: string;
-  if (he) {
-    const parts = [q.oneTimeTotalMinor > 0 || !recurring ? `${today} היום` : "", recurring ? `${recurring} ${perWord}` : ""].filter(Boolean);
-    const sum = nothingToPay ? "זה ללא עלות." : `${discount ? "אחרי ההנחה, " : ""}זה ${parts.join(" ו")}${vat ? ", כולל מע״מ" : ""}.`;
-    text = [`${join(said)}.`, beforeVat ? "המחירים ליחידה לפני מע״מ." : "", sum, q.deliveryBy ? `אספקה ${q.deliveryBy}.` : "", nothingToPay ? "" : EXACT_IN_CHAT.he]
-      .filter(Boolean).join(" ");
+  // Q: the order the seller set ("how we present a quote"; quotePresentationForCall). Every order says the same items,
+  // amounts, delivery and "exact figures in the chat"; only where the totals go changes.
+  const order = q.order ?? DEFAULT_QUOTE_ORDER;
+  const oneTimePart = q.oneTimeTotalMinor > 0 || !recurring;
+  const incl = vat ? (he ? ", כולל מע״מ" : ", including VAT") : "";
+  const itemsLine = he ? `${join(said)}.` : `${capFirst(join(said))}.`;
+  const vatLine = beforeVat ? (he ? "המחירים ליחידה לפני מע״מ." : short ? "Prices before VAT." : "These prices are before VAT.") : "";
+  const tail = [q.deliveryBy ? (he ? `אספקה ${q.deliveryBy}.` : `Delivery ${q.deliveryBy}.`) : "", nothingToPay ? "" : EXACT_IN_CHAT[lang]];
+  const todayWords = he ? `${today} היום` : `${today} today`;
+  const monthWords = recurring ? (he ? `${recurring} ${perWord}` : `${recurring} ${perWord}`) : "";
+  const thats = he ? `${discount ? "אחרי ההנחה, " : ""}זה` : discount ? "With the discount, that's" : "That's";
+  const free = he ? "זה ללא עלות." : "That's free of charge.";
+  const sum = nothingToPay ? free : `${thats} ${[oneTimePart ? todayWords : "", monthWords].filter(Boolean).join(he ? " ו" : " and ")}${incl}.`;
+  let parts: string[];
+  if (order === "totals_then_items" && !nothingToPay) {
+    parts = [sum, he ? `פירוט: ${itemsLine}` : `Item by item: ${join(said)}.`, vatLine];
+  } else if (order === "monthly_first" && recurring && !nothingToPay) {
+    // The monthly total first, then the items, then what is paid today.
+    const monthly = he ? `${discount ? "אחרי ההנחה, " : ""}זה ${monthWords}${incl}.` : `${discount ? "With the discount, that's" : "That's"} ${monthWords}${incl}.`;
+    const todayLine = oneTimePart ? (he ? `ובתשלום חד-פעמי, ${todayWords}${incl}.` : `And ${todayWords}${incl}, one time.`) : "";
+    parts = [monthly, he ? `פירוט: ${itemsLine}` : `Item by item: ${join(said)}.`, vatLine, todayLine];
   } else {
-    const parts = [q.oneTimeTotalMinor > 0 || !recurring ? `${today} today` : "", recurring ? `${recurring} ${perWord}` : ""].filter(Boolean);
-    const sum = nothingToPay ? "That's free of charge." : `${discount ? "With the discount, that's" : "That's"} ${parts.join(" and ")}${vat ? ", including VAT" : ""}.`;
-    text = [`${capFirst(join(said))}.`, beforeVat ? (short ? "Prices before VAT." : "These prices are before VAT.") : "", sum, q.deliveryBy ? `Delivery ${q.deliveryBy}.` : "", nothingToPay ? "" : EXACT_IN_CHAT.en]
-      .filter(Boolean).join(" ");
+    parts = [itemsLine, vatLine, sum];
   }
+  const text = [...parts, ...tail].filter(Boolean).join(" ");
   const linesBasis = beforeVat
     ? (he ? "המחירים של הפריטים לפני מע״מ; הסכומים הכוללים ב-say_this כוללים מע״מ." : "Item prices are before VAT; the totals in say_this include VAT.")
     : null;
@@ -187,7 +217,7 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
  * phrase as create_quote works it out. Null when the version is not found.
  */
 export async function loadQuoteSpoken(
-  db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: WordsLanguage; now?: Date },
+  db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: WordsLanguage; now?: Date; order?: QuoteOrder },
 ): Promise<QuoteSpoken | null> {
   const accountId = a.account.id;
   const [v] = await db.select().from(quoteVersions)
@@ -215,6 +245,6 @@ export async function loadQuoteSpoken(
     })),
     currency: v.currency, pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, discountBp: v.discountBp,
     oneTimeTotalMinor: v.oneTimeTotalMinor, recurringTotalMinor: v.recurringTotalMinor,
-    period: v.recurringPeriod === "year" ? "year" : "month", deliveryBy, language: a.language,
+    period: v.recurringPeriod === "year" ? "year" : "month", deliveryBy, language: a.language, ...(a.order ? { order: a.order } : {}),
   });
 }

@@ -10,8 +10,12 @@
  */
 
 /** create_quote's message when the model may frame the quote (text output, test calls). */
-export function framedQuoteMessage(quote: string): string {
-  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.`;
+export function framedQuoteMessage(quote: string, order: "items_then_totals" | "totals_then_items" | "monthly_first" = "items_then_totals"): string {
+  // Q: the seller's order (lib/voice-guarded/quote-spoken.ts quotePresentationForCall).
+  const how = order === "totals_then_items" ? "the totals first, then each item with its price"
+    : order === "monthly_first" ? "the monthly total first, then each item with its price, then what is paid today"
+      : "each item with its price first, then the totals last";
+  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount. say_this is one good way to say it.`;
 }
 
 /** A currency as spoken or written: a word or a sign (English and Hebrew). */

@@ -540,3 +540,31 @@ describe("L: the call's language changes only through switch_language (test call
     await k.end();
   });
 });
+
+describe("Q: how we present a quote (the seller's setting, test calls)", () => {
+  it("a version whose playbook sets totals first and a note: say_this totals first, the note in the guidance only; a buyer call as before", async () => {
+    const vs = await db.select().from(agentVersions).where(eq(agentVersions.accountId, acc));
+    const note = "Mention that installation is done by our own team.";
+    for (const v of vs) await db.update(agentVersions).set({ playbook: { ...v.playbook, quotePresentation: { order: "totals_then_items", note } } as never }).where(eq(agentVersions.id, v.id));
+    try {
+      for (const buyer of [false, true]) {
+        const k = await call({ buyer, speaker: false });
+        await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+        await k.tool("update_deal_state", facts);
+        const q = await k.tool("create_quote", quoteArgs);
+        expect(q, JSON.stringify(q)).toMatchObject({ ok: true, status: "ready" });
+        if (buyer) {
+          expect(String(q.say_this)).not.toMatch(/^That's /);
+          expect(String(q.message)).not.toContain(note);
+        } else {
+          expect(String(q.say_this)).toMatch(/^That's nine thousand nine hundred and thirty-six shekels today and two hundred and twelve shekels a month, including VAT\. Item by item: twelve wireless fridge sensors at /);
+          expect(String(q.say_this)).not.toContain(note);
+          expect(String(q.message)).toContain(`never read it out): "${note}"`);
+        }
+        await k.end();
+      }
+    } finally {
+      for (const v of vs) await db.update(agentVersions).set({ playbook: v.playbook }).where(eq(agentVersions.id, v.id));
+    }
+  });
+});

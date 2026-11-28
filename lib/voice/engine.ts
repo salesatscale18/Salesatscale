@@ -67,7 +67,8 @@ import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
 import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
-import type { QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
@@ -238,7 +239,7 @@ export type VoiceProfile = {
    * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
    * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
    */
-  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he" }): Promise<QuoteSpoken | null>;
+  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"] }): Promise<QuoteSpoken | null>;
   /**
    * Call wiring v2 (test calls), B1: update_deal_state's result with the card of the objection it saved (the profile's
    * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
@@ -3446,8 +3447,10 @@ export class VoiceEngine {
           : [];
         const language = this.spokenLanguage === "he" ? "he" : "en";
         // Call wiring v2 (test calls): item by item with unit prices, the totals last (lib/voice-guarded/quote-spoken.ts).
+        // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below).
+        const presentation = quotePresentationForCall(this.loaded.version.playbook);
         const spoken = this.wiringV2() && profile.quoteSpoken
-          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language }).catch(() => null)
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order }).catch(() => null)
           : null;
         const summary = spoken
           ? spoken.sayThis
@@ -3462,7 +3465,8 @@ export class VoiceEngine {
           forModel = {
             ...forModel, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
             ...(framed ? { say_exactly: spoken.sayExactly } : {}),
-            message: `${framed ? framedQuoteMessage(String(r.result.quote ?? "")) : String(forModel.message ?? "")} ${LINES_SPOKEN_LINE}`.trim(),
+            message: [framed ? framedQuoteMessage(String(r.result.quote ?? ""), presentation.order) : String(forModel.message ?? ""), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
+              .filter(Boolean).join(" ").trim(),
           };
           this.quoteFraming = framed ? { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals } : null;
         }
