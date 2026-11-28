@@ -20,6 +20,7 @@ import { historySources, renderHistoryText } from "@/lib/agent/history";
 import { conversationFacts, renderConversationFacts } from "@/lib/agent/conversation-facts";
 import { maskCardNumbers } from "@/lib/agent/safety";
 import type { TranscriptLine } from "@/lib/voice-classic/instructions";
+import { plainDealStateResult } from "./plain-notes";
 
 /** At most this many of the latest messages at call start (owner, 28 Nov 2026). */
 export const CALL_HISTORY_MESSAGES = 80;
@@ -56,7 +57,8 @@ export const HISTORY_HEAD = "## Conversation so far (oldest first; \"Agent\" lin
  */
 export async function callHistoryText(db: Db, accountId: string, conversationId: string, pending: readonly TranscriptLine[] = []): Promise<string> {
   const { recent, calls } = await historySources(db, accountId, conversationId, { limit: CALL_HISTORY_MESSAGES, withCalls: true });
-  const body = renderHistoryText(recent, calls);
+  // The objection saves in plain words, no counts (the MVP renderer is used as it is, on a cleaned copy of the calls).
+  const body = renderHistoryText(recent, calls.map(plainCall));
   // renderHistoryText starts at the buyer's first message: the messages before it (the opener) as their lines.
   const first = recent.findIndex(({ m }) => m.actor === "buyer");
   const before = (first < 0 ? recent : recent.slice(0, first))
@@ -69,6 +71,26 @@ export async function callHistoryText(db: Db, accountId: string, conversationId:
   const extra = pending.filter((l) => norm(l.text) && !known.includes(norm(l.text))).map((l) => `${LABEL[l.role]} (this call): ${l.text}`);
   const all = [joined, ...extra].filter(Boolean).join("\n");
   return all ? cleanHistoryText(all) : "";
+}
+
+/**
+ * A stored call as a call's history shows it (pure; a copy, the row is never changed): update_deal_state's objection
+ * with no counts (owner's rule: never numbers, attempts or steps): the input's `step` and `attempt` out, the result's
+ * `steps_used` and `attempts` out of objection_recorded, and its objection_note in plain words (plainDealStateResult).
+ */
+export function plainCall<C extends { name: string; input: Record<string, unknown>; result: Record<string, unknown> }>(c: C): C {
+  if (c.name !== "update_deal_state") return c;
+  const input = c.input ?? {};
+  const obj = input.objection;
+  const inputOut = obj && typeof obj === "object"
+    ? { ...input, objection: Object.fromEntries(Object.entries(obj as Record<string, unknown>).filter(([k]) => k !== "step" && k !== "attempt")) }
+    : input;
+  let result = plainDealStateResult(c.result ?? {});
+  const rec = result.objection_recorded;
+  if (rec && typeof rec === "object") {
+    result = { ...result, objection_recorded: Object.fromEntries(Object.entries(rec as Record<string, unknown>).filter(([k]) => k !== "steps_used" && k !== "attempts")) };
+  }
+  return { ...c, input: inputOut, result };
 }
 
 /** The facts block (reads): "" when there is nothing (no quote, offer or order form). */

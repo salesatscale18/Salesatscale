@@ -39,7 +39,9 @@ export function welcomePrompt(w: Welcome, o: { notice: string | null; language: 
     `The call has just connected. Speak first, in one short turn, in ${lang}. Say, in your own words and in this order:`,
     `- your name, ${w.agent}, and that you are the automated assistant of ${w.seller};`,
     ...(o.notice ? [`- this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
-    ...(w.topic ? [`- that they asked about ${w.topic};`] : []),
+    // The topic as the written opener names it is buyer-facing ("monitoring your fridge temperatures"): the model words
+    // it itself from the opener (the playbook's topics are written that way too, so there is no neutral source).
+    ...(w.topic ? ["- the topic they asked about, as in the written opener below;"] : []),
     "- one opening question.",
     `Nothing else: no offer, no price and no second question. The written opener, for reference: "${w.opener}"`,
   ];

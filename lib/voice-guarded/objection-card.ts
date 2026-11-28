@@ -118,14 +118,13 @@ export type ApprovedAnswer = { objection: string; answer: string };
 
 /**
  * The seller's approved answers for this concern: those whose objection words overlap the buyer's words or the
- * card's situation; when none does and the seller has three or fewer, all of them, to use only if one fits.
+ * card's situation; none when none does (unrelated answers are never offered: the card then has no approved_answers).
  */
-export function matchingAnswers(all: readonly ApprovedAnswer[], buyerWords: string, play: PlayKey): { answers: ApprovedAnswer[]; onlyIfFits: boolean } {
+export function matchingAnswers(all: readonly ApprovedAnswer[], buyerWords: string, play: PlayKey): ApprovedAnswer[] {
   const usable = all.filter((a) => a.objection?.trim() && a.answer?.trim());
   const said = wordsOf(`${buyerWords} ${DEFAULT_PLAYS[play].title}`);
   const hits = usable.filter((a) => [...wordsOf(a.objection)].some((w) => said.has(w)));
-  if (hits.length) return { answers: hits, onlyIfFits: false };
-  return usable.length && usable.length <= 3 ? { answers: [...usable], onlyIfFits: true } : { answers: [], onlyIfFits: false };
+  return hits;
 }
 
 /** How many more answers the agent may give, in plain words (never a number or "attempt"). */
@@ -169,8 +168,8 @@ export type ObjectionCard = {
   example: string;
   not_this: string;
   seller_facts: string | null;
-  approved_answers: { buyer_says: string; answer: string }[];
-  approved_answers_note?: string;
+  /** Only the seller's answers that match this concern; absent when none does. */
+  approved_answers?: { buyer_says: string; answer: string }[];
   price_offer: string;
   tries_left: string;
   when_it_ends: string;
@@ -195,8 +194,7 @@ export function objectionCard(i: ObjectionCardInput): ObjectionCard {
     example: plainStep(raw.example, role),
     not_this: plainStep(raw.notThis, role),
     seller_facts: content || null,
-    approved_answers: answers.answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })),
-    ...(answers.onlyIfFits ? { approved_answers_note: "None of these is clearly about this concern: use one only if it fits what the buyer said." } : {}),
+    ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
     price_offer: priceOfferLine(i.play, i.quote),
     tries_left: triesLeftWords(i.attempts, max, role, i.overLimit),
     when_it_ends: "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends.",
@@ -251,7 +249,7 @@ export function openObjectionPlain(raw: readonly StoredObjection[] | null | unde
       lines.push(`What to do now: ${c.do_now}`);
       lines.push(`Its card: ${c.card.join(" / ")}`);
       if (c.seller_facts) lines.push(`This seller's facts: ${c.seller_facts}`);
-      if (c.approved_answers.length) lines.push(`Approved answers: ${c.approved_answers.map((a) => `"${a.buyer_says}" -> ${a.answer}`).join(" ")}`);
+      if (c.approved_answers?.length) lines.push(`Approved answers: ${c.approved_answers.map((a) => `"${a.buyer_says}" -> ${a.answer}`).join(" ")}`);
       lines.push(`Price offer: ${c.price_offer}`);
       lines.push(`Tries left: ${c.tries_left}`);
       lines.push("The buyer leads: a buying signal ends it at once, a new objection replaces it, a question is answered first.");

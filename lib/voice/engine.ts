@@ -801,6 +801,12 @@ export class VoiceEngine {
   private earlyRetryUsed = false;
   private safeConfig = false;
   /**
+   * L (test calls, GPT-Realtime): the first setup carried the transcription language hint and was refused (or closed
+   * early): one retry of the same full config without the hint, before the safe retry (which has no transcription at
+   * all for OpenAI, so the buyer's lines would not be transcribed). Off for the rest of the call.
+   */
+  private transcriptionHintOff = false;
+  /**
    * ElevenLabs Realtime only: its last retry runs without tools (the provider refused the setup with them, or refused
    * the safe config too). Set for the rest of the call; the log, the snapshot and the call card say so.
    */
@@ -1744,7 +1750,7 @@ export class VoiceEngine {
       ...(languages ? { expectedLanguages: languages.expectedLanguages } : {}),
       // L (call wiring v2, test calls, GPT-Realtime only): the call's language as the input transcription's ONE language
       // hint (inputAudioTranscription.language). Fixed for the session: a switch_language reaches the next connection.
-      ...(this.callLanguages && isOpenAiVoiceModel(this.model.modelId) ? { transcriptionLanguage: baseLanguage(this.spokenLanguage) } : {}),
+      ...(this.sendsTranscriptionHint() ? { transcriptionLanguage: baseLanguage(this.spokenLanguage) } : {}),
       // Always an explicit voice (the family default when none is chosen), on every connection: the same voice all call.
       ...(this.voiceInEffect() ? { voice: this.voiceInEffect()! } : {}),
       ...(tt ? { turnTaking: tt } : {}),
@@ -3704,6 +3710,11 @@ export class VoiceEngine {
     await this.reconnect(true, { dropTools: blamesTools });
   }
 
+  /** L: this call's sessions carry the transcription language hint (test calls on GPT-Realtime, until refused once). */
+  private sendsTranscriptionHint(): boolean {
+    return !!this.callLanguages && isOpenAiVoiceModel(this.model.modelId) && !this.transcriptionHintOff;
+  }
+
   /**
    * ElevenLabs Realtime only, once per call: a last retry without tools, so a provider that refuses our tools still
    * gives a call that shows its voice and latency (the agent then cannot look anything up or quote; loud in the log and
@@ -3722,7 +3733,13 @@ export class VoiceEngine {
   private async reconnect(early = false, o: { dropTools?: boolean } = {}) {
     if (this.ended || this.reconnecting || !this.loaded) return;
     let droppingTools = false;
-    if (early) {
+    // L: a first setup that carried the transcription language hint is retried once as it was, without the hint, before
+    // the safe retry (the hint is the one new field; the safe retry would cost the call its transcription).
+    const withoutHint = early && !this.earlyRetryUsed && !this.safeConfig && this.sendsTranscriptionHint();
+    if (withoutHint) {
+      this.transcriptionHintOff = true;
+      this.log.warn(voiceLine(this.sessionId, "transcription language hint refused: retried without it"));
+    } else if (early) {
       // ElevenLabs Realtime: full → safe → safe without tools (or straight to it when the refusal named the tools).
       droppingTools = this.canDropTools() && (this.earlyRetryUsed || o.dropTools === true);
       if (this.earlyRetryUsed && !droppingTools) {
@@ -3753,8 +3770,8 @@ export class VoiceEngine {
     if (!this.player?.active) this.agentSpeaking = false;
     const fresh = early && !this.openerDone && !this.lastLine;
     // Our pinned default voice has never been proven on every account: the retry leaves it out (the model's own default).
-    const droppedVoice = early && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
-    const what = early ? (droppingTools ? "retry without tools" : droppedVoice ? "retry without pinned default voice" : "retry after early close") : "reconnect";
+    const droppedVoice = early && !withoutHint && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
+    const what = withoutHint ? "retry without transcription language hint" : early ? (droppingTools ? "retry without tools" : droppedVoice ? "retry without pinned default voice" : "retry after early close") : "reconnect";
     const opened = await this.openModel({ resumed: !fresh }, this.limits.reconnectMs, what);
     if (!opened || this.ended) {
       opened?.conn.close();

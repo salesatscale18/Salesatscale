@@ -286,6 +286,9 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
     expect(part).not.toMatch(/## Stage now|https?:\/\/|\/f\/[A-Za-z0-9]/);
     expect(part).not.toMatch(UUID);
     expect(part).toContain("Your order form: (link in the chat)");
+    // Objection saves in plain words: no step or attempt counts.
+    expect(part).toContain("Tool call: update_deal_state ");
+    expect(part).not.toMatch(/steps_used|"attempts?"|"step"|Attempts used/);
     expect(ti).not.toContain("Conversation so far (latest last)");
     await next.end();
 
@@ -472,6 +475,35 @@ describe("L: the call's language changes only through switch_language (test call
     expect(test.logs.some((l) => l.endsWith("languages: en (call), en,he (seller); switch_language only"))).toBe(true);
     await test.end();
     await buyer.end();
+  });
+
+  it("a refused first setup with the transcription hint: retried as it was without the hint, then the safe retry", async () => {
+    const k = await call();
+    expect(k.conn().cfg.transcriptionLanguage).toBe("en");
+    k.conn().emit({ type: "provider-event", kind: "error", name: "invalid_request_error", message: "Invalid value: 'language'" });
+    await k.run(3_000);
+    expect(k.model.conns).toHaveLength(2);
+    expect(k.logs.some((l) => l.endsWith("transcription language hint refused: retried without it"))).toBe(true);
+    // The same full config (tools, voice, transcription on), only the hint out.
+    const second = k.conn().cfg;
+    expect(second.transcriptionLanguage).toBeUndefined();
+    expect(second.safe).toBeUndefined();
+    expect(second.tools.map((x) => x.name)).toEqual(k.model.conns[0].cfg.tools.map((x) => x.name));
+    expect(toSdkSessionConfig(second, "openai/gpt-realtime-mini").inputAudioTranscription).toEqual({});
+    // Refused again: the safe retry, as before.
+    k.conn().emit({ type: "provider-event", kind: "error", name: "invalid_request_error", message: "still refused" });
+    await k.run(3_000);
+    expect(k.model.conns).toHaveLength(3);
+    expect(k.conn().cfg.safe).toBe(true);
+    expect(k.conn().cfg.transcriptionLanguage).toBeUndefined();
+    await k.end();
+    // A buyer call (no hint): straight to the safe retry, as before.
+    const b = await call({ buyer: true });
+    b.conn().emit({ type: "provider-event", kind: "error", name: "invalid_request_error", message: "refused" });
+    await b.run(3_000);
+    expect(b.conn().cfg.safe).toBe(true);
+    expect(b.logs.some((l) => /transcription language hint/.test(l))).toBe(false);
+    await b.end();
   });
 
   it("a stray Spanish-looking line or a Hebrew word does not change the language; asked for Hebrew, the tool switches it: fixed replies, hints and the next connection in Hebrew", async () => {

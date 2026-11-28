@@ -20,13 +20,13 @@ describe("B3 (a): the welcome as a checklist", () => {
       "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
       "- your name, Maya, and that you are the automated assistant of Polar Demo;",
       "- this sentence, word for word: \"Some calls may be recorded for quality review.\"",
-      "- that they asked about monitoring your fridge temperatures;",
+      "- the topic they asked about, as in the written opener below;",
       "- one opening question.",
       `Nothing else: no offer, no price and no second question. The written opener, for reference: "${OPENER}"`,
     ].join("\n"));
     // Not recorded, no topic: those lines out; another language: the notice said in it.
     const plain = welcomePrompt({ ...w, topic: null }, { notice: null, language: "en" });
-    expect(plain).not.toMatch(/word for word|- that they asked about/);
+    expect(plain).not.toMatch(/word for word|- the topic they asked about/);
     expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "fr" })).toContain("- this sentence, word for word (in French): ");
     expect(topicOf("Hi Test, this is Maya. You asked to hear from us. What made you get in touch today?", "en")).toBeNull();
     expect(topicOf("היי טסט, כאן מאיה מהשירות האוטומטי של פולאר. פנית אלינו בנושא ניטור טמפרטורה. איך אתם בודקים היום?", "he")).toBe("ניטור טמפרטורה");

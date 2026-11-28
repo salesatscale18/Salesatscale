@@ -107,7 +107,7 @@ describe("B1: the card a save gives", () => {
     expect(priceOfferLine("need_to_think", { number: "Q-1005", status: "ready" })).toBe("No price offer for this concern. A smaller first step or other terms only from approved information.");
   });
 
-  it("the seller's facts and a matching approved answer; none matching and few answers: all, to use only if one fits", () => {
+  it("the seller's facts and a matching approved answer; none matching: no approved_answers at all", () => {
     const answers = [
       { objection: "We already pay for an alarm company.", answer: "An alarm covers doors." },
       { objection: "We keep paper logs, that is enough.", answer: "Logs miss nights." },
@@ -116,9 +116,9 @@ describe("B1: the card a save gives", () => {
     const c = objectionCard({ play: "existing_solution", words: "we already pay for an alarm company", done: [], attempts: 0, playbook, quote: null });
     expect(c.seller_facts).toBe("We work next to what you have.");
     expect(c.approved_answers).toEqual([{ buyer_says: answers[0].objection, answer: answers[0].answer }]);
-    expect(c.approved_answers_note).toBeUndefined();
-    expect(matchingAnswers(answers, "That's too expensive for us", "too_expensive")).toEqual({ answers, onlyIfFits: true });
-    expect(matchingAnswers([...answers, ...answers], "That's too expensive for us", "too_expensive")).toEqual({ answers: [], onlyIfFits: false });
+    expect(matchingAnswers(answers, "That's too expensive for us", "too_expensive")).toEqual([]);
+    const none = objectionCard({ play: "too_expensive", words: "That's too expensive for us", done: [], attempts: 0, playbook, quote: null });
+    expect(none).not.toHaveProperty("approved_answers");
   });
 
   it("from a save's result: the move named in this save is taken now (not done before); the result loses the note and the step numbers", () => {
