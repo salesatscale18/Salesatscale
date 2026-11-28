@@ -2616,7 +2616,8 @@ export class VoiceEngine {
       const ctx = this.profile
         ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()) }, {
           // The language the call speaks now, as Current (Gemini takes no mid-call language note: it reads it here).
-          ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
+          // (Call wiring v2, B2: the whole call; the profile reads the whole conversation from the database.)
+          ...(opts.resumed ? { recap: this.wiringV2() ? [...this.lines] : this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
         })
         : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal, now: new Date(this.clock.now()) }, {
           ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES), agentMessages: this.effectiveAgentMessages() } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded,

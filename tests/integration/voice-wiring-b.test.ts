@@ -228,3 +228,88 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     expect(true).toBe(true);
   });
 });
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** The part of the instructions after the facts heading (the facts and the conversation). */
+const historyPart = (s: string) => s.slice(s.indexOf("## Facts of this conversation") >= 0 ? s.indexOf("## Facts of this conversation") : s.indexOf("## Conversation so far"), s.indexOf("\n## This call\n"));
+
+describe("B2: the whole conversation and its facts at call start (test calls)", () => {
+  it("a fresh call: no conversation, no facts, no recap", async () => {
+    const k = await call();
+    const ti = k.conn().cfg.instructions;
+    expect(ti).not.toContain("## Conversation so far");
+    expect(ti).not.toContain("## Facts of this conversation");
+    expect(ti).not.toContain("Conversation so far (latest last)");
+    await k.end();
+  });
+
+  it("a call that continues a chat with a quote, an offer and the order form: the whole conversation unclipped, the facts; no stage, id or link; a buyer call keeps the recap", async () => {
+    const long = `We run two cafés and ${"we really care about the cold chain, ".repeat(14)}so tell me everything.`;
+    expect(long.length).toBeGreaterThan(400);
+    const first = await call({ chat: [{ actor: "agent", body: "Hi Test, this is Maya, the automated assistant of Polar Demo. How do you check your fridges today?" }, { actor: "buyer", body: long }] });
+    await first.respond("Got it. How many fridges in total?");
+    await first.buyerSays("Paper logs. Two sites, twelve fridges. How much?");
+    await first.tool("update_deal_state", facts);
+    const q = await first.tool("create_quote", quoteArgs);
+    const number = String(q.quote).split(" ")[0];
+    await first.respond(`${String(q.say_this)} Shall I send the order form?`);
+    await first.buyerSays("Too expensive. Any discount?");
+    await first.tool("update_deal_state", obj("too_expensive", "Too expensive", 1, false));
+    const offer = await first.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
+    const id = (offer.offer as { offer_id: string }).offer_id;
+    await first.respond("I can take a little off if you sign this week. Shall I send the form with the current quote?");
+    await first.buyerSays("Yes, send me the order form.");
+    const form = await first.tool("send_order_form", { quote: number });
+    expect(form).toMatchObject({ ok: true });
+    await first.respond("The order form is in the chat.");
+    await first.end();
+    const stored = await db.select().from(messages).where(eq(messages.conversationId, first.conversationId));
+    expect(stored.some((m) => /https?:\/\/|\/f\//.test(m.body))).toBe(true);
+
+    const next = await call({ conversationId: first.conversationId });
+    const ti = next.conn().cfg.instructions;
+    const part = historyPart(ti);
+    // The facts: the quote with its lines, totals and valid-until; the offer and how it stands; the order form.
+    expect(part).toMatch(new RegExp(`^## Facts of this conversation\\nQuotes \\(newest first\\):\\n- ${number} v1\\. Status: [^.]+\\. Valid until: \\d{4}-\\d{2}-\\d{2}\\.\\n  Lines: 12 × SNS-200`));
+    expect(part).toContain("  Totals: today ₪");
+    expect(part).toContain(`Offers made (oldest first):\n- ${id} on ${number}`);
+    expect(part).toMatch(/\nOrder form: for Q-\d+/);
+    // The whole conversation: the opener, the long line unclipped, the tool calls as lines, the call's lines.
+    expect(part).toContain("\n## Conversation so far (oldest first;");
+    expect(part).toContain("\nAgent: Hi Test, this is Maya, the automated assistant of Polar Demo. How do you check your fridges today?");
+    expect(part).toContain(`\nBuyer: ${long}`);
+    expect(part).toContain("\nTool call: create_quote ");
+    expect(part).toContain("\nBuyer: (On the voice call) Yes, send me the order form.");
+    expect(part).not.toMatch(/## Stage now|https?:\/\/|\/f\/[A-Za-z0-9]/);
+    expect(part).not.toMatch(UUID);
+    expect(part).toContain("Your order form: (link in the chat)");
+    expect(ti).not.toContain("Conversation so far (latest last)");
+    await next.end();
+
+    const buyer = await call({ conversationId: first.conversationId, buyer: true });
+    const bi = buyer.conn().cfg.instructions;
+    expect(bi).toContain("Conversation so far (latest last):");
+    expect(bi).not.toContain("## Conversation so far (oldest first");
+    expect(bi).not.toContain("## Facts of this conversation");
+    await buyer.end();
+  });
+
+  it("a reconnect mid-call: the new connection gets the whole conversation (the chat before the call too), not only the call's last lines", async () => {
+    const chat: ChatLine[] = [{ actor: "agent", body: "Hi Test, this is Maya, the automated assistant of Polar Demo. How do you check your fridges today?" }];
+    for (let i = 1; i <= 8; i++) chat.push({ actor: "buyer", body: `Chat line ${i} from the buyer.` }, { actor: "agent", body: `Answer ${i} from the agent?` });
+    const k = await call({ chat });
+    await k.respond("Picking up: how many fridges?");
+    for (let i = 1; i <= 12; i++) {
+      await k.buyerSays(`Call line ${i}.`);
+      await k.respond(`Reply ${i}?`);
+    }
+    k.conn().emit({ type: "going-away" });
+    await k.run(3_000);
+    expect(k.model.conns).toHaveLength(2);
+    const ti = k.conn().cfg.instructions;
+    expect(ti).toContain("The call dropped for a moment and is connected again.");
+    for (const l of ["Buyer: Chat line 1 from the buyer.", "Agent: Answer 8 from the agent?", "Call line 1.", "Call line 12.", "Reply 12?"]) expect(ti, l).toContain(l);
+    expect(ti).not.toContain("Conversation so far (latest last)");
+    await k.end();
+  });
+});

@@ -27,6 +27,7 @@ import { chatOpenerText } from "./chat-opener";
 import { callWiringV2For } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
+import { callFactsText, callHistoryText, withWholeConversation } from "./history";
 
 /** Classic's hand-off line (lib/voice-classic/voice-block.ts): replaced (K7). */
 export const CLASSIC_HANDOFF_LINE = "- If the buyer is upset, complains, raises a legal or existing-customer issue, or insists: stop selling, call hand_off_to_human at once, say someone from the team will get back to them, and say goodbye: the call ends there.";
@@ -204,10 +205,19 @@ export async function loadGuardedInstructions(
   const objections = v2
     ? { playbook: a.version.playbook, openBlock: openObjectionPlain(a.deal?.objections, a.version.playbook, await latestQuoteOf(db, a.account.id, a.lead.id).catch(() => null)) }
     : undefined;
+  const guarded = guardedInstructions(instructions, {
+    recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+  });
+  // B2 (call wiring v2): the whole conversation and its facts instead of Classic's clipped recap (a reconnect or wake
+  // too: the database's conversation, plus this call's lines not stored yet).
+  const whole = v2
+    ? withWholeConversation(guarded, {
+      facts: await callFactsText(db, a.account.id, a.conv.id).catch(() => ""),
+      history: await callHistoryText(db, a.account.id, a.conv.id, opts.resumed || opts.woke ? opts.recap ?? [] : []).catch(() => ""),
+    })
+    : guarded;
   return {
-    instructions: guardedInstructions(instructions, {
-      recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
-    }),
+    instructions: whole,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
   };
 }
