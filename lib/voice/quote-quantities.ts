@@ -18,7 +18,7 @@
  *   only, never a part of a sum, and no product has a factor of 1;
  * - a number the agent said aloud on this call that the buyer's next line clearly agreed to (clearYes);
  * - an explicit product in one buyer line: its site count × another number in it ("two sites and two each", "two
- *   sites with three fridges in each", "2 branches, 2 per branch", "שני סניפים, שניים בכל סניף"), whether or not
+ *   sites with three units in each", "2 branches, 2 per branch", "שני סניפים, שניים בכל סניף"), whether or not
  *   the site count was saved (28 Nov 2026: the same 4 passed before `sites` was saved and was refused after).
  * Live finding fixed (26 Nov 2026): with 2 sites saved, GPT-Realtime mini quoted 2 × a per-unit item although the
  * buyer never gave a count of those units; the guard took the site count for it.
@@ -145,9 +145,9 @@ function numbersIn(text: string): number[] {
  * text (their numbers go to `sites`); a line answering the agent's "how many sites?" with the saved count gives that
  * count to `sites`, and it is no quantity in that line (`notQty`). That last reading never applies to a line that
  * names its sites itself or says "each" / "per site" (live finding, 28 Nov 2026: "I have two sites and two each",
- * once `sites = 2` was saved, lost its second "two", and 2 × 2 = 4 sensors was refused).
+ * once `sites = 2` was saved, lost its second "two", and a quote of 2 × 2 = 4 units was refused).
  * `products`: the explicit products the line says: its own site count × each other number in it ("two sites with
- * three fridges in each" = 6), or, for a line that says "each" / "per site" with no site count of its own, every
+ * three units in each" = 6), or, for a line that says "each" / "per site" with no site count of its own, every
  * known site count (`savedSites` and `perSiteOf`) × each number in it.
  */
 export function siteCountsOf(
