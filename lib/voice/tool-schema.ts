@@ -98,6 +98,24 @@ export const ORDER_FORM_STATUS_TOOL: ToolDef = {
   input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
 };
 
+/**
+ * Voice-only tool, call wiring v2 (test calls only; lib/voice/engine.ts adds it to a test call's tools and handles it,
+ * lib/voice-guarded/language.ts words it): the one way the call's language changes. The engine checks the code
+ * against the call's languages (the conversation's and the seller's), sets the language the call speaks and answers
+ * "Continue in <language> from your next sentence."; a code outside them is refused with the allowed list.
+ */
+export const SWITCH_LANGUAGE_TOOL: ToolDef = {
+  name: "switch_language",
+  description: "Switch the language of this call. Only when the buyer asks for another language, or clearly speaks a whole sentence in another of the seller's languages; never for one stray word, a name or unclear audio. Call it before you speak the new language. language: the language code, one of the seller's languages listed in your instructions (for example \"en\" or \"he\").",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: { language: { type: "string", description: "The language code to continue in, for example \"en\" or \"he\"." } },
+    required: ["language"],
+    additionalProperties: false,
+  },
+};
+
 /** The tools a call has besides the chat's: handled by the engine, never by runTool. */
 export const VOICE_ONLY_TOOL_DEFS: readonly ToolDef[] = [END_CALL_TOOL, ORDER_FORM_STATUS_TOOL];
 
@@ -111,7 +129,7 @@ export function realtimeTools(family: SchemaFamily, defs: readonly ToolDef[] = [
 }
 
 /** The names the model may call: anything else is an unknown tool (failed result). */
-export const VOICE_TOOL_NAMES: ReadonlySet<string> = new Set([...TOOL_DEFS, ...VOICE_ONLY_TOOL_DEFS].map((d) => d.name));
+export const VOICE_TOOL_NAMES: ReadonlySet<string> = new Set([...TOOL_DEFS, ...VOICE_ONLY_TOOL_DEFS, SWITCH_LANGUAGE_TOOL].map((d) => d.name));
 
 /** Short labels the call screen shows while a tool runs. */
 export const TOOL_LABELS: Record<string, string> = {
@@ -130,6 +148,7 @@ export const TOOL_LABELS: Record<string, string> = {
   hand_off_to_human: "Passing to the team",
   end_call: "Ending the call",
   order_form_status: "Checking the order form",
+  switch_language: "Switching language",
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? "Checking";

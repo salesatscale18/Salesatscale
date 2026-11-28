@@ -18,7 +18,7 @@
  */
 
 /** Tools whose result asks for one fixed thing: no stage block on them. */
-export const STAGE_SKIP_TOOLS: ReadonlySet<string> = new Set(["end_call", "record_opt_out", "hand_off_to_human"]);
+export const STAGE_SKIP_TOOLS: ReadonlySet<string> = new Set(["end_call", "record_opt_out", "hand_off_to_human", "switch_language"]);
 
 const TITLE = /## Stage now: ([^\n]+)/;
 const MISSING = /Still missing for a quote: ([^\n]*)/;

@@ -24,7 +24,7 @@ import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
-import { realtimeTools as currentTools } from "@/lib/voice/tool-schema";
+import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { micPcm, SCRIPTED_MARKER, ScriptedRealtime, type ScriptedConnection } from "@/lib/voice/scripted-realtime";
 import { createVoiceSession, startVoiceTestConversation, voiceSessionSummary } from "@/lib/voice/service";
@@ -170,13 +170,15 @@ describe("Classic + guards", () => {
       // objection method and the non-safety objection cards out, the 5-line rule in: lib/voice-guarded/objection-card.ts).
       // (B3: on a fresh test call the opener is named as the reference, and the welcome is asked for as a checklist with
       // Classic's opener as its reference: checked below.)
-      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" } }));
+      // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
+      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] } }));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
       expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
       conn.responses = [...g[0].responses];
       // 2. Tools: Classic's plus order_form_status (K12).
-      conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!];
+      // (L, a test call: switch_language.)
+      conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!, ...currentTools("openai", [SWITCH_LANGUAGE_TOOL])];
       for (const r of conn.toolResults) {
         // 3. create_quote, a ready quote: the spoken summary (say_this) and the message asking to say it (K5/K6).
         // (A test call, C1/C2: say_this item by item, totals last; lines_spoken and its line in the message.)
@@ -310,6 +312,8 @@ describe("Classic + guards", () => {
           await c.startNow();
           await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] });
           await c.buyer(he ? "אפשר עשרה אחוז הנחה על שישה חיישנים?" : "Can you do ten percent off six sensors?");
+          // L (test calls on a profile): the language changes only through switch_language.
+          if (he && profile) expect(await c.tool("l1", "switch_language", { language: "he" })).toMatchObject({ ok: true, language: "he" });
           await offersFirst(c, [{ sku: "SENSOR", qty: 6 }]);
           const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }], { discount_percent: 10 }));
           expect(Object.keys(q)[0]).toBe("say_this");
@@ -518,6 +522,8 @@ describe("Classic + guards", () => {
         await c.startNow();
         await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
         await c.buyer(he ? "כמה זה עולה לשישה חיישנים ושני גייטוויי?" : "How much for six sensors and two gateways?");
+        // L (test calls): the language changes only through switch_language.
+        if (he) await c.tool("l1", "switch_language", { language: "he" });
         const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }, { sku: "GATEWAY", qty: 2 }]));
         expect(q).toMatchObject({ ok: true, status: "ready" });
         const say = String(q.say_this);
@@ -570,6 +576,8 @@ describe("Classic + guards", () => {
         const c = await fakeCall();
         await c.startNow();
         await c.buyer(he ? "מסעדה עם שני סניפים" : "A restaurant with two sites.");
+        // L (test calls): the language changes only through switch_language.
+        if (he) await c.tool("l1", "switch_language", { language: "he" });
         await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
         await c.said(he ? "יעזור להתחיל עם סניף אחד?" : "Would starting with one site help?");
         await c.buyer(he ? "כן, נראה לי. אני צריך פתרון." : "Yeah, I guess so. I need a solution.");

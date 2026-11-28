@@ -31,6 +31,8 @@ import { callFactsText, callHistoryText, withWholeConversation } from "./history
 import { topicOf, welcomeInstructions } from "./welcome";
 import { buyerNames } from "@/lib/agent/core/names";
 import { isLocale } from "@/lib/i18n";
+import { leadContactSettings } from "@/lib/markets/lead-settings";
+import { callLanguagesOf, languageInstructions } from "./language";
 
 /** Classic's hand-off line (lib/voice-classic/voice-block.ts): replaced (K7). */
 export const CLASSIC_HANDOFF_LINE = "- If the buyer is upset, complains, raises a legal or existing-customer issue, or insists: stop selling, call hand_off_to_human at once, say someone from the team will get back to them, and say goodbye: the call ends there.";
@@ -129,6 +131,11 @@ export function guardedInstructions(
      * block, "" for none; undefined: Classic's block as it is).
      */
     objections?: { playbook: Pick<Playbook, "callRole">; openBlock?: string };
+    /**
+     * Call wiring v2 (with `quoteFlow`), L: Classic's language sentences replaced by the language rule
+     * (lib/voice-guarded/language.ts): `call`, the language the call speaks now; `languages`, the call's languages.
+     */
+    languages?: { call: string; languages: readonly string[] };
   } = {},
 ): string {
   const out = guardedBody(classic, o);
@@ -140,6 +147,7 @@ export function guardedInstructions(
     test = objectionInstructions(test, o.objections.playbook).text;
     if (o.objections.openBlock !== undefined) test = withPlainOpenObjection(test, o.objections.openBlock);
   }
+  if (o.languages) test = languageInstructions(test, o.languages).text;
   return test;
 }
 
@@ -208,8 +216,14 @@ export async function loadGuardedInstructions(
   const objections = v2
     ? { playbook: a.version.playbook, openBlock: openObjectionPlain(a.deal?.objections, a.version.playbook, await latestQuoteOf(db, a.account.id, a.lead.id).catch(() => null)) }
     : undefined;
+  // L (call wiring v2): the call's languages (the conversation's and the seller's selling languages, as the test lab's
+  // "Buyer language" offers them); the language changes only through switch_language.
+  const callLanguages = v2
+    ? callLanguagesOf(a.conv.language || "en", (await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null))?.languages ?? a.account.languages ?? [])
+    : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    ...(callLanguages ? { languages: { call: ctx.language, languages: callLanguages } } : {}),
   });
   // B2 (call wiring v2): the whole conversation and its facts instead of Classic's clipped recap (a reconnect or wake
   // too: the database's conversation, plus this call's lines not stored yet).
@@ -227,5 +241,6 @@ export async function loadGuardedInstructions(
     instructions: first && !ctx.continuing ? welcomeInstructions(whole) : whole,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
     ...(welcome ? { welcome } : {}),
+    ...(callLanguages ? { callLanguages } : {}),
   };
 }

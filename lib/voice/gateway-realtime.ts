@@ -150,7 +150,8 @@ export function openAiSmartAudio(c: SdkSessionConfig, eagerness: "low" | "medium
   const input: Record<string, unknown> = {
     ...(c.inputAudioFormat ? { format: fmt(c.inputAudioFormat as { type: string; rate?: number }) } : {}),
     turn_detection: { type: "semantic_vad", eagerness },
-    ...(c.inputAudioTranscription ? { transcription: { model: c.inputAudioTranscription.model ?? OPENAI_DEFAULT_TRANSCRIPTION_MODEL } } : {}),
+    // (with the language hint when the config has one: L, test calls; the mapping builds it the same way)
+    ...(c.inputAudioTranscription ? { transcription: { model: c.inputAudioTranscription.model ?? OPENAI_DEFAULT_TRANSCRIPTION_MODEL, ...(c.inputAudioTranscription.language ? { language: c.inputAudioTranscription.language } : {}) } } : {}),
   };
   const output: Record<string, unknown> = {
     ...(c.outputAudioFormat ? { format: fmt(c.outputAudioFormat as { type: string; rate?: number }) } : {}),
@@ -203,7 +204,9 @@ function baseSdkSessionConfig(cfg: RealtimeSessionConfig, modelId: string): SdkS
     //   ran with no instructions, tools or transcription. The Gateway picks the transcription model; which one,
     //   and whether it takes a language, cannot be seen from here.
     // The expected languages reach every model through the instructions (lib/voice/instructions.ts).
-    inputAudioTranscription: {},
+    // Call wiring v2 (test calls, OpenAI only), L: the call's language as the one `language` hint (the SDK field;
+    // @ai-sdk/openai's mapping passes it on as session.audio.input.transcription.language). Never on Gemini.
+    inputAudioTranscription: cfg.transcriptionLanguage && !gemini ? { language: cfg.transcriptionLanguage } : {},
     ...(text ? {} : { outputAudioTranscription: {} }),
     // Gemini Live: server voice activity detection is always on and not tunable here.
     turnDetection: gemini || !tt

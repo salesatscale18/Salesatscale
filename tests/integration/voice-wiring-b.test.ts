@@ -13,6 +13,9 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import { MemoryRecordingStore } from "@/lib/voice/recording";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
+import { CLASSIC_LANGUAGE_LINE, CLASSIC_SPEAK_BUYER_LANGUAGE, CLASSIC_THIS_CALL_LANGUAGE, languageRule, switchRefused, thisCallLanguageLine } from "@/lib/voice-guarded/language";
+import { CALL_CARD_REPLY } from "@/lib/voice-guarded/welcome";
+import { toSdkSessionConfig } from "@/lib/voice/gateway-realtime";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
@@ -435,6 +438,105 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     expect(q).toMatchObject({ ok: true, status: "ready" });
     expect(q.say_exactly).toBeUndefined();
     expect(String(q.message)).toMatch(/Say say_this now, as written/);
+    await k.end();
+  });
+});
+
+describe("L: the call's language changes only through switch_language (test calls)", () => {
+  it("the up-front instructions: the language rule instead of Classic's sentences; switch_language and the transcription hint on a test call only", async () => {
+    const test = await call();
+    const buyer = await call({ buyer: true });
+    const ti = test.conn().cfg.instructions;
+    const bi = buyer.conn().cfg.instructions;
+    for (const line of languageRule("en", ["en", "he"])) expect(ti).toContain(`\n${line}\n`);
+    expect(ti).toContain(`\n${thisCallLanguageLine("en")}\n`);
+    expect(ti).toContain("\n- Say product names as the seller wrote them; SKUs are never said aloud.\n");
+    expect(ti).not.toMatch(CLASSIC_SPEAK_BUYER_LANGUAGE);
+    expect(ti).not.toMatch(CLASSIC_THIS_CALL_LANGUAGE);
+    expect(ti).not.toContain(CLASSIC_LANGUAGE_LINE);
+    expect(ti).not.toContain("in the buyer's language,");
+    // A buyer call: Classic's sentences as before, no tool, no hint.
+    expect(bi).toMatch(CLASSIC_SPEAK_BUYER_LANGUAGE);
+    expect(bi).toMatch(CLASSIC_THIS_CALL_LANGUAGE);
+    expect(bi).toContain(CLASSIC_LANGUAGE_LINE);
+    expect(test.conn().cfg.tools.map((x) => x.name)).toContain("switch_language");
+    expect(buyer.conn().cfg.tools.map((x) => x.name)).not.toContain("switch_language");
+    // The transcription hint (GPT-Realtime): the call's language, in the SDK's inputAudioTranscription; never in the retry.
+    expect(test.conn().cfg.transcriptionLanguage).toBe("en");
+    expect(buyer.conn().cfg.transcriptionLanguage).toBeUndefined();
+    expect(toSdkSessionConfig(test.conn().cfg, "openai/gpt-realtime-mini").inputAudioTranscription).toEqual({ language: "en" });
+    expect(toSdkSessionConfig(buyer.conn().cfg, "openai/gpt-realtime-mini").inputAudioTranscription).toEqual({});
+    expect(toSdkSessionConfig({ ...test.conn().cfg, safe: true }, "openai/gpt-realtime-mini").inputAudioTranscription).toBeUndefined();
+    expect(toSdkSessionConfig(test.conn().cfg, "google/gemini-3.8-live").inputAudioTranscription).toEqual({});
+    expect(test.logs.some((l) => / model connected in \d+ms .* transcriptionLanguage=en /.test(l))).toBe(true);
+    expect(test.logs.some((l) => l.endsWith("languages: en (call), en,he (seller); switch_language only"))).toBe(true);
+    await test.end();
+    await buyer.end();
+  });
+
+  it("a stray Spanish-looking line or a Hebrew word does not change the language; asked for Hebrew, the tool switches it: fixed replies, hints and the next connection in Hebrew", async () => {
+    const k = await call();
+    await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. Some calls may be recorded for quality review. How are you today?");
+    await k.buyerSays("muy bien, ¿y tú?");
+    await k.buyerSays("תודה");
+    expect(k.logs.some((l) => l.endsWith("language heard: he; the call stays en (switch_language only)"))).toBe(true);
+    const before = await k.tool("update_deal_state", { ...facts, updates: [{ key: "sites", value: "2", provenance: "buyer" }] });
+    expect(String(before.message ?? "")).not.toContain("Say it in");
+    expect(k.logs.some((l) => /language switched/.test(l))).toBe(false);
+    expect(k.conn().notes).toEqual([]);
+    // The buyer asks: the model calls the tool.
+    await k.buyerSays("Sorry, can we continue in Hebrew?");
+    const r = await k.tool("switch_language", { language: "he" });
+    expect(r).toEqual({ ok: true, language: "he", message: "Continue in Hebrew from your next sentence." });
+    expect(k.logs.some((l) => l.endsWith("language switched: en → he (tool)"))).toBe(true);
+    // The hints and fixed replies in Hebrew from now on.
+    await k.tool("update_deal_state", { ...facts, updates: [{ key: "fridges", value: "12", provenance: "buyer" }] });
+    // (No quantity said by the buyer on this call: the guard's refusal, in Hebrew, with the Hebrew hint.)
+    const q = await k.tool("create_quote", quoteArgs);
+    expect(q).toMatchObject({ ok: false, rule: "Quantity not given" });
+    expect(String(q.message)).toMatch(/^לא נוצרה הצעת מחיר;/);
+    expect(String(q.message)).toContain("Say it in Hebrew, the language you are speaking with the buyer.");
+    k.engine.onClientMessage({ t: "text", text: "4111 1111 1111 1111" });
+    await k.run(300);
+    expect(k.conn().responses.at(-1)).toContain(CALL_CARD_REPLY.he);
+    // A reconnect: the new connection speaks Hebrew (instructions, language, transcription hint).
+    k.conn().emit({ type: "going-away" });
+    await k.run(3_000);
+    expect(k.model.conns).toHaveLength(2);
+    expect(k.conn().cfg.language).toBe("he");
+    expect(k.conn().cfg.transcriptionLanguage).toBe("he");
+    expect(k.conn().cfg.instructions).toContain("\n- Language: this call is in Hebrew. This seller sells in English or Hebrew.\n");
+    await k.end();
+  });
+
+  it("a language outside the seller's is refused with the allowed list; the language stays", async () => {
+    const k = await call();
+    await k.buyerSays("¿Podemos hablar en español?");
+    const r = await k.tool("switch_language", { language: "es" });
+    expect(r).toMatchObject({ ok: false, rule: "Language not offered", allowed: ["en", "he"] });
+    expect(String(r.message)).toBe(switchRefused("es", ["en", "he"]));
+    expect(String(r.message)).toContain("Allowed: en, he (English or Hebrew).");
+    expect(k.logs.some((l) => l.endsWith("language switch refused: es (allowed en,he)"))).toBe(true);
+    expect(k.logs.some((l) => /language switched/.test(l))).toBe(false);
+    await k.end();
+  });
+
+  it("text output: a reply in Hebrew on an English call without the tool is logged as drift and still spoken", async () => {
+    const k = await call();
+    await k.respond("שלום, אני מאיה. איך אפשר לעזור?");
+    expect(k.logs.some((l) => l.endsWith("language drift: reply in he without switch (call en)"))).toBe(true);
+    const rows = await db.select({ body: messages.body }).from(messages).where(eq(messages.conversationId, k.conversationId));
+    expect(rows.some((m) => m.body === "שלום, אני מאיה. איך אפשר לעזור?")).toBe(true);
+    await k.end();
+  });
+
+  it("buyer calls unchanged: a Hebrew line switches the call as before (the note), and switch_language is no tool there", async () => {
+    const k = await call({ buyer: true });
+    await k.buyerSays("שלום, אני מעדיף לדבר עברית.");
+    expect(k.conn().notes).toEqual([expect.stringContaining("the buyer now speaks Hebrew. Speak Hebrew from now on")]);
+    const r = await k.tool("switch_language", { language: "he" });
+    expect(r).toMatchObject({ ok: false, error: "Unknown tool switch_language" });
+    expect(k.logs.some((l) => /language (switched|heard|drift)/.test(l))).toBe(false);
     await k.end();
   });
 });

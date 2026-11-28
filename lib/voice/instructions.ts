@@ -289,6 +289,12 @@ export type VoiceCallContext = {
    * Absent: the engine asks for `openerPrompt` as it is.
    */
   welcome?: { agent: string; seller: string; topic: string | null; opener: string };
+  /**
+   * Call wiring v2 (test calls), L: the languages this call may speak (the conversation's and the seller's selling
+   * languages, base codes; lib/voice-guarded/language.ts). Present: the language changes only through switch_language.
+   * Absent: the engine follows the buyer's script as before.
+   */
+  callLanguages?: string[];
 };
 
 /** Loads what the instructions need for this conversation and builds them. */

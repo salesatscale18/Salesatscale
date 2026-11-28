@@ -12,7 +12,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
-import { leads, messages, quotes, rateLimits, toolCalls, users, type User } from "@/db/schema";
+import { leads, messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion } from "@/lib/agent/service";
@@ -71,10 +71,12 @@ beforeEach(async () => void (await db.delete(rateLimits)));
 
 const ENGINES: [string, VoiceProfile | null][] = [["New (guarded)", GUARDED_PROFILE], ["Current", null]];
 
-async function call(profile: VoiceProfile | null, o: { language?: string; modelId?: string; limits?: VoiceLimits } = {}) {
+async function call(profile: VoiceProfile | null, o: { language?: string; modelId?: string; limits?: VoiceLimits; buyer?: boolean } = {}) {
   const c = (await startVoiceTestConversation(db, acc, me.id, { scenario: null, language: o.language ?? "en" }))!;
   const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, ...(profile ? { engine: "guarded" as const } : { engine: "current" as const }) });
   if (!s.ok) throw new Error(s.reason);
+  // A buyer call (call wiring v2 off): the language follows the buyer's script (a test call: only switch_language, L).
+  if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
   const clock = new ManualClock();
   const model = new FakeModel(o.modelId ?? GEMINI);
   const logs: string[] = [];
@@ -162,15 +164,15 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         await c.end();
       });
 
-      it("2. the buyer switches to Hebrew on GPT-Realtime: the language note goes in at once", async () => {
-        const c = await call(profile, { modelId: GPT });
+      it("2. the buyer switches to Hebrew on GPT-Realtime: the language note goes in at once (a buyer call)", async () => {
+        const c = await call(profile, { modelId: GPT, buyer: true });
         await c.spoken("שלום, אני מעדיף לדבר עברית.");
         expect(c.conn().notes).toEqual([expect.stringContaining("the buyer now speaks Hebrew. Speak Hebrew from now on")]);
         await c.end();
       });
 
-      it("2. the buyer switches to Hebrew on Gemini: no note mid-call; the next connection is told in its instructions and language", async () => {
-        const c = await call(profile);
+      it("2. the buyer switches to Hebrew on Gemini: no note mid-call; the next connection is told in its instructions and language (a buyer call)", async () => {
+        const c = await call(profile, { buyer: true });
         expect(c.conn().cfg.instructions).toContain("Language: start in English");
         await c.spoken("שלום, אני מעדיף לדבר עברית.");
         expect(c.conn().notes).toEqual([]);

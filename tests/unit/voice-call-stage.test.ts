@@ -56,6 +56,6 @@ describe("the stage on a call's tool result (A2)", () => {
   });
 
   it("not on results that ask for one fixed thing", () => {
-    expect([...STAGE_SKIP_TOOLS].sort()).toEqual(["end_call", "hand_off_to_human", "record_opt_out"]);
+    expect([...STAGE_SKIP_TOOLS].sort()).toEqual(["end_call", "hand_off_to_human", "record_opt_out", "switch_language"]);
   });
 });

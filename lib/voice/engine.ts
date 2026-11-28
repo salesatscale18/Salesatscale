@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { realtimeTools, schemaFamilyOf, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
+import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
 import { lineSaysNumber, quantityLogLine, quantityNotGiven, quoteQuantityGuardOn, siteTiedSkus, ungroundedQuoteLine, type BuyerLine } from "./quote-quantities";
@@ -70,6 +70,7 @@ import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-fie
 import type { QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -611,7 +612,8 @@ export const QUOTE_WALKTHROUGH = "Walk the buyer through it in three or four sho
 export function configSummary(cfg: RealtimeSessionConfig, family?: "gpt" | "gemini" | null): string {
   if (cfg.withoutTools) return `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=0 (without tools)`;
   // parallel tool calls asked for (GPT-Realtime 2.1 test calls); the safe retry never sends it.
-  const base = `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=${cfg.tools.length}${cfg.parallelToolCalls && !cfg.safe ? " parallelTools=on" : ""}`;
+  // The transcription language hint (L, GPT test calls); the safe retry never sends it.
+  const base = `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=${cfg.tools.length}${cfg.parallelToolCalls && !cfg.safe ? " parallelTools=on" : ""}${cfg.transcriptionLanguage && !cfg.safe ? ` transcriptionLanguage=${cfg.transcriptionLanguage}` : ""}`;
   // GPT-Realtime: the turn detection and reasoning effort sent (the safe retry sends neither: the provider's defaults).
   if (family === "gpt") return `${base} ${gptTurnSummary(cfg)}`;
   return base;
@@ -873,6 +875,13 @@ export class VoiceEngine {
   private spokenLanguage = "en";
   /** The call's Latin-script default (the call's language when Latin-script, else English). */
   private latinLanguage = "en";
+  /**
+   * Call wiring v2 (test calls), L: the languages this call may speak (lib/voice-guarded/language.ts callLanguagesOf).
+   * Set: the language changes only through switch_language (the buyer's script no longer changes it). Null: as before.
+   */
+  private callLanguages: string[] | null = null;
+  /** L: the last language heard on a test call that did not change the call's (logged once per change). */
+  private heardLanguage: string | null = null;
   /** Tool calls of a turn that said nothing yet (cut before its first word), for the next line. */
   private carriedTools: ToolRun[] = [];
   /** Usage snapshots, totalled whether the provider reports them per session or per turn. */
@@ -1402,6 +1411,9 @@ export class VoiceEngine {
     this.log.info(voiceLine(this.sessionId, inheritedSummary(this.effectiveAgentMessages(), ctx.continuing, dealNow?.fields ?? null, ctx.instructions)));
     this.spokenLanguage = ctx.language || "en";
     this.latinLanguage = NON_LATIN.test(this.spokenLanguage) ? "en" : this.spokenLanguage;
+    // L (call wiring v2, test calls): the call's languages; only switch_language changes the language from now on.
+    this.callLanguages = this.profile && this.wiringV2() && ctx.callLanguages?.length ? [...ctx.callLanguages] : null;
+    if (this.callLanguages) this.log.info(voiceLine(this.sessionId, `languages: ${this.spokenLanguage} (call), ${this.callLanguages.join(",")} (seller); switch_language only`));
     const gen = ++this.gen;
     let conn: RealtimeConnection;
     const t0 = this.clock.now();
@@ -1724,10 +1736,14 @@ export class VoiceEngine {
       // The order form's latest step (a note the model reads, never answers), on every connection after it came (a
       // profile too since 26 Nov 2026).
       instructions: this.formNote ? `${instructions}\n\n### The order form (a note from the app, not from the buyer)\n${this.formNote}` : instructions,
-      tools: this.profile ? this.profile.tools(family) : realtimeTools(family), toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
+      // L (call wiring v2, test calls): switch_language, the one way the call's language changes.
+      tools: [...(this.profile ? this.profile.tools(family) : realtimeTools(family)), ...(this.callLanguages ? realtimeTools(family, [SWITCH_LANGUAGE_TOOL]) : [])], toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
       // The call starts in the conversation's language; the buyer may switch (never locked).
       language: languages?.language ?? (this.loaded!.conv.language || "en"),
       ...(languages ? { expectedLanguages: languages.expectedLanguages } : {}),
+      // L (call wiring v2, test calls, GPT-Realtime only): the call's language as the input transcription's ONE language
+      // hint (inputAudioTranscription.language). Fixed for the session: a switch_language reaches the next connection.
+      ...(this.callLanguages && isOpenAiVoiceModel(this.model.modelId) ? { transcriptionLanguage: baseLanguage(this.spokenLanguage) } : {}),
       // Always an explicit voice (the family default when none is chosen), on every connection: the same voice all call.
       ...(this.voiceInEffect() ? { voice: this.voiceInEffect()! } : {}),
       ...(tt ? { turnTaking: tt } : {}),
@@ -1773,13 +1789,45 @@ export class VoiceEngine {
    */
   private trackSpokenLanguage(text: string) {
     const next = spokenLanguageOf(text, this.spokenLanguage, this.latinLanguage);
-    if (next === this.spokenLanguage) return;
+    if (next === this.spokenLanguage) {
+      this.heardLanguage = null;
+      return;
+    }
+    // L (call wiring v2, test calls): the buyer's script never changes the call's language; switch_language does.
+    if (this.callLanguages) {
+      if (this.heardLanguage !== next) this.log.info(voiceLine(this.sessionId, `language heard: ${next}; the call stays ${this.spokenLanguage} (switch_language only)`));
+      this.heardLanguage = next;
+      return;
+    }
     this.spokenLanguage = next;
     // Every engine (a profile too since 26 Nov 2026); on Gemini the next connection's instructions carry the language.
     if (this.notesMidCall() && this.conn && !this.reconnecting && !this.waking && this.standbySince === null) {
       this.noteSent("language");
       this.conn.sendNote?.(`(Note from the system, not from the buyer: the buyer now speaks ${languageNameEn(next)}. Speak ${languageNameEn(next)} from now on, also after an interruption or a pause, until the buyer speaks another language. Do not answer this note.)`);
     }
+  }
+
+  /**
+   * L (call wiring v2, test calls): switch_language. A code outside the call's languages is refused with the allowed
+   * list; else the language the call speaks is set (and with it everything that reads it: the fixed replies, the
+   * "Say it in …" hints, the speaker's language, the tool texts, the instructions and transcription hint of the next
+   * connection) and logged.
+   */
+  private switchLanguage(args: unknown): ToolResult {
+    const allowed = this.callLanguages ?? [];
+    const raw = args && typeof args === "object" ? (args as { language?: unknown }).language : undefined;
+    const asked = typeof raw === "string" ? raw.trim() : "";
+    const code = asked ? baseLanguage(asked) : "";
+    if (!code || !allowed.includes(code)) {
+      this.log.info(voiceLine(this.sessionId, `language switch refused: ${clip(asked || "-", 20)} (allowed ${allowed.join(",")})`));
+      return { outcome: "refused", rule: "Language not offered", result: { ok: false, rule: "Language not offered", allowed, message: switchRefused(asked, allowed) } };
+    }
+    const from = this.spokenLanguage;
+    this.spokenLanguage = code;
+    if (!NON_LATIN.test(code)) this.latinLanguage = code;
+    this.heardLanguage = null;
+    this.log.info(voiceLine(this.sessionId, `language switched: ${from} → ${code} (tool)`));
+    return { outcome: "ok", result: { ok: true, language: code, message: switchDone(code) } };
   }
 
   /**
@@ -2269,6 +2317,10 @@ export class VoiceEngine {
 
   /** Hands a reply to the speaker: its spoken form, as ONE speech stream. The turn's line is exactly that text. */
   private startSpeech(text: string) {
+    // L (call wiring v2, test calls): a reply in another script than the call's language, with no switch_language
+    // before it, is logged (never blocked; by script only: Hebrew, Arabic, Latin).
+    const drift = this.callLanguages ? languageDrift(text, this.spokenLanguage) : null;
+    if (drift) this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift} without switch (call ${this.spokenLanguage})`));
     const language = lineLanguage(text, this.spokenLanguage);
     // The spoken form with its whitespace evened out (the sentences joined: the stored line as before).
     const said = splitSentences(spokenForm(maskCardNumbers(text).text, language)).join(" ");
@@ -3015,6 +3067,9 @@ export class VoiceEngine {
     } else if (name === "order_form_status") {
       // Voice-only: the form tab's last report (fixed step names, never values).
       r = { outcome: "ok", result: { ok: true, ...orderFormStatus(this.formLast) } };
+    } else if (name === "switch_language") {
+      // Voice-only, test calls (L): the call's language, on purpose. Not offered on other calls: an unknown tool there.
+      r = this.callLanguages ? this.switchLanguage(args) : { outcome: "failed", result: { ok: false, error: `Unknown tool ${name}` } };
     } else {
       try {
         r = await runTool(name, args, this.toolCtx(callId, turn.memo));
@@ -3428,7 +3483,8 @@ export class VoiceEngine {
     if (typeof forModel.message === "string") forModel = { ...forModel, message: profile.resultMessage(forModel.message) };
     // Current's: on a call in another language than English, guidance the result gives (in English) names the language
     // to answer in. Not the opt-out reply (exact words) nor the quote summary (say_this: said as written).
-    if (this.spokenLanguage !== "en" && name !== "record_opt_out" && forModel.say_this === undefined && typeof forModel.message === "string") {
+    // (switch_language's own result names the language already: L.)
+    if (this.spokenLanguage !== "en" && name !== "record_opt_out" && name !== "switch_language" && forModel.say_this === undefined && typeof forModel.message === "string") {
       forModel = { ...forModel, message: `${forModel.message} ${this.sayIn()}` };
     }
     return profile.shapeResult ? profile.shapeResult(name, forModel, { family: schemaFamilyOf(this.model.modelId) }) : forModel;

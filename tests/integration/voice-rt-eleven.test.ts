@@ -148,7 +148,8 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     const cfg = c.conn().cfg;
     expect(cfg.outputModality).toBe("text");
     expect(cfg.voice).toBeUndefined();
-    expect(cfg.tools.map((x) => x.name)).toEqual(guardedTools("openai").map((x) => x.name));
+    // (A test call, call wiring v2, L: switch_language too.)
+    expect(cfg.tools.map((x) => x.name)).toEqual([...guardedTools("openai").map((x) => x.name), "switch_language"]);
     // The opener waits for the browser.
     expect(c.conn().responses).toHaveLength(0);
     c.engine.onClientMessage({ t: "ready", waitedMs: 10 } as never);
