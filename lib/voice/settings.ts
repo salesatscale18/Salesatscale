@@ -512,6 +512,19 @@ export const ONE_VOICE_QUEUE_FOR_BUYER_CALLS: boolean = false;
 export function oneVoiceQueueFor(isTest: boolean, forBuyers: boolean = ONE_VOICE_QUEUE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * The language lock (owner, 29 Nov 2026: "a sentence comes out in Spanish") on BUYER calls. Off: test calls only. The
+ * call's language is the conversation's; it changes only through switch_language when the buyer asks (nothing heard
+ * changes it), and a reply in another language, seen by its words (lib/voice-guarded/language.ts replyLanguageDrift),
+ * gets one short note (at most one per 3 replies); on the text + ElevenLabs path it is not spoken: the same answer is
+ * asked for once in the call's language. Off, a call behaves exactly as before. Roll back: this constant, or revert
+ * its commit.
+ */
+export const LANGUAGE_LOCK_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs the language lock (test calls only unless LANGUAGE_LOCK_FOR_BUYER_CALLS is on). */
+export function languageLockFor(isTest: boolean, forBuyers: boolean = LANGUAGE_LOCK_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
 
 /**
  * Google's automaticActivityDetection (Gemini Live `realtimeInputConfig.automaticActivityDetection`, sent raw through

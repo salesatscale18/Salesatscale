@@ -104,7 +104,7 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     const clock = new ManualClock();
     const logs = fakeLog();
     const sent: (ServerMessage | Uint8Array)[] = [];
-    const engine = new VoiceEngine({ db, model, sessionId: s.sessionId, clock, log: logs.log, send: (m) => sent.push(m), limits: { env: {}, standbyAfterQuietMs: 600_000 } });
+    const engine = new VoiceEngine({ db, model, sessionId: s.sessionId, clock, log: logs.log, send: (m) => sent.push(m), limits: { env: {}, standbyAfterQuietMs: 600_000, languageLock: false } }); // without the language lock (its rollback state; the lock: voice-one-voice.test.ts)
     const settle = async () => {
       for (let i = 0; i < 4; i++) {
         await flushAsync();

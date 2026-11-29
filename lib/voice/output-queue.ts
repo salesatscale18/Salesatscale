@@ -24,6 +24,7 @@ import type { Clock, TimerHandle } from "./realtime";
  * - "must": it has to be said: it waits for the model, the browser's playback and the buyer's turn (and the agent's
  *   reply to it), and goes after them.
  * - "addon": it only adds to what was said: dropped when the buyer speaks before it goes.
+ * - "silent": a note with no output of its own (the model reads it, never answers it): it waits for the model only.
  */
 export const NOTE_POLICY = {
   /** The opening line of a fresh conversation: nothing was said before it, the opener protection guards the buyer. */
@@ -44,9 +45,14 @@ export const NOTE_POLICY = {
   "quote correction": "must",
   /** A quote reply that said the total but no item price: only adds the item prices (lines_spoken answers "how much each?"). */
   "quote items": "addon",
-  /** A reply in a language the call is not set to: one short "continue in <language>" (Gemini: a response request). */
+  /** Gemini: a reply in a language the call is not set to: a response request, say it again briefly in the call's language. */
   "language drift": "addon",
-} as const satisfies Record<string, "now" | "must" | "addon">;
+  /**
+   * The other families: the same, as a silent note (no output of its own: it shapes the next reply). It waits only
+   * for the model's response to end, and is never dropped because the buyer speaks.
+   */
+  "language note": "silent",
+} as const satisfies Record<string, "now" | "must" | "addon" | "silent">;
 export type OutNoteKind = keyof typeof NOTE_POLICY;
 
 /** A note that made no progress this long is dropped (the browser's `played` never came, nobody spoke). */
@@ -66,7 +72,7 @@ export type OutGate = {
   offline: boolean;
 };
 
-type Pending = { q: number; kind: OutNoteKind; send: () => void; queuedAt: number; buyerSpoke: boolean };
+type Pending = { q: number; kind: OutNoteKind; send: () => void; queuedAt: number; buyerSpoke: boolean; silent?: boolean };
 type Current = { n: number; kind: string; note: boolean; spoke: boolean; at: number };
 
 export class OutputQueue {
@@ -145,11 +151,22 @@ export class OutputQueue {
     this.touch();
   }
 
+  /** A silent note (policy "silent"): sent once the model is not mid-response; no output, so no number. */
+  silent(kind: OutNoteKind, send: () => void) {
+    if (this.stopped) return;
+    const p: Pending = { q: ++this.qSeq, kind, send, queuedAt: this.o.clock.now(), buyerSpoke: false, silent: true };
+    if (!this.silentBlocked()) return this.goSilent(p);
+    this.pending.push(p);
+    this.o.log(`out q${p.q} kind=note:${kind} queued (waits: model)`);
+    this.touch();
+  }
+
   /** The buyer started speaking, spoke or typed: add-on notes waiting are dropped; must-happen ones wait for the reply. */
   buyer() {
     if (this.stopped) return;
     this.buyerSince = true;
     for (const p of [...this.pending]) {
+      if (p.silent) continue;
       if (NOTE_POLICY[p.kind] === "addon") this.drop(p, "buyer spoke");
       else p.buyerSpoke = true;
     }
@@ -158,8 +175,15 @@ export class OutputQueue {
 
   /** Something changed (playback ran empty, the model's response ended): the first waiting note goes if nothing holds it. */
   kick() {
-    if (this.stopped || !this.pending.length || this.blockedBy()) return;
-    const p = this.pending.shift()!;
+    if (this.stopped || !this.pending.length) return;
+    for (const p of this.pending.filter((x) => x.silent)) {
+      if (this.silentBlocked()) break;
+      this.pending.splice(this.pending.indexOf(p), 1);
+      this.goSilent(p);
+    }
+    const i = this.pending.findIndex((x) => !x.silent);
+    if (i < 0 || this.blockedBy()) return;
+    const p = this.pending.splice(i, 1)[0];
     const waited = Math.max(0, Math.round(this.o.clock.now() - p.queuedAt));
     this.go(p.kind, p.send, ` (q${p.q}, waited ${waited}ms${p.buyerSpoke ? ", after the buyer's turn" : ""})`);
   }
@@ -191,6 +215,16 @@ export class OutputQueue {
     if (g.playing) return "played";
     if (g.buyerSpeaking || this.buyerSince) return "buyer";
     return null;
+  }
+
+  private silentBlocked(): boolean {
+    const g = this.o.gate();
+    return g.offline || g.midResponse || this.current !== null;
+  }
+
+  private goSilent(p: Pending) {
+    this.o.log(`out q${p.q} kind=note:${p.kind} sent (silent, no output)`);
+    p.send();
   }
 
   private go(kind: OutNoteKind, send: () => void, detail = "") {

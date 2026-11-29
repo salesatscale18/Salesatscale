@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { oneVoiceQueueFor } from "./settings";
+import { languageLockFor, oneVoiceQueueFor } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
@@ -73,7 +73,7 @@ import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
-import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
+import { baseLanguage, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -121,6 +121,8 @@ export type VoiceLimits = {
    * calls, ONE_VOICE_QUEUE_FOR_BUYER_CALLS for buyer calls); a boolean forces it (tests that pin the call without it).
    */
   oneVoiceQueue?: boolean | null;
+  /** The language lock (languageLockFor): null (the default) follows the call; a boolean forces it (tests). */
+  languageLock?: boolean | null;
 };
 
 /** The longest a held greeting waits for the page to release it (auth `holdGreeting`). */
@@ -154,7 +156,7 @@ export const VOICE_HEARTBEAT_MS = 20_000;
 const DEFAULTS = {
   limitWarnSec: 45, reconnectMs: 8_000, endGraceMs: 6_000, statsEveryMs: 5_000, heartbeatMs: VOICE_HEARTBEAT_MS,
   // The opening line waits at most 3 s for the browser's `ready` (only for a browser that announced it).
-  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS, oneVoiceQueue: null as boolean | null,
+  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS, oneVoiceQueue: null as boolean | null, languageLock: null as boolean | null,
   standbyAfterQuietMs: CALL_RULES.standbyAfterQuietMs, standbyIdleEndMs: CALL_RULES.standbyIdleEndMs, preRollMs: CALL_RULES.preRollMs,
   wakeBufferMaxMs: CALL_RULES.wakeBufferMaxMs, wakeConnectMs: CALL_RULES.wakeConnectMs, falseWakeMs: CALL_RULES.falseWakeMs,
   falseWakesBeforeRaise: CALL_RULES.falseWakesBeforeRaise, maxThresholdBoost: CALL_RULES.maxThresholdBoost, minWakeGapMs: CALL_RULES.minWakeGapMs,
@@ -680,6 +682,8 @@ export function browserHeardLine(sentAgoMs: number | null, msg: Extract<ClientMe
  * far ahead (network and scheduling slack); one that left before newer audio was sent is not.
  */
 export const OUT_PLAYED_TOLERANCE_MS = 250;
+/** The language lock: at most one language note per this many agent replies. */
+export const LANGUAGE_NOTE_EVERY = 3;
 
 /** Languages written in a script other than Latin. */
 const NON_LATIN = /^(?:he|ar|fa|ur|ru|uk|bg|el|yi)\b/i;
@@ -986,6 +990,17 @@ export class VoiceEngine {
    * far (clock time, estimated); `outUnplayed`: agent audio went out and the browser's `played` has not come since.
    */
   private outQ: OutputQueue | null = null;
+  /**
+   * The language lock (lib/voice/settings.ts languageLockFor; test calls, LANGUAGE_LOCK_FOR_BUYER_CALLS): the call's
+   * language changes only through switch_language; a reply in another language (by its words) gets one note, at
+   * most one per LANGUAGE_NOTE_EVERY replies. `langIgnore`: the product names' words (never counted).
+   */
+  private langLock = false;
+  private langIgnore: Set<string> = new Set();
+  private langReplies = 0;
+  private langNoteAt: number | null = null;
+  /** Text + ElevenLabs: a wrong-language reply was not spoken and the same answer was asked for again (once). */
+  private langRetry: { from: string } | null = null;
   private outPlayEnd = 0;
   private outUnplayed = false;
 
@@ -1523,8 +1538,15 @@ export class VoiceEngine {
     this.spokenLanguage = ctx.language || "en";
     this.latinLanguage = NON_LATIN.test(this.spokenLanguage) ? "en" : this.spokenLanguage;
     // L (call wiring v2, test calls): the call's languages; only switch_language changes the language from now on.
-    this.callLanguages = this.profile && this.wiringV2() && ctx.callLanguages?.length ? [...ctx.callLanguages] : null;
+    this.langLock = this.limits.languageLock ?? languageLockFor(session.isTest);
+    this.callLanguages = this.profile && (this.wiringV2() || this.langLock) && ctx.callLanguages?.length ? [...ctx.callLanguages] : null;
     if (this.callLanguages) this.log.info(voiceLine(this.sessionId, `languages: ${this.spokenLanguage} (call), ${this.callLanguages.join(",")} (seller); switch_language only`));
+    if (this.langLock) {
+      // The words of the catalog's product names never count as another language (a Spanish product name on an English call).
+      const catalog = await publishedCatalog(this.db, accountId).catch(() => null);
+      this.langIgnore = namesToIgnore((catalog?.items ?? []).flatMap((i) => [i.name, (i as { plainName?: string | null }).plainName, i.sku]));
+      this.log.info(voiceLine(this.sessionId, `language lock: on (call ${this.spokenLanguage}; changes only by switch_language; ${this.langIgnore.size} product-name words ignored)`));
+    }
     const gen = ++this.gen;
     let conn: RealtimeConnection;
     const t0 = this.clock.now();
@@ -1912,8 +1934,9 @@ export class VoiceEngine {
       this.heardLanguage = null;
       return;
     }
-    // L (call wiring v2, test calls): the buyer's script never changes the call's language; switch_language does.
-    if (this.callLanguages) {
+    // L (call wiring v2, test calls), and the language lock: the buyer's script (or a mis-heard word) never changes the
+    // call's language; switch_language does.
+    if (this.callLanguages || this.langLock) {
       if (this.heardLanguage !== next) this.log.info(voiceLine(this.sessionId, `language heard: ${next}; the call stays ${this.spokenLanguage} (switch_language only)`));
       this.heardLanguage = next;
       return;
@@ -2441,7 +2464,89 @@ export class VoiceEngine {
       this.endAfterQDrop("done");
       return;
     }
+    // The language lock: a reply clearly in another language is not spoken; the same answer is asked for once more.
+    if (this.langLock && this.wrongLanguageHeldBack(this.clean(text))) return;
     this.startSpeech(this.clean(this.framedQuote(text)));
+  }
+
+  /**
+   * The language lock, text + ElevenLabs (the text is known before speech): a reply clearly in another language than
+   * the call's is not spoken; the same answer is asked for once in the call's language (logged). The retry's reply is
+   * spoken whatever its language (the fallback: the buyer always hears an answer), with one note when it drifted too.
+   * Returns whether the reply is held back.
+   */
+  private wrongLanguageHeldBack(text: string): boolean {
+    const drift = this.replyLanguage(text);
+    const call = baseLanguage(this.spokenLanguage);
+    const retry = this.langRetry;
+    this.langRetry = null;
+    if (retry) {
+      this.log.info(voiceLine(this.sessionId, drift ? `language retry also in ${drift}: spoken as it is` : `language retry: in ${call}, spoken`));
+      if (drift) this.languageNote(drift);
+      return false;
+    }
+    if (!drift || !this.conn) return false;
+    this.langRetry = { from: drift };
+    this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift} not spoken; the same answer asked for in ${call}`));
+    const conn = this.conn;
+    const name = languageNameEn(this.spokenLanguage);
+    this.outNote("language retry", () => {
+      this.noteSent("language retry", true);
+      conn.requestResponse(`(Note from the system, not from the buyer: your last reply was not in ${name} and was not spoken; the buyer heard nothing. Give the same answer again, in ${name} only, the call's language. Change the language only with switch_language, when the buyer asks for it.)`);
+    });
+    return true;
+  }
+
+  /**
+   * The language lock: a finished reply's words (one count per reply). A clear mismatch is logged and returned (the
+   * other language); null when the reply is in the call's language or cannot be judged (short, names only).
+   */
+  private replyLanguage(text: string): string | null {
+    this.langReplies++;
+    const drift = replyLanguageDrift(text, this.spokenLanguage, this.langIgnore);
+    if (drift) this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift}, call is ${baseLanguage(this.spokenLanguage)}`));
+    return drift;
+  }
+
+  /** The language lock, audio output: a reply's transcript checked once (at its turn's end, or its late transcript). */
+  private langChecked: string | null = null;
+  private checkSpokenLanguage(turnId: string, text: string) {
+    if (!this.langLock || this.speaker || this.langChecked === turnId || !text.trim()) return;
+    this.langChecked = turnId;
+    const drift = this.replyLanguage(text);
+    if (drift) this.languageNote(drift);
+  }
+
+  /**
+   * The language lock: ONE short note to continue in the call's language, at most one per LANGUAGE_NOTE_EVERY replies,
+   * through the output queue when it is on. A model that takes notes mid-call (GPT-Realtime, ElevenLabs Realtime, the
+   * text path) gets a silent note; Gemini answers any note as a turn, so it gets a response request instead (the
+   * closest equivalent: say it again briefly in the call's language), an add-on dropped when the buyer speaks first.
+   */
+  private languageNote(drift: string) {
+    if (this.langNoteAt !== null && this.langReplies - this.langNoteAt < LANGUAGE_NOTE_EVERY) {
+      this.log.info(voiceLine(this.sessionId, `language note skipped (one per ${LANGUAGE_NOTE_EVERY} replies)`));
+      return;
+    }
+    this.langNoteAt = this.langReplies;
+    const name = languageNameEn(this.spokenLanguage);
+    const usable = () => !!this.conn && !this.reconnecting && !this.waking && this.standbySince === null && !this.ended;
+    if (!this.notesMidCall()) {
+      this.outNote("language drift", () => {
+        if (!usable()) return;
+        this.noteSent("language drift", true);
+        this.conn!.requestResponse(`(Note from the system, not from the buyer: your last reply was in ${languageNameEn(drift)}, but this call is in ${name}. Say it again briefly in ${name}, and go on in ${name}. Change the language only with switch_language, when the buyer asks for it.)`);
+      });
+      return;
+    }
+    const note = `(Note from the system, not from the buyer: your last reply was in ${languageNameEn(drift)}, but this call is in ${name}. Continue in ${name} from your next sentence. Change the language only with switch_language, when the buyer asks for it. Do not answer this note.)`;
+    const send = () => {
+      if (!usable() || !this.conn!.sendNote) return;
+      this.noteSent("language drift");
+      this.conn!.sendNote(note);
+    };
+    if (this.outQ) this.outQ.silent("language note", send);
+    else send();
   }
 
   /**
@@ -2462,7 +2567,8 @@ export class VoiceEngine {
   private startSpeech(text: string) {
     // L (call wiring v2, test calls): a reply in another script than the call's language, with no switch_language
     // before it, is logged (never blocked; by script only: Hebrew, Arabic, Latin).
-    const drift = this.callLanguages ? languageDrift(text, this.spokenLanguage) : null;
+    // (The language lock checks a reply by its words before this, in onResponseText.)
+    const drift = this.callLanguages && !this.langLock ? languageDrift(text, this.spokenLanguage) : null;
     if (drift) this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift} without switch (call ${this.spokenLanguage})`));
     const language = lineLanguage(text, this.spokenLanguage);
     // The spoken form with its whitespace evened out (the sentences joined: the stored line as before).
@@ -3717,6 +3823,7 @@ export class VoiceEngine {
     const framing = this.audioFraming?.turnId && this.audioFraming.late === this.lateTarget ? this.audioFraming : null;
     if (framing) framing.text = text;
     const last = this.lastLine;
+    if (this.langLock) this.checkSpokenLanguage(this.lateTarget !== "none" && last && last.messageId === this.lateTarget ? last.turnId : `late:${this.lateTarget}`, text);
     if (this.lateTarget !== "none" && last && last.messageId === this.lateTarget) {
       if (text === last.raw) return;
       const body = last.cut ? cutLine(text) : text;
@@ -3754,6 +3861,8 @@ export class VoiceEngine {
     // The model goes on after a tool result (after a hand-off or opt-out too: the grace timer bounds it).
     if (turn && turn.awaitingContinuation && !interrupted) return;
     await this.finalizeAgentTurn(interrupted ? "interrupted" : "done");
+    // The language lock (audio output): the reply's words, once (Gemini: its late transcript when none came yet).
+    if (turn && !interrupted && this.langLock) this.checkSpokenLanguage(turn.id, maskCardNumbers(turn.text).text);
     // Late transcription of this response (Gemini) goes to its row: the row it stored, or a new one when none.
     this.lateTarget = turn ? (this.lastLine && this.lastLine.turnId === turn.id ? this.lastLine.messageId : "none") : null;
     // W1: the quote's reply on an audio-out model ended: its transcript is checked (after the late one, on Gemini).

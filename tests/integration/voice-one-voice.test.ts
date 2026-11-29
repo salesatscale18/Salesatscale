@@ -9,10 +9,14 @@
  * - an add-on note (the quote's item prices) is dropped when the buyer speaks first (audio-out models: the text path
  *   checks the quote before speech and has no add-on note);
  * and a buyer call runs exactly as before (no queue, the warning at once).
+ * The language lock (LANGUAGE_LOCK_FOR_BUYER_CALLS off; test calls), for every family: a Spanish reply on an English
+ * call is seen by its words and gets ONE note (at most one per 3 replies; Gemini: a response request, through the
+ * queue); on the text + ElevenLabs path it is not spoken and asked for again once, with a fallback; a buyer line in
+ * another script never changes the call's language; a buyer call is as before.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentVersions, users, voiceSessions, type User } from "@/db/schema";
+import { agentVersions, rateLimits, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
@@ -65,6 +69,7 @@ beforeAll(async () => {
   acc = a.summary.accountId;
 }, 180_000);
 afterAll(async () => t.close());
+beforeEach(async () => void (await db.delete(rateLimits)));
 
 const facts = { updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "12", provenance: "buyer" }, { key: "current_monitoring", value: "Paper logs", provenance: "buyer" }], next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null };
 const quoteArgs = { lines: [{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], discount_percent: 0, offer: null, sites: 2, remove_auto_added: null, exception: null, headline: "Monitoring for your two sites", assumed: null };
@@ -108,7 +113,7 @@ async function call(f: Family, o: { buyer?: boolean; limits?: VoiceLimits } = {}
     await run(300);
   };
   return {
-    engine, clock, model, conn, logs, sent, run, reply, settle,
+    engine, clock, model, conn, logs, sent, run, reply, settle, speaker,
     /** The browser: its playback ran empty. */
     played: async () => { engine.onClientMessage({ t: "played", tailMs: 40 }); await settle(); },
     buyerSays: async (text: string) => {
@@ -147,7 +152,7 @@ describe("the switch and the protocol", () => {
   it("the note table: every kind classified", () => {
     expect(NOTE_POLICY).toEqual({
       opener: "now", "pick-up line": "now", "opener (retry)": "now", "card number": "now", "opt-out reply": "now", "language retry": "now",
-      "time limit": "must", "quote correction": "must", "quote items": "addon", "language drift": "addon",
+      "time limit": "must", "quote correction": "must", "quote items": "addon", "language drift": "addon", "language note": "silent",
     });
   });
 
@@ -253,6 +258,99 @@ describe.each(FAMILIES)("a buyer call on $name: as before", (f) => {
     expect(k.warnings()).toHaveLength(1);
     expect(k.outs()).toEqual([]);
     expect(k.logs.some((l) => l.includes("output queue: on"))).toBe(false);
+    await k.end();
+  });
+});
+
+const SPANISH = "Muy bien, ¿y tú? Tenemos sensores para sus neveras y también para la cocina.";
+const OPENER = "Hi, this is Maya from Polar Demo. How do you check your fridges today?";
+
+describe.each(FAMILIES)("the language lock on $name (test call)", (f) => {
+  it.skipIf(f.speaker)("a Spanish reply on an English call: seen by its words, ONE note to continue in English (at most one per 3 replies)", async () => {
+    const k = await call(f);
+    await k.reply(OPENER);
+    await k.played();
+    expect(k.logs.some((l) => /language lock: on \(call en; changes only by switch_language; \d+ product-name words ignored\)$/.test(l))).toBe(true);
+    await k.buyerSays("Paper logs, mostly.");
+    await k.reply(SPANISH);
+    expect(k.logs.some((l) => l.endsWith("language drift: reply in es, call is en"))).toBe(true);
+    const asked = () => [...k.conn().notes, ...k.conn().responses.map(String)].filter((x) => /your last reply was in Spanish, but this call is in English/.test(x));
+    if (f.modelId.startsWith("google/")) {
+      // Gemini answers any note as a turn: a response request, an add-on through the queue (after the browser's played).
+      expect(asked()).toEqual([]);
+      await k.played();
+      expect(k.conn().responses.filter((r) => /Say it again briefly in English/.test(String(r)))).toHaveLength(1);
+      await k.reply("Sorry: very good, and you? We have sensors for your fridges and your kitchen.");
+    } else {
+      // A silent note once the model's response ended (no output of its own).
+      expect(k.conn().notes.filter((n) => /Continue in English from your next sentence/.test(n))).toHaveLength(1);
+      expect(k.outs().some((l) => /kind=note:language note sent \(silent, no output\)/.test(l))).toBe(true);
+    }
+    expect(asked()).toHaveLength(1);
+    // A second Spanish reply right after: logged, no second note (one per 3 replies).
+    await k.played();
+    await k.buyerSays("Twelve fridges.");
+    await k.reply(SPANISH);
+    await k.played();
+    expect(k.logs.filter((l) => l.endsWith("language drift: reply in es, call is en"))).toHaveLength(2);
+    expect(k.logs.some((l) => l.endsWith("language note skipped (one per 3 replies)"))).toBe(true);
+    expect(asked()).toHaveLength(1);
+    // English replies and product names: nothing.
+    await k.reply("We recommend the wireless fridge sensor with a kitchen hub for each of your sites.");
+    expect(k.logs.filter((l) => / language drift: /.test(l))).toHaveLength(2);
+    await k.end();
+  });
+
+  it.runIf(f.speaker)("text + ElevenLabs: a Spanish reply is not spoken; the same answer is asked for once in English, with a fallback", async () => {
+    const k = await call(f);
+    await k.reply(OPENER);
+    await k.played();
+    await k.buyerSays("Paper logs, mostly.");
+    await k.reply(SPANISH);
+    expect(k.speaker!.said.map((x) => x.text)).not.toContain(SPANISH);
+    expect(k.logs.some((l) => l.endsWith("language drift: reply in es not spoken; the same answer asked for in en"))).toBe(true);
+    const retries = () => k.conn().responses.filter((r) => /your last reply was not in English and was not spoken/.test(String(r)));
+    expect(retries()).toHaveLength(1);
+    await k.reply("Very good, and you? We have sensors for your fridges and for the kitchen too.");
+    expect(k.logs.some((l) => l.endsWith("language retry: in en, spoken"))).toBe(true);
+    expect(k.speaker!.said.map((x) => x.text)).toContain("Very good, and you? We have sensors for your fridges and for the kitchen too.");
+    // Fallback: the retry drifts too: it is spoken as it is (the buyer always hears an answer), with one note.
+    await k.played();
+    await k.buyerSays("Twelve fridges.");
+    await k.reply(SPANISH);
+    expect(retries()).toHaveLength(2);
+    await k.reply(SPANISH);
+    expect(k.logs.some((l) => l.endsWith("language retry also in es: spoken as it is"))).toBe(true);
+    expect(k.speaker!.said.filter((x) => x.text === SPANISH)).toHaveLength(1);
+    expect(k.conn().notes.filter((n) => /your last reply was in Spanish, but this call is in English/.test(n))).toHaveLength(1);
+    await k.end();
+  });
+
+  it("a buyer line in another script (or a mis-heard word) never changes the call's language", async () => {
+    const k = await call(f);
+    await k.reply(OPENER);
+    await k.played();
+    await k.buyerSays("שלום, מה שלומך?");
+    await k.buyerSays("muy bien, ¿y tú?");
+    expect(k.logs.some((l) => l.endsWith("language heard: he; the call stays en (switch_language only)"))).toBe(true);
+    expect(k.logs.some((l) => / language switched: /.test(l))).toBe(false);
+    expect(k.conn().notes.filter((n) => /the buyer now speaks/.test(n))).toEqual([]);
+    expect(k.conn().cfg.tools.some((t) => t.name === "switch_language")).toBe(true);
+    await k.end();
+  });
+});
+
+describe.each(FAMILIES)("a buyer call on $name: the language as before", (f) => {
+  it("no lock: no word check; a Hebrew buyer line still switches the call (Classic's rule)", async () => {
+    const k = await call(f, { buyer: true });
+    await k.reply(OPENER);
+    await k.buyerSays("Paper logs, mostly.");
+    await k.reply(SPANISH);
+    expect(k.logs.some((l) => / language drift/.test(l) || / language lock/.test(l))).toBe(false);
+    await k.buyerSays("שלום, מה שלומך?");
+    expect(k.logs.some((l) => / language heard: /.test(l))).toBe(false);
+    if (!f.modelId.startsWith("google/")) expect(k.conn().notes.filter((n) => /the buyer now speaks Hebrew/.test(n))).toHaveLength(1);
+    expect(k.conn().cfg.tools.some((t) => t.name === "switch_language")).toBe(false);
     await k.end();
   });
 });

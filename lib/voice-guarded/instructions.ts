@@ -24,7 +24,7 @@ import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
 import { chatOpenerText } from "./chat-opener";
-import { callWiringV2For } from "@/lib/voice/settings";
+import { callWiringV2For, languageLockFor } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
@@ -146,7 +146,8 @@ export function guardedInstructions(
 ): string {
   const out = guardedBody(classic, o);
   const all = o.gptToolRules ? `${GPT_TOOL_RULES}\n\n${out}` : out;
-  if (!o.quoteFlow) return all;
+  // The language lock without call wiring v2 (a buyer call once LANGUAGE_LOCK_FOR_BUYER_CALLS is on): the language rule only.
+  if (!o.quoteFlow) return o.languages ? languageInstructions(all, o.languages).text : all;
   // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the quote flow's sentence swaps (lib/voice-guarded/quote-flow.ts).
   let test = quoteFlowInstructions(all);
   if (o.objections) {
@@ -225,7 +226,8 @@ export async function loadGuardedInstructions(
     : undefined;
   // L (call wiring v2): the call's languages (the conversation's and the seller's selling languages, as the test lab's
   // "Buyer language" offers them); the language changes only through switch_language.
-  const callLanguages = v2
+  // The language lock (test calls; LANGUAGE_LOCK_FOR_BUYER_CALLS) needs the same rule and tool.
+  const callLanguages = v2 || languageLockFor(opts.isTest ?? false)
     ? callLanguagesOf(a.conv.language || "en", (await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null))?.languages ?? a.account.languages ?? [])
     : undefined;
   const guarded = guardedInstructions(instructions, {

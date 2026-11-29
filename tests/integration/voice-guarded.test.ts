@@ -314,7 +314,8 @@ describe("Classic + guards", () => {
     it("a quote held for approval: say_this first, no figure of the quote, the order form refused until a ready quote (Current, guarded, silent; English and Hebrew)", async () => {
       for (const profile of [null, GUARDED_PROFILE, GUARDED_SILENT_PROFILE]) {
         for (const he of [false, true]) {
-          const c = await fakeCall([], {}, profile);
+          // Current (no profile, no switch_language): without the language lock, a Hebrew line switches the call.
+          const c = await fakeCall([], profile ? {} : { languageLock: false }, profile);
           await c.startNow();
           await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] });
           await c.buyer(he ? "אפשר עשרה אחוז הנחה על שישה חיישנים?" : "Can you do ten percent off six sensors?");
