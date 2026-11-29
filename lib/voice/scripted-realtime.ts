@@ -597,11 +597,16 @@ export function fieldsFromInstructions(instructions: string): ScriptField[] {
   });
 }
 
+/** The scripted model's recording notice in its own words (free recording notice), by the language the prompt names. */
+const ownWordsNotice = (language: string) => (language === "Hebrew" ? "רק לידיעתך, השיחה עשויה להיות מוקלטת לבקרת איכות." : "Just so you know, calls may be recorded for quality review.");
+
 /** The line a one-off instruction asks for: its first quoted text, else a fixed line by topic. */
 export function lineForInstruction(instructions: string | undefined): string {
   // Call wiring v2 (test calls), B3: the welcome as a checklist (lib/voice-guarded/welcome.ts): the written opener with
   // the recording sentence after its first sentence, as a model following it says it; the free pick-up line.
-  const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] : undefined;
+  // Free recording notice (test calls): the notice asked for in the model's own words; the scripted model words it so.
+  const free = instructions ? /that calls may be recorded for quality review, in your own words, in (\w+),/.exec(instructions)?.[1] : undefined;
+  const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] ?? (free ? ownWordsNotice(free) : undefined) : undefined;
   const reference = instructions ? /The written opener, for reference: "([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (instructions?.startsWith("The call has just connected. Speak first") && reference) {
     const cut = /[.!?](?=\s+\S)/.exec(reference);
@@ -609,6 +614,8 @@ export function lineForInstruction(instructions: string | undefined): string {
     return cut ? `${reference.slice(0, cut.index + 1)} ${notice} ${reference.slice(cut.index + 1).trim()}` : `${reference} ${notice}`;
   }
   if (instructions?.includes("Then pick up where the chat was")) return notice ? `${notice} I'm here, go ahead.` : "I'm here, go ahead.";
+  // Free recording notice: the ask after a first line that left it out.
+  if (instructions?.startsWith("You did not say at the start of the call that calls may be recorded")) return ownWordsNotice(/Say it in (\w+)/.exec(instructions)?.[1] ?? "English");
   const quoted = instructions ? /"([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (quoted) return quoted;
   if (instructions && /time limit|about to end|almost out of time/i.test(instructions)) return "We're almost out of time on this call. We can continue in the chat.";

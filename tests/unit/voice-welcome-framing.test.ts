@@ -4,7 +4,8 @@
  * amount phrases, checked before it is spoken; (c) the recording notice marked as said only when it was said.
  */
 import { describe, expect, it } from "vitest";
-import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, freeRecordingNoticeFor } from "@/lib/voice/settings";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
 import { RECORDING_NOTICE } from "@/lib/voice/recording-settings";
@@ -51,6 +52,78 @@ describe("B3 (a): the welcome as a checklist", () => {
   it("the card-number reply stays fixed, worded for a call", () => {
     expect(CALL_CARD_REPLY.en).toBe("For your security, please don't share card details on this call. You'll pay on a secure page from the order form link.");
     expect(CARD_REPLY.en).toContain("don't send card details here");
+  });
+});
+
+describe("free recording notice (test calls): in the agent's own words, checked by meaning", () => {
+  const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
+
+  it("test calls only; buyer calls unchanged while the constant is off", () => {
+    expect(FREE_RECORDING_NOTICE_FOR_BUYER_CALLS).toBe(false);
+    expect(freeRecordingNoticeFor(true)).toBe(true);
+    expect(freeRecordingNoticeFor(false)).toBe(false);
+    expect(freeRecordingNoticeFor(false, true)).toBe(true);
+  });
+
+  it("the checklist and the pick-up line ask for it in the agent's own words: no quoted notice", () => {
+    const welcome = welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en", free: true });
+    expect(welcome).toBe([
+      "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
+      "- your name, Maya, and that you are the automated assistant of Polar Demo;",
+      "- right after your name (required): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence;",
+      "- the topic they asked about, as in the written opener below;",
+      "- one opening question.",
+      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${OPENER}"`,
+    ].join("\n"));
+    expect(welcome).not.toMatch(/word for word|Some calls may be recorded/);
+    const he = welcomePrompt(w, { notice: RECORDING_NOTICE.he, language: "he", free: true });
+    expect(he).toContain("- right after your name (required): that calls may be recorded for quality review, in your own words, in Hebrew, as one short plain sentence;");
+    expect(he).not.toContain(RECORDING_NOTICE.he);
+    expect(welcomePrompt(w, { notice: null, language: "en", free: true })).not.toMatch(/recorded/);
+    expect(pickUpPrompt({ notice: RECORDING_NOTICE.en, language: "en", free: true })).toBe([
+      "The call has just connected; the buyer switched the chat to voice. Do not greet them as if new, do not introduce yourself and do not say you are an automated assistant.",
+      "First say (required) that calls may be recorded for quality review, in your own words, in English, as one short plain sentence.",
+      "Then pick up where the chat was: answer the buyer's last open message or re-ask your last open question, in one or two sentences, in English.",
+    ].join("\n"));
+    expect(pickUpPrompt({ notice: null, language: "en", free: true })).not.toMatch(/recorded/);
+    expect(noticeAfterPrompt("Say it in English.")).toBe("You did not say at the start of the call that calls may be recorded for quality review. Tell the buyer briefly, in your own words, in one short plain sentence, that calls may be recorded for quality review, then stop and wait for the buyer. Say it in English.");
+  });
+
+  it("English: said when the line mentions recording (record, recorded, recording); not otherwise", () => {
+    for (const yes of [
+      "Hi, I'm Maya. Some calls may be recorded for quality review. How do you check them today?",
+      "Hi! Quick note: this call might be RECORDED, for quality.",
+      "Hi, I'm Maya; we record some calls to improve our service.",
+      "Hi, I'm Maya. Heads-up, there's a recording running for quality review.",
+      "Hi, I'm Maya. Calls may be recorded for…",
+    ]) expect(mentionsRecording(yes, "en"), yes).toBe(true);
+    for (const no of [
+      "Hi, this is Maya from Polar Demo. How do you check your fridges today?",
+      "Hi, this is Maya. Some calls may be reviewed for quality.",
+      "Hi, I'm Maya, your recorder of temperatures.",
+      "",
+    ]) expect(mentionsRecording(no, "en"), no).toBe(false);
+  });
+
+  it("Hebrew: said for the forms of הקלטה / מוקלט / מוקלטות / להקליט; not otherwise", () => {
+    for (const yes of [
+      `שלום, כאן מאיה. ${RECORDING_NOTICE.he} איך אתם בודקים היום?`,
+      "שלום, כאן מאיה. רק לידיעתך, השיחה מוקלטת לבקרת איכות.",
+      "שלום, כאן מאיה. אנחנו עשויים להקליט שיחות לבקרת איכות.",
+      "שלום, כאן מאיה. ההקלטה של השיחה היא לבקרת איכות.",
+      "שלום, כאן מאיה. יש הקלטות של חלק מהשיחות.",
+      "שלום, כאן מאיה. השיחה עשויה להיות מוקלטת.",
+      "שלום, כאן מָאיָה. שיחות מוּקלָטוֹת לבקרת איכות.",
+    ]) expect(mentionsRecording(yes, "he"), yes).toBe(true);
+    for (const no of [
+      "שלום, כאן מאיה מפולאר. איך אתם בודקים את המקררים היום?",
+      "שלום, כאן מאיה. יש לנו מקלט בבניין.",
+      "שלום, כאן מאיה. השיחה לבקרת איכות.",
+    ]) expect(mentionsRecording(no, "he"), no).toBe(false);
+  });
+
+  it("another language: not checked here (null)", () => {
+    expect(mentionsRecording("Bonjour, cet appel peut être enregistré.", "fr")).toBeNull();
   });
 });
 

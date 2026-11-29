@@ -8,6 +8,9 @@
  * (c) The recording notice is marked as said only when the agent's actual first line contained it (normalised text;
  *     a line cut before the notice finished does not count, and the next call says it again).
  * The opt-out reply, the card-number reply and the held-quote line stay fixed (lib/voice/engine.ts).
+ * Free recording notice (FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, lib/voice/settings.ts; test calls, 29 Nov 2026): the
+ * notice item is asked for in the agent's own words (no quoted sentence), the first line counts as having said it when
+ * it mentions recording (mentionsRecording), and a first line without it gets one ask after it (lib/voice/engine.ts).
  */
 import { t, isLocale } from "@/lib/i18n";
 
@@ -32,13 +35,24 @@ export function topicOf(opener: string, language: string): string | null {
   return m ? m[1].replace(/<\/?bdi>/g, "").trim() || null : null;
 }
 
-/** The fresh call's first prompt: the checklist (`notice`: the recording sentence when it is to be said). */
-export function welcomePrompt(w: Welcome, o: { notice: string | null; language: string }): string {
+/**
+ * The free recording notice (FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, lib/voice/settings.ts; test calls): what the
+ * notice is, asked for in the agent's own words (no quoted sentence: quoted text made the voice switch to a reading
+ * delivery, 29 Nov 2026).
+ */
+const FREE_NOTICE = "that calls may be recorded for quality review";
+
+/**
+ * The fresh call's first prompt: the checklist (`notice`: the recording sentence when it is to be said; `free`: the
+ * notice asked for in the agent's own words instead of word for word).
+ */
+export function welcomePrompt(w: Welcome, o: { notice: string | null; language: string; free?: boolean }): string {
   const lang = name(o.language);
   const lines = [
     `The call has just connected. Speak first, in one short turn, in ${lang}. Say, in your own words and in this order:`,
     `- your name, ${w.agent}, and that you are the automated assistant of ${w.seller};`,
-    ...(o.notice ? [`- this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
+    ...(o.notice && o.free ? [`- right after your name (required): ${FREE_NOTICE}, in your own words, in ${lang}, as one short plain sentence;`] : []),
+    ...(o.notice && !o.free ? [`- this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
     // The topic as the written opener names it is buyer-facing ("monitoring your fridge temperatures"): the model words
     // it itself from the opener (the playbook's topics are written that way too, so there is no neutral source).
     ...(w.topic ? ["- the topic they asked about, as in the written opener below;"] : []),
@@ -49,11 +63,12 @@ export function welcomePrompt(w: Welcome, o: { notice: string | null; language: 
 }
 
 /** A call that continues a chat: the free pick-up line (the notice first when it is to be said). */
-export function pickUpPrompt(o: { notice: string | null; language: string }): string {
+export function pickUpPrompt(o: { notice: string | null; language: string; free?: boolean }): string {
   const lang = name(o.language);
   return [
     "The call has just connected; the buyer switched the chat to voice. Do not greet them as if new, do not introduce yourself and do not say you are an automated assistant.",
-    ...(o.notice ? [`First say this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
+    ...(o.notice && o.free ? [`First say (required) ${FREE_NOTICE}, in your own words, in ${lang}, as one short plain sentence.`] : []),
+    ...(o.notice && !o.free ? [`First say this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
     `Then pick up where the chat was: answer the buyer's last open message or re-ask your last open question, in one or two sentences, in ${lang}.`,
   ].join("\n");
 }
@@ -83,4 +98,21 @@ const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerC
 export function lineHasNotice(line: string, notice: string): boolean {
   const n = normal(notice);
   return !!n && ` ${normal(line)} `.includes(` ${n} `);
+}
+
+/**
+ * The free recording notice: whether a line said it, by meaning (it mentions recording), not by exact text. English:
+ * record, records, recorded, recording(s); Hebrew: the forms of הקלטה / מוקלט / מוקלטות / להקליט (prefixes ו ש ה ב ל
+ * כ מ allowed). Another language: null (not checked here; the notice is marked as said when it is asked for).
+ */
+export function mentionsRecording(line: string, language: string): boolean | null {
+  const text = normal(line);
+  if (/^en\b/i.test(language)) return /(^| )(record|records|recorded|recording|recordings)( |$)/.test(text);
+  if (/^he\b/i.test(language)) return /(^| )[ושהבלכמ]{0,3}(הקלט|מוקלט|הוקלט|מקליט|הקליט|נקליט)/u.test(text);
+  return null;
+}
+
+/** The ask after a first line that did not say the notice (free recording notice; a "must" response request). */
+export function noticeAfterPrompt(sayIn: string): string {
+  return `You did not say at the start of the call ${FREE_NOTICE}. Tell the buyer briefly, in your own words, in one short plain sentence, ${FREE_NOTICE}, then stop and wait for the buyer. ${sayIn}`;
 }

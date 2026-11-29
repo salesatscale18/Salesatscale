@@ -41,6 +41,11 @@ export const NOTE_POLICY = {
   "language retry": "now",
   /** The time-limit announcement: the call is about to end, the buyer must hear it. */
   "time limit": "must",
+  /**
+   * The recording notice asked for after a first line that did not say it (free recording notice, test calls): the
+   * buyer must hear it once.
+   */
+  "recording notice": "must",
   /** A quote reply with a wrong amount or the total missing: the buyer must not keep a wrong number. */
   "quote correction": "must",
   /** A quote reply that said the total but no item price: only adds the item prices (lines_spoken answers "how much each?"). */

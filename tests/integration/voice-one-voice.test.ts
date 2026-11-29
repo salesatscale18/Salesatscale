@@ -154,7 +154,7 @@ describe("the switch and the protocol", () => {
   it("the note table: every kind classified", () => {
     expect(NOTE_POLICY).toEqual({
       opener: "now", "pick-up line": "now", "opener (retry)": "now", "card number": "now", "opt-out reply": "now", "language retry": "now",
-      "time limit": "must", "quote correction": "must", "quote items": "addon", "language drift": "addon", "language note": "silent",
+      "time limit": "must", "recording notice": "must", "quote correction": "must", "quote items": "addon", "language drift": "addon", "language note": "silent",
     });
   });
 

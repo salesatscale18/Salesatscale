@@ -63,7 +63,7 @@ afterAll(async () => t.close());
 type ChatLine = { actor: "buyer" | "agent"; body: string };
 
 /** A call on the Polar demo (a test call unless `buyer`), the conversation seeded with `chat`. */
-export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: boolean; conversationId?: string; recorded?: boolean; modelId?: string } = {}) {
+export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: boolean; conversationId?: string; recorded?: boolean; modelId?: string; queue?: boolean } = {}) {
   await db.delete(rateLimits);
   const c = o.conversationId
     ? { conversationId: o.conversationId }
@@ -82,7 +82,7 @@ export async function call(o: { buyer?: boolean; chat?: ChatLine[]; speaker?: bo
   const log = { info: (l: string) => logs.push(l), warn: (l: string) => logs.push(l), error: (l: string) => logs.push(l) };
   const speaker = o.speaker === false ? null : new ScriptedSpeaker("elevenlabs/eleven-v4-turbo");
   const engine = new VoiceEngine({
-    db, model, sessionId: s.sessionId, clock, send: () => undefined, log, limits: QUIET,
+    db, model, sessionId: s.sessionId, clock, send: () => undefined, log, limits: o.queue ? { ...QUIET, oneVoiceQueue: true } : QUIET,
     recording: o.recorded === false ? { store: null, reason: "test" } : { store: new MemoryRecordingStore(), reason: "test store" }, profile: GUARDED_PROFILE, ...(speaker ? { speaker } : {}),
   });
   const settle = async () => { for (let i = 0; i < 4; i++) { await flushAsync(); await engine.idle(); } };
@@ -379,10 +379,12 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
 const sessionNotice = async (id: string) => (await db.select({ said: voiceSessions.recordingNoticeSaid }).from(voiceSessions).where(eq(voiceSessions.id, id)))[0].said;
 
 describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
-  it("(a) a fresh recorded test call: the welcome as a checklist with the notice word for word; a buyer call: the fixed line as before", async () => {
+  it("(a) a fresh recorded test call: the welcome as a checklist with the notice in the agent's own words; a buyer call: the fixed line as before", async () => {
     const k = await call();
     const prompt = String(k.conn().responses[0]);
-    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\. Say, in your own words and in this order:\n- your name, Maya, and that you are the automated assistant of Polar Demo;\n- this sentence, word for word: "Some calls may be recorded for quality review\."\n/);
+    // Free recording notice (test calls): no quoted notice sentence.
+    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\. Say, in your own words and in this order:\n- your name, Maya, and that you are the automated assistant of Polar Demo;\n- right after your name \(required\): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence;\n/);
+    expect(prompt).not.toMatch(/word for word|Some calls may be recorded/);
     expect(prompt).toContain("\n- one opening question.\nNothing else: no offer, no price and no second question. The written opener, for reference: \"");
     expect(k.conn().cfg.instructions).toContain("Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): \"");
     await k.end();
@@ -418,7 +420,7 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     expect(await sessionNotice(left.s.sessionId)).toBe(false);
     await left.end();
     const again = await call({ speaker: false, conversationId: left.conversationId });
-    expect(String(again.conn().responses[0])).toContain("this sentence, word for word: \"Some calls may be recorded for quality review.\"");
+    expect(String(again.conn().responses[0])).toContain("First say (required) that calls may be recorded for quality review, in your own words, in English, as one short plain sentence.");
     await again.end();
     // Cut before the notice finished: not marked.
     const cut = await call({ speaker: false });
@@ -433,6 +435,65 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     const buyer = await call({ buyer: true, speaker: false });
     expect(await sessionNotice(buyer.s.sessionId)).toBe(true);
     await buyer.end();
+  });
+
+  const ASK = /^You did not say at the start of the call that calls may be recorded for quality review\. Tell the buyer briefly, in your own words, in one short plain sentence, that calls may be recorded for quality review, then stop and wait for the buyer\. Say it in English/;
+  const asks = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => ASK.test(String(r)));
+  const line = async (k: Awaited<ReturnType<typeof call>>, text: string) => {
+    k.conn().emit({ type: "audio", pcm: new Uint8Array(480) });
+    k.conn().emit({ type: "agent-transcript", text, final: true });
+    k.conn().emit({ type: "turn-done" });
+    await k.run(300);
+  };
+
+  it("(free notice) a first line that mentions recording in other words counts as said: no ask", async () => {
+    for (const queue of [false, true]) {
+      const k = await call({ speaker: false, queue });
+      await line(k, "Hi Test, I'm Maya, Polar Demo's automated assistant, and just so you know, this call might be recorded so we can improve. How do you check your fridges today?");
+      if (queue) {
+        k.engine.onClientMessage({ t: "played", tailMs: 40 });
+        await k.settle();
+      }
+      expect(await sessionNotice(k.s.sessionId)).toBe(true);
+      expect(k.logs.some((l) => l.endsWith("recording notice: said (first line)"))).toBe(true);
+      expect(asks(k)).toEqual([]);
+      expect(k.logs.some((l) => l.includes("recording notice: asked"))).toBe(false);
+      await k.end();
+    }
+  });
+
+  it("(free notice) a first line without it: ONE ask after it (a must note: after the browser played the line), then marked when the next line mentions recording", async () => {
+    // The one output queue: the ask waits for the first line to finish playing, then goes before the buyer is answered.
+    const k = await call({ speaker: false, queue: true });
+    await line(k, "Hi Test, this is Maya from Polar Demo. How do you check your fridges today?");
+    expect(k.logs.some((l) => l.endsWith("recording notice: not said (first line)"))).toBe(true);
+    expect(asks(k)).toEqual([]);
+    expect(k.logs.some((l) => /out q\d+ kind=note:recording notice queued/.test(l))).toBe(true);
+    k.engine.onClientMessage({ t: "played", tailMs: 40 });
+    await k.settle();
+    expect(asks(k)).toHaveLength(1);
+    expect(k.logs.some((l) => l.endsWith("recording notice: asked after the first line (missing)"))).toBe(true);
+    expect(await sessionNotice(k.s.sessionId)).toBe(false);
+    await line(k, "Just so you know, calls may be recorded for quality review.");
+    expect(k.logs.some((l) => l.endsWith("recording notice: said (after)"))).toBe(true);
+    expect(await sessionNotice(k.s.sessionId)).toBe(true);
+    // Once only: a later line changes nothing, and nothing is asked again.
+    await k.buyerSays("On paper.");
+    await line(k, "Got it. How many fridges do you have?");
+    expect(asks(k)).toHaveLength(1);
+    expect(await sessionNotice(k.s.sessionId)).toBe(true);
+    await k.end();
+
+    // Without the queue (its rollback state): the ask goes as notes go today, at once after the line.
+    const q = await call({ speaker: false });
+    await line(q, "Hi Test, this is Maya from Polar Demo. How do you check your fridges today?");
+    expect(asks(q)).toHaveLength(1);
+    // The answer left it out again: not said (after); not marked, and not asked a second time.
+    await line(q, "Sorry, let me ask again: how do you check your fridges today?");
+    expect(q.logs.some((l) => l.endsWith("recording notice: not said (after)"))).toBe(true);
+    expect(await sessionNotice(q.s.sessionId)).toBe(false);
+    expect(asks(q)).toHaveLength(1);
+    await q.end();
   });
 
   it("(b) text output: a framed quote with the amount phrases as given is spoken as written; another amount falls back to the fixed sentence", async () => {
@@ -606,8 +667,8 @@ describe("W4: the item prices are checked after the reply too (audio output, tes
   async function quoted(modelId?: string, o: { buyer?: boolean; speaker?: boolean } = {}) {
     const k = await call({ speaker: o.speaker ?? false, buyer: o.buyer, ...(modelId ? { modelId } : {}) });
     // The opening line first (it is protected from barge-in; the quote's reply is not).
-    if (o.speaker) await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
-    else await audioReply(k, "Hi Test, this is Maya, Polar Demo's automated assistant. How do you check your fridges today?");
+    if (o.speaker) await k.respond("Hi Test, this is Maya, Polar Demo's automated assistant. Calls may be recorded for quality review. How do you check your fridges today?");
+    else await audioReply(k, "Hi Test, this is Maya, Polar Demo's automated assistant. Calls may be recorded for quality review. How do you check your fridges today?");
     await k.run(1_000);
     await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
     await k.tool("update_deal_state", facts);

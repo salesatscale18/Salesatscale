@@ -725,7 +725,9 @@ describe("Classic + guards", () => {
     const cfg = c.model.connections[0].cfg;
     expect(cfg.instructions).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
     const opener = c.model.connections[0].sent.responses[0]!;
-    expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
+    // Free recording notice (test calls): asked for in the agent's own words, once.
+    expect(opener.split("that calls may be recorded for quality review, in your own words")).toHaveLength(2);
+    expect(opener).not.toContain(RECORDING_NOTICE.en);
     // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
     expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await c.run(15_000);
@@ -739,7 +741,7 @@ describe("Classic + guards", () => {
     expect(row.settings).toMatchObject({ engine: "guarded" });
     // A second call on the same conversation: no notice again.
     const again = await scriptedCall("guarded", { store, conversationId: c.conversationId });
-    expect(again.model.connections[0].sent.responses[0]).not.toContain(RECORDING_NOTICE.en);
+    expect(again.model.connections[0].sent.responses[0]).not.toMatch(/recorded/);
     expect(await sessionRow(again.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await again.end();
   });

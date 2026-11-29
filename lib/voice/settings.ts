@@ -537,6 +537,19 @@ export const NATURAL_VOICE_FOR_BUYER_CALLS: boolean = false;
 export function naturalVoiceFor(isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * The recording notice in the agent's own words (owner, 29 Nov 2026: the voice changed tone exactly at the quoted
+ * notice, and a Gemini test call skipped it) on BUYER calls. Off: test calls only (with call wiring v2's welcome).
+ * The welcome and the pick-up line ask for the notice in the agent's own words, as one short plain sentence (no quoted
+ * sentence); the first line counts as having said it when it mentions recording (lib/voice-guarded/welcome.ts
+ * mentionsRecording, English and Hebrew); a first line without it gets one "must" ask after it (lib/voice/engine.ts).
+ * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ */
+export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call says the recording notice in its own words (test calls only unless FREE_RECORDING_NOTICE_FOR_BUYER_CALLS is on). */
+export function freeRecordingNoticeFor(isTest: boolean, forBuyers: boolean = FREE_RECORDING_NOTICE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
 /** Natural voice: the steadiness of a call whose version stored none ("Natural"; the catalog's default stays "Steady"). */
 export const NATURAL_ELEVEN_STABILITY: ElevenStability = 0.5;
 /**
