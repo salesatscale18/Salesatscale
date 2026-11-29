@@ -14,6 +14,7 @@ import { readOpener } from "./core/opener";
 import { questionBudgetOf } from "./core/stage";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
+import type { PlaybookWithQuotePresentation } from "./quote-presentation";
 import type { LlmClient } from "./llm";
 import type { Actor } from "@/lib/accounts/audit";
 
@@ -68,7 +69,7 @@ export async function savePlaybookForm(db: Db, accountId: string, entries: [stri
  * the approved exceptions still shown (null: keep every stored one).
  */
 async function saveRowsInput(db: Db, accountId: string, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null, opts: SaveOpts): Promise<PlaybookFormSave> {
-  const current: PlaybookWithUnpaid & PlaybookWithOffers = (await ensureDraftVersion(db, accountId)).playbook;
+  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation = (await ensureDraftVersion(db, accountId)).playbook;
   const built = buildRowsDraft(current, input, keptExceptions);
   if (!built.ok) return { ok: false, errors: built.errors, values: input };
   await saveDraftPlaybook(db, accountId, withoutDefaultUnpaid(built.value));
@@ -82,12 +83,12 @@ async function saveRowsInput(db: Db, accountId: string, input: PlaybookRowsInput
  * `current` (pure): every value as parsed, with what the form did not show
  * kept as stored. Only the editor's keys are written (EDITOR_KEYS).
  */
-function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null): { ok: true; value: PlaybookWithUnpaid } | { ok: false; errors: PlaybookErrors } {
+function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null): { ok: true; value: PlaybookWithUnpaid } | { ok: false; errors: PlaybookErrors } {
   const parsed = parsePlaybookRows(input);
   if (!parsed.ok) return parsed;
   const stored = current.exceptions ?? [];
   const exceptions = keptExceptions ? stored.filter((x) => keptExceptions.has(x.id)) : stored;
-  const { exceptions: _x, opener, plays, agentNameLocal, agentGender, questionBudget, objectionAttempts, callRole, unpaidReminders, offers, ...rest } = parsed.value;
+  const { exceptions: _x, opener, plays, agentNameLocal, agentGender, questionBudget, objectionAttempts, callRole, unpaidReminders, offers, quotePresentation, ...rest } = parsed.value;
   void _x;
   const keepOpener = input.opener === undefined ? current.opener : opener;
   const keepPlays = input.plays === undefined ? current.plays : plays;
@@ -105,6 +106,8 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers, input:
   const keepRole = input.callRole === undefined ? current.callRole : callRole;
   // "Signed, not paid yet" (After the order): likewise; a playbook that never had them reads the defaults.
   const keepUnpaid = input.unpaidReminders === undefined ? current.unpaidReminders : unpaidReminders;
+  // "How we present a quote" (How a deal closes): likewise; the default is not stored (absent = the default).
+  const keepQuote = input.quotePresentation === undefined ? current.quotePresentation : quotePresentation;
   // Automatic name versions are kept; they are stale (and remade) when the name changed (lib/agent/names-auto.ts).
   const keepAuto = current.agentNameAuto;
   // Offers (23 Nov): the rows sent replace the list; a form without them keeps a stored list, its General row moved to the limit sent.
@@ -124,6 +127,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers, input:
       ...(keepOpener ? { opener: keepOpener } : {}),
       ...(keepPlays ? { plays: keepPlays } : {}),
       ...(keepUnpaid ? { unpaidReminders: keepUnpaid } : {}),
+      ...(keepQuote ? { quotePresentation: keepQuote } : {}),
     },
   };
 }
@@ -132,6 +136,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers, input:
 const EDITOR_KEYS = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
+  "quotePresentation",
 ]);
 
 /** Structural equality of stored JSON values; a property set to undefined counts as missing. */
@@ -245,7 +250,9 @@ export type EntryPart = (typeof ENTRY_PARTS)[number];
  * exception (they are never typed); `part`: a part's whole editor as form
  * entries (the one-page form's inputs, read by playbookRowsFromForm);
  * `offer` / `offerSwitch` / `offerMove`: one row of Offers (its numbers, its
- * switch, its place among the active offers; lib/agent/offer-settings.ts).
+ * switch, its place among the active offers; lib/agent/offer-settings.ts);
+ * `quotePresentation`: "How we present a quote" (How a deal closes), the
+ * order and the optional note (lib/agent/quote-presentation.ts).
  */
 export type PlaybookChange =
   | OfferChange
@@ -256,7 +263,8 @@ export type PlaybookChange =
   | { kind: "move"; list: ListKey; index: number; to: number }
   | { kind: "setDefault"; index: number }
   | { kind: "removeException"; id: string }
-  | { kind: "part"; part: EntryPart; entries: [string, string][] };
+  | { kind: "part"; part: EntryPart; entries: [string, string][] }
+  | { kind: "quotePresentation"; order: string; note: string };
 
 /**
  * What the one-page editor sent for a stored playbook, unchanged: every value
@@ -366,6 +374,8 @@ export function applyPlaybookChange(input: PlaybookRowsInput, change: PlaybookCh
     }
     case "removeException":
       return { ok: true, input };
+    case "quotePresentation":
+      return { ok: true, input: { ...input, quotePresentation: { order: change.order, note: change.note } } };
     case "part": {
       const sent = playbookRowsFromForm(change.entries);
       const has = (k: string) => change.entries.some(([name]) => name === k);
@@ -398,7 +408,7 @@ export type PlaybookChangeSave = { ok: true } | { ok: false; errors: PlaybookErr
  * so the caller can say which part needs the fix (partOfKey).
  */
 export async function savePlaybookChange(db: Db, accountId: string, change: PlaybookChange, opts: SaveOpts = {}): Promise<PlaybookChangeSave> {
-  const current: PlaybookWithUnpaid & PlaybookWithOffers = (await ensureDraftVersion(db, accountId)).playbook;
+  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation = (await ensureDraftVersion(db, accountId)).playbook;
   const applied = applyPlaybookChange(storedRowsInput(current), change, current);
   if (!applied.ok) return applied;
   let kept: ReadonlySet<string> | null = null;
@@ -492,6 +502,11 @@ export function readPlaybookChange(raw: unknown): PlaybookChange | null {
     }
     case "offerSwitch":
       return isOfferType(r.type) && typeof r.on === "boolean" ? { kind: "offerSwitch", type: r.type, on: r.on } : null;
+    case "quotePresentation": {
+      // The parser checks the values (one of the three orders; the note's length).
+      const order = str(r.order, 40);
+      return order === null ? null : { kind: "quotePresentation", order, note: str(r.note, 2000) ?? "" };
+    }
     case "offerMove":
       return isOfferType(r.type) && typeof r.to === "number" && Number.isInteger(r.to) ? { kind: "offerMove", type: r.type, to: r.to } : null;
     default:

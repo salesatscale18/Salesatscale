@@ -17,11 +17,12 @@ import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
-import { fitRefusedMessage, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { fitRefusedMessage, LINES_SPOKEN_LINE, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { quantityNotGiven } from "@/lib/voice/quote-quantities";
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { micPcm, ScriptedRealtime } from "@/lib/voice/scripted-realtime";
-import { GUARDED_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
+import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
@@ -158,7 +159,9 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(q.quote_id).toBeUndefined();
         expect(q.quote_message_id).toBeUndefined();
         expect(String(q.quote)).toMatch(/^Q-\d+ v1$/);
-        expect(typeof q.say_this).toBe("string");
+        // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script.
+        if (buyer) expect(typeof q.say_this).toBe("string");
+        else expect(Array.isArray(q.say_exactly) && q.say_this === undefined).toBe(true);
         await c.said("That is the quote. Shall I send the order form?");
         await c.buyer("That's a bit much, can you do anything on the price?");
         await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "a bit much", step: 4, attempt: true, status: "open" } });
@@ -223,9 +226,10 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       const fit = await c.tool("c1", "check_fit", { lines: [{ sku: "SENSOR", qty: 6 }], sites: 1 });
       expect(fit.ok).toBe(true);
       expect(fit.stage).toBe("unchanged: 4 Quote and close");
-      // The quote is made: the model is told it is at 5 Order form, with its Do line; say_this and its message first.
+      // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
+      // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", message: guardedQuoteMessage(String(q.quote)) });
+      expect(q).toMatchObject({ ok: true, status: "ready", message: `${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}` });
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);
@@ -599,6 +603,43 @@ describe("offer next-action line (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS off
       } finally {
         await saveDraftPlaybook(db, acc, before);
       }
+    });
+  }
+});
+
+describe("C3/C4: the owner's live call of 28 Nov 2026 (guarded engine)", () => {
+  it('C3: "I have two sites and two each": the quote of 4 sensors passes the quantities guard before and after sites = 2 is saved', async () => {
+    const c = await fakeCall({ accountId: accSites });
+    await c.said("How many sites do you have, and how many fridges at each site?");
+    await c.buyer("I have two sites and two each");
+    const lines = [{ sku: "SNS-200", qty: 4 }, { sku: "GW-10", qty: 2 }, { sku: "INST-1", qty: 2 }];
+    // First try: the guard passes it; the tool refuses it (the site count is not saved yet).
+    const first = await c.tool("q1", "create_quote", quoteArgs(lines));
+    expect(first.ok, JSON.stringify(first)).toBe(false);
+    expect(first.rule).not.toBe("Quantity not given");
+    await c.tool("u1", "update_deal_state", basics("2"));
+    // The same quote after sites = 2 was saved: still grounded (the bug: "refused item=SNS-200 qty=4").
+    const second = await c.tool("q2", "create_quote", quoteArgs(lines));
+    expect(second, JSON.stringify(second)).toMatchObject({ ok: true, status: "ready" });
+    expect(c.logs.filter((l) => /quote quantities: /.test(l)).map((l) => l.replace(/^.*quote quantities: /, ""))).toEqual(["ok", "ok"]);
+    await c.end();
+  });
+
+  for (const buyer of [false, true]) {
+    it(`C4: an update_deal_state key that is a catalog SKU: ${buyer ? "a buyer call gets the result as before" : "a test call is told quantities go on create_quote"}`, async () => {
+      const c = await fakeCall({ accountId: accSites, buyer });
+      const only = await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "SNS-200", value: "4", provenance: "buyer" }] });
+      expect(only).toMatchObject({ ok: false, rule: "Unknown deal-state fields", unknown: ["SNS-200"] });
+      const mixed = await c.tool("u2", "update_deal_state", { ...noUpdate, updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "kitchen hub", value: "2", provenance: "buyer" }] });
+      expect(mixed).toMatchObject({ ok: true, saved: ["sites"], ignored_unknown: ["kitchen hub"] });
+      if (buyer) {
+        expect(only.next).toBeUndefined();
+        expect(mixed.next).toBeUndefined();
+      } else {
+        expect(only.next).toBe("SNS-200 is not a deal field: quantities are not saved with update_deal_state. Put each item and its quantity on the create_quote lines (sku and qty) instead.");
+        expect(mixed.next).toBe("kitchen hub is not a deal field: quantities are not saved with update_deal_state. Put each item and its quantity on the create_quote lines (sku and qty) instead.");
+      }
+      await c.end();
     });
   }
 });

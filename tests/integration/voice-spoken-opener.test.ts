@@ -176,8 +176,10 @@ describe("a call on an empty conversation speaks the opener (New engine)", () =>
     expect(await writtenOpenerText(db, acc, lab.conversationId)).toBeNull();
     const c = await call(lab.conversationId, { isTest: true });
     const prompt = c.conn().sent.responses[0]!;
-    expect(prompt).toMatch(/Say your opening line now/);
-    expect(prompt).toMatch(/automated assistant of Acme/);
+    // A test call (call wiring v2, B3): the welcome as a checklist, Classic's opener as the reference.
+    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
+    expect(prompt).toMatch(/- your name, [^,]+, and that you are the automated assistant of Acme;/);
+    expect(prompt).toMatch(/The written opener, for reference: "[^"]*automated assistant of Acme/);
     await c.engine.stop("user_hangup");
   });
 

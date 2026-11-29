@@ -137,6 +137,11 @@ const dealUpdate = (ctx: ScriptCtx) => ({
 function totalLine(ctx: ScriptCtx): string {
   const q = ctx.last("create_quote");
   const totals = q?.totals as Record<string, unknown> | string | undefined;
+  // Call wiring v2 (test calls), W1/W3: a quote framed by the model (no say_this, audio or text output): its amount
+  // phrases as given, so the check of the reply passes (lib/voice-guarded/quote-framing.ts).
+  if (q?.ok && q.say_this === undefined && Array.isArray(q.say_exactly) && q.say_exactly.length) {
+    return `The quote is in the chat, every amount as on it: ${q.say_exactly.map(String).join("; ")}. Shall I send the order form now?`;
+  }
   if (q?.ok && totals && typeof totals === "object" && typeof totals.total_today_including_vat === "string") {
     return `Your total today is ${totals.total_today_including_vat}. The quote is in the chat. Shall I send the order form now?`;
   }
@@ -594,6 +599,16 @@ export function fieldsFromInstructions(instructions: string): ScriptField[] {
 
 /** The line a one-off instruction asks for: its first quoted text, else a fixed line by topic. */
 export function lineForInstruction(instructions: string | undefined): string {
+  // Call wiring v2 (test calls), B3: the welcome as a checklist (lib/voice-guarded/welcome.ts): the written opener with
+  // the recording sentence after its first sentence, as a model following it says it; the free pick-up line.
+  const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] : undefined;
+  const reference = instructions ? /The written opener, for reference: "([^"]+)"/.exec(instructions)?.[1] : undefined;
+  if (instructions?.startsWith("The call has just connected. Speak first") && reference) {
+    const cut = /[.!?](?=\s+\S)/.exec(reference);
+    if (!notice) return reference;
+    return cut ? `${reference.slice(0, cut.index + 1)} ${notice} ${reference.slice(cut.index + 1).trim()}` : `${reference} ${notice}`;
+  }
+  if (instructions?.includes("Then pick up where the chat was")) return notice ? `${notice} I'm here, go ahead.` : "I'm here, go ahead.";
   const quoted = instructions ? /"([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (quoted) return quoted;
   if (instructions && /time limit|about to end|almost out of time/i.test(instructions)) return "We're almost out of time on this call. We can continue in the chat.";

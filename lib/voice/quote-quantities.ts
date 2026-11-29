@@ -16,7 +16,10 @@
  * - the product of a buyer number and a site count or another buyer number ("three in each" × 2 sites = 6), or the
  *   sum of two buyer numbers ("three upstairs and two downstairs" = 5): a site count is a factor of a product
  *   only, never a part of a sum, and no product has a factor of 1;
- * - a number the agent said aloud on this call that the buyer's next line clearly agreed to (clearYes).
+ * - a number the agent said aloud on this call that the buyer's next line clearly agreed to (clearYes);
+ * - an explicit product in one buyer line: its site count × another number in it ("two sites and two each", "two
+ *   sites with three units in each", "2 branches, 2 per branch", "שני סניפים, שניים בכל סניף"), whether or not
+ *   the site count was saved (28 Nov 2026: the same 4 passed before `sites` was saved and was refused after).
  * Live finding fixed (26 Nov 2026): with 2 sites saved, GPT-Realtime mini quoted 2 × a per-unit item although the
  * buyer never gave a count of those units; the guard took the site count for it.
  * Never a dead-lock: after one refusal and at least one later buyer line, a quantity the agent said aloud since that
@@ -119,11 +122,37 @@ const numberValue = (w: string): number | null => {
 };
 
 /**
+ * "Each" / "per site" / "in each" / "apiece" (Hebrew בכל אחד, בכל סניף, לכל סניף): the buyer's number is per site,
+ * so with a site count it makes an explicit product ("two sites and two each" = 4).
+ */
+const PER_SITE_MARKER = new RegExp(
+  `(?:^|[^\\p{L}])(?:each|apiece|per\\s+(?:${SITE_WORDS_EN}|one)|(?:in|at|for)\\s+(?:each|every)(?:\\s+(?:one|of\\s+them|${SITE_WORDS_EN}))?)(?!\\p{L})`
+  + `|[בל]כל\\s+(?:אחד|אחת|ה?(?:${SITE_WORDS_HE}))(?!\\p{L})`,
+  "iu",
+);
+
+/** The whole numbers a text says (digits or words), up to MAX_COMBINED. */
+function numbersIn(text: string): number[] {
+  const out = new Set<number>();
+  for (const m of text.matchAll(/(?<![\d.,])\d+(?!\d|[.,]\d)/g)) out.add(Number(m[0]));
+  for (const n of spokenNumbersCached(text)) out.add(n);
+  for (const [n, re] of Object.entries(NUMBER_WORDS)) if (re.test(text)) out.add(Number(n));
+  return [...out].filter((n) => Number.isInteger(n) && n > 0 && n <= MAX_COMBINED);
+}
+
+/**
  * A buyer line split into what counts as quantities and the site counts it gave: its site phrases are cut out of the
  * text (their numbers go to `sites`); a line answering the agent's "how many sites?" with the saved count gives that
- * count to `sites`, and it is no quantity in that line (`notQty`).
+ * count to `sites`, and it is no quantity in that line (`notQty`). That last reading never applies to a line that
+ * names its sites itself or says "each" / "per site" (live finding, 28 Nov 2026: "I have two sites and two each",
+ * once `sites = 2` was saved, lost its second "two", and a quote of 2 × 2 = 4 units was refused).
+ * `products`: the explicit products the line says: its own site count × each other number in it ("two sites with
+ * three units in each" = 6), or, for a line that says "each" / "per site" with no site count of its own, every
+ * known site count (`savedSites` and `perSiteOf`) × each number in it.
  */
-export function siteCountsOf(line: BuyerLine, savedSites: number | null): { text: string; sites: number[]; notQty: number | null } {
+export function siteCountsOf(
+  line: BuyerLine, savedSites: number | null, perSiteOf: readonly number[] = [],
+): { text: string; sites: number[]; notQty: number | null; products: number[] } {
   const raw = withoutDiacritics(typeof line === "string" ? line : line.text);
   const rawAfter = typeof line === "string" ? null : line.after ?? null;
   const after = rawAfter === null ? null : withoutDiacritics(rawAfter);
@@ -137,9 +166,14 @@ export function siteCountsOf(line: BuyerLine, savedSites: number | null): { text
     sites.push(1);
     return `${pre} `;
   });
-  const answersSites = after !== null && savedSites !== null && ASKS_SITES.test(after) && lineSaysNumber(text, savedSites);
+  const own = sites.length > 0;
+  const perMarker = PER_SITE_MARKER.test(text);
+  const answersSites = !own && !perMarker && after !== null && savedSites !== null && ASKS_SITES.test(after) && lineSaysNumber(text, savedSites);
   if (answersSites) sites.push(savedSites);
-  return { text, sites, notQty: answersSites ? savedSites : null };
+  const factors = own ? sites : perMarker ? [...new Set([...(savedSites !== null ? [savedSites] : []), ...perSiteOf])] : [];
+  const nums = factors.length ? numbersIn(text) : [];
+  const products = [...new Set(factors.flatMap((f) => nums.map((n) => f * n)))].filter((q) => q <= MAX_COMBINED);
+  return { text, sites, notQty: answersSites ? savedSites : null, products };
 }
 
 /**
@@ -167,8 +201,12 @@ export function ungroundedQuoteLine(o: {
   const fallback = o.siteFallback ?? true;
   const perSite = (sku: string) => (o.perSiteSkus?.size ? o.perSiteSkus.has(sku) : fallback);
   // The buyer's lines as quantities (site counts cut out), and every site count: the buyer's and the saved one.
-  const parsed = o.buyerLines.map((l) => siteCountsOf(l, o.sites));
-  const siteCounts = new Set<number>([...(o.sites !== null ? [o.sites] : []), ...parsed.flatMap((p) => p.sites)]);
+  const first = o.buyerLines.map((l) => siteCountsOf(l, o.sites));
+  const siteCounts = new Set<number>([...(o.sites !== null ? [o.sites] : []), ...first.flatMap((p) => p.sites)]);
+  // Again with every site count known, for a line that says "two each" with its site count in another line.
+  const parsed = o.buyerLines.map((l) => siteCountsOf(l, o.sites, [...siteCounts]));
+  // The products a buyer line says itself (its sites × its per-site number).
+  const explicit = new Set<number>(parsed.flatMap((p) => p.products));
   const said = new Map<number, boolean>();
   const buyerSaid = (n: number) => {
     let v = said.get(n);
@@ -203,7 +241,7 @@ export function ungroundedQuoteLine(o: {
     // The catalog's own numbers: one per site for an item it ties to sites, one for an item it adds once.
     if (perSite(l.sku) && siteCounts.has(l.qty)) continue;
     if (o.onceSkus?.has(l.sku) && l.qty === 1) continue;
-    if (buyerSaid(l.qty) || combined(l.qty) || agreed(l.qty) || saidSince(l.qty)) continue;
+    if (explicit.has(l.qty) || buyerSaid(l.qty) || combined(l.qty) || agreed(l.qty) || saidSince(l.qty)) continue;
     return { sku: l.sku, qty: l.qty };
   }
   return null;

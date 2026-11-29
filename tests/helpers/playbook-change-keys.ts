@@ -30,6 +30,9 @@ export function changedKeys(change: PlaybookChange): string[] {
       return ["opener"];
     case "removeException":
       return ["exceptions"];
+    // How a deal closes: "How we present a quote" (its order and note).
+    case "quotePresentation":
+      return ["quotePresentation"];
     case "part":
       return {
         name: ["agentName", "agentNameLocal"], opening: ["opener"], asks: ["fields", "questionBudget"],

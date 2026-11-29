@@ -20,6 +20,12 @@ export type RealtimeSessionConfig = {
   /** Languages the buyer most likely speaks (a transcription hint where the provider takes one). */
   expectedLanguages?: string[];
   /**
+   * Call wiring v2 (test calls, GPT-Realtime only), L: the ONE language the input transcription is told to expect
+   * (the normalized `inputAudioTranscription.language`; lib/voice/gateway-realtime.ts). Fixed for the session; never in
+   * the safe retry (SETUP_RETRY_FIELDS has no transcription for OpenAI). Absent: no hint, as always.
+   */
+  transcriptionLanguage?: string;
+  /**
    * The model waits for a tool's result before it continues (Gemini: defaultToolBehavior BLOCKING). "non_blocking":
    * Gemini's NON_BLOCKING (the test lab's silent probe only, lib/voice-guarded/silent-probe.ts).
    */

@@ -29,7 +29,8 @@ import type { Db } from "@/db/types";
 import { conversations, leadEvents, messages } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
 import { WEB_CHAT_CHANNELS } from "@/lib/simulator/rules";
-import { postSimulatorOpener, prepareConversationOpener, startSimulatorConversation, type SimOpenerOptions, type SimOpenerRefusal } from "@/lib/simulator/service";
+import { postSimulatorOpener, prepareConversationOpener, prepareTestLabOpener, startSimulatorConversation, type SimOpenerOptions, type SimOpenerRefusal } from "@/lib/simulator/service";
+import { startTestConversation } from "@/lib/agent/service";
 import type { Locale } from "@/lib/i18n";
 import { activeCallOn } from "@/lib/voice/one-agent";
 import { continuationText, leadContinuation, postContinuationCard, type ContinuationState } from "./continuation";
@@ -158,10 +159,21 @@ export async function hasAgentMessage(db: Db, accountId: string, conversationId:
   return !!m;
 }
 
-/** The written opener of a web chat and the continuation behind it, or null (closed, not a real web chat, a gate). */
-async function buildWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, language?: Locale) {
+/** Which agent version the opener comes from: missing = the live one (a buyer's web chat); a test-lab chat names the version it tests. */
+export type WrittenOpenerOptions = { versionId?: string };
+
+/**
+ * The written opener of a web chat and the continuation behind it, or null (closed, not a real web chat, a gate).
+ * With `opts.versionId`: a free test-lab chat on that version (lib/simulator/service.ts prepareTestLabOpener), the
+ * same text from the version being tested; without it a test chat gets nothing, as before.
+ */
+async function buildWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, language?: Locale, which: WrittenOpenerOptions = {}) {
   const [conv] = await db.select({ leadId: conversations.leadId, status: conversations.status, channel: conversations.channel, isTest: conversations.isTest })
     .from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId)));
+  if (conv?.isTest && which.versionId) {
+    const prepared = await prepareTestLabOpener(db, accountId, conversationId, which.versionId, language ? { language } : {});
+    return prepared.ok ? { prepared, continuation: null } : null;
+  }
   if (!conv || conv.isTest || conv.status === "closed" || !(WEB_CHAT_CHANNELS as readonly string[]).includes(conv.channel)) return null;
   const { continuation, opts } = await openerOptions(db, accountId, conv.leadId, now);
   const prepared = await prepareConversationOpener(db, accountId, conversationId, now, language ? { ...opts, language } : opts);
@@ -177,13 +189,13 @@ async function buildWrittenOpener(db: Db, accountId: string, conversationId: str
  * agent message (hasAgentMessage); ensureWrittenOpener does.
  */
 // Null when a gate applies (closed, consent, paused, spend cap…): the Voice side then falls back to its own template.
-export async function writtenOpenerText(db: Db, accountId: string, conversationId: string, language?: Locale): Promise<string | null> {
-  return (await buildWrittenOpener(db, accountId, conversationId, new Date(), language))?.prepared.body ?? null;
+export async function writtenOpenerText(db: Db, accountId: string, conversationId: string, language?: Locale, opts: WrittenOpenerOptions = {}): Promise<string | null> {
+  return (await buildWrittenOpener(db, accountId, conversationId, new Date(), language, opts))?.prepared.body ?? null;
 }
 
-async function postWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date): Promise<{ posted: boolean }> {
+async function postWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, opts: WrittenOpenerOptions = {}): Promise<{ posted: boolean }> {
   if (await hasAgentMessage(db, accountId, conversationId)) return { posted: false };
-  const w = await buildWrittenOpener(db, accountId, conversationId, now);
+  const w = await buildWrittenOpener(db, accountId, conversationId, now, undefined, opts);
   if (!w) return { posted: false };
   const r = await postSimulatorOpener(db, accountId, w.prepared, now);
   if (!r.ok) return { posted: false };
@@ -198,8 +210,24 @@ async function postWrittenOpener(db: Db, accountId: string, conversationId: stri
  * holds an agent message, is closed, or is not a real web chat. Race-safe (lib/simulator/service.ts
  * postSimulatorOpener): two callers at once give one opener.
  */
-export async function ensureWrittenOpener(db: Db, accountId: string, conversationId: string): Promise<{ posted: boolean }> {
-  return postWrittenOpener(db, accountId, conversationId, new Date());
+export async function ensureWrittenOpener(db: Db, accountId: string, conversationId: string, opts: WrittenOpenerOptions = {}): Promise<{ posted: boolean }> {
+  return postWrittenOpener(db, accountId, conversationId, new Date(), opts);
+}
+
+/**
+ * A new test-lab chat (app/app/[account]/setup/test-lab/actions.ts startChatAction). A free chat starts like a
+ * buyer's web chat (owner, 29 Nov 2026): the agent's opener for the version being tested, in the chat's language,
+ * is posted at once (ensureWrittenOpener with that version; no model call). A scenario chat stays buyer-first: its
+ * script's opening line is the buyer's first message and its checks (lib/agent/scenarios.ts) read any agent message
+ * as a reply to the buyer ("No agent reply yet"), so an opener would be judged as the agent's answer.
+ */
+export async function startTestLabChat(
+  db: Db, accountId: string, userId: string | null, opts: { language: string; scenario?: string | null; versionId?: string },
+) {
+  const r = await startTestConversation(db, accountId, userId, { language: opts.language, scenario: opts.scenario ?? null, versionId: opts.versionId });
+  if (!r) return null;
+  const opener = opts.scenario ? { posted: false } : await ensureWrittenOpener(db, accountId, r.conversationId, { versionId: r.version.id });
+  return { ...r, openerPosted: opener.posted };
 }
 
 /**

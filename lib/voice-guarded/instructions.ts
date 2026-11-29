@@ -17,7 +17,7 @@
  * tests/unit/voice-guarded-instructions.test.ts asserts the result is Classic's plus exactly these.
  */
 import type { Db } from "@/db/types";
-import type { AgentVersion, Conversation, DealState, Lead, SellerAccount } from "@/db/schema";
+import type { AgentVersion, Conversation, DealState, Lead, Playbook, SellerAccount } from "@/db/schema";
 import { voiceCallBlock as currentVoiceCallBlock } from "@/lib/agent/core/voice";
 import { recordedCallRule } from "@/lib/voice/recording-settings";
 import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
@@ -26,6 +26,14 @@ import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, ty
 import { chatOpenerText } from "./chat-opener";
 import { callWiringV2For } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
+import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
+import { callFactsText, callHistoryText, withWholeConversation } from "./history";
+import { topicOf, welcomeInstructions } from "./welcome";
+import { buyerNames } from "@/lib/agent/core/names";
+import { isLocale } from "@/lib/i18n";
+import { leadContactSettings } from "@/lib/markets/lead-settings";
+import { callLanguagesOf, languageInstructions } from "./language";
+import { describedInstructions } from "./wording";
 
 /** Classic's hand-off line (lib/voice-classic/voice-block.ts): replaced (K7). */
 export const CLASSIC_HANDOFF_LINE = "- If the buyer is upset, complains, raises a legal or existing-customer issue, or insists: stop selling, call hand_off_to_human at once, say someone from the team will get back to them, and say goodbye: the call ends there.";
@@ -114,11 +122,40 @@ export function gptToolRulesFor(modelId: string | null | undefined, isTest: bool
  * The guarded instructions from Classic's (pure). `recorded`: the call is recorded (K8). `gptToolRules`: the GPT tool
  * rules go at the very top (gptToolRulesFor); everything else is unchanged, byte for byte.
  */
-export function guardedInstructions(classic: string, o: { recorded?: boolean; gptToolRules?: boolean; quoteFlow?: boolean } = {}): string {
+export function guardedInstructions(
+  classic: string,
+  o: {
+    recorded?: boolean; gptToolRules?: boolean; quoteFlow?: boolean;
+    /**
+     * Call wiring v2 (with `quoteFlow`), B1: the objection method and the non-safety objection cards out, the 5-line
+     * rule in (lib/voice-guarded/objection-card.ts), and the open objection in plain words (`openBlock`: its plain
+     * block, "" for none; undefined: Classic's block as it is).
+     */
+    objections?: { playbook: Pick<Playbook, "callRole">; openBlock?: string };
+    /**
+     * Call wiring v2 (with `quoteFlow`), L: Classic's language sentences replaced by the language rule
+     * (lib/voice-guarded/language.ts): `call`, the language the call speaks now; `languages`, the call's languages.
+     */
+    languages?: { call: string; languages: readonly string[] };
+    /**
+     * Call wiring v2 (with `quoteFlow`), W2: the quoted example sentences as descriptions of what to say
+     * (lib/voice-guarded/wording.ts); `playbook`: a seller's own card keeps its own words.
+     */
+    described?: { playbook: Pick<Playbook, "plays"> };
+  } = {},
+): string {
   const out = guardedBody(classic, o);
   const all = o.gptToolRules ? `${GPT_TOOL_RULES}\n\n${out}` : out;
+  if (!o.quoteFlow) return all;
   // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the quote flow's sentence swaps (lib/voice-guarded/quote-flow.ts).
-  return o.quoteFlow ? quoteFlowInstructions(all) : all;
+  let test = quoteFlowInstructions(all);
+  if (o.objections) {
+    test = objectionInstructions(test, o.objections.playbook).text;
+    if (o.objections.openBlock !== undefined) test = withPlainOpenObjection(test, o.objections.openBlock);
+  }
+  if (o.languages) test = languageInstructions(test, o.languages).text;
+  if (o.described) test = describedInstructions(test, o.described.playbook);
+  return test;
 }
 
 function guardedBody(classic: string, o: { recorded?: boolean }): string {
@@ -181,10 +218,37 @@ export async function loadGuardedInstructions(
       openerPrompt = openerInstruction(written, ctx.language);
     }
   }
+  const v2 = callWiringV2For(opts.isTest ?? false);
+  // B1 (call wiring v2): the open objection in the same plain words as the card a save gives.
+  const objections = v2
+    ? { playbook: a.version.playbook, openBlock: openObjectionPlain(a.deal?.objections, a.version.playbook, await latestQuoteOf(db, a.account.id, a.lead.id).catch(() => null)) }
+    : undefined;
+  // L (call wiring v2): the call's languages (the conversation's and the seller's selling languages, as the test lab's
+  // "Buyer language" offers them); the language changes only through switch_language.
+  const callLanguages = v2
+    ? callLanguagesOf(a.conv.language || "en", (await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null))?.languages ?? a.account.languages ?? [])
+    : undefined;
+  const guarded = guardedInstructions(instructions, {
+    recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
+    ...(callLanguages ? { languages: { call: ctx.language, languages: callLanguages } } : {}),
+  });
+  // B2 (call wiring v2): the whole conversation and its facts instead of Classic's clipped recap (a reconnect or wake
+  // too: the database's conversation, plus this call's lines not stored yet).
+  const whole = v2
+    ? withWholeConversation(guarded, {
+      facts: await callFactsText(db, a.account.id, a.conv.id).catch(() => ""),
+      history: await callHistoryText(db, a.account.id, a.conv.id, opts.resumed || opts.woke ? opts.recap ?? [] : []).catch(() => ""),
+    })
+    : guarded;
+  // B3 (call wiring v2): the welcome as a checklist (the first connection only; a reconnect or wake asks as before).
+  const first = v2 && !opts.resumed && !opts.woke;
+  const names = first ? buyerNames(a.version.playbook, a.account, isLocale(ctx.language) ? ctx.language : "en") : null;
+  const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
   return {
-    instructions: guardedInstructions(instructions, {
-      recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: callWiringV2For(opts.isTest ?? false),
-    }),
+    instructions: first && !ctx.continuing ? welcomeInstructions(whole) : whole,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
+    ...(welcome ? { welcome } : {}),
+    ...(callLanguages ? { callLanguages } : {}),
   };
 }

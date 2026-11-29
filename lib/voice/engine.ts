@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { realtimeTools, schemaFamilyOf, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
+import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
 import { lineSaysNumber, quantityLogLine, quantityNotGiven, quoteQuantityGuardOn, siteTiedSkus, ungroundedQuoteLine, type BuyerLine } from "./quote-quantities";
@@ -66,6 +66,12 @@ import { medianOf, type RtElevenUsage } from "@/lib/voice-rt-eleven/summary";
 import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
+import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
+import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import type { QuotePresentation } from "@/lib/agent/quote-presentation";
+import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { baseLanguage, languageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -229,6 +235,16 @@ export type VoiceProfile = {
    * quote-quantities guard checks them; called only when the profile wants it. Absent: the block as it is.
    */
   stageForCall?(block: string, needs: () => Promise<QuoteNeeds>): Promise<string>;
+  /**
+   * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
+   * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
+   */
+  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"] }): Promise<QuoteSpoken | null>;
+  /**
+   * Call wiring v2 (test calls), B1: update_deal_state's result with the card of the objection it saved (the profile's
+   * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
+   */
+  objectionCard?(db: Db, a: { accountId: string; leadId: string; playbook: AgentVersion["playbook"]; result: Record<string, unknown>; args: unknown; forModel: Record<string, unknown> }): Promise<Record<string, unknown>>;
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -501,6 +517,15 @@ export const HELD_QUOTE_SAY: Readonly<Record<"en" | "he", string>> = {
   he: "ביקשתי מהצוות לאשר את המחיר הזה. התשובה שלהם תופיע כאן בצ'אט, ואני נשאר כאן על הקו.",
 };
 
+/** C2 (call wiring v2, test calls): the create_quote message's line on per-item prices. */
+/**
+ * W1 (call wiring v2, audio output): how long the check of a quote's reply waits for Gemini's late transcript (it
+ * comes after the turn ends, in no guaranteed order).
+ */
+export const AUDIO_FRAMING_SETTLE_MS = 1_500;
+
+export const LINES_SPOKEN_LINE = "If the buyer later asks what one item costs, answer from lines_spoken, every amount as written there.";
+
 export const HELD_QUOTE_MESSAGE = "The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
 
 /**
@@ -594,7 +619,8 @@ export const QUOTE_WALKTHROUGH = "Walk the buyer through it in three or four sho
 export function configSummary(cfg: RealtimeSessionConfig, family?: "gpt" | "gemini" | null): string {
   if (cfg.withoutTools) return `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=0 (without tools)`;
   // parallel tool calls asked for (GPT-Realtime 2.1 test calls); the safe retry never sends it.
-  const base = `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=${cfg.tools.length}${cfg.parallelToolCalls && !cfg.safe ? " parallelTools=on" : ""}`;
+  // The transcription language hint (L, GPT test calls); the safe retry never sends it.
+  const base = `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=${cfg.tools.length}${cfg.parallelToolCalls && !cfg.safe ? " parallelTools=on" : ""}${cfg.transcriptionLanguage && !cfg.safe ? ` transcriptionLanguage=${cfg.transcriptionLanguage}` : ""}`;
   // GPT-Realtime: the turn detection and reasoning effort sent (the safe retry sends neither: the provider's defaults).
   if (family === "gpt") return `${base} ${gptTurnSummary(cfg)}`;
   return base;
@@ -723,6 +749,33 @@ export class VoiceEngine {
     times: [] as RtTimes[],
   };
   /**
+   * Call wiring v2 (test calls), B3 (c): the recording notice asked for in the first line, marked as said on the session
+   * only once that line, as stored (and as heard, after a cut), contains it. `messageId`: the first line's row.
+   */
+  private noticeCheck: { notice: string; messageId: string | null; said: boolean } | null = null;
+  /**
+   * Call wiring v2 (test calls), B3 (b), text output only: the quote just made, whose framing the next spoken reply
+   * may word freely around its fixed amount phrases (lib/voice-guarded/quote-framing.ts); null otherwise. `sayThis`:
+   * the fixed sentence spoken when the reply fails the check (engine-side only: the model's result has no say_this).
+   */
+  private quoteFraming: { sayThis: string; allowed: string[]; required: string[] } | null = null;
+  /**
+   * Call wiring v2 (test calls), W1, audio output (Gemini, GPT's own voice): the quote just made, framed by the model
+   * with no script and checked AFTER the reply on its transcript (judgeAudioFraming): at most one corrective note per
+   * quote. `turnId`: the reply's turn, once it ended (null: not yet); `late`: the row its late transcript goes to
+   * (Gemini); `text`: what it said, as stored (a late transcript replaces it); `cut`: the buyer cut it. W4:
+   * `itemValues`, the item unit prices (at least one must be said); `buyerLines`, the buyer lines stored when the
+   * reply ended (a later one: the buyer spoke since).
+   */
+  private audioFraming: {
+    allowedValues: number[]; totalValues: number[]; totalsSay: string; itemValues: number[];
+    turnId: string | null; late: string | null; text: string; cut: boolean; buyerLines: number;
+  } | null = null;
+  /** W4: the buyer lines stored on this call so far (spoken or typed). */
+  private buyerLinesStored = 0;
+  /** W1: the corrective note waiting for the agent's response to end (sent once, then null). */
+  private framingNote: string | null = null;
+  /**
    * The after-question guard (BOOKKEEPING_TOOLS). `afterQ`: the tool calls since the agent's last spoken output, with
    * the results still out, and (once all are in) whether that output ended with a question, the agent's text then
    * and when. `afterQDrop`: the continuation being dropped now. `lastSaid`: the agent's latest spoken output since the
@@ -770,6 +823,12 @@ export class VoiceEngine {
   /** The model closed a session before it said anything: one retry with proven session fields only. */
   private earlyRetryUsed = false;
   private safeConfig = false;
+  /**
+   * L (test calls, GPT-Realtime): the first setup carried the transcription language hint and was refused (or closed
+   * early): one retry of the same full config without the hint, before the safe retry (which has no transcription at
+   * all for OpenAI, so the buyer's lines would not be transcribed). Off for the rest of the call.
+   */
+  private transcriptionHintOff = false;
   /**
    * ElevenLabs Realtime only: its last retry runs without tools (the provider refused the setup with them, or refused
    * the safe config too). Set for the rest of the call; the log, the snapshot and the call card say so.
@@ -846,6 +905,13 @@ export class VoiceEngine {
   private spokenLanguage = "en";
   /** The call's Latin-script default (the call's language when Latin-script, else English). */
   private latinLanguage = "en";
+  /**
+   * Call wiring v2 (test calls), L: the languages this call may speak (lib/voice-guarded/language.ts callLanguagesOf).
+   * Set: the language changes only through switch_language (the buyer's script no longer changes it). Null: as before.
+   */
+  private callLanguages: string[] | null = null;
+  /** L: the last language heard on a test call that did not change the call's (logged once per change). */
+  private heardLanguage: string | null = null;
   /** Tool calls of a turn that said nothing yet (cut before its first word), for the next line. */
   private carriedTools: ToolRun[] = [];
   /** Usage snapshots, totalled whether the provider reports them per session or per turn. */
@@ -858,8 +924,8 @@ export class VoiceEngine {
   private reconnecting = false;
   private lastStamp = 0;
   private errorCode: VoiceErrorCode | null = null;
-  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener", TimerHandle | null> = {
-    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null,
+  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener" | "framing", TimerHandle | null> = {
+    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null, framing: null,
   };
   /**
    * "Protect the opening line" (test calls only for now: lib/voice/settings.ts openerProtectionFor): from the call's
@@ -1375,6 +1441,9 @@ export class VoiceEngine {
     this.log.info(voiceLine(this.sessionId, inheritedSummary(this.effectiveAgentMessages(), ctx.continuing, dealNow?.fields ?? null, ctx.instructions)));
     this.spokenLanguage = ctx.language || "en";
     this.latinLanguage = NON_LATIN.test(this.spokenLanguage) ? "en" : this.spokenLanguage;
+    // L (call wiring v2, test calls): the call's languages; only switch_language changes the language from now on.
+    this.callLanguages = this.profile && this.wiringV2() && ctx.callLanguages?.length ? [...ctx.callLanguages] : null;
+    if (this.callLanguages) this.log.info(voiceLine(this.sessionId, `languages: ${this.spokenLanguage} (call), ${this.callLanguages.join(",")} (seller); switch_language only`));
     const gen = ++this.gen;
     let conn: RealtimeConnection;
     const t0 = this.clock.now();
@@ -1395,12 +1464,20 @@ export class VoiceEngine {
     }
     // The recording notice: the first sentence of the agent's first line, once per call, in the call's language.
     const noticeSaid = recording.on && recording.notice;
-    const openerPrompt = noticeSaid
+    // Call wiring v2 (test calls), B3: the welcome as a checklist, the pick-up line free (lib/voice-guarded/welcome.ts);
+    // the notice is marked as said only once the agent's first line has said it (English and Hebrew; another
+    // language: as before, when it is asked for).
+    const notice = noticeSaid ? recordingNoticeText(this.spokenLanguage) : null;
+    const openerPrompt = ctx.welcome && this.wiringV2()
+      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage })
+      : noticeSaid
       ? withRecordingNotice(ctx.openerPrompt, recordingNoticeText(this.spokenLanguage), {
         position: ctx.continuing ? "pickup" : "opener",
         languageName: /^(en|he)\b/i.test(this.spokenLanguage) ? null : languageNameEn(this.spokenLanguage),
       })
       : ctx.openerPrompt;
+    const checkNotice = !!notice && !!ctx.welcome && this.wiringV2() && /^(en|he)\b/i.test(this.spokenLanguage);
+    this.noticeCheck = checkNotice ? { notice: notice!, messageId: null, said: false } : null;
     this.modelUp(conn);
     this.callStart = this.clock.now();
     if (openerProtectionFor(resolveVoiceSettings(this.loaded!.version.voiceSettings), this.loaded!.session.isTest)) {
@@ -1423,7 +1500,7 @@ export class VoiceEngine {
       // A live call records the model it ran on; a scripted call keeps its version's model (the scripted model stands in).
       .set({
         status: "live", connectedAt: new Date(this.callStart), ...(this.model.mode === "live" ? { model: this.model.modelId } : {}), mode: this.model.mode, settings: this.settingsSnapshot(),
-        recordingState: recording.on ? "recording" : "off", recordingRef: recording.prefix, recordingNoticeSaid: noticeSaid, recordingKeepDays: recording.keepDays,
+        recordingState: recording.on ? "recording" : "off", recordingRef: recording.prefix, recordingNoticeSaid: noticeSaid && !checkNotice, recordingKeepDays: recording.keepDays,
         ...(recording.on ? { recordingChunks: 0, recordingBytes: 0, recordingSec: 0 } : {}),
       })
       .where(and(eq(voiceSessions.id, this.sessionId), eq(voiceSessions.status, "pending")));
@@ -1689,10 +1766,14 @@ export class VoiceEngine {
       // The order form's latest step (a note the model reads, never answers), on every connection after it came (a
       // profile too since 26 Nov 2026).
       instructions: this.formNote ? `${instructions}\n\n### The order form (a note from the app, not from the buyer)\n${this.formNote}` : instructions,
-      tools: this.profile ? this.profile.tools(family) : realtimeTools(family), toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
+      // L (call wiring v2, test calls): switch_language, the one way the call's language changes.
+      tools: [...(this.profile ? this.profile.tools(family) : realtimeTools(family)), ...(this.callLanguages ? realtimeTools(family, [SWITCH_LANGUAGE_TOOL]) : [])], toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
       // The call starts in the conversation's language; the buyer may switch (never locked).
       language: languages?.language ?? (this.loaded!.conv.language || "en"),
       ...(languages ? { expectedLanguages: languages.expectedLanguages } : {}),
+      // L (call wiring v2, test calls, GPT-Realtime only): the call's language as the input transcription's ONE language
+      // hint (inputAudioTranscription.language). Fixed for the session: a switch_language reaches the next connection.
+      ...(this.sendsTranscriptionHint() ? { transcriptionLanguage: baseLanguage(this.spokenLanguage) } : {}),
       // Always an explicit voice (the family default when none is chosen), on every connection: the same voice all call.
       ...(this.voiceInEffect() ? { voice: this.voiceInEffect()! } : {}),
       ...(tt ? { turnTaking: tt } : {}),
@@ -1738,13 +1819,45 @@ export class VoiceEngine {
    */
   private trackSpokenLanguage(text: string) {
     const next = spokenLanguageOf(text, this.spokenLanguage, this.latinLanguage);
-    if (next === this.spokenLanguage) return;
+    if (next === this.spokenLanguage) {
+      this.heardLanguage = null;
+      return;
+    }
+    // L (call wiring v2, test calls): the buyer's script never changes the call's language; switch_language does.
+    if (this.callLanguages) {
+      if (this.heardLanguage !== next) this.log.info(voiceLine(this.sessionId, `language heard: ${next}; the call stays ${this.spokenLanguage} (switch_language only)`));
+      this.heardLanguage = next;
+      return;
+    }
     this.spokenLanguage = next;
     // Every engine (a profile too since 26 Nov 2026); on Gemini the next connection's instructions carry the language.
     if (this.notesMidCall() && this.conn && !this.reconnecting && !this.waking && this.standbySince === null) {
       this.noteSent("language");
       this.conn.sendNote?.(`(Note from the system, not from the buyer: the buyer now speaks ${languageNameEn(next)}. Speak ${languageNameEn(next)} from now on, also after an interruption or a pause, until the buyer speaks another language. Do not answer this note.)`);
     }
+  }
+
+  /**
+   * L (call wiring v2, test calls): switch_language. A code outside the call's languages is refused with the allowed
+   * list; else the language the call speaks is set (and with it everything that reads it: the fixed replies, the
+   * "Say it in …" hints, the speaker's language, the tool texts, the instructions and transcription hint of the next
+   * connection) and logged.
+   */
+  private switchLanguage(args: unknown): ToolResult {
+    const allowed = this.callLanguages ?? [];
+    const raw = args && typeof args === "object" ? (args as { language?: unknown }).language : undefined;
+    const asked = typeof raw === "string" ? raw.trim() : "";
+    const code = asked ? baseLanguage(asked) : "";
+    if (!code || !allowed.includes(code)) {
+      this.log.info(voiceLine(this.sessionId, `language switch refused: ${clip(asked || "-", 20)} (allowed ${allowed.join(",")})`));
+      return { outcome: "refused", rule: "Language not offered", result: { ok: false, rule: "Language not offered", allowed, message: switchRefused(asked, allowed) } };
+    }
+    const from = this.spokenLanguage;
+    this.spokenLanguage = code;
+    if (!NON_LATIN.test(code)) this.latinLanguage = code;
+    this.heardLanguage = null;
+    this.log.info(voiceLine(this.sessionId, `language switched: ${from} → ${code} (tool)`));
+    return { outcome: "ok", result: { ok: true, language: code, message: switchDone(code) } };
   }
 
   /**
@@ -2215,11 +2328,29 @@ export class VoiceEngine {
       this.endAfterQDrop("done");
       return;
     }
-    this.startSpeech(this.clean(text));
+    this.startSpeech(this.clean(this.framedQuote(text)));
+  }
+
+  /**
+   * B3 (b) (call wiring v2, text output): the reply right after a quote, checked before it is spoken: every amount one
+   * of the quote's phrases word for word, the totals there; else the fixed say_this is spoken instead. One check per
+   * quote; any other reply passes as it is.
+   */
+  private framedQuote(text: string): string {
+    const f = this.quoteFraming;
+    if (!f) return text;
+    this.quoteFraming = null;
+    const check = checkQuoteFraming(text, { allowed: f.allowed, required: f.required });
+    this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : `fallback (${check.reason})`}`));
+    return check.ok ? text : fallbackLine(text, f.sayThis);
   }
 
   /** Hands a reply to the speaker: its spoken form, as ONE speech stream. The turn's line is exactly that text. */
   private startSpeech(text: string) {
+    // L (call wiring v2, test calls): a reply in another script than the call's language, with no switch_language
+    // before it, is logged (never blocked; by script only: Hebrew, Arabic, Latin).
+    const drift = this.callLanguages ? languageDrift(text, this.spokenLanguage) : null;
+    if (drift) this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift} without switch (call ${this.spokenLanguage})`));
     const language = lineLanguage(text, this.spokenLanguage);
     // The spoken form with its whitespace evened out (the sentences joined: the stored line as before).
     const said = splitSentences(spokenForm(maskCardNumbers(text).text, language)).join(" ");
@@ -2344,6 +2475,8 @@ export class VoiceEngine {
       if (!r.messageId || !this.loaded) return;
       const { account, conv } = this.loaded;
       await this.db.update(messages).set({ body, language: lineLanguage(body, conv.language) }).where(and(eq(messages.id, r.messageId), eq(messages.accountId, account.id)));
+      // B3 (c): the first line cut before the notice finished: not said (the next call says it again).
+      if (this.noticeCheck?.messageId === r.messageId) await this.markNotice(lineHasNotice(heard, this.noticeCheck.notice), "cut");
       const i = this.lines.findLastIndex((l) => l.role === "agent" && l.text === r.said);
       if (i >= 0) this.lines[i] = { role: "agent", text: body };
       if (this.lastLine?.messageId === r.messageId) this.lastLine = { ...this.lastLine, raw: body, cut: true };
@@ -2393,7 +2526,8 @@ export class VoiceEngine {
       this.afterQResult(!plainSave("ok", first.result));
       return;
     }
-    const { say_this: _say, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    const { say_this: _say, say_exactly: _exact, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    void _exact;
     void _say;
     void _msg;
     void _sch;
@@ -2601,7 +2735,8 @@ export class VoiceEngine {
       const ctx = this.profile
         ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()) }, {
           // The language the call speaks now, as Current (Gemini takes no mid-call language note: it reads it here).
-          ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
+          // (Call wiring v2, B2: the whole call; the profile reads the whole conversation from the database.)
+          ...(opts.resumed ? { recap: this.wiringV2() ? [...this.lines] : this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
         })
         : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal, now: new Date(this.clock.now()) }, {
           ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES), agentMessages: this.effectiveAgentMessages() } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded,
@@ -2699,6 +2834,7 @@ export class VoiceEngine {
     if (!answering) await this.finalizeAgentTurn("buyer");
     this.buyerTurn = null;
     const buyerMessageId = randomUUID();
+    this.buyerLinesStored++;
     await this.db.insert(messages).values({
       id: buyerMessageId, accountId: account.id, conversationId: conv.id, actor: "buyer", body: masked.text, language: lineLanguage(masked.text, conv.language),
       voiceSessionId: this.sessionId, spokenAtMs: turn.startMs, typedInCall: typed, createdAt: await this.stamp(),
@@ -2741,7 +2877,9 @@ export class VoiceEngine {
     } else if (masked.found) {
       // Card details never belong in a call: the fixed security reply, as in chat.
       this.noteSent("card number", true);
-      this.conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en}"`);
+      // (Call wiring v2, B3: the same fixed reply, worded for a call.)
+      const reply = this.profile && this.wiringV2() ? CALL_CARD_REPLY[this.spokenLanguage] ?? CALL_CARD_REPLY.en : CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en;
+      this.conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${reply}"`);
     } else if (typed) {
       this.noteSent("typed line", schemaFamilyOf(this.model.modelId) !== "gemini");
       this.conn.sendText(masked.text);
@@ -2961,6 +3099,9 @@ export class VoiceEngine {
     } else if (name === "order_form_status") {
       // Voice-only: the form tab's last report (fixed step names, never values).
       r = { outcome: "ok", result: { ok: true, ...orderFormStatus(this.formLast) } };
+    } else if (name === "switch_language") {
+      // Voice-only, test calls (L): the call's language, on purpose. Not offered on other calls: an unknown tool there.
+      r = this.callLanguages ? this.switchLanguage(args) : { outcome: "failed", result: { ok: false, error: `Unknown tool ${name}` } };
     } else {
       try {
         r = await runTool(name, args, this.toolCtx(callId, turn.memo));
@@ -3032,6 +3173,12 @@ export class VoiceEngine {
     const args = await this.voiceToolArgs(name, rawArgs).catch(() => rawArgs);
     if (name === "check_fit" || name === "create_quote" || name === "check_offer") this.noteQuoteLines(args);
     const v2 = this.wiringV2();
+    // B3 (b), W1: a new create_quote replaces the framing of an earlier one (a held or refused quote has none).
+    if (name === "create_quote") {
+      this.quoteFraming = null;
+      this.audioFraming = null;
+      this.clearTimer("framing");
+    }
     const lang = this.spokenLanguage === "he" ? "he" : "en";
     const t0 = this.clock.now();
     // The order form on a call goes only after the buyer agreed to it (or asked for it): see orderFormAgreed.
@@ -3115,6 +3262,21 @@ export class VoiceEngine {
     if (this.profile && this.wiringV2()) {
       const next = offerNextLine(name, r.result);
       if (next) forModel = { ...forModel, next };
+      // B1: an objection saved comes back with its card (what to do now, what may be offered, tries left in plain words).
+      if (name === "update_deal_state" && r.outcome === "ok" && this.profile.objectionCard && r.result.objection_recorded) {
+        const { account, conv, version } = this.loaded!;
+        forModel = await this.profile.objectionCard(this.db, { accountId: account.id, leadId: conv.leadId, playbook: version.playbook, result: r.result, args, forModel })
+          .catch((e) => {
+            this.log.warn(voiceLine(this.sessionId, `tool update_deal_state objection card not attached: ${errorSummary(e)}`));
+            return forModel;
+          });
+      }
+      // ...and an update_deal_state key that is a catalog SKU or item (28 Nov 2026: `SNS-200 = 4`, "Saved 0"): quantities go on create_quote.
+      if (name === "update_deal_state" && unknownDealKeys(r.result).length) {
+        const catalog = await publishedCatalog(this.db, this.loaded!.account.id).catch(() => null);
+        const itemNext = dealFieldNextLine(name, r.result, catalog?.items ?? []);
+        if (itemNext) forModel = { ...forModel, next: typeof forModel.next === "string" ? `${forModel.next} ${itemNext}` : itemNext };
+      }
     }
     // Every call on a profile (guarded): no internal id (create_quote's quote_id / quote_message_id, any uuid) reaches
     // the model; the stored rows and the browser's messages are made from the tool's own result above.
@@ -3319,9 +3481,41 @@ export class VoiceEngine {
           ? ((args as { lines: unknown[] }).lines).map((l) => String((l as { sku?: unknown })?.sku ?? "")).filter(Boolean)
           : [];
         const language = this.spokenLanguage === "he" ? "he" : "en";
-        const summary = await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
-          .catch(() => null);
+        // Call wiring v2 (test calls): item by item with unit prices, the totals last (lib/voice-guarded/quote-spoken.ts).
+        // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below).
+        const presentation = quotePresentationForCall(this.loaded.version.playbook);
+        const spoken = this.wiringV2() && profile.quoteSpoken
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order }).catch(() => null)
+          : null;
+        const summary = spoken
+          ? spoken.sayThis
+          : await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
+            .catch(() => null);
         if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
+        // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
+        if (spoken) {
+          // B3 (b): the model frames the quote itself around the fixed amount phrases, with no sample sentence (W1 on
+          // audio output; W3 on text output too, owner: "do not predefine the agent's wording"). Text output: the
+          // reply is checked before it is spoken (onResponseText) and the fixed sentence, kept engine-side only
+          // (quoteFraming.sayThis, never in the model's result), is spoken instead when it fails. Audio output (it
+          // cannot be checked before it plays): the transcript is checked after the reply (judgeAudioFraming).
+          const audio = !this.speaker;
+          const { say_this: _script, ...withoutScript } = forModel;
+          void _script;
+          forModel = {
+            ...withoutScript, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+            say_exactly: spoken.sayExactly,
+            message: [framedQuoteMessage(String(r.result.quote ?? ""), presentation.order), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
+              .filter(Boolean).join(" ").trim(),
+          };
+          this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
+          this.audioFraming = audio
+            ? {
+              allowedValues: spoken.allowedValues, totalValues: spoken.totalValues, totalsSay: spoken.totalsSay, itemValues: spoken.itemValues,
+              turnId: null, late: null, text: "", cut: false, buyerLines: 0,
+            }
+            : null;
+        }
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
         await this.putOrderFormInChat(r.result.link);
@@ -3339,7 +3533,8 @@ export class VoiceEngine {
     if (typeof forModel.message === "string") forModel = { ...forModel, message: profile.resultMessage(forModel.message) };
     // Current's: on a call in another language than English, guidance the result gives (in English) names the language
     // to answer in. Not the opt-out reply (exact words) nor the quote summary (say_this: said as written).
-    if (this.spokenLanguage !== "en" && name !== "record_opt_out" && forModel.say_this === undefined && typeof forModel.message === "string") {
+    // (switch_language's own result names the language already: L.)
+    if (this.spokenLanguage !== "en" && name !== "record_opt_out" && name !== "switch_language" && forModel.say_this === undefined && typeof forModel.message === "string") {
       forModel = { ...forModel, message: `${forModel.message} ${this.sayIn()}` };
     }
     return profile.shapeResult ? profile.shapeResult(name, forModel, { family: schemaFamilyOf(this.model.modelId) }) : forModel;
@@ -3393,12 +3588,17 @@ export class VoiceEngine {
    */
   private async storeLateTranscript(text: string) {
     if (this.ended || !this.loaded || this.agentTurn || this.lateTarget === null) return;
+    // W1: the late transcript of the quote's reply is what its check reads (it is the whole text of that response).
+    const framing = this.audioFraming?.turnId && this.audioFraming.late === this.lateTarget ? this.audioFraming : null;
+    if (framing) framing.text = text;
     const last = this.lastLine;
     if (this.lateTarget !== "none" && last && last.messageId === this.lateTarget) {
       if (text === last.raw) return;
       const body = last.cut ? cutLine(text) : text;
       const { account, conv } = this.loaded;
       await this.db.update(messages).set({ body, language: lineLanguage(body, conv.language) }).where(and(eq(messages.id, last.messageId), eq(messages.accountId, account.id)));
+      // B3 (c): the first line's late transcript decides whether the notice was said.
+      if (this.noticeCheck?.messageId === last.messageId) await this.markNotice(lineHasNotice(text, this.noticeCheck.notice), "late transcript");
       this.lastLine = { ...last, raw: text };
       const i = this.lines.findLastIndex((l) => l.role === "agent");
       if (i >= 0) this.lines[i] = { role: "agent", text: body };
@@ -3411,6 +3611,7 @@ export class VoiceEngine {
     turn.finalText = true;
     await this.finalizeAgentTurn("done");
     this.lateTarget = this.lastLine?.turnId === turn.id ? this.lastLine.messageId : null;
+    if (framing) framing.late = this.lateTarget;
   }
 
   private async storeAppMessage(body: string): Promise<string> {
@@ -3430,6 +3631,8 @@ export class VoiceEngine {
     await this.finalizeAgentTurn(interrupted ? "interrupted" : "done");
     // Late transcription of this response (Gemini) goes to its row: the row it stored, or a new one when none.
     this.lateTarget = turn ? (this.lastLine && this.lastLine.turnId === turn.id ? this.lastLine.messageId : "none") : null;
+    // W1: the quote's reply on an audio-out model ended: its transcript is checked (after the late one, on Gemini).
+    if (turn) this.armAudioFraming(turn);
     // Text output: the reply's speech may still be playing: the rest waits for its end (afterSpeech).
     if (this.player?.active) {
       this.openerDone = true;
@@ -3445,7 +3648,91 @@ export class VoiceEngine {
     this.setState("listening");
     // The time-limit announcement held while the agent spoke goes now.
     if (this.warnHeld) this.warnLimit();
+    // W1: a quote correction held while the agent spoke goes now.
+    if (this.framingNote) this.sendFramingNote();
     this.startQuiet();
+  }
+
+  /**
+   * W1 (call wiring v2, audio output): the turn that ended is the quote's reply when it is the first turn since the
+   * quote with words or audio (a turn of tool calls only is not). Its check waits for Gemini's late transcript
+   * (AUDIO_FRAMING_SETTLE_MS); other models' transcript is complete when the turn ends.
+   */
+  private armAudioFraming(turn: AgentTurn) {
+    const f = this.audioFraming;
+    if (!f || f.turnId !== null) return;
+    const raw = maskCardNumbers(turn.text.trim()).text;
+    if (!raw && !turn.heardAudio) return;
+    f.turnId = turn.id;
+    f.late = this.lateTarget;
+    f.text = raw;
+    f.cut = !!this.lastLine && this.lastLine.turnId === turn.id && this.lastLine.cut;
+    f.buyerLines = this.buyerLinesStored;
+    const gemini = schemaFamilyOf(this.model.modelId) === "gemini";
+    this.timer("framing", gemini ? AUDIO_FRAMING_SETTLE_MS : 0, () => void this.enqueue(async () => this.judgeAudioFraming()));
+  }
+
+  /**
+   * W1: the quote's reply as the transcript has it, checked once, by value (lib/voice-guarded/quote-framing.ts checkQuoteAmounts).
+   * A mismatch gets ONE corrective note; no transcript (only a marker, or none): nothing; a reply the buyer cut is
+   * judged only on what it said (a total or an item price it did not reach is not missing). W4: every order the
+   * seller can set has items, so no item price said at all (by value) is a miss too, in the same one note; an
+   * items-only note is not sent once the buyer has started speaking since the reply (the conversation moved on, and
+   * lines_spoken answers "how much each?"); with a total missing too, only the total's note goes then.
+   */
+  private judgeAudioFraming() {
+    const f = this.audioFraming;
+    if (!f || f.turnId === null || this.ended) return;
+    this.audioFraming = null;
+    const text = f.text.trim();
+    if (!text) {
+      this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, no transcript)"));
+      return;
+    }
+    // By value, not word for word: a transcript writes "₪9,936" or "five hundred fifty" for amounts said right.
+    const check = checkQuoteAmounts(text, { allowed: f.allowedValues, required: f.totalValues, items: f.itemValues });
+    if (!check.ok && check.reason === "unclear amount") {
+      this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, unclear amount)"));
+      return;
+    }
+    if (check.ok || (f.cut && check.reason !== "amount not from the quote")) {
+      this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : "not judged (cut)"} (audio)`));
+      return;
+    }
+    let reason = check.reason;
+    if ((reason === "items missing" || reason === "items and total missing") && (this.buyerTurn !== null || this.buyerLinesStored > f.buyerLines)) {
+      if (reason === "items missing") {
+        this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, buyer spoke)"));
+        return;
+      }
+      reason = "total missing";
+    }
+    this.log.info(voiceLine(this.sessionId, "quote framing: mismatch (audio)"));
+    const reasons = reason === "items and total missing" ? "items_missing+total_missing" : reason.replace(/ /g, "_");
+    this.trace(`quote framing mismatch reason=${reasons}`);
+    if (!f.totalsSay) return;
+    this.framingNote = `${audioCorrectionNote(f.totalsSay, reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
+    this.sendFramingNote();
+  }
+
+  /** W1: the corrective note, as a response request (Gemini answers it as a turn): now, or after the agent's response. */
+  private sendFramingNote() {
+    const note = this.framingNote;
+    if (!note || this.ended || !this.conn || this.reconnecting || this.waking || this.standbySince !== null) return;
+    if (this.agentMidResponse()) return;
+    this.framingNote = null;
+    this.noteSent("quote correction", true);
+    this.conn.requestResponse(note);
+  }
+
+  /** B3 (c): the session's "notice said" from what the first line said (logged either way; written only when it changes). */
+  private async markNotice(said: boolean, why: string) {
+    const check = this.noticeCheck;
+    if (!check || !this.loaded) return;
+    this.log.info(voiceLine(this.sessionId, `recording notice: ${said ? "said" : "not said"} (${why})`));
+    if (said === check.said) return;
+    check.said = said;
+    await this.db.update(voiceSessions).set({ recordingNoticeSaid: said }).where(and(eq(voiceSessions.id, this.sessionId), eq(voiceSessions.accountId, this.loaded.account.id)));
   }
 
   /**
@@ -3508,6 +3795,11 @@ export class VoiceEngine {
     ]);
     this.agentMessages++;
     this.firstLineStored = true;
+    // B3 (c): the first line said the recording notice (whole, before any cut): marked on the session now.
+    if (this.noticeCheck && this.noticeCheck.messageId === null && raw) {
+      this.noticeCheck.messageId = messageId;
+      await this.markNotice(lineHasNotice(raw, this.noticeCheck.notice), cut ? "cut" : "first line");
+    }
     if (raw) this.lastLine = { messageId, turnId: turn.id, raw, cut, tools: turn.tools.length, startMs: turn.startMs };
     // Text output: the reply handed to the speaker has its row now (its first audio and a cut update it).
     if (this.speaker) for (const r of this.rtReplies.values()) if (r.turn === turn) r.messageId = messageId;
@@ -3538,6 +3830,11 @@ export class VoiceEngine {
     await this.reconnect(true, { dropTools: blamesTools });
   }
 
+  /** L: this call's sessions carry the transcription language hint (test calls on GPT-Realtime, until refused once). */
+  private sendsTranscriptionHint(): boolean {
+    return !!this.callLanguages && isOpenAiVoiceModel(this.model.modelId) && !this.transcriptionHintOff;
+  }
+
   /**
    * ElevenLabs Realtime only, once per call: a last retry without tools, so a provider that refuses our tools still
    * gives a call that shows its voice and latency (the agent then cannot look anything up or quote; loud in the log and
@@ -3556,7 +3853,13 @@ export class VoiceEngine {
   private async reconnect(early = false, o: { dropTools?: boolean } = {}) {
     if (this.ended || this.reconnecting || !this.loaded) return;
     let droppingTools = false;
-    if (early) {
+    // L: a first setup that carried the transcription language hint is retried once as it was, without the hint, before
+    // the safe retry (the hint is the one new field; the safe retry would cost the call its transcription).
+    const withoutHint = early && !this.earlyRetryUsed && !this.safeConfig && this.sendsTranscriptionHint();
+    if (withoutHint) {
+      this.transcriptionHintOff = true;
+      this.log.warn(voiceLine(this.sessionId, "transcription language hint refused: retried without it"));
+    } else if (early) {
       // ElevenLabs Realtime: full → safe → safe without tools (or straight to it when the refusal named the tools).
       droppingTools = this.canDropTools() && (this.earlyRetryUsed || o.dropTools === true);
       if (this.earlyRetryUsed && !droppingTools) {
@@ -3587,8 +3890,8 @@ export class VoiceEngine {
     if (!this.player?.active) this.agentSpeaking = false;
     const fresh = early && !this.openerDone && !this.lastLine;
     // Our pinned default voice has never been proven on every account: the retry leaves it out (the model's own default).
-    const droppedVoice = early && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
-    const what = early ? (droppingTools ? "retry without tools" : droppedVoice ? "retry without pinned default voice" : "retry after early close") : "reconnect";
+    const droppedVoice = early && !withoutHint && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
+    const what = withoutHint ? "retry without transcription language hint" : early ? (droppingTools ? "retry without tools" : droppedVoice ? "retry without pinned default voice" : "retry after early close") : "reconnect";
     const opened = await this.openModel({ resumed: !fresh }, this.limits.reconnectMs, what);
     if (!opened || this.ended) {
       opened?.conn.close();

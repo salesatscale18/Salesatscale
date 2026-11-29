@@ -28,6 +28,7 @@ import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
 import { publishAction, rollbackAction, startChatAction } from "./actions";
 import { Composer } from "./composer";
+import { LabScrollEnd } from "./scroll-end";
 import { ConversationControls, MarkerEntry, deliveryLabel, splitMarkers, windowTimerProps } from "../../leads/[leadId]/conversation";
 import { CallBlockEntry, isCallBlock } from "../../leads/[leadId]/call-block-entry";
 import { ObjectionList } from "../../leads/[leadId]/deal-pane";
@@ -219,7 +220,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
 
   const threadEl = conv && convVersion ? (
     <ChatThread label={t("lab.chat_with", { version: convVersion.version })}>
-      {thread.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t("lab.chat_empty")}</p> : null}
+      {thread.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t(conv.scenario ? "lab.chat_empty_scenario" : "lab.chat_empty")}</p> : null}
       {thread.map(({ message: m, calls: allCalls }) => {
         // The app's own messages (after a seller approval) are linked by an app_message row: not a tool call.
         const calls = allCalls.filter((c) => c.name !== APP_MESSAGE_CALL);
@@ -410,7 +411,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
           )}
 
           {conv && convVersion && showConv ? (
-            <section className={onVoice ? "sas-panel lab-conv" : "sas-panel lab-conv lab-chat"} aria-labelledby="lab-chat-h" style={{ overflow: onVoice ? "clip" : "hidden" }}>
+            <section className={onVoice ? "sas-panel lab-conv" : "sas-panel lab-conv lab-chat"} aria-labelledby="lab-chat-h" style={{ overflow: "clip" }}>
               <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <h2 id="lab-chat-h" className="sas-heading">{t("lab.chat_with", { version: convVersion.version })}</h2>
                 <StatusPill object="agent_version" state={convVersion.status} />
@@ -433,6 +434,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 </VoiceLabLive>
               ) : (
                 <>
+                  {/* Opens at the latest message with the message box in view; again after each new message. */}
+                  {onVoice ? null : <LabScrollEnd key={`${conv.id}:${thread.at(-1)?.message.id ?? ""}`} />}
                   {onVoice ? endedBar : null}
                   {threadEl}
                 </>

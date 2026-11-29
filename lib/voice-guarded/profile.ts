@@ -34,6 +34,8 @@ import { voiceToolResultMessage as classicResultMessage } from "@/lib/voice-clas
 import { GUARDED_ENGINE, GUARDED_SILENT_ENGINE } from "@/lib/voice-classic/engine-choice";
 import { loadGuardedInstructions } from "./instructions";
 import { loadQuoteSummary } from "./quote-summary";
+import { loadQuoteSpoken } from "./quote-spoken";
+import { loadObjectionCard, withObjectionCard } from "./objection-card";
 import { plainDealStateResult } from "./plain-notes";
 import { DUPLICATE_TOOL_CALL_MS, silentProbeToolBehavior, withScheduling } from "./silent-probe";
 import { guardedCallStage } from "./stage-hints";
@@ -66,6 +68,13 @@ export const GUARDED_PROFILE: VoiceProfile = {
   resultMessage: classicResultMessage,
   quoteMessage: guardedQuoteMessage,
   quoteSummary: loadQuoteSummary,
+  // Call wiring v2 (test calls): the quote item by item with unit prices, the totals last.
+  quoteSpoken: loadQuoteSpoken,
+  // B1: an objection saved comes back with its card (lib/voice-guarded/objection-card.ts).
+  objectionCard: async (db, a) => {
+    const card = await loadObjectionCard(db, a);
+    return card ? withObjectionCard(a.forModel, card) : a.forModel;
+  },
   shapeResult: (name, forModel) => guardedShapeResult(name, forModel),
   // Call wiring v2 (test calls only while CALL_WIRING_V2_FOR_BUYER_CALLS is off; the engine decides when it applies).
   stageForCall: guardedCallStage,

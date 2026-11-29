@@ -9,7 +9,8 @@
  * - Full block when the stage or what is still missing for a quote changed since the last block THIS model
  *   connection received (a reconnect starts with none), else one short line: `unchanged: <N> <title>`.
  * - update_deal_state keeps its own block (never a second one); it counts as delivered.
- * - A result with a line to say (`say_this`: a ready quote's summary, a held quote's line) keeps its message first:
+ * - A result with a line to say (`say_this`: a ready quote's summary, a held quote's line; or `say_exactly`: a quote
+ *   the model frames around fixed amount phrases) keeps its message first:
  *   when the block's "Do:" would have the agent say something now, the block is trimmed to its title and its
  *   "Moves on when" line, so the two never ask for different words.
  * - Not on end_call (the goodbye only), record_opt_out (the exact reply only) or hand_off_to_human (no more selling):
@@ -18,7 +19,7 @@
  */
 
 /** Tools whose result asks for one fixed thing: no stage block on them. */
-export const STAGE_SKIP_TOOLS: ReadonlySet<string> = new Set(["end_call", "record_opt_out", "hand_off_to_human"]);
+export const STAGE_SKIP_TOOLS: ReadonlySet<string> = new Set(["end_call", "record_opt_out", "hand_off_to_human", "switch_language"]);
 
 const TITLE = /## Stage now: ([^\n]+)/;
 const MISSING = /Still missing for a quote: ([^\n]*)/;
@@ -74,6 +75,8 @@ export function callStageResult(o: { forModel: Record<string, unknown>; block: s
   if (o.own) return { forModel: o.forModel, key };
   const title = o.title ?? stageTitleOf(o.block) ?? "";
   if (key === o.last) return { forModel: { ...o.forModel, stage: unchangedStage(title) }, key };
-  const block = typeof o.forModel.say_this === "string" && conflictsWithSayThis(o.block) ? trimmedStage(o.block) : o.block;
+  // A ready quote framed by the model (say_exactly, no say_this: W1 audio output, W3 text output) gives the words just the same.
+  const saying = typeof o.forModel.say_this === "string" || Array.isArray(o.forModel.say_exactly);
+  const block = saying && conflictsWithSayThis(o.block) ? trimmedStage(o.block) : o.block;
   return { forModel: { ...o.forModel, stage: block }, key };
 }

@@ -12,13 +12,14 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
-import { leads, messages, quotes, rateLimits, toolCalls, users, type User } from "@/db/schema";
+import { leads, messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion } from "@/lib/agent/service";
 import { CARD_REPLY, OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { CALL_CARD_REPLY } from "@/lib/voice-guarded/welcome";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
@@ -70,10 +71,12 @@ beforeEach(async () => void (await db.delete(rateLimits)));
 
 const ENGINES: [string, VoiceProfile | null][] = [["New (guarded)", GUARDED_PROFILE], ["Current", null]];
 
-async function call(profile: VoiceProfile | null, o: { language?: string; modelId?: string; limits?: VoiceLimits } = {}) {
+async function call(profile: VoiceProfile | null, o: { language?: string; modelId?: string; limits?: VoiceLimits; buyer?: boolean } = {}) {
   const c = (await startVoiceTestConversation(db, acc, me.id, { scenario: null, language: o.language ?? "en" }))!;
   const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, ...(profile ? { engine: "guarded" as const } : { engine: "current" as const }) });
   if (!s.ok) throw new Error(s.reason);
+  // A buyer call (call wiring v2 off): the language follows the buyer's script (a test call: only switch_language, L).
+  if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
   const clock = new ManualClock();
   const model = new FakeModel(o.modelId ?? GEMINI);
   const logs: string[] = [];
@@ -151,23 +154,25 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         expect(c.logs.some((l) => l.endsWith("note skipped: card number on a spoken turn (the model answers it)"))).toBe(true);
         await c.typed("הכרטיס שלי 4111 1111 1111 1111");
         expect(c.conn().responses).toHaveLength(2);
-        expect(c.conn().responses[1]).toContain(`"${CARD_REPLY.he}"`);
-        expect(c.conn().responses[1]).not.toContain(CARD_REPLY.en);
+        // The New engine on a test call (call wiring v2, B3): the same fixed reply, worded for a call.
+        const card = profile ? CALL_CARD_REPLY : CARD_REPLY;
+        expect(c.conn().responses[1]).toContain(`"${card.he}"`);
+        expect(c.conn().responses[1]).not.toContain(card.en);
         // Never stored unmasked.
         const rows = await db.select().from(messages).where(eq(messages.conversationId, c.conversationId));
         expect(rows.some((m) => /4111 1111/.test(m.body))).toBe(false);
         await c.end();
       });
 
-      it("2. the buyer switches to Hebrew on GPT-Realtime: the language note goes in at once", async () => {
-        const c = await call(profile, { modelId: GPT });
+      it("2. the buyer switches to Hebrew on GPT-Realtime: the language note goes in at once (a buyer call)", async () => {
+        const c = await call(profile, { modelId: GPT, buyer: true });
         await c.spoken("שלום, אני מעדיף לדבר עברית.");
         expect(c.conn().notes).toEqual([expect.stringContaining("the buyer now speaks Hebrew. Speak Hebrew from now on")]);
         await c.end();
       });
 
-      it("2. the buyer switches to Hebrew on Gemini: no note mid-call; the next connection is told in its instructions and language", async () => {
-        const c = await call(profile);
+      it("2. the buyer switches to Hebrew on Gemini: no note mid-call; the next connection is told in its instructions and language (a buyer call)", async () => {
+        const c = await call(profile, { buyer: true });
         expect(c.conn().cfg.instructions).toContain("Language: start in English");
         await c.spoken("שלום, אני מעדיף לדבר עברית.");
         expect(c.conn().notes).toEqual([]);

@@ -23,7 +23,7 @@ import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
   agentVersions, consentRecords, conversations, followUps, leadEvents, leads, messages, orderFormSettings, sellerAccounts, simulatorLinks, toolCalls, users, voiceSessions,
-  type Lead, type SellerAccount,
+  type AgentVersion, type Lead, type SellerAccount,
 } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { approvedTemplate } from "@/lib/channels/connections";
@@ -408,18 +408,26 @@ async function prepareOpener(db: Db, accountId: string, leadId: string, now: Dat
   const { lead, account, live, template } = facts;
   if (!live) return { ok: false, reason: "no_agent" };
   const channel = webChatChannelOf(lead);
+  return { ok: true, lead, liveId: live.id, channel, ...openerBody(lead, account, live.playbook, template, opts) };
+}
+
+/**
+ * The opener's text from one agent version's playbook: the continuation line, else the approved opening template,
+ * else the fixed opener (lib/agent/core/opener.ts). Shared by buyer web chats (the live version) and the test lab
+ * (the version being tested, prepareTestLabOpener), so both start with the same words.
+ */
+function openerBody(
+  lead: Lead, account: SellerAccount, playbook: AgentVersion["playbook"], template: { id: string; name: string; body: string } | null, opts: SimOpenerOptions,
+) {
   const lang: Locale = opts.language ?? (isLocale(lead.language) ? lead.language : "en");
   const vars = templateVariables(lead, account);
   // Names in the lead's language, and the intro's grammar in the agent's gender (decision 2).
-  const names = buyerNames(live.playbook, account, lang);
+  const names = buyerNames(playbook, account, lang);
   const continued = opts.firstMessage?.({ names, firstName: vars["1"], lang }) ?? null;
   const body = continued ?? (template
     ? renderTemplate(template.body, vars)
-    : openerText({ name: vars["1"], agent: names.agent, company: names.seller, gender: names.gender, language: lang, opener: live.playbook.opener, leadInterest: opts.leadInterest }));
-  return {
-    ok: true, lead, liveId: live.id, channel, body, continued: !!continued,
-    templateId: continued ? null : template?.id ?? null, templateName: template && !continued ? template.name : null,
-  };
+    : openerText({ name: vars["1"], agent: names.agent, company: names.seller, gender: names.gender, language: lang, opener: playbook.opener, leadInterest: opts.leadInterest }));
+  return { body, continued: !!continued, templateId: continued ? null : template?.id ?? null, templateName: template && !continued ? template.name : null };
 }
 
 /**
@@ -489,6 +497,32 @@ export async function prepareConversationOpener(
   const p = await prepareOpener(db, accountId, conv.leadId, now, { ...opts, language }, conv.id);
   if (!p.ok) return p;
   return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: p.body, templateId: p.templateId, language: language ?? conv.language };
+}
+
+/**
+ * The opener a new free test-lab chat starts with (owner, 29 Nov 2026: "start with the opening same as voice"): the
+ * same text a buyer's web chat gets (openerBody: the approved opening template, else the fixed opener), from the
+ * version being tested (`versionId`, the conversation's own: a draft or the live one), not always the live one.
+ * No buyer gates: the test lab's own gates (the spend cap, who may test) ran when the chat was started; a test
+ * chat is never sent anywhere. Not found for anything but an open test-lab chat ("testlab") on that version.
+ * No writes; postSimulatorOpener posts it.
+ */
+export async function prepareTestLabOpener(
+  db: Db, accountId: string, conversationId: string, versionId: string, opts: SimOpenerOptions = {},
+): Promise<ConversationOpener> {
+  const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId)));
+  if (!conv || !conv.isTest || conv.channel !== "testlab" || conv.status === "closed" || conv.agentVersionId !== versionId) return { ok: false, reason: "not_found" };
+  const [[lead], [account], [version]] = await Promise.all([
+    db.select().from(leads).where(and(eq(leads.id, conv.leadId), eq(leads.accountId, accountId), eq(leads.isTest, true))),
+    db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accountId)),
+    db.select().from(agentVersions).where(and(eq(agentVersions.id, versionId), eq(agentVersions.accountId, accountId))),
+  ]);
+  if (!lead || !account || !version) return { ok: false, reason: "not_found" };
+  const language: Locale = opts.language ?? (isLocale(conv.language) ? conv.language : "en");
+  const contact = marketContactSettings(account, await marketOfLead(db, accountId, lead.marketId));
+  const template = await approvedTemplate(db, accountId, "opener", language, contact.languages);
+  const b = openerBody({ ...lead, language }, account, version.playbook, template ?? null, { ...opts, language });
+  return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: b.body, templateId: b.templateId, language };
 }
 
 export type SimOpenerPostResult = { ok: true; messageId: string } | { ok: false; reason: "not_empty" };

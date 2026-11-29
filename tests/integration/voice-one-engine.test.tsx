@@ -161,13 +161,14 @@ async function runCall(s: { sessionId: string; ticket: string }, o: { holdGreeti
 }
 
 /** What every path must show: the New engine, its instructions builder and tools, opener protection, the quote guard. */
-function expectBuyersEngine(r: Awaited<ReturnType<typeof runCall>>) {
+function expectBuyersEngine(r: Awaited<ReturnType<typeof runCall>>, o: { test?: boolean } = {}) {
   expect(r.row.settings).toMatchObject({ engine: BUYER_VOICE_ENGINE });
   expect(callEngineOf(r.row)).toBe("guarded");
   expect(r.lines.some((l) => l.endsWith("engine=guarded"))).toBe(true);
   // The guarded instructions builder (lib/voice-guarded/instructions.ts): its own lines, in every call's instructions.
   for (const line of [READ_AS_GIVEN_LINE, NO_INTERNALS_LINE, TOOLS_FIRST_LINE]) expect(r.conn.cfg.instructions).toContain(line);
-  expect(r.conn.cfg.tools.map((t) => t.name)).toEqual(guardedTools("gemini").map((t) => t.name));
+  // (A test-lab call, call wiring v2, L: switch_language too.)
+  expect(r.conn.cfg.tools.map((t) => t.name)).toEqual([...guardedTools("gemini").map((t) => t.name), ...(o.test ? ["switch_language"] : [])]);
   // Opener protection on.
   expect(r.lines.some((l) => l.endsWith("opener protected: on"))).toBe(true);
   // The quote-quantities guard: 7 seats the buyer never gave is refused before the tool runs.
@@ -222,7 +223,7 @@ describe("one engine for every call (26 Nov 2026)", () => {
       expect(r.engine, String(posted)).toBe("guarded");
       const [row] = await db.select().from(voiceSessions).where(eq(voiceSessions.id, r.sessionId));
       expect(row.settings, String(posted)).toMatchObject({ engine: "guarded" });
-      if (posted === null) expectBuyersEngine(await runCall(r));
+      if (posted === null) expectBuyersEngine(await runCall(r), { test: true });
       await endMyVoiceCallAction({ slug: account.slug });
     }
     const html = renderToStaticMarkup(await (TestLabPage as unknown as (p: unknown) => Promise<React.ReactElement>)({

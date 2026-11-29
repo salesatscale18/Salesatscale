@@ -4819,5 +4819,13 @@
   "lead_pages.link.start_over": "Start over",
   "followup.reason.preview_run": "it was a preview run",
   "admin.accounts.show_closed": "Show closed ({count})",
-  "admin.accounts.hide_closed": "Hide closed"
+  "admin.accounts.hide_closed": "Hide closed",
+  "playbook.quote_presentation": "How we present a quote",
+  "playbook.quote_presentation.info": "How the agent walks the buyer through a quote on a call. Chat quotes are a card and do not change.",
+  "playbook.quote_presentation.order.items_then_totals": "Items first, then totals",
+  "playbook.quote_presentation.order.totals_then_items": "Totals first, then items",
+  "playbook.quote_presentation.order.monthly_first": "Monthly price first",
+  "playbook.quote_presentation.note": "Note for the agent",
+  "playbook.quote_presentation.note_hint": "Optional. For example: Say the setup fee is paid once.",
+  "lab.chat_empty_scenario": "In this scenario the buyer writes first. Send the message below to start."
 }

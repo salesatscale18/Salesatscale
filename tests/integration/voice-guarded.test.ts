@@ -18,11 +18,14 @@ import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, readDealState, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { ClassicVoiceEngine } from "@/lib/voice-classic/engine";
-import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, refusedQuoteMessage, removalKeepLine, searchForCall, smallerQuoteHold, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, LINES_SPOKEN_LINE, refusedQuoteMessage, removalKeepLine, searchForCall, smallerQuoteHold, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
+import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
-import { realtimeTools as currentTools } from "@/lib/voice/tool-schema";
+import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
+import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { micPcm, SCRIPTED_MARKER, ScriptedRealtime, type ScriptedConnection } from "@/lib/voice/scripted-realtime";
 import { createVoiceSession, startVoiceTestConversation, voiceSessionSummary } from "@/lib/voice/service";
@@ -164,13 +167,30 @@ describe("Classic + guards", () => {
     const gq = g[0].toolResults.find((r) => r.name === "create_quote")!.result;
     for (const conn of expected) {
       // 1. Instructions: Classic's plus the guarded lines (tests/unit/voice-guarded-instructions.test.ts lists them).
-      // (and, on a test call, call wiring v2's quote-flow sentence swaps: lib/voice-guarded/quote-flow.ts).
-      conn.cfg.instructions = guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true });
+      // (and, on a test call, call wiring v2's quote-flow sentence swaps: lib/voice-guarded/quote-flow.ts; B1: the
+      // objection method and the non-safety objection cards out, the 5-line rule in: lib/voice-guarded/objection-card.ts).
+      // (B3: on a fresh test call the opener is named as the reference, and the welcome is asked for as a checklist with
+      // Classic's opener as its reference: checked below.)
+      // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
+      // (W2: the quoted examples as descriptions: lib/voice-guarded/wording.ts.)
+      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } }));
+      const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
+      expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
+      expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
+      conn.responses = [...g[0].responses];
       // 2. Tools: Classic's plus order_form_status (K12).
-      conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!];
+      // (L, a test call: switch_language.)
+      conn.cfg.tools = [...conn.cfg.tools, currentTools("openai").find((x) => x.name === "order_form_status")!, ...currentTools("openai", [SWITCH_LANGUAGE_TOOL])];
       for (const r of conn.toolResults) {
         // 3. create_quote, a ready quote: the spoken summary (say_this) and the message asking to say it (K5/K6).
-        if (r.name === "create_quote") r.result = { ...r.result, say_this: gq.say_this, message: guardedQuoteMessage(String(r.result.quote)) };
+        // (A test call, C1/C2: say_this item by item, totals last; lines_spoken and its line in the message.)
+        // (W1, an audio-out model on a test call: no say_this; the amount phrases and the framing message.)
+        if (r.name === "create_quote") {
+          r.result = {
+            ...r.result, say_exactly: gq.say_exactly, message: `${framedQuoteMessage(String(r.result.quote))} ${LINES_SPOKEN_LINE}`, lines_spoken: gq.lines_spoken,
+            ...(gq.lines_basis ? { lines_basis: gq.lines_basis } : {}),
+          };
+        }
         // 4. Every result (since 27 Nov 2026, every call): no internal id (create_quote's quote_id, quote_message_id).
         if (r.name === "create_quote") {
           delete r.result.quote_id;
@@ -195,12 +215,16 @@ describe("Classic + guards", () => {
     // What was compared: the opener request, four tool results (update_deal_state with its full stage block, T1),
     // no notes, no typed lines. The guards stayed silent (the buyer asked for the form; nothing lowered or removed).
     expect(g[0].responses).toHaveLength(1);
-    expect(g[0].responses[0]).toMatch(/^The call has just connected\. Say your opening line now/);
+    expect(a[0].responses[0]).toMatch(/^The call has just connected\. Say your opening line now/);
     expect(g[0].toolResults.map((r) => r.name)).toEqual(["update_deal_state", "search_catalog", "create_quote", "send_order_form"]);
     expect(String(g[0].toolResults[0].result.stage)).toMatch(/^## Stage now: /);
     expect(g[0].toolResults[3].result).toMatchObject({ ok: true, link: "shown in the chat" });
     expect(g[0].toolResults[0].result.kept_as_buyer_said).toBeUndefined();
-    expect(String(gq.say_this)).toMatch(/^One user seat\. That's one hundred shekels today, including VAT\./);
+    // A test call (call wiring v2, C1; W1 on an audio-out model): no say_this, the amount phrases, the totals last; the
+    // scripted model said them as given, so the check after its reply passed and no correction went out.
+    expect(gq.say_this).toBeUndefined();
+    expect((gq.say_exactly as string[]).at(-1)).toBe("one hundred shekels");
+    expect(guarded.lines.some((l) => l.endsWith("quote framing: ok (audio)"))).toBe(true);
     // The stored threads have the same shape.
     const shape = async (id: string) => (await thread(id)).map((m) => `${m.actor}${m.voiceSessionId ? ":call" : ""}`);
     expect(await shape(guarded.conversationId)).toEqual(await shape(classic.conversationId));
@@ -213,11 +237,13 @@ describe("Classic + guards", () => {
   });
 
   describe("(c) the guards", () => {
-    async function fakeCall(lines: { actor: "agent" | "buyer"; body: string; ageMs: number }[] = [], limits: VoiceLimits = {}, profile: VoiceProfile | null = GUARDED_PROFILE) {
+    async function fakeCall(lines: { actor: "agent" | "buyer"; body: string; ageMs: number }[] = [], limits: VoiceLimits & { buyer?: boolean } = {}, profile: VoiceProfile | null = GUARDED_PROFILE) {
       const c = (await startVoiceTestConversation(db, acc, me.id, { scenario: null }))!;
       for (const l of lines) await db.insert(messages).values({ accountId: acc, conversationId: c.conversationId, actor: l.actor, body: l.body, language: "en", createdAt: new Date(Date.now() - l.ageMs) });
       const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, ...(profile ? { engine: profile.engine as "guarded" | "guarded_silent" } : {}) });
       if (!s.ok) throw new Error(s.reason);
+      // A buyer call: the same session, not a test.
+      if (limits.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
       const clock = new ManualClock();
       const model = new FakeModel();
       const { lines: logs, log } = memLog();
@@ -292,6 +318,8 @@ describe("Classic + guards", () => {
           await c.startNow();
           await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] });
           await c.buyer(he ? "אפשר עשרה אחוז הנחה על שישה חיישנים?" : "Can you do ten percent off six sensors?");
+          // L (test calls on a profile): the language changes only through switch_language.
+          if (he && profile) expect(await c.tool("l1", "switch_language", { language: "he" })).toMatchObject({ ok: true, language: "he" });
           await offersFirst(c, [{ sku: "SENSOR", qty: 6 }]);
           const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }], { discount_percent: 10 }));
           expect(Object.keys(q)[0]).toBe("say_this");
@@ -464,9 +492,10 @@ describe("Classic + guards", () => {
       await c.end();
     });
 
-    it("K5/K6: a quote made on the call gives the spoken summary, every amount in words (English, then Hebrew)", async () => {
+    it("K5/K6: a quote made on a buyer call gives the spoken summary, every amount in words (English, then Hebrew)", async () => {
       for (const he of [false, true]) {
-        const c = await fakeCall();
+        // A buyer call (CALL_WIRING_V2_FOR_BUYER_CALLS off): the summary as before (a test call: C1, below).
+        const c = await fakeCall([], { buyer: true });
         await c.startNow();
         await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
         await c.buyer(he ? "כמה זה עולה לשישה חיישנים ושני גייטוויי?" : "How much for six sensors and two gateways?");
@@ -493,11 +522,65 @@ describe("Classic + guards", () => {
       }
     });
 
+    it("C1: a quote made on a test call is said item by item with unit prices, the totals last (English, then Hebrew)", async () => {
+      for (const he of [false, true]) {
+        const c = await fakeCall();
+        await c.startNow();
+        await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
+        await c.buyer(he ? "כמה זה עולה לשישה חיישנים ושני גייטוויי?" : "How much for six sensors and two gateways?");
+        // L (test calls): the language changes only through switch_language.
+        if (he) await c.tool("l1", "switch_language", { language: "he" });
+        const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }, { sku: "GATEWAY", qty: 2 }]));
+        expect(q).toMatchObject({ ok: true, status: "ready" });
+        // W1 (an audio-out model, Gemini): no say_this script; the amount phrases, item prices first, the totals last.
+        expect(q.say_this).toBeUndefined();
+        const phrases = q.say_exactly as string[];
+        if (!he) {
+          expect(phrases).toEqual(["four hundred and fifty shekels", "eighteen shekels", "nine hundred shekels", "four thousand five hundred shekels", "one hundred and six shekels"]);
+        } else {
+          expect(phrases).toEqual(["ארבע מאות וחמישים שקלים", "שמונה עשר שקלים", "תשע מאות שקלים", "ארבעת אלפים וחמש מאות שקלים", "מאה ושישה שקלים"]);
+          expect(String(q.message)).toContain("Tell the buyer, in your own words: each item with its price first, then the totals last");
+        }
+        expect(phrases.join(" ")).not.toMatch(/\d/);
+        // C2: each line's price as fixed phrases, and the message says to answer per-item prices from them.
+        if (!he) {
+          expect(q.lines_spoken).toEqual([
+            { item: "Temperature sensor", qty: 6, unit_price_say: "four hundred and fifty shekels each, one time, plus eighteen shekels a month each", total_say: "two thousand seven hundred shekels one time, plus one hundred and six shekels a month" },
+            { item: "kitchen hub", qty: 2, unit_price_say: "nine hundred shekels each, one time", total_say: "one thousand eight hundred shekels, one time" },
+          ]);
+          expect(q.message).toBe(`${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}`);
+        } else {
+          expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
+        }
+        // The stage after the quote: prices only from the quote result.
+        await c.buyer(he ? "כמה עולה כל חיישן?" : "How much is each sensor?");
+        const u = await c.tool("u2", "update_deal_state", noUpdate);
+        expect(String(u.stage)).toMatch(/^## Stage now: 5 Order form/);
+        expect(String(u.stage)).toContain(PRICES_AFTER_QUOTE_LINE);
+        await c.end();
+      }
+    });
+
+    it("C2: a buyer call's quote result carries no lines_spoken (as before)", async () => {
+      const c = await fakeCall([], { buyer: true });
+      await c.startNow();
+      await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
+      await c.buyer("How much for six sensors and two gateways?");
+      const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }, { sku: "GATEWAY", qty: 2 }]));
+      expect(q.lines_spoken).toBeUndefined();
+      expect(q.message).toBe(guardedQuoteMessage(String(q.quote)));
+      const u = await c.tool("u2", "update_deal_state", noUpdate);
+      expect(String(u.stage)).not.toContain(PRICES_AFTER_QUOTE_LINE);
+      await c.end();
+    });
+
     it("S5: a quote for fewer sites is held until the buyer asks for it (English and Hebrew), in the guarded result's words", async () => {
       for (const he of [false, true]) {
         const c = await fakeCall();
         await c.startNow();
         await c.buyer(he ? "מסעדה עם שני סניפים" : "A restaurant with two sites.");
+        // L (test calls): the language changes only through switch_language.
+        if (he) await c.tool("l1", "switch_language", { language: "he" });
         await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "2", provenance: "buyer" }] });
         await c.said(he ? "יעזור להתחיל עם סניף אחד?" : "Would starting with one site help?");
         await c.buyer(he ? "כן, נראה לי. אני צריך פתרון." : "Yeah, I guess so. I need a solution.");
@@ -527,7 +610,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results).toHaveLength(2);
-      expect(results.filter((r) => typeof r.say_this === "string")).toHaveLength(1);
+      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(1);
       expect(results[0]).toMatchObject({ ok: true, status: "ready", scheduling: "WHEN_IDLE" });
       expect(results[1]).toMatchObject({ ok: true, status: "ready", duplicate_of: "q1", scheduling: "SILENT", quote: results[0].quote });
       expect(results[1]).not.toHaveProperty("message");
@@ -556,7 +639,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results.map((r) => r.duplicate_of)).toEqual([undefined, undefined, undefined]);
-      expect(results.filter((r) => typeof r.say_this === "string")).toHaveLength(3);
+      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(3);
       expect(c.logs.some((l) => /duplicate of/.test(l))).toBe(false);
       await c.end();
       const g = await fakeCall();
@@ -591,7 +674,8 @@ describe("Classic + guards", () => {
       expect(c.model.conns[0].responses).toHaveLength(0);
       c.engine.onClientMessage({ t: "ready" });
       await c.settle();
-      expect(c.model.conns[0].responses).toEqual([expect.stringMatching(/^The call has just connected\. Say your opening line now, in your own voice: "/)]);
+      // A test call (call wiring v2, B3): the welcome as a checklist.
+      expect(c.model.conns[0].responses).toEqual([expect.stringMatching(/^The call has just connected\. Speak first, in one short turn, in English\./)]);
       await c.end();
       const late = await fakeCall([], { waitForClientAudio: true });
       await late.startNow();
@@ -640,8 +724,10 @@ describe("Classic + guards", () => {
     expect(cfg.instructions).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
     const opener = c.model.connections[0].sent.responses[0]!;
     expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
-    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: true });
+    // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
+    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await c.run(15_000);
+    expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: true });
     await c.speak();
     await c.run(30_000);
     await c.end();
@@ -727,7 +813,9 @@ describe("Classic + guards", () => {
     expect(row.settings).toMatchObject({ engine: "guarded" });
     // The guarded model side: order_form_status is offered, Classic's voice block is there.
     expect(model.connections[0].cfg.tools.map((x) => x.name)).toContain("order_form_status");
-    expect(model.connections[0].cfg.instructions).toContain("- Record each objection while the call is on");
+    // (A test call, B1: the objection lines of the voice block are replaced by the 5-line rule.)
+    expect(model.connections[0].cfg.instructions).toContain("- If the buyer starts reading out a card number");
+    expect(model.connections[0].cfg.instructions).toContain("its objection_card gives what to do now");
     // A buyer session (not a test) never runs it, even if the field were stored.
     await db.update(voiceSessions).set({ isTest: false }).where(and(eq(voiceSessions.id, s.sessionId)));
   });

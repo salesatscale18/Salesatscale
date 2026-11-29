@@ -1,5 +1,5 @@
 /**
- * The after-question guard (lib/voice/engine.ts, TEST calls only while AFTER_QUESTION_GUARD_FOR_BUYER_CALLS is off):
+ * The after-question guard (lib/voice/engine.ts, test calls and, with AFTER_QUESTION_GUARD_FOR_BUYER_CALLS on, buyer calls):
  * the agent asks the buyer a question, saves details with update_deal_state after its audio, and continues by itself
  * after the result (Gemini 3.8 Live test call 449eb784: a short "…" or the same question reworded). That continuation
  * is dropped: no audio to the browser or the recording, no stored line, no caption, no agent turn. An output filter,
@@ -201,22 +201,22 @@ describe("after-question guard: Gemini-style (one turn across the tool call, no 
     expect(c.drops()).toEqual([]);
   });
 
-  it("buyer calls are unaffected while AFTER_QUESTION_GUARD_FOR_BUYER_CALLS is off: the continuation is spoken and stored", async () => {
-    expect(AFTER_QUESTION_GUARD_FOR_BUYER_CALLS).toBe(false);
-    expect(afterQuestionGuardFor(false)).toBe(false);
+  it("buyer calls run the guard too (AFTER_QUESTION_GUARD_FOR_BUYER_CALLS on): the continuation is dropped", async () => {
+    expect(AFTER_QUESTION_GUARD_FOR_BUYER_CALLS).toBe(true);
+    expect(afterQuestionGuardFor(false)).toBe(true);
     expect(afterQuestionGuardFor(true)).toBe(true);
-    expect(afterQuestionGuardFor(false, true)).toBe(true);
+    expect(afterQuestionGuardFor(false, false)).toBe(false);
     expect(BOOKKEEPING_TOOLS).toEqual(["update_deal_state"]);
     const c = await call({ isTest: false });
     await c.run(15_000);
+    const opener = await c.rows();
     const before = c.audioMs();
     await c.speak();
     await c.run(20_000);
-    expect(c.audioMs() - before).toBe((words(Q) + words(REWORD)) * WORD_MS);
+    expect(c.audioMs() - before).toBe(words(Q) * WORD_MS);
+    expect(await c.rows()).toEqual([opener[0], Q]);
+    expect(c.drops()).toHaveLength(1);
     await c.hangUp();
-    expect((await c.rows()).at(-1)).toBe(`${Q} ${REWORD}`);
-    expect(c.drops()).toEqual([]);
-    expect((c.model as ScriptedRealtime).connections[0].cancels).toBe(0);
   });
 
   it("adds no instruction: the session config is the same with the guard on (test call) as on a buyer call's model side", async () => {
@@ -419,15 +419,15 @@ describe("after-question guard: text output + ElevenLabs (lib/voice-rt-eleven)",
     expect(c.lines.some((l) => l.includes(" afterQ=1"))).toBe(true);
   });
 
-  it("buyer calls: spoken as before", async () => {
+  it("buyer calls: the continuation is not handed to the speaker either", async () => {
     const speaker = new ScriptedSpeaker();
     const c = await call({ speaker, script: TEXT_FAULT, isTest: false });
     await c.run(15_000);
     await c.speak();
     await c.run(20_000);
     await c.hangUp();
-    expect(speaker.said.map((x) => x.text)).toContain(REWORD);
-    expect(c.drops()).toEqual([]);
+    expect(speaker.said.map((x) => x.text)).not.toContain(REWORD);
+    expect(c.drops()).toHaveLength(1);
   });
 
   it("not dropped: a non-bookkeeping tool since the question", async () => {

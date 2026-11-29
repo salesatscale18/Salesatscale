@@ -148,7 +148,8 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     const cfg = c.conn().cfg;
     expect(cfg.outputModality).toBe("text");
     expect(cfg.voice).toBeUndefined();
-    expect(cfg.tools.map((x) => x.name)).toEqual(guardedTools("openai").map((x) => x.name));
+    // (A test call, call wiring v2, L: switch_language too.)
+    expect(cfg.tools.map((x) => x.name)).toEqual([...guardedTools("openai").map((x) => x.name), "switch_language"]);
     // The opener waits for the browser.
     expect(c.conn().responses).toHaveLength(0);
     c.engine.onClientMessage({ t: "ready", waitedMs: 10 } as never);
@@ -401,7 +402,11 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect(lines.some((l) => /rt text before tool dropped len=38 tools=1$/.test(l))).toBe(true);
     expect(said).not.toContain("One moment");
     expect(rows.some((r) => r.body.includes("One moment"))).toBe(false);
-    expect(rows.some((r) => r.body.startsWith("Your total today is"))).toBe(true);
+    // A test call (call wiring v2, B3 (b), W3): the model gets no say_this on the text path either; the script frames
+    // the quote with its amount phrases as given, so the check before speech passes and its own words are spoken.
+    expect(rows.some((r) => r.body.startsWith("Your total today is"))).toBe(false);
+    expect(lines.some((l) => l.endsWith("quote framing: ok"))).toBe(true);
+    expect(rows.some((r) => /^The quote is in the chat, every amount as on it: .*Shall I send the order form now\?$/.test(r.body))).toBe(true);
   });
 
   it("the relay runs an rt_eleven session: text output, the scripted speaker, the engine on the session", async () => {

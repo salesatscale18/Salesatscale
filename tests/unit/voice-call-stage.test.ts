@@ -51,11 +51,14 @@ describe("the stage on a call's tool result (A2)", () => {
     expect(held.forModel).toEqual({ say_this: "I've asked the team.", message: "m", stage: "## Stage now: 4 Quote and close\nMoves on when: the team decides." });
     const ready = callStageResult({ forModel: { message: "m", say_this: "Six sensors." }, block: ORDER_FORM, title: null, own: false, last: null });
     expect(ready.forModel.stage).toBe(ORDER_FORM);
+    // W1: a quote the model frames (say_exactly, no say_this on audio output) is cut the same way.
+    expect(callStageResult({ forModel: { say_exactly: ["six shekels"], message: "m" }, block: HELD, title: null, own: false, last: null }).forModel.stage)
+      .toBe("## Stage now: 4 Quote and close\nMoves on when: the team decides.");
     // No say_this: the whole block.
     expect(callStageResult({ forModel: { ok: true }, block: HELD, title: null, own: false, last: null }).forModel.stage).toBe(HELD);
   });
 
   it("not on results that ask for one fixed thing", () => {
-    expect([...STAGE_SKIP_TOOLS].sort()).toEqual(["end_call", "hand_off_to_human", "record_opt_out"]);
+    expect([...STAGE_SKIP_TOOLS].sort()).toEqual(["end_call", "hand_off_to_human", "record_opt_out", "switch_language"]);
   });
 });

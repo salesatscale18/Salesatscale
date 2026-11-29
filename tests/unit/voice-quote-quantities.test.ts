@@ -141,6 +141,47 @@ describe("quote quantities: refused", () => {
       expect(ungroundedQuoteLine({ lines: [{ sku: "SNS-200", qty: 2 }], buyerLines: [], callLines: after, sites: 2, refusedAt, perSiteSkus: tied.perSite })).toBeNull();
     });
 
+    it('owner live call, 28 Nov 2026: "I have two sites and two each" grounds 4 sensors before AND after sites = 2 is saved', () => {
+      const call: L[] = [
+        { role: "agent", text: "How many sites do you have, and how many fridges at each site?" },
+        { role: "buyer", text: "I have two sites and two each" },
+      ];
+      const quote = [{ sku: "SNS-200", qty: 4 }, { sku: "GW-10", qty: 2 }, { sku: "INST-1", qty: 2 }];
+      const at = (sites: number | null) => ungroundedQuoteLine({
+        lines: quote, callLines: call, sites, refusedAt: null, perSiteSkus: tied.perSite, onceSkus: tied.once,
+        buyerLines: [{ text: call[1].text, after: call[0].text }],
+      });
+      // First create_quote (sites not saved yet): passed. After `sites = 2` was saved, the same quote was refused (the bug).
+      expect(at(null)).toBeNull();
+      expect(at(2)).toBeNull();
+      // The second "two" stays a buyer number: not taken as the answer to "how many sites?".
+      expect(siteCountsOf({ text: call[1].text, after: call[0].text }, 2)).toMatchObject({ sites: [2], notQty: null, products: [4] });
+      // 5 is not made of it.
+      expect(ungroundedQuoteLine({ lines: [{ sku: "SNS-200", qty: 5 }], callLines: call, sites: 2, refusedAt: null, perSiteSkus: tied.perSite, buyerLines: [{ text: call[1].text, after: call[0].text }] }))
+        .toEqual({ sku: "SNS-200", qty: 5 });
+    });
+
+    it("a site count and a per-site number in one line is an explicit product, saved or not (English and Hebrew)", () => {
+      const ask = "How many locations do you have?";
+      for (const [said, qty] of [
+        ["two sites with three fridges in each", 6], ["2 branches, 2 per branch", 4], ["three stores, four apiece", 12],
+        ["we have 2 sites and 5 fridges in every site", 10], ["שני סניפים, שניים בכל סניף", 4], ["שלושה סניפים ושני מקררים בכל אחד", 6],
+      ] as const) {
+        for (const sites of [null, 2, 3]) {
+          expect(ungroundedQuoteLine({
+            lines: [{ sku: "SNS-200", qty }], callLines: [], sites, refusedAt: null, perSiteSkus: tied.perSite, buyerLines: [{ text: said, after: ask }],
+          }), `${said} / sites ${sites}`).toBeNull();
+        }
+      }
+      // "two each" in a later line, the site count said before (or saved): the product too.
+      expect(ungroundedQuoteLine({
+        lines: [{ sku: "SNS-200", qty: 4 }], callLines: [], sites: 2, refusedAt: null, perSiteSkus: tied.perSite,
+        buyerLines: [{ text: "Two.", after: ask }, { text: "Two each.", after: "And how many fridges at each one?" }],
+      })).toBeNull();
+      // A bare "two" answering "how many sites?" is still the site count, not a fridge count.
+      expect(siteCountsOf({ text: "Two.", after: ask }, 2)).toMatchObject({ notQty: 2, products: [] });
+    });
+
     it("siteCountsOf: the site phrases out, their counts kept", () => {
       expect(siteCountsOf("We have two sites and 3 fridges.", null)).toMatchObject({ sites: [2], notQty: null });
       expect(siteCountsOf({ text: "Two.", after: "How many locations do you have?" }, 2)).toMatchObject({ sites: [2], notQty: 2 });
