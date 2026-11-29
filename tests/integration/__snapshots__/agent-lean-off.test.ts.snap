@@ -1,0 +1,564 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`chat requests with the V2 switch off are unchanged > booking-order-form: every request matches the recorded one 1`] = `
+[
+  {
+    "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+    "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. You get an alert before food spoils. Does that sound like what you need?",
+    "requests": [
+      "0898bf98c9a13a9f00a0041fc49d462b4b128ab0f0ee9b3a65bac43d914f36e2",
+      "f21396941a1f4d39af1dd1fec2da75faf3f12d7169630bbaf3e07c44d8900649",
+      "9a700b02e5b6f320c49e936003fa5b3817cdba313e2ccc3d38f0bf629beb114f",
+    ],
+  },
+  {
+    "buyer": "Yes, sounds right.",
+    "reply": "If this looks right, I'll send the order form now. Shall I?",
+    "requests": [
+      "a67aa2ba4d18a43cc3a4a17d06a4749c15665ba4ec2aff9d746b8e0d14ca3bd6",
+      "db8d7deac29bc43627bc4619b7b547a3e0615c415acb7cd93d118a11331f440d",
+      "092585c8fc87b457dec88ea36b68256a3fbfc27375c92e2c970a75e7e6041d92",
+      "1c559c1d69a296776e9fac556c6b99b8b5fbf9f51d233278afa660ab6228324c",
+    ],
+  },
+  {
+    "buyer": "Can I talk to someone before I sign?",
+    "reply": "Of course. Pick a time that suits you on the card below.",
+    "requests": [
+      "138db4ac80f3e810e8b1fe0d1c6f9333c8ddc9ded570f5d7277f59372fcaf122",
+      "868a222d5cbd7c7d4d07835b4ea0ecd38289e1f360fc526a22455424368ae4f1",
+    ],
+  },
+  {
+    "buyer": "Actually, just send me the form.",
+    "reply": "Here it is: fill in your company details, sign and pay.
+<url>",
+    "requests": [
+      "03d824d17b391754bd2a8f35fbc0332a0c020e9a39b6a2a085df12d48d591950",
+      "bc07287dd36a17661f0f7bcc7cd66692acce4404f5ca8e87632dab74c61207ad",
+    ],
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > booking-order-form: every request matches the recorded one 2`] = `
+[
+  {
+    "lastMessage": "0623717921de45de",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bad2f180297d43af",
+  },
+  {
+    "lastMessage": "e424ac6cc8f98605",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bad2f180297d43af",
+  },
+  {
+    "lastMessage": "b57dc9bc8ec2320c",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bad2f180297d43af",
+  },
+  {
+    "lastMessage": "f6cd9ca0e4b71c28",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bcd6db6f46d5bbe4",
+  },
+  {
+    "lastMessage": "5ecb1f5a0a55970d",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bcd6db6f46d5bbe4",
+  },
+  {
+    "lastMessage": "5b1bbaf110d90c47",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bcd6db6f46d5bbe4",
+  },
+  {
+    "lastMessage": "7c5c49cdf0716ebf",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "bcd6db6f46d5bbe4",
+  },
+  {
+    "lastMessage": "e7711f669fdb325e",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "c8a82e97dabd680d",
+  },
+  {
+    "lastMessage": "9314e6db04f190b4",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "c8a82e97dabd680d",
+  },
+  {
+    "lastMessage": "e5962a230f606168",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "c8a82e97dabd680d",
+  },
+  {
+    "lastMessage": "c476e243d50e19b1",
+    "stable": "1051f2e4d9de0f57",
+    "tools": "32f87493693277ed",
+    "turn": "c8a82e97dabd680d",
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > early-price: every request matches the recorded one 1`] = `
+[
+  {
+    "buyer": "How much is it?",
+    "reply": "Sensors start from ₪590 each, and the total depends on how many kitchens you have. How many sites is it for?",
+    "requests": [
+      "a181e9ecf15341123a49b2231a5bddb48d302245f0e70cb628b375f36f1c286a",
+      "a73acfa27209ff9bf28f911143dcd602a10cc767b4e427efee2319e8dd89e10a",
+    ],
+  },
+  {
+    "buyer": "One restaurant, 3 fridges.",
+    "reply": "If this looks right, I'll send the order form now. Shall I?",
+    "requests": [
+      "4c4bff507ce7d338346724039a50720a4dd66734fa01994d6afeeb9cf26f1149",
+      "94ec10a7ae5c02ea205f3ad6d5189cfe5fc6397120df8210cec8b4bd42bab7e8",
+      "6180cd89778cec955d5f8512e45d49b1ac21579dd9f89bbec8317845f668f666",
+    ],
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > early-price: every request matches the recorded one 2`] = `
+[
+  {
+    "lastMessage": "594bd5915268b92a",
+    "stable": "130d0415e69cbf62",
+    "tools": "32f87493693277ed",
+    "turn": "010eefb8b15b8a07",
+  },
+  {
+    "lastMessage": "e9e1a5c00ee8917f",
+    "stable": "130d0415e69cbf62",
+    "tools": "32f87493693277ed",
+    "turn": "010eefb8b15b8a07",
+  },
+  {
+    "lastMessage": "c1731b20529b4b8c",
+    "stable": "130d0415e69cbf62",
+    "tools": "32f87493693277ed",
+    "turn": "4007f8a509bd2e95",
+  },
+  {
+    "lastMessage": "8d13fbbbcaa0854d",
+    "stable": "130d0415e69cbf62",
+    "tools": "32f87493693277ed",
+    "turn": "4007f8a509bd2e95",
+  },
+  {
+    "lastMessage": "7ab1f00fdffe8928",
+    "stable": "130d0415e69cbf62",
+    "tools": "32f87493693277ed",
+    "turn": "4007f8a509bd2e95",
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > price-objection-offer: every request matches the recorded one 1`] = `
+[
+  {
+    "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+    "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. You get an alert before food spoils. Does that sound like what you need?",
+    "requests": [
+      "67cc978aae9bb6730d512263295c8a64aa705ebccff935108cfaee86ec73d5e8",
+      "00054c3eb70d9297361f2ee9a7a48217be22f46043e10ff8c9cd8692e7bd19fb",
+      "b06196a047f159d83ead948943c2a7dd99571a3fa27a3b8858947e2bbabe34ae",
+    ],
+  },
+  {
+    "buyer": "Yes, sounds right.",
+    "reply": "If this looks right, I'll send the order form now. Shall I?",
+    "requests": [
+      "3c9ed74aed3f4f04e952dacb14faf4c4d0917de4999dba0ac8711141b58591b1",
+      "22bbb97dfd2e244e16f69cb89651ae572fdbd64479339057c33a1934927357bc",
+      "7a6f6c85ebbcc31a8bda390dd6f5b19128166c065508f20ef43d4ee24f285fad",
+      "26d741f2f387af29e95a033b35cba4b44b1fe8f7f4b4d32e24054ffaf46f4280",
+    ],
+  },
+  {
+    "buyer": "Hmm, that is too expensive for us.",
+    "reply": "I understand. Is it more than you planned to spend, or more than another offer you have?",
+    "requests": [
+      "4ecf00d4749a1faa4d59c40eb829507c58c166fd09d921afb073e91913b3f26c",
+      "fc1a5a64b23961ec4252867202f14e246b62fbe5dcda06add550ee7fd79e3011",
+    ],
+  },
+  {
+    "buyer": "More than we planned. Can you do better on the price?",
+    "reply": "I can offer a lower price on the one-time charges if that works for you. Shall I update the quote?",
+    "requests": [
+      "7f8f326799e4a83d9794062bb0126d2eb209998166e815f0987af56b0d634f8a",
+      "1476e1bcb777b95d242b079712be1424fb716a1d810320fb8f4b0e4396713209",
+      "95dfddaa480d11a31b105be68c29da26f4c596206a1475a94b51a0d9af8a81f8",
+    ],
+  },
+  {
+    "buyer": "OK, let's do that.",
+    "reply": "Done, the updated quote is above. Shall I send the order form now?",
+    "requests": [
+      "59232cf81eaf84d896497c3809d266d8d3c70caa377a45df8a81b543677f3de0",
+      "1888e8a0f869912bd918fd01a89dc775eeed8a8bac678f53b43d0c6b717b65ac",
+      "b8b2fe07f78330fb3374d17f57600fd19a7e06c70ef019948718d19117693c4d",
+    ],
+  },
+  {
+    "buyer": "Yes please send it.",
+    "reply": "Here it is: fill in your company details, sign and pay.
+<url>",
+    "requests": [
+      "37459e6b7b4a73e116659560b3b3c11a7e60e0ac5d3043483e2dcabb15aec5d4",
+      "b8bf35304ee8a87dd1d4224857a27dc30291d45816bd0686aef947386286b796",
+    ],
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > price-objection-offer: every request matches the recorded one 2`] = `
+[
+  {
+    "lastMessage": "0623717921de45de",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9d34fed5186641cf",
+  },
+  {
+    "lastMessage": "88516e53eb3e6f31",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9d34fed5186641cf",
+  },
+  {
+    "lastMessage": "a4fe1706e03e6551",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9d34fed5186641cf",
+  },
+  {
+    "lastMessage": "f6cd9ca0e4b71c28",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "5b0457c478db35a2",
+  },
+  {
+    "lastMessage": "ca22fc520a989578",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "5b0457c478db35a2",
+  },
+  {
+    "lastMessage": "8e46f8dd383081f7",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "5b0457c478db35a2",
+  },
+  {
+    "lastMessage": "5cba313bcf709dd6",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "5b0457c478db35a2",
+  },
+  {
+    "lastMessage": "ecdd1045bf974abd",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "28a80fa3d1211eff",
+  },
+  {
+    "lastMessage": "e40638cba40c5604",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "28a80fa3d1211eff",
+  },
+  {
+    "lastMessage": "8bee87b3e19f38dd",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "521b54a157b3549e",
+  },
+  {
+    "lastMessage": "5cf9e19be842f5d7",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "521b54a157b3549e",
+  },
+  {
+    "lastMessage": "c4f4929d189ede0e",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "521b54a157b3549e",
+  },
+  {
+    "lastMessage": "0cd8015efcbab1e4",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9dacfc6df26df4b1",
+  },
+  {
+    "lastMessage": "6b1f0ac2d0b7bea2",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9dacfc6df26df4b1",
+  },
+  {
+    "lastMessage": "8a3bb891d8fa61a8",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "9dacfc6df26df4b1",
+  },
+  {
+    "lastMessage": "dec6070a82b86c1a",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "a2b99a2db95809d1",
+  },
+  {
+    "lastMessage": "745eba3e15f9753a",
+    "stable": "ea3c8f12d2df59e4",
+    "tools": "32f87493693277ed",
+    "turn": "a2b99a2db95809d1",
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > quantity-missing: every request matches the recorded one 1`] = `
+[
+  {
+    "buyer": "We have a bakery and want to watch our fridges.",
+    "reply": "Got it, a bakery. What fits is a sensor for each fridge with a gateway and the monitoring plan. You get an alert before anything spoils. Does that sound right?",
+    "requests": [
+      "6aca366abfe6cfafaec2da339a5558482a6e3defa9c22442739d482554f642bc",
+      "da768d9766ea34306cab843653a263e7d68dc752eb548435c27f6c83ee182036",
+    ],
+  },
+  {
+    "buyer": "Sounds good.",
+    "reply": "Great. How many sites is it for?",
+    "requests": [
+      "e3ea29a2c5efa92469a8aec087a138f5b5c9d72ace6d6594c268acd4de6d1d4a",
+      "9a34e6415ea206a1bb5931811db7b1795423596427af5939d16c9b1f838bc979",
+      "36401134e2424ad33cb64cfb22a30c36d9d23dadcb26703d0a3d0344a894fbb5",
+    ],
+  },
+  {
+    "buyer": "Not sure yet.",
+    "reply": "Most bakeries start with one site. Is it just the one bakery?",
+    "requests": [
+      "71d19dd5af8278b814d30a44a3175c53e8899a361dcd9c315b0fe31069e994ce",
+      "948b1df5a5fcd677661cc0ef723b23c8e5780f9ada737880ccf10ea865af514e",
+    ],
+  },
+  {
+    "buyer": "Let's just see a price.",
+    "reply": "I've quoted for one site; tell me if that's different. Shall I send the order form?",
+    "requests": [
+      "7eb95c1105dff2a98d72b18915de6490d014ee91b0fee6d4592f9e160fcbc98a",
+      "7577592be32dc66cf42a1ef308d89319ee24f2d0404e75a52119c698c62cda83",
+    ],
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > quantity-missing: every request matches the recorded one 2`] = `
+[
+  {
+    "lastMessage": "2090c6bf5800785e",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "9790a6a27cef4dce",
+  },
+  {
+    "lastMessage": "11991af5b9b18366",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "9790a6a27cef4dce",
+  },
+  {
+    "lastMessage": "9de181448223a9dd",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "7310cb7cc3dd9390",
+  },
+  {
+    "lastMessage": "b2480fda497291d6",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "7310cb7cc3dd9390",
+  },
+  {
+    "lastMessage": "df22fa9aaaec29a7",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "7310cb7cc3dd9390",
+  },
+  {
+    "lastMessage": "cebd2e192edaee64",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "126517877d823dd1",
+  },
+  {
+    "lastMessage": "7f849bd3e3f17374",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "126517877d823dd1",
+  },
+  {
+    "lastMessage": "5b31126f6481c736",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "27ba974e0131faea",
+  },
+  {
+    "lastMessage": "353d837cbac15e19",
+    "stable": "65f4353eba05cb71",
+    "tools": "32f87493693277ed",
+    "turn": "27ba974e0131faea",
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > think-partner: every request matches the recorded one 1`] = `
+[
+  {
+    "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+    "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. You get an alert before food spoils. Does that sound like what you need?",
+    "requests": [
+      "2d0cfb244e85c137c23d7c8da98bc36e3181b206d9e04d79b1d674bdb92d191d",
+      "97299bae72a09757460eecdcb48e805fdc782900f1c540c5d527ed45fd37ae6f",
+      "79018822afe672155d0fd385ff5f41da9d4693ea9975e3baaf05830d830a7617",
+    ],
+  },
+  {
+    "buyer": "Yes, sounds right.",
+    "reply": "If this looks right, I'll send the order form now. Shall I?",
+    "requests": [
+      "0958e99663c07e0bfb1497a398bcd2a8a0abc005337db5c9a6650545077d99b6",
+      "35891e3db811a00ddec5b7561f6f47dee1814e05d12063a4411aba03b313015b",
+      "a295064a7351a1f17f3abf38497d8e264df39b53061d4b2fd1efa2cf9ce26571",
+      "00c27abdd7a6bb913d0686919a9e641d0a11e85622e0a88554d138ac5c2391ae",
+    ],
+  },
+  {
+    "buyer": "I need to think about it with my partner.",
+    "reply": "Of course. Is it the price, whether it fits, or does your partner need to agree?",
+    "requests": [
+      "9e52982025936248d345e221b34a3ac1cf0b34e24b60ecd1a2a6b3591c07d825",
+      "7e23f411b6bd9cbf123920497b6c5a040b145a6cb232efd38511ef71169e1432",
+    ],
+  },
+  {
+    "buyer": "My partner decides on spending.",
+    "reply": "What will matter most to your partner? I can write a short summary for them.",
+    "requests": [
+      "095c38f8e7b165b2ad1b65f29aa9964b1b3cebf61286b0e309bd8134e2f42518",
+      "016b189789a2b9dd17811ea4472dc6275b6f1a21bf09cc781195988a5244fe73",
+    ],
+  },
+  {
+    "buyer": "The cost. Message me tomorrow at 10 after I talk to him.",
+    "reply": "Done, I'll message you then.",
+    "requests": [
+      "395b395ce736da54a6f5632662c96a3d1d5ea10f1d258d375e85960e070b6f44",
+      "db6ce37ba4d9bfdd938142fc16c03cbe1dc45b03be5a6d97710f12a32df7792d",
+    ],
+  },
+]
+`;
+
+exports[`chat requests with the V2 switch off are unchanged > think-partner: every request matches the recorded one 2`] = `
+[
+  {
+    "lastMessage": "0623717921de45de",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "adc674f5758b1c6f",
+  },
+  {
+    "lastMessage": "dd9519fe952ff127",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "adc674f5758b1c6f",
+  },
+  {
+    "lastMessage": "0c2025e0d6ea132b",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "adc674f5758b1c6f",
+  },
+  {
+    "lastMessage": "f6cd9ca0e4b71c28",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "1711bc6eeb276f88",
+  },
+  {
+    "lastMessage": "4af685d7c3de80cc",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "1711bc6eeb276f88",
+  },
+  {
+    "lastMessage": "7f40088bfc884ed0",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "1711bc6eeb276f88",
+  },
+  {
+    "lastMessage": "247fa2a34443f803",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "1711bc6eeb276f88",
+  },
+  {
+    "lastMessage": "a9b5c641bb7b86a9",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "d36d67dbb2dfe259",
+  },
+  {
+    "lastMessage": "1607f11399e2a9fe",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "d36d67dbb2dfe259",
+  },
+  {
+    "lastMessage": "97db9cb7386c1957",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "eb0249d2bfeeda1c",
+  },
+  {
+    "lastMessage": "3e41aff6874ca161",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "eb0249d2bfeeda1c",
+  },
+  {
+    "lastMessage": "bef80506207ec201",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "6bff489c83994204",
+  },
+  {
+    "lastMessage": "557e66e20c746160",
+    "stable": "10b5b2d122c37d44",
+    "tools": "32f87493693277ed",
+    "turn": "6bff489c83994204",
+  },
+]
+`;
