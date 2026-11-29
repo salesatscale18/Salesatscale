@@ -13,6 +13,7 @@
  * call is seen by its words and gets ONE note (at most one per 3 replies; Gemini: a response request, through the
  * queue); on the text + ElevenLabs path it is not spoken and asked for again once, with a fallback; a buyer line in
  * another script never changes the call's language; a buyer call is as before.
+ * Natural voice (NATURAL_VOICE_FOR_BUYER_CALLS off): the style line on test calls of the models that speak themselves.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
@@ -22,6 +23,7 @@ import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, t
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import { NOTE_POLICY, OutputQueue } from "@/lib/voice/output-queue";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { NATURAL_VOICE_LINE } from "@/lib/voice-guarded/instructions";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
 import { ONE_VOICE_QUEUE_FOR_BUYER_CALLS, oneVoiceQueueFor } from "@/lib/voice/settings";
 import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
@@ -352,5 +354,16 @@ describe.each(FAMILIES)("a buyer call on $name: the language as before", (f) => 
     if (!f.modelId.startsWith("google/")) expect(k.conn().notes.filter((n) => /the buyer now speaks Hebrew/.test(n))).toHaveLength(1);
     expect(k.conn().cfg.tools.some((t) => t.name === "switch_language")).toBe(false);
     await k.end();
+  });
+});
+
+describe.each(FAMILIES)("natural voice on $name", (f) => {
+  it(f.speaker ? "text output: no style line (our speaker speaks; its steadiness: voice-lab-speech.test.tsx)" : "a test call gets the style line; a buyer call does not", async () => {
+    const test = await call(f);
+    expect(test.conn().cfg.instructions.includes(NATURAL_VOICE_LINE)).toBe(!f.speaker);
+    await test.end();
+    const buyer = await call(f, { buyer: true });
+    expect(buyer.conn().cfg.instructions).not.toContain(NATURAL_VOICE_LINE);
+    await buyer.end();
   });
 });

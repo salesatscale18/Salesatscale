@@ -25,7 +25,7 @@ import {
 import { systemClock, type Clock, type RealtimeModel, type TimerHandle } from "./realtime";
 import { endUnstartedVoiceSession, realtimeModelFor, redeemVoiceTicket } from "./service";
 import type { WrittenOpenerFn } from "./written-opener";
-import { maxCallSeconds, oneVoiceQueueFor, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
+import { callElevenStability, maxCallSeconds, oneVoiceQueueFor, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
 import { clip, consoleVoiceLog, errorSummary, voiceLine, type VoiceLog } from "./log";
 import { ClassicVoiceEngine, classicRealtimeModelFor, sessionEngine } from "@/lib/voice-classic";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE } from "@/lib/voice-guarded/profile";
@@ -398,7 +398,8 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // ElevenLabs' speaking model, voice and steadiness (Voice settings › Voice; the defaults on a retired rt_eleven call).
     const choice: ElevenChoice = {
       model: resolved.elevenModel ?? DEFAULT_ELEVEN_CHOICE.model, voice: resolved.elevenVoice ?? DEFAULT_ELEVEN_CHOICE.voice,
-      stability: resolved.elevenStability ?? DEFAULT_ELEVEN_CHOICE.stability,
+      // The version's stored steadiness; none stored: "Natural" with natural voice (test calls), else the default.
+      stability: callElevenStability(version?.voiceSettings, session.isTest),
     };
     // The pace as a speaking rate for a plain text-to-speech model (test calls; ELEVEN_PACE_SPEED_FOR_BUYER_CALLS).
     const speed = session.isTest || ELEVEN_PACE_SPEED_FOR_BUYER_CALLS ? elevenSpeedFor(choice.model, resolved.pace) : undefined;

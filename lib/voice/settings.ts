@@ -525,6 +525,29 @@ export const LANGUAGE_LOCK_FOR_BUYER_CALLS: boolean = false;
 export function languageLockFor(isTest: boolean, forBuyers: boolean = LANGUAGE_LOCK_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * Natural voice (owner, 29 Nov 2026: "the voice should sound natural, not robotic") on BUYER calls. Off: test calls
+ * only. ElevenLabs: a version that stored no steadiness speaks "Natural" (NATURAL_ELEVEN_STABILITY) instead of the
+ * default "Steady" (stability 1, flat); a stored steadiness is kept. Audio-out models (Gemini, GPT-Realtime's own voice,
+ * ElevenLabs Realtime): one style line in the instructions (NATURAL_VOICE_LINE, lib/voice-guarded/instructions.ts).
+ * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ */
+export const NATURAL_VOICE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs natural voice (test calls only unless NATURAL_VOICE_FOR_BUYER_CALLS is on). */
+export function naturalVoiceFor(isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/** Natural voice: the steadiness of a call whose version stored none ("Natural"; the catalog's default stays "Steady"). */
+export const NATURAL_ELEVEN_STABILITY: ElevenStability = 0.5;
+/**
+ * The ElevenLabs steadiness a call speaks with: the version's stored one; else, with natural voice, "Natural"; else the
+ * default (DEFAULT_ELEVEN_STABILITY, as before).
+ */
+export function callElevenStability(stored: StoredVoiceSettings | null | undefined, isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): ElevenStability {
+  const own = storedEleven(stored).elevenStability;
+  if (isElevenStability(own)) return own;
+  return naturalVoiceFor(isTest, forBuyers) ? NATURAL_ELEVEN_STABILITY : DEFAULT_ELEVEN_STABILITY;
+}
 
 /**
  * Google's automaticActivityDetection (Gemini Live `realtimeInputConfig.automaticActivityDetection`, sent raw through

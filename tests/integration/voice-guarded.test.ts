@@ -22,7 +22,7 @@ import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FOR
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
-import { guardedInstructions } from "@/lib/voice-guarded/instructions";
+import { guardedInstructions, withNaturalVoice } from "@/lib/voice-guarded/instructions";
 import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
 import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
@@ -173,7 +173,8 @@ describe("Classic + guards", () => {
       // Classic's opener as its reference: checked below.)
       // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
       // (W2: the quoted examples as descriptions: lib/voice-guarded/wording.ts.)
-      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } }));
+      // (Natural voice, a test call on a model that speaks itself: the style line, NATURAL_VOICE_FOR_BUYER_CALLS off.)
+      conn.cfg.instructions = welcomeInstructions(withNaturalVoice(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } })));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
       expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);

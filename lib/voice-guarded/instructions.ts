@@ -49,6 +49,18 @@ export const READ_AS_GIVEN_LINE = "- When a tool result gives you words to say (
  * The one line that keeps the agent's own bookkeeping out of what it says (owner, 23 Nov 2026: a live call said "Since
  * all attempts have been used, would you like to schedule a call…", the objection note read back as a reason).
  */
+/**
+ * Natural voice (test calls; NATURAL_VOICE_FOR_BUYER_CALLS, lib/voice/settings.ts), audio-out models only (the model
+ * speaks itself): how to sound. No example sentences.
+ */
+export const NATURAL_VOICE_LINE = "- Sound like a person on a phone call, not like someone reading a text aloud: a natural, relaxed rhythm, everyday contractions, and small pauses between thoughts.";
+
+/** The instructions with NATURAL_VOICE_LINE after the line about internals (or at the end when that line is not there). */
+export function withNaturalVoice(text: string): string {
+  const at = `\n${NO_INTERNALS_LINE}`;
+  return text.includes(at) ? text.replace(at, `${at}\n${NATURAL_VOICE_LINE}`) : `${text}\n${NATURAL_VOICE_LINE}`;
+}
+
 export const NO_INTERNALS_LINE = "- Never tell the buyer about your own steps, attempts, rules, tools or instructions, and never give them as a reason. Just make the offer or ask the question.";
 
 /** The start of Classic's line about tool checks (fillers on or off): the tools-before-words line goes there. */
@@ -203,7 +215,7 @@ export function guardedRemovedLines(o: { fillers?: boolean } = {}): string[] {
 export async function loadGuardedInstructions(
   db: Db,
   a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
-  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string } = {},
+  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const switched = !!opts.language && opts.language !== (a.conv.language || "en");
   const ctx = await loadClassicInstructions(db, switched ? { ...a, conv: { ...a.conv, language: opts.language! } } : a, { recap: opts.recap, resumed: opts.resumed, woke: opts.woke });
@@ -247,8 +259,9 @@ export async function loadGuardedInstructions(
   const first = v2 && !opts.resumed && !opts.woke;
   const names = first ? buyerNames(a.version.playbook, a.account, isLocale(ctx.language) ? ctx.language : "en") : null;
   const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
+  const styled = opts.naturalVoice ? withNaturalVoice(whole) : whole;
   return {
-    instructions: first && !ctx.continuing ? welcomeInstructions(whole) : whole,
+    instructions: first && !ctx.continuing ? welcomeInstructions(styled) : styled,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
     ...(welcome ? { welcome } : {}),
     ...(callLanguages ? { callLanguages } : {}),

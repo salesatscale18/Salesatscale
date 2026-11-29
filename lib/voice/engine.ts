@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { languageLockFor, oneVoiceQueueFor } from "./settings";
+import { languageLockFor, naturalVoiceFor, oneVoiceQueueFor } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
@@ -215,7 +215,7 @@ export type VoiceProfile = {
     db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date },
     /** `modelId`: the realtime model the call runs on (a scripted call: the version's model it stands in for); `isTest`: a test-lab call. */
     /** `language`: the language the call speaks now (a reconnect or wake after the buyer switched language), as Current's loader takes it. */
-    opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string },
+    opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean },
   ): Promise<VoiceCallContext>;
   tools(family: SchemaFamily): RealtimeToolDef[];
   /** A transcript as stored and shown (Current: cleanTranscript). */
@@ -1853,9 +1853,13 @@ export class VoiceEngine {
    * The realtime model this call runs on, for a profile's instructions (lib/voice-guarded: the GPT tool rules): the
    * live model, or the version's model a scripted call stands in for (its session row); and whether it is a test call.
    */
-  private callModel(): { modelId: string | null; isTest: boolean } {
+  private callModel(): { modelId: string | null; isTest: boolean; naturalVoice?: true } {
     const session = this.loaded!.session;
-    return { modelId: this.model.mode === "live" ? this.model.modelId : session.model ?? this.model.modelId, isTest: session.isTest };
+    return {
+      modelId: this.model.mode === "live" ? this.model.modelId : session.model ?? this.model.modelId, isTest: session.isTest,
+      // Natural voice (test calls; NATURAL_VOICE_FOR_BUYER_CALLS): the style line, for a model that speaks itself.
+      ...(!this.speaker && naturalVoiceFor(session.isTest) ? { naturalVoice: true as const } : {}),
+    };
   }
 
   private sessionConfig(instructions: string, languages?: { language: string; expectedLanguages: string[] }): RealtimeSessionConfig {
