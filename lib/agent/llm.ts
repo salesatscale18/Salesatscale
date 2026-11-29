@@ -168,10 +168,13 @@ export function buildRequestParams(req: LlmRequest): Anthropic.Beta.MessageCreat
   };
 }
 
-/** The API's 400 for strict tool schemas whose compiled grammar is too large. */
+/**
+ * The API's 400s for strict tool schemas it will not compile: the compiled grammar is too large, or too many
+ * parameters with union types (limit: lib/agent/schema-limits.ts MAX_UNION_PARAMS). Both go through without `strict`.
+ */
 export function isGrammarTooLarge(e: unknown): boolean {
   const err = e as { status?: number; message?: string; error?: { error?: { message?: string } } };
-  return err?.status === 400 && /compiled grammar is too large/i.test(String(err.error?.error?.message ?? err.message ?? ""));
+  return err?.status === 400 && /compiled grammar is too large|too many parameters with union types|parameters with unions/i.test(String(err.error?.error?.message ?? err.message ?? ""));
 }
 
 /** The same request with `strict` removed from every tool (pure, for tests). */
@@ -240,11 +243,11 @@ export class AnthropicLlm implements LlmClient {
     try {
       res = await this.client.beta.messages.create(strict ? params : withoutStrict(params));
     } catch (e) {
-      // A 400 costs nothing. If the strict tool schemas compile too large, send the
+      // A 400 costs nothing. If the strict tool schemas compile too large (or have too many union types), send the
       // same request once without `strict` (tool inputs are checked in code anyway).
       // Not when an earlier round of the turn already went strict: its thinking blocks need the same tools.
       if (!strict || req.strictTools === true || !isGrammarTooLarge(e)) throw e;
-      console.warn("[agent] strict tool grammar too large; retrying without strict");
+      console.warn("[agent] strict tool schemas refused (grammar too large or too many union-typed parameters); retrying without strict");
       if (key) grammarTooLargeTools.add(key);
       strict = false;
       res = await this.client.beta.messages.create(withoutStrict(params));

@@ -28,12 +28,18 @@ export const V2_DESCRIPTIONS: Record<string, string> = {
   hand_off_to_human: "Pause the automation and hand this conversation to a person on the seller's team, with a brief. Only for the hand-off cases of the seller's playbook and the card \"The buyer is upset\". The app tells the buyer a person will get back to them.",
 };
 
-/** update_deal_state's `done` argument (V2 only). */
+/**
+ * update_deal_state's `done` argument (V2 only): optional and not nullable, so it adds no union-typed parameter to
+ * the strict schemas (the API allows at most MAX_UNION_PARAMS: lib/agent/schema-limits.ts). Absent = neither.
+ */
 export const DONE_PROPERTY = {
-  type: ["array", "null"],
+  type: "array",
   items: { type: "string", enum: [...DONE_VALUES] },
-  description: "What your reply does now: recommendation_given = it recommends a set; order_form_offered = it offers to send the order form. null when neither.",
+  description: "What your reply does now: recommendation_given = it recommends a set; order_form_offered = it offers to send the order form. Leave it out when neither.",
 } as const;
+
+/** update_deal_state's arguments V2 sends optional instead of nullable: absent already means none (the handler reads them by type). */
+export const V2_OPTIONAL_NOT_NULLABLE: readonly string[] = ["next_step"];
 
 /** objection.step as V2 describes it: the card comes with the save. */
 export const STEP_DESCRIPTION = "The number of the step of that objection's card your reply takes now; null when you take no step, or when you save a new objection before you have its card (it comes in the result: save again with the step you take).";
@@ -46,16 +52,21 @@ export const toolDefsV2 = (): ToolDef[] => (defsV2 ??= TOOL_DEFS.map((d) => {
   if (d.name !== "update_deal_state") return { ...d, description };
   const schema = d.input_schema as { properties: Record<string, unknown>; required: string[] };
   const objection = schema.properties.objection as { properties: Record<string, unknown> };
+  const notNullable = Object.fromEntries(V2_OPTIONAL_NOT_NULLABLE.map((k) => {
+    const p = schema.properties[k] as { type: string[] };
+    return [k, { ...p, type: p.type.find((t) => t !== "null")! }];
+  }));
   return {
     ...d, description,
     input_schema: {
       ...schema,
       properties: {
         ...schema.properties,
+        ...notNullable,
         objection: { ...objection, properties: { ...objection.properties, step: { ...(objection.properties.step as object), description: STEP_DESCRIPTION } } },
         done: DONE_PROPERTY,
       },
-      required: [...schema.required, "done"],
+      required: schema.required.filter((k) => !V2_OPTIONAL_NOT_NULLABLE.includes(k)),
     } as ToolDef["input_schema"],
   };
 }));

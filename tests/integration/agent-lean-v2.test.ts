@@ -56,7 +56,7 @@ describe("V2 on the five scenarios: the request at each step", () => {
     const uds = tools.find((x) => x.name === "update_deal_state")!;
     const schema = uds.input_schema as { properties: Record<string, unknown>; required: string[] };
     expect(schema.properties.done).toBeTruthy();
-    expect(schema.required).toContain("done");
+    expect(schema.required).not.toContain("done"); // optional, not nullable: no union-typed parameter (API limit 16)
     expect(tools.map((x) => x.name)).toEqual(["search_catalog", "check_fit", "check_offer", "lookup_knowledge", "ask_team", "update_deal_state", "create_quote", "send_order_form", "check_payment", "record_opt_out", "schedule_follow_up", "request_callback", "hand_off_to_human"]);
   });
 
