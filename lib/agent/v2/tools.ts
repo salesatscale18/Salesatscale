@@ -14,7 +14,7 @@ import { HELD_EXCEPTION_MESSAGE, OFFER_NONE_MESSAGE, OFFER_OK_MESSAGE, TOOL_DEFS
 import { DONE_VALUES } from "./stage";
 
 /** Descriptions V2 replaces (the rest are today's). */
-const DESCRIPTIONS: Record<string, string> = {
+export const V2_DESCRIPTIONS: Record<string, string> = {
   search_catalog: "Search the seller's catalog for the buyer's market. Returns products with SKU, plain_name (what to call it in chat), value (what the buyer gets), unit and availability. Prices (one-time and recurring, with their VAT basis) come only once the buyer confirmed the recommendation or asked for the price; until then `prices` says they are withheld. An item can have a one-time price, a recurring price (per month or per year), or both: say which is which. Items with sold_here=false are not sold in the buyer's market. Use before recommending any product.",
   check_fit: "Check a set of products against the seller's fit rules (what must be sold together, limits per unit) for the buyer's market. Returns problems, advice, lines added automatically (such as setup fees) and the delivery estimate; line prices and totals (before VAT, VAT, including VAT) only once prices may be shown, else `prices` says they are withheld. delivery is the only source for delivery times: dates in the buyer's language, always as an estimate (\"about\"); \"not set\" means there is no estimate (look the question up with lookup_knowledge, then ask_team). A buyer who needs delivery before the estimate starts: no agreement from you; that is a hand-off with reason \"delivery deadline\".",
   ask_team: "Send a question you have no approved answer for to the seller's team, silently: the buyer is not told and the conversation does not pause. Look it up with lookup_knowledge first. The team answers in their list; the answer then shows in your context under \"Questions sent to the team\" (use it at a natural point), and if the buyer has gone quiet the app sends it to them. Call again with the same question when the buyer says whether it is a must-have. Not a hand-off.",
@@ -29,20 +29,20 @@ const DESCRIPTIONS: Record<string, string> = {
 };
 
 /** update_deal_state's `done` argument (V2 only). */
-const DONE_PROPERTY = {
+export const DONE_PROPERTY = {
   type: ["array", "null"],
   items: { type: "string", enum: [...DONE_VALUES] },
   description: "What your reply does now: recommendation_given = it recommends a set; order_form_offered = it offers to send the order form. null when neither.",
 } as const;
 
 /** objection.step as V2 describes it: the card comes with the save. */
-const STEP_DESCRIPTION = "The number of the step of that objection's card your reply takes now; null when you take no step, or when you save a new objection before you have its card (it comes in the result: save again with the step you take).";
+export const STEP_DESCRIPTION = "The number of the step of that objection's card your reply takes now; null when you take no step, or when you save a new objection before you have its card (it comes in the result: save again with the step you take).";
 
 /** The tool list of a V2 chat turn: today's tools with V2's descriptions and update_deal_state's `done`. */
 let defsV2: ToolDef[] | null = null;
 /** The tool list of a V2 chat turn (made on first use: lib/agent/tools.ts and this module import each other through the turn). */
 export const toolDefsV2 = (): ToolDef[] => (defsV2 ??= TOOL_DEFS.map((d) => {
-  const description = DESCRIPTIONS[d.name] ?? d.description;
+  const description = V2_DESCRIPTIONS[d.name] ?? d.description;
   if (d.name !== "update_deal_state") return { ...d, description };
   const schema = d.input_schema as { properties: Record<string, unknown>; required: string[] };
   const objection = schema.properties.objection as { properties: Record<string, unknown> };
@@ -69,7 +69,7 @@ export function splitDone(input: unknown): { input: unknown; done: string[] } {
 
 /** Exact messages of today's results, as V2 fields instead (the message goes). Made on first use (import cycle, as toolDefsV2). */
 let messageFields: Record<string, Record<string, unknown>> | null = null;
-const MESSAGE_FIELDS_OF = (): Record<string, Record<string, unknown>> => (messageFields ??= {
+export const v2MessageFields = (): Record<string, Record<string, unknown>> => (messageFields ??= {
   "Tell the buyer you will check product details with the team.": { team_confirms: "product details" },
   "Tell the buyer you will confirm prices with the team. Do not guess prices.": { team_confirms: "prices" },
   "Tell the buyer the team is checking that price. Do not offer anything else on it now.": { quote_status: "awaiting_seller_approval", offer_allowed_now: false },
@@ -128,8 +128,8 @@ const MESSAGE_FIELDS_OF = (): Record<string, Record<string, unknown>> => (messag
   "The tool failed. Tell the buyer you will check and get back to them.": {},
 });
 
-const ASSUMED_SUFFIX = " Say in one short clause what you assumed and that the buyer can tell you if it is different.";
-const YEARLY_SUFFIX = " Paying yearly is a condition you say: the quote cannot record a yearly term, so do not say it is on the quote.";
+export const ASSUMED_SUFFIX = " Say in one short clause what you assumed and that the buyer can tell you if it is different.";
+export const YEARLY_SUFFIX = " Paying yearly is a condition you say: the quote cannot record a yearly term, so do not say it is on the quote.";
 
 /** The prefix of a lookup with nothing found (its card is up front: "A question with no approved answer"). */
 const NOTHING_FOUND = "Nothing on this. Do not guess.";
@@ -153,7 +153,7 @@ function messageAsFields(r: Record<string, unknown>): Record<string, unknown> {
   if (m.startsWith("The booking card is now in the chat")) return { ...rest, booking_card_in_chat: true };
   if (m.startsWith("Not scheduled: you only write to buyers within contact hours.")) return { ...rest, scheduled: false, why_not: "outside contact hours" };
   if (m.startsWith("Not scheduled: ask the buyer for another time within contact hours.")) return { ...rest, scheduled: false, why_not: "outside contact hours" };
-  const known = MESSAGE_FIELDS_OF();
+  const known = v2MessageFields();
   if (m in known) return { ...rest, ...known[m] };
   return r;
 }
