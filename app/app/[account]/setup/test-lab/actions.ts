@@ -41,6 +41,8 @@ export async function startChatAction(form: FormData) {
   // A free chat starts with the agent's opener for the tested version (no model call); a scenario chat stays buyer-first.
   const r = await startTestLabChat(appDb, a.account.id, a.user.id, {
     language, scenario: scenario && scenario.language === language ? scenario.id : null, versionId: isUuid(form.get("versionId")) ? String(form.get("versionId")) : undefined,
+    // V2 chat prompt (lib/agent/v2/switch.ts): only a super admin's request marks the chat (checked again there).
+    promptV2By: form.get("promptV2") === "1" && a.user.role === "super_admin" ? { id: a.user.id, role: a.user.role } : null,
   });
   revalidatePath(path(a.account.slug));
   redirect(r ? `${path(a.account.slug)}?c=${r.conversationId}` : path(a.account.slug));

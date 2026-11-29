@@ -1,0 +1,145 @@
+/**
+ * V2 chat (lib/agent/v2/switch.ts): the per-turn stage block. The stage itself is derived in code exactly as today
+ * (lib/agent/core/stage.ts deriveStage); this block gives only the current step's detail, what is already done in the
+ * conversation, and what is still missing. The stage prose of the old stable prompt (core/design.ts, stages 1-6) is
+ * not in the V2 prompt: each step's detail is here, shown only while it applies. Pure. The same block goes into the
+ * per-turn context and into update_deal_state's result (the stage as it is after the save).
+ */
+import type { DealFieldValue } from "@/db/schema";
+import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
+import { objectionTitle, openObjections } from "../core/objections";
+import { agentQuestionsAsked, askedNotAnswered, deriveStage, questionBudgetOf, STAGE_TITLE, type StageInput } from "../core/stage";
+
+/** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
+export type DoneFlags = {
+  recommendationGiven: boolean;
+  /** An offer made on price (check_offer), with its id and how it stands; null when none. */
+  offer: { id: string; outcome: string } | null;
+  orderFormOffered: boolean;
+  orderFormSent: boolean;
+  bookingCard: boolean;
+};
+
+export const NO_DONE: DoneFlags = { recommendationGiven: false, offer: null, orderFormOffered: false, orderFormSent: false, bookingCard: false };
+
+/** Reserved deal-state keys (leading underscore: never a playbook field) for what the agent's reply did (V2 `done`). */
+export const DONE_KEYS = { recommendation_given: "_done_recommendation_given", order_form_offered: "_done_order_form_offered" } as const;
+export type DoneKey = keyof typeof DONE_KEYS;
+export const DONE_VALUES = Object.keys(DONE_KEYS) as DoneKey[];
+
+export const doneFlag = (fields: Record<string, DealFieldValue> | null | undefined, k: DoneKey) => fields?.[DONE_KEYS[k]]?.value === "yes";
+
+const yesNo = (b: boolean) => (b ? "yes" : "no");
+
+/** The "Already done" block: one line per fact the model must not redo or forget. */
+export function doneBlock(d: DoneFlags): string {
+  return [
+    "## Already done",
+    `- Recommendation given: ${yesNo(d.recommendationGiven)}`,
+    `- Price offer made: ${d.offer ? `yes (${d.offer.id}, ${d.offer.outcome})` : "no"}`,
+    `- Order form offered: ${yesNo(d.orderFormOffered)}; sent: ${yesNo(d.orderFormSent)}`,
+    `- Booking card in the chat: ${yesNo(d.bookingCard)}`,
+  ].join("\n");
+}
+
+type Detail = StageInput & { missing: string[]; asked: boolean; questionsAsked: number; budget: number; done: DoneFlags };
+
+/** The fields still missing for the quote, by how often each was asked: the state, with what each count allows. */
+function missingLine(d: Detail): string {
+  const of = (pick: (n: number) => boolean) => d.playbook.fields
+    .filter((f) => d.missing.includes(f.label) && pick(askedCount(d.fields, f.key))).map((f) => f.label);
+  const parts = [
+    of((n) => n === 0).length ? `not asked yet: ${of((n) => n === 0).join(", ")}` : "",
+    of((n) => n === 1).length ? `asked once (one more ask, in other words): ${of((n) => n === 1).join(", ")}` : "",
+    of((n) => n >= 2).length ? `asked twice (quote with assumed, and say the assumption): ${of((n) => n >= 2).join(", ")}` : "",
+  ].filter(Boolean);
+  return `Missing for the quote: ${parts.join("; ")}.`;
+}
+
+function stepLines(d: Detail, stage: ReturnType<typeof deriveStage>["stage"]): string[] {
+  const meetingOrHandOff = d.playbook.outcomes.meeting ? "offer a meeting" : "hand off to a person";
+  switch (stage) {
+    case "open":
+      return [
+        "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and ask only what the quote needs.",
+        "Moves on when: the buyer answers.",
+      ];
+    case "understand":
+      if (d.asked) {
+        return [
+          "The buyer asked the price: answer it now with a number or a from-price from search_catalog and what it depends on, then ask only what the quote needs.",
+          "Moves on when: nothing is missing for a quote. Then make the quote.",
+        ];
+      }
+      if (d.done.recommendationGiven) {
+        return [
+          "Your recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.",
+          "Moves on when: the buyer confirms it, or nothing is missing for a quote.",
+        ];
+      }
+      return [
+        `Find what decides which products and how many. Questions left before you recommend: ${Math.max(1, d.budget - d.questionsAsked)} (answering the buyer's own questions uses none). Fields needed for the quote come first.`,
+        "Moves on when: you know enough to recommend one set; if you already do, recommend now.",
+      ];
+    case "recommend":
+      return [
+        d.done.recommendationGiven
+          ? "Your recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: answer what they raised. If they say it does not fit, ask what does not fit and recommend once more; after a second no, " + meetingOrHandOff + "."
+          : "Recommend one set in one message: what you understood, the smallest set that solves it (by plain names; a bigger option only if they ask), what it gives this buyer, and a check question. No prices or SKUs yet. Look the products up first (search_catalog). A quantity the buyer has not given: ask for it, or describe the set without a number.",
+        "Moves on when: the buyer says it sounds right. Then, in the same turn: record recommendation_confirmed and make the quote.",
+      ];
+    case "quote_close":
+      if (d.quote === "awaiting_approval") {
+        return [
+          "The quote waits for the seller's approval (a price you asked the team for). Its prices are not final; the order form cannot be sent yet. The app tells the buyer the team's decision; a decline shows under \"Price approval\".",
+          "Moves on when: the team decides.",
+        ];
+      }
+      return [
+        d.missing.length
+          ? `The buyer ${recommendationText(d)}. Make the quote as soon as nothing is left to ask.`
+          : `The buyer ${recommendationText(d)}. Make the quote now (check_fit, then create_quote), in this turn.`,
+        "Moves on when: the quote is in the chat.",
+      ];
+    case "order_form":
+      if (!d.playbook.outcomes.orderForm) {
+        return [
+          `The quote is in the chat. This seller does not use the order form: when the buyer agrees, ${meetingOrHandOff}.`,
+          "Moves on when: the buyer agrees.",
+        ];
+      }
+      return [
+        `The quote is in the chat${d.orderForm === "outdated" ? "; the order form sent before was for an earlier quote" : ""}. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.`,
+        "Moves on when: the link is sent.",
+      ];
+    case "after":
+      if (d.paid) return ["The order is paid. Answer questions; no new selling."];
+      return [
+        `${d.signed ? "The buyer signed the order form; payment is not confirmed yet." : "The order form is with the buyer."} Answer questions. When the buyer says they signed or paid, check_payment. The form collects the company and signer details. No new selling; a change of need: a new quote.`,
+        "Moves on when: the order is paid, or the buyer ends the chat.",
+      ];
+  }
+}
+
+const recommendationText = (d: Detail) => (recommendationConfirmed(d.fields) ? "confirmed the recommendation" : "asked the price and nothing is missing for a quote");
+
+/** The V2 stage block: the step now, its detail, what is done, what is missing, and the price state. */
+export function stageBlockV2(input: StageInput & { done: DoneFlags }): { block: string; missingForQuote: string[] } {
+  const s = deriveStage(input);
+  const questionsAsked = agentQuestionsAsked(input.fields);
+  const asked = priceAsked(input.fields);
+  const budget = questionBudgetOf(input.playbook);
+  const d: Detail = { ...input, missing: s.missingForQuote, asked, questionsAsked, budget };
+  const lines = [`## Stage now: ${STAGE_TITLE[s.stage]}`, ...stepLines(d, s.stage)];
+  if (s.stage !== "order_form" && s.stage !== "after" && !(s.stage === "quote_close" && input.quote !== "none")) {
+    if (s.missingForQuote.length) lines.push(missingLine(d));
+    else lines.push("Missing for the quote: nothing.");
+    const unanswered = askedNotAnswered(input.playbook, input.fields);
+    if (unanswered.length) lines.push(`Asked and not answered: ${unanswered.join("; ")}.`);
+  }
+  lines.push(s.pricesAllowed ? "Prices: allowed (from the tools)." : "Prices: not yet (lookups withhold them until the buyer confirms or asks the price).");
+  const open = openObjections(input.objections);
+  if (open.length) lines.push(`Open objection: ${open.map((o) => `${objectionTitle(o)}${o.words ? ` ("${o.words}")` : ""}`).join("; ")}. The stage waits until it is settled or dropped.`);
+  lines.push(doneBlock(input.done));
+  return { block: lines.join("\n"), missingForQuote: s.missingForQuote };
+}

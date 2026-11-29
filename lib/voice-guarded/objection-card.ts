@@ -321,3 +321,83 @@ export function withPlainOpenObjection(text: string, plain: string): string {
   while (end < lines.length && OPEN_BLOCK_LINE.test(lines[end])) end++;
   return [...lines.slice(0, at), ...(plain ? plain.split("\n") : []), ...lines.slice(end)].join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// The chat card (V2 chat, lib/agent/v2/switch.ts). An addition only: nothing above changes, so calls are as before.
+// The SAME card data (effectivePlay, the question budget, the call role, the seller's facts and approved answers,
+// the attempts setting) and the same descriptions (wording.ts describedStep, cardDescription), in chat wording
+// (no call replacements): every step as an option with when it fits, the steps done marked, no single "do now".
+// ---------------------------------------------------------------------------
+
+export type ChatObjectionCard = {
+  concern: string;
+  buyer_words: string;
+  /** Every step of the card, in order: what it does, when it fits (a default card), and whether it was taken already. */
+  steps: { step: number; move: string; when: string | null; done: boolean }[];
+  good_move?: string;
+  avoid?: string;
+  example?: string;
+  not_this?: string;
+  seller_facts: string | null;
+  approved_answers?: { buyer_says: string; answer: string }[];
+  /** What the price allows now for this concern (data). */
+  price_offer: string;
+  /** Answers that try to settle it still allowed (the seller's attempts per objection minus those used). */
+  answers_left: number;
+  /** What follows once no answers are left. */
+  after_last: string;
+};
+
+/** The price offer allowed now, by the concern and the quote, as a fact for the chat card. */
+export function chatPriceOffer(play: PlayKey, q: LatestQuote): string {
+  if (play !== "too_expensive") return "none for this concern";
+  if (!q) return "no quote yet: check_offer needs a quote, and the first quote has no discount";
+  if (q.status === "awaiting_approval") return `the team is checking a price on ${q.number}: nothing else on it now`;
+  return `check_offer is allowed on ${q.number}`;
+}
+
+/**
+ * The chat card for a save (pure). `stepWhen`: when a step of a default card fits (lib/agent/v2/card-steps.ts),
+ * passed in so this module stays free of chat text.
+ */
+export function chatObjectionCard(i: ObjectionCardInput & { stepWhen: (play: PlayKey, n: number, own: boolean) => string | null }): ChatObjectionCard {
+  const role = callRoleOf(i.playbook);
+  const { card: raw, own, content } = effectivePlay(i.playbook, i.play);
+  const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
+  const steps = (own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook)))
+    .map((s) => withCallRole(s, role))
+    .map((s) => (own && !defaultSteps.includes(s) ? s : describedStep(s)));
+  const max = objectionAttemptsOf(i.playbook);
+  const answers = matchingAnswers(i.playbook.objections ?? [], i.words, i.play);
+  const described = cardDescription(i.play, raw, own);
+  return {
+    concern: DEFAULT_PLAYS[i.play].title,
+    buyer_words: i.words,
+    steps: steps.map((move, n) => ({ step: n + 1, move, when: i.stepWhen(i.play, n + 1, own), done: i.done.includes(n + 1) })),
+    ...(described ?? { example: withCallRole(raw.example, role), not_this: withCallRole(raw.notThis, role) }),
+    seller_facts: content || null,
+    ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
+    price_offer: chatPriceOffer(i.play, i.quote),
+    answers_left: i.overLimit ? 0 : Math.max(0, max - i.attempts),
+    after_last: `a time to come back (schedule_follow_up), then a call with ${role} (request_callback)`,
+  };
+}
+
+/**
+ * The chat card for an update_deal_state result (the tool's own result), or null: no objection saved, not open, a
+ * safety play (its card is up front), or no card (an older row). As cardForSave: the move named in this save is
+ * marked done, unless the tool said it was used before.
+ */
+export function chatCardForSave(
+  result: Record<string, unknown>, input: { step: number | null; words: string }, playbook: ObjectionCardInput["playbook"], quote: LatestQuote,
+  stepWhen: (play: PlayKey, n: number, own: boolean) => string | null,
+): ChatObjectionCard | null {
+  const rec = result.objection_recorded as { play?: unknown; status?: unknown; steps_used?: unknown; attempts?: unknown } | undefined;
+  if (!rec || rec.status !== "open" || typeof rec.play !== "string" || !CARD_PLAYS.includes(rec.play as PlayKey)) return null;
+  const note = typeof result.objection_note === "string" ? result.objection_note : "";
+  const done = Array.isArray(rec.steps_used) ? rec.steps_used.map(Number).filter(Number.isInteger) : [];
+  return chatObjectionCard({
+    play: rec.play as PlayKey, words: input.words.trim(), done, attempts: Number(rec.attempts) || 0,
+    overLimit: /No attempts left for this objection/.test(note), playbook, quote, stepWhen,
+  });
+}

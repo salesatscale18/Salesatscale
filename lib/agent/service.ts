@@ -159,6 +159,8 @@ export async function applyAgentUpdates(
     facts?: { recommendationConfirmed?: boolean; priceAsked?: boolean };
     /** Playbook field keys the agent asks for in this message: each one's `_asked_<key>` count goes up by one (unknown and reserved keys are ignored). */
     asked?: string[];
+    /** V2 chat (lib/agent/v2/stage.ts DONE_KEYS): what the agent did, as "yes" or "no" under these reserved `_done_` keys. */
+    done?: Record<string, boolean>;
   } = {}, now = new Date(),
 ) {
   const state = await ensureDealState(db, accountId, leadId);
@@ -179,6 +181,9 @@ export async function applyAgentUpdates(
   }
   for (const [key, v] of [[RECOMMENDATION_CONFIRMED_KEY, extra.facts?.recommendationConfirmed], [PRICE_ASKED_KEY, extra.facts?.priceAsked]] as const) {
     if (typeof v === "boolean") fields[key] = { value: v ? "yes" : "no", provenance: "buyer", updatedAt: now.toISOString() };
+  }
+  for (const [k, v] of Object.entries(extra.done ?? {})) {
+    if (k.startsWith("_done_") && typeof v === "boolean") fields[k] = { value: v ? "yes" : "no", provenance: "inferred", updatedAt: now.toISOString() };
   }
   const asked: string[] = [];
   for (const k of new Set(extra.asked ?? [])) {

@@ -12,7 +12,7 @@ import { agentVersions, conversations, leads, markets, messages, PLAY_KEYS, sell
 import { optOutLead } from "@/lib/leads/service";
 import { AiBudgetError, budgetGuarded } from "@/lib/ai/usage";
 import { isRetryableModelError, withHistoryCacheBreakpoint, type Block, type LlmClient, type LlmRequest, type LlmResponse } from "./llm";
-import { stableSystemPrompt, turnContext } from "./prompt";
+import { stableSystemPrompt, turnContext, type TurnExtra } from "./prompt";
 import { CARD_REPLY, HANDOFF_REPLY, isOptOut, maskCardNumbers, OPT_OUT_REPLY } from "./safety";
 import { readDealState } from "./service";
 import { buildHistory, previousHistoryEndOf, storedCallsOf, type StoredCall } from "./history";
@@ -39,6 +39,11 @@ import { textTurnBlocked } from "@/lib/voice/one-agent";
 import { deriveStage, writtenByAgent } from "./core/stage";
 import { joinRoundTexts, ROUND_TEXT_KEY } from "./round-text";
 import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyArgDescriptionOf, splitSpokenReply, toolDefsWithSpokenReply } from "./call-reply";
+import { chatRunsPromptV2 } from "./v2/switch";
+import { stableSystemPromptV2, turnContextV2 } from "./v2/prompt";
+import { splitDone, toolDefsV2 } from "./v2/tools";
+import { afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
+import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
 
 export const MAX_TOOL_ROUNDS = 8;
 /** Wait before the one retry of a model call that failed after a tool round. */
@@ -183,13 +188,18 @@ export async function runBuyerTurn(
   // The model's history must start with the buyer, so a fixed opener (the conversation's first
   // message, sent as the agent) is dropped below: the per-turn context tells the agent what it said.
   const opener = recent.length < HISTORY && recent[0]?.m.actor === "agent" ? recent[0].m.body : null;
+  // V2 chat (lib/agent/v2/switch.ts): only a test-lab chat a super admin started on V2 (AGENT_PROMPT_V2_CHAT is off);
+  // never a call turn. Everything below is today's path when it is false.
+  const v2 = await chatRunsPromptV2(db, args.accountId, conv, lead, callTurn);
   // The tool list, the same for every round of the turn: TOOL_DEFS, or on a call turn whose caller describes it,
   // TOOL_DEFS with update_deal_state's spoken_reply argument (lib/agent/call-reply.ts).
-  const tools = spokenArgDescription ? toolDefsWithSpokenReply(TOOL_DEFS, spokenArgDescription) : TOOL_DEFS;
+  const tools = spokenArgDescription ? toolDefsWithSpokenReply(TOOL_DEFS, spokenArgDescription) : v2 ? toolDefsV2() : TOOL_DEFS;
   // Chat turns replay the earlier tool calls (chat and call turns alike); a call turn's history stays text only.
   const recentIds = recent.map(({ m }) => m.id);
   const storedCalls: StoredCall[] = callTurn ? [] : await storedCallsOf(db, args.accountId, conv.id, recentIds);
   const { history, replayed } = buildHistory(recent, storedCalls, new Set(tools.map((t) => t.name)));
+  // V2: the replayed results in their V2 view (the stored rows stay as they are).
+  if (v2) replayHistory(history, replayed);
   // The per-turn context goes right after the history (lib/agent/llm.ts withTurnContext): the history is cached
   // across turns. Fixed before the turn's rounds add to `history`.
   const historyLength = history.length;
@@ -200,9 +210,15 @@ export async function runBuyerTurn(
   // the model through the update_deal_state tool result.
   // The examples in the stable prompt come from the published catalog: fixed until it is published again.
   const activeItems = catalog?.items.filter((i) => i.active) ?? null;
+  // V2: what is already done and the latest quote (for the open objection's card), read once for the turn.
+  const v2Extra = v2
+    ? { done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId) }
+    : null;
+  const sellerOf = { tradeName: account.tradeName, currency: account.currency, languages: contact.languages };
+  const perTurn = (p: typeof version.playbook, d: typeof deal, e: TurnExtra) => (v2Extra ? turnContextV2(p, d, { ...e, ...v2Extra }) : turnContext(p, d, e));
   const system: [string, string] = [
-    stableSystemPrompt(version.playbook, { tradeName: account.tradeName, currency: account.currency, languages: contact.languages }, activeItems),
-    `${turnContext(version.playbook, deal, {
+    v2 ? stableSystemPromptV2(version.playbook, sellerOf) : stableSystemPrompt(version.playbook, sellerOf, activeItems),
+    `${perTurn(version.playbook, deal, {
       stage: stageFacts, agentMessages, opener, catalog: activeItems, names: buyerNames(version.playbook, account, lang),
       // Agreed follow-ups (lib/follow-ups): the scheduled one, and the clock the agent schedules with.
       // Times as the buyer should hear them ("Friday 20 November at 12:30", O7), in the buyer's stored zone
@@ -384,9 +400,12 @@ export async function runBuyerTurn(
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
       for (const u of uses) {
         const input = split.get(u.id)?.input ?? u.input;
+        // V2: update_deal_state's `done` is taken off its input (the handler never sees it) and stored after it ran.
+        const v2Done = v2 && u.name === "update_deal_state" ? splitDone(input) : null;
         let r: ToolResult;
         try {
-          r = await runTool(u.name, input, ctx(u.id));
+          r = await runTool(u.name, v2Done ? v2Done.input : input, ctx(u.id));
+          if (v2) await afterToolV2(db, ctx(u.id), u.name, r, v2Done?.done ?? []);
           if (u.name === "record_opt_out" && r.outcome === "ok") optedOut = true;
         } catch (e) {
           r = { outcome: "failed", result: { ok: false, error: "The tool failed. Tell the buyer you will check and get back to them." } };
@@ -397,7 +416,8 @@ export async function runBuyerTurn(
           if (!needsRound && bookkeepingNeedsRound(u.name, r, stageBefore)) needsRound = true;
           if (u.name === "update_deal_state" && typeof r.result.stage === "string") seenStage = r.result.stage;
         }
-        results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(resultForModel(r.result)), ...(r.outcome === "failed" ? { is_error: true } : {}) });
+        const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts)) : JSON.stringify(resultForModel(r.result));
+        results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r.outcome === "failed" ? { is_error: true } : {}) });
       }
       if (!needsRound) {
         text = replyNow;
