@@ -500,6 +500,18 @@ export const CALL_WIRING_V2_FOR_BUYER_CALLS: boolean = false;
 export function callWiringV2For(isTest: boolean, forBuyers: boolean = CALL_WIRING_V2_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * One numbered output queue (owner, 29 Nov 2026: "two speakers" in one answer) on BUYER calls. Off: test calls only.
+ * Every agent output goes through lib/voice/output-queue.ts (numbered, logged `out #n ...`); a response the engine asks
+ * for (a note, a correction, the time-limit warning) never starts while the model speaks, while the browser still
+ * plays earlier agent audio (its `played`, asked for in the `call` message) or while the buyer speaks. Off, a call
+ * behaves exactly as before (nothing new on the wire either). Roll back: this constant, or revert its commit.
+ */
+export const ONE_VOICE_QUEUE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs the one output queue (test calls only unless ONE_VOICE_QUEUE_FOR_BUYER_CALLS is on). */
+export function oneVoiceQueueFor(isTest: boolean, forBuyers: boolean = ONE_VOICE_QUEUE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
 
 /**
  * Google's automaticActivityDetection (Gemini Live `realtimeInputConfig.automaticActivityDetection`, sent raw through

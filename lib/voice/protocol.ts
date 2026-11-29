@@ -50,6 +50,12 @@ export type ClientMessage =
    */
   | { t: "heard"; sinceFirstChunkMs: number; queuedMs: number; leadInMs?: number; afterReleaseMs?: number }
   /**
+   * The browser's agent playback queue ran empty after agent audio (lib/voice/client/voice-client.ts): `tailMs`, how
+   * long after the last agent chunk arrived it finished playing. Sent only when the relay asked for it (`played` in
+   * the `call` message: the one output queue, lib/voice/output-queue.ts); a page without that flag sends nothing new.
+   */
+  | { t: "played"; tailMs: number }
+  /**
    * The order form open in another tab of the buyer's browser (relayed by the chat tab): which step it shows.
    * `step` is a fixed id, `label` the step's name as the page shows it; never what the buyer typed.
    */
@@ -137,6 +143,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         t: "heard", sinceFirstChunkMs: since, queuedMs: queued,
         ...(leadIn !== undefined ? { leadInMs: leadIn } : {}), ...(afterRelease !== undefined ? { afterReleaseMs: afterRelease } : {}),
       };
+    }
+    case "played": {
+      const tail = diagMs(o.tailMs);
+      return tail === undefined ? null : { t: "played", tailMs: tail };
     }
     case "mute":
       return typeof o.on === "boolean" ? { t: "mute", on: o.on } : null;
@@ -234,8 +244,10 @@ export type ServerMessage =
    * Sent by the relay once the ticket is accepted, before the call starts:
    * the effective longest call in seconds (platform maximum, the version's
    * setting, VOICE_MAX_CALL_SECONDS and the hosting function's deadline) and the mode.
+   * `played` (the one output queue, test calls): the browser reports each time its agent playback runs empty
+   * (`{t:"played"}`); absent, the page sends nothing new.
    */
-  | { t: "call"; maxSec: number; mode: "scripted" | "live" }
+  | { t: "call"; maxSec: number; mode: "scripted" | "live"; played?: true }
   | { t: "state"; state: VoiceState }
   /** `text` is the whole text of that turn so far (card numbers masked). */
   | { t: "transcript"; id: string; role: "buyer" | "agent"; text: string; final: boolean; atMs: number; typed?: true }
@@ -274,7 +286,8 @@ export function parseServerMessage(raw: unknown): ServerMessage | null {
   const numOrNull = (k: string) => o[k] === null || num(k);
   switch (o.t) {
     case "call":
-      return num("maxSec") && (o.mode === "scripted" || o.mode === "live") ? (o as ServerMessage) : null;
+      if (!num("maxSec") || (o.mode !== "scripted" && o.mode !== "live")) return null;
+      return o.played === true ? { t: "call", maxSec: o.maxSec as number, mode: o.mode, played: true } : (o as ServerMessage);
     case "state":
       return (VOICE_STATES as readonly unknown[]).includes(o.state) ? (o as ServerMessage) : null;
     case "transcript":

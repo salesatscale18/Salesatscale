@@ -101,7 +101,8 @@ describe("voice relay socket (fake socket, scripted model)", () => {
     const c = open({ deadlineSec: 270 });
     c.ws.text({ t: "auth", sessionId: s.sessionId, ticket: s.ticket });
     await c.settle();
-    expect(c.ws.json()[0]).toEqual({ t: "call", maxSec: 270, mode: "scripted" });
+    // A test call runs the one output queue: the page is asked for its `played` reports.
+    expect(c.ws.json()[0]).toEqual({ t: "call", maxSec: 270, mode: "scripted", played: true });
     expect(c.ws.json().map((m) => m.t)).toContain("state");
     await c.run(10_000); // the opener plays
     expect(c.ws.binary()).toBeGreaterThan(0);

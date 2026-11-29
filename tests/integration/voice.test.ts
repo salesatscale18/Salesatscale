@@ -867,7 +867,8 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
   });
 
   it("time limit: announced 60 s before (a call of two minutes or more), then the call ends with limit", async () => {
-    const c = await newCall(null, { limits: { ...QUIET, deadlineSec: 120 } });
+    // Without the one output queue (its rollback state; the queue: voice-one-voice.test.ts).
+    const c = await newCall(null, { limits: { ...QUIET, deadlineSec: 120, oneVoiceQueue: false } });
     await c.run(50_000);
     expect(c.json().some((m) => m.t === "notice" && m.kind === "limit_soon")).toBe(false);
     await c.run(10_000); // 60 s = 120 - 60

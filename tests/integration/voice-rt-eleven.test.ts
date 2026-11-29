@@ -173,7 +173,7 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect(rows[1].answerMs).toBeGreaterThanOrEqual(400);
     expect(c.speaker.said.filter((x) => x.text.startsWith("A sensor"))).toHaveLength(1);
     expect(c.logs.some((l) => /trace t=\d+ rt turn think=\d+ms toolRounds=0 speak=\d+ms total=\d+ms/.test(l))).toBe(true);
-    expect(c.logs.some((l) => / rt output=text model=openai\/gpt-realtime-2\.1 speak=elevenlabs\/eleven-v4-turbo voice=Rachel \(ElevenLabs\)$/.test(l))).toBe(true);
+    expect(c.logs.some((l) => / rt output=text model=openai\/gpt-realtime-2\.1 speak=elevenlabs\/eleven-v4-turbo voice=scripted tone$/.test(l))).toBe(true);
     // Once per call: one stream per reply and the stability sent.
     expect(c.logs.filter((l) => l.endsWith(" rt speech one stream per reply stability=1 (dialogue mode only)"))).toHaveLength(1);
     await c.end();

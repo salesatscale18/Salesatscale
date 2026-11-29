@@ -25,7 +25,7 @@ import {
 import { systemClock, type Clock, type RealtimeModel, type TimerHandle } from "./realtime";
 import { endUnstartedVoiceSession, realtimeModelFor, redeemVoiceTicket } from "./service";
 import type { WrittenOpenerFn } from "./written-opener";
-import { maxCallSeconds, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
+import { maxCallSeconds, oneVoiceQueueFor, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
 import { clip, consoleVoiceLog, errorSummary, voiceLine, type VoiceLog } from "./log";
 import { ClassicVoiceEngine, classicRealtimeModelFor, sessionEngine } from "@/lib/voice-classic";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE } from "@/lib/voice-guarded/profile";
@@ -430,7 +430,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       hold.accepted = true;
       logRelease();
     }
-    sendJson({ t: "call", maxSec, mode: model.mode });
+    // The one output queue (test calls; ONE_VOICE_QUEUE_FOR_BUYER_CALLS): the page reports when its playback runs empty.
+    // Today's engine only (Classic is frozen); off, the message is exactly as before.
+    sendJson({ t: "call", maxSec, mode: model.mode, ...(!classic && (opts.limits?.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) ? { played: true as const } : {}) });
     const deps = {
       db: opts.db, model, sessionId: session.id, clock, log, onEnding: keepAlive, writtenOpener: opts.writtenOpener,
       // holdGreeting (the lead page hand-over): the page's `ready` comes once it shows the chat (it implies waitAudio).

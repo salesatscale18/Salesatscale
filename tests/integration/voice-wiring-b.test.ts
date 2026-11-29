@@ -23,7 +23,8 @@ import { toSdkSessionConfig } from "@/lib/voice/gateway-realtime";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
-const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
+// Without the one output queue (its rollback state): these pin how the notes go without it (the queue: voice-one-voice.test.ts).
+const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, oneVoiceQueue: false };
 const DUMP = process.env.WIRING_B_DUMP;
 
 type Conn = { cfg: RealtimeSessionConfig; emit: (e: RealtimeEvent) => void; results: { id: string; name: string; result: Record<string, unknown> }[]; responses: (string | undefined)[]; notes: string[]; texts: string[] };

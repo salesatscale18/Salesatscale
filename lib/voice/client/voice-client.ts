@@ -109,6 +109,11 @@ export class VoiceClient {
   private chunker = new FrameChunker();
   private schedule = new PlaybackSchedule();
   private playing = new Set<AudioBufferSourceNode>();
+  /**
+   * The one output queue (the relay's `call` message asked for `played`): the page reports each time its agent
+   * playback runs empty after agent audio. Off (every other call): nothing new is sent.
+   */
+  private played: { on: boolean; lastChunkMs: number | null } = { on: false, lastChunkMs: null };
   private ws: WebSocket | null = null;
   private timers: { ping?: ReturnType<typeof setInterval>; lost?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout>; heard?: ReturnType<typeof setInterval> } = {};
   /** The output clocks when the mic capture delivered its first frame (null: not yet this call). */
@@ -208,6 +213,7 @@ export class VoiceClient {
       : null;
     // This call's first agent chunk gets the lead-in (silence in front of the first word).
     this.schedule.newCall();
+    this.played = { on: false, lastChunkMs: null };
     this.dispatch({ type: "reset", maxSec: o.maxSec ?? null, mode: o.mode ?? null });
     this.dispatch({ type: "phase", phase: "starting" });
     try {
@@ -508,6 +514,7 @@ export class VoiceClient {
         if (msg.t === "flush") this.flushPlayback();
         // The relay accepted the ticket.
         if (msg.t === "call" && call && this.call === call) call.authed = true;
+        if (msg.t === "call" && msg.played) this.played.on = true;
         this.dispatch({ type: "server", msg, now: Date.now() });
         if (msg.t === "error") this.failCall(failReasonOfError(msg.code));
         if (msg.t === "ended") {
@@ -683,7 +690,11 @@ export class VoiceClient {
     const now = performance.now();
     this.live.audio(buffer.duration * 1000, now + (at - ctx.currentTime) * 1000, now);
     this.playing.add(src);
-    src.onended = () => this.playing.delete(src);
+    if (this.played.on) this.played.lastChunkMs = now;
+    src.onended = () => {
+      this.playing.delete(src);
+      this.reportPlayed();
+    };
     src.start(at);
     if (!this.firstChunk) this.watchFirstAudio(ctx, at, leadIn ? leadIn.sec : 0);
   }
@@ -803,6 +814,16 @@ export class VoiceClient {
         ...(released !== null ? { afterReleaseMs: Math.max(0, Math.round(performance.now() - released)) } : {}),
       });
     }, HEARD_POLL_MS);
+  }
+
+  /** The one output queue: the agent playback ran empty after agent audio: the relay may send what waits (`played`). */
+  private reportPlayed() {
+    const p = this.played;
+    const ctx = this.ctx;
+    if (!p.on || p.lastChunkMs === null || this.playing.size > 0 || (ctx && this.schedule.isPlaying(ctx.currentTime))) return;
+    const tailMs = Math.max(0, Math.round(performance.now() - p.lastChunkMs));
+    p.lastChunkMs = null;
+    this.sendMsg({ t: "played", tailMs });
   }
 
   private flushPlayback() {

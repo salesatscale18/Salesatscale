@@ -41,6 +41,8 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
+import { oneVoiceQueueFor } from "./settings";
+import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
@@ -114,6 +116,11 @@ export type VoiceLimits = {
    */
   holdGreeting?: boolean;
   holdGreetingMs?: number;
+  /**
+   * The one output queue (lib/voice/output-queue.ts): null (the default) follows the call (oneVoiceQueueFor: test
+   * calls, ONE_VOICE_QUEUE_FOR_BUYER_CALLS for buyer calls); a boolean forces it (tests that pin the call without it).
+   */
+  oneVoiceQueue?: boolean | null;
 };
 
 /** The longest a held greeting waits for the page to release it (auth `holdGreeting`). */
@@ -147,7 +154,7 @@ export const VOICE_HEARTBEAT_MS = 20_000;
 const DEFAULTS = {
   limitWarnSec: 45, reconnectMs: 8_000, endGraceMs: 6_000, statsEveryMs: 5_000, heartbeatMs: VOICE_HEARTBEAT_MS,
   // The opening line waits at most 3 s for the browser's `ready` (only for a browser that announced it).
-  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS,
+  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS, oneVoiceQueue: null as boolean | null,
   standbyAfterQuietMs: CALL_RULES.standbyAfterQuietMs, standbyIdleEndMs: CALL_RULES.standbyIdleEndMs, preRollMs: CALL_RULES.preRollMs,
   wakeBufferMaxMs: CALL_RULES.wakeBufferMaxMs, wakeConnectMs: CALL_RULES.wakeConnectMs, falseWakeMs: CALL_RULES.falseWakeMs,
   falseWakesBeforeRaise: CALL_RULES.falseWakesBeforeRaise, maxThresholdBoost: CALL_RULES.maxThresholdBoost, minWakeGapMs: CALL_RULES.minWakeGapMs,
@@ -668,6 +675,12 @@ export function browserHeardLine(sentAgoMs: number | null, msg: Extract<ClientMe
   return `browser heard first audio +${sentAgoMs === null ? "-" : Math.max(0, Math.round(sentAgoMs))}ms after it was sent (browser: ${msg.sinceFirstChunkMs}ms after it arrived, queued ${msg.queuedMs}ms) afterRelease=${v(msg.afterReleaseMs)} leadIn=${v(msg.leadInMs)}`;
 }
 
+/**
+ * The one output queue: a browser's `played` is taken when the estimated end of the agent audio sent is at most this
+ * far ahead (network and scheduling slack); one that left before newer audio was sent is not.
+ */
+export const OUT_PLAYED_TOLERANCE_MS = 250;
+
 /** Languages written in a script other than Latin. */
 const NON_LATIN = /^(?:he|ar|fa|ur|ru|uk|bg|el|yi)\b/i;
 
@@ -967,6 +980,14 @@ export class VoiceEngine {
    * Gemini closes the buyer's turn before the answer starts: never set, its order is as it was.
    */
   private readonly lateBuyerTranscript: boolean;
+  /**
+   * The one numbered output queue (lib/voice/output-queue.ts; test calls, ONE_VOICE_QUEUE_FOR_BUYER_CALLS): null on a
+   * call without it (everything as before). `outPlayEnd`: when the browser will have played the agent audio sent so
+   * far (clock time, estimated); `outUnplayed`: agent audio went out and the browser's `played` has not come since.
+   */
+  private outQ: OutputQueue | null = null;
+  private outPlayEnd = 0;
+  private outUnplayed = false;
 
   constructor(deps: VoiceEngineDeps) {
     this.db = deps.db;
@@ -1022,6 +1043,7 @@ export class VoiceEngine {
         return;
       case "text":
         this.trace(`buyer typed len=${msg.text.length}`);
+        this.outQ?.buyer();
         this.buyerActivity();
         void this.enqueue(() => this.handleBuyerFinal(msg.text, true));
         return;
@@ -1044,7 +1066,61 @@ export class VoiceEngine {
       case "context":
         this.onFormContext(msg);
         return;
+      case "played":
+        this.onPlayed(msg.tailMs);
+        return;
     }
+  }
+
+  /**
+   * The browser's agent playback ran empty (the one output queue only; a page sends it only when the `call` message
+   * asked). A `played` that left before the audio sent since (the browser's queue cannot be empty yet) is not taken.
+   */
+  private onPlayed(tailMs: number) {
+    if (!this.outQ) return;
+    const ahead = Math.round(this.outPlayEnd - this.clock.now());
+    if (ahead > OUT_PLAYED_TOLERANCE_MS) {
+      this.trace(`browser played (stale: ${ahead}ms of agent audio sent since)`);
+      return;
+    }
+    this.outUnplayed = false;
+    this.trace(`browser played tail=${tailMs}ms`);
+    this.outQ.touch();
+    this.outQ.kick();
+  }
+
+  /** What holds an engine-requested response back now (the one output queue). */
+  private outGate(): OutGate {
+    return {
+      midResponse: this.agentMidResponse() || this.toolsRunning > 0 || (!!this.speaker && (this.rt.responseOpen || !!this.player?.active)),
+      playing: this.outUnplayed,
+      buyerSpeaking: this.buyerTurn !== null,
+      offline: !this.conn || this.reconnecting || this.waking || this.standbySince !== null,
+    };
+  }
+
+  /** Agent audio went to the browser (the one output queue: it plays until about outPlayEnd). */
+  private outAudio(bytes: number) {
+    if (!this.outQ) return;
+    const now = this.clock.now();
+    this.outPlayEnd = Math.max(this.outPlayEnd, now) + pcmDurationMs(bytes);
+    this.outUnplayed = true;
+  }
+
+  /** The browser dropped the agent audio it had queued (flush): nothing of it plays any more. */
+  private outFlushed() {
+    if (!this.outQ) return;
+    this.outUnplayed = false;
+    this.outPlayEnd = this.clock.now();
+  }
+
+  /**
+   * A response the engine asks for: with the one output queue it waits its turn there (NOTE_POLICY); without it, it
+   * goes now, exactly as before. `send` runs when it goes (it checks the connection itself).
+   */
+  private outNote(kind: OutNoteKind, send: () => void) {
+    if (this.outQ) this.outQ.note(kind, send);
+    else send();
   }
 
   /**
@@ -1134,6 +1210,7 @@ export class VoiceEngine {
   stop(reason: VoiceEndReason, code?: VoiceErrorCode, by?: VoiceEndBy): Promise<void> {
     if (this.stopping) return this.stopping;
     this.ended = true;
+    this.outQ?.stop();
     if (this.callStart !== null) this.endedAtMs = this.offsetMs();
     this.endBy = by ?? BY_REASON[reason] ?? "error";
     if (code) this.errorCode = code;
@@ -1408,6 +1485,10 @@ export class VoiceEngine {
       if ((await platformBudget(this.db)).exceeded) return this.fail("budget", "platform_budget", "gate");
     }
     this.loaded = { session, conv, lead, version, account };
+    if (this.limits.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) {
+      this.outQ = new OutputQueue({ clock: this.clock, log: (line) => this.log.info(voiceLine(this.sessionId, `${line} t=${this.offsetMs()}`)), gate: () => this.outGate() });
+      this.log.info(voiceLine(this.sessionId, "output queue: on (one numbered queue; notes wait for the browser's played)"));
+    }
     this.maxSec = maxCallSeconds({ settings: version.voiceSettings, deadlineSec: this.limits.deadlineSec, env: this.limits.env });
     // One agent at a time: a chat turn still answering the buyer's typed message finishes first (its reply and its
     // deal-state writes are then part of what this call starts from).
@@ -1422,7 +1503,7 @@ export class VoiceEngine {
     this.agentMessages = this.profile ? agentRows.length : agentRows.filter(writtenByAgent).length;
     if (this.profile) this.log.info(voiceLine(this.sessionId, `engine=${this.profile.engine}`));
     if (this.speaker) {
-      this.log.info(voiceLine(this.sessionId, `rt output=text model=${this.model.modelId} speak=${this.speaker.modelId} voice=${PIPELINE_VOICE_NAME}`));
+      this.log.info(voiceLine(this.sessionId, `rt output=text model=${this.model.modelId} speak=${this.speaker.modelId} voice=${this.speaker.voice}`));
       // Once per call: one speech stream per reply, and the stability sent (dialogue mode only).
       this.log.info(voiceLine(this.sessionId, RT_SPEECH_STREAM_LINE));
     }
@@ -1629,6 +1710,14 @@ export class VoiceEngine {
       this.protectOpener();
     }
     if (why !== "now") this.log.info(voiceLine(this.sessionId, `opening waited ${Math.round(this.clock.now() - o.since)}ms for the browser's audio (${why})`));
+    if (this.outQ) {
+      const conn = this.conn;
+      this.outQ.note(o.kind === "pick-up line" ? "pick-up line" : "opener", () => {
+        this.noteSent(o.kind, true);
+        conn.requestResponse(o.prompt);
+      });
+      return;
+    }
     this.noteSent(o.kind, true);
     this.conn.requestResponse(o.prompt);
   }
@@ -1891,6 +1980,17 @@ export class VoiceEngine {
   private warnLimit() {
     // On standby (or waking) nobody is listening: the limit just ends the call.
     if (!this.conn || this.reconnecting) return;
+    // The one output queue: the announcement waits its turn there (a must: after the model, the playback, the buyer).
+    if (this.outQ) {
+      this.warnHeld = false;
+      this.outQ.note("time limit", () => {
+        if (!this.conn || this.reconnecting || this.ended) return;
+        this.send({ t: "notice", kind: "limit_soon" });
+        this.noteSent("time limit", true);
+        this.conn.requestResponse(`The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`);
+      });
+      return;
+    }
     // The agent is mid-response: the announcement goes when that response is done (handleTurnDone).
     if (this.agentMidResponse()) {
       this.warnHeld = true;
@@ -1931,7 +2031,9 @@ export class VoiceEngine {
         // New spoken output: tool calls from here on are counted after it.
         this.afterQ = null;
         const turn = this.ensureAgentTurn();
+        const freshResponse = !this.traceResp || !!this.traceResp.closedBy;
         this.traceAudio(e.pcm.byteLength, turn.heardAudio ? turn.text.length : 0);
+        if (freshResponse && this.outQ) this.outQ.modelStart(`r=${this.traceResp?.n ?? "-"}`);
         turn.heardAudio = true;
         turn.awaitingContinuation = false;
         if (turn.answerMs === null && this.buyerEndedAt !== null) {
@@ -1949,6 +2051,7 @@ export class VoiceEngine {
         this.setState("speaking");
         this.markAgentAudio(turn.id);
         this.send(e.pcm);
+        this.outAudio(e.pcm.byteLength);
         this.noteOpenerAudio(e.pcm.byteLength);
         // The recording's right channel: as the browser plays it (queued after what it still has).
         this.recorder?.agent(e.pcm, this.offsetMs());
@@ -1995,6 +2098,7 @@ export class VoiceEngine {
           return;
         }
         this.afterQReset(true);
+        this.outQ?.buyer();
         this.buyerActivity();
         this.markHeard();
         if (!this.buyerTurn) this.buyerTurn = { id: `b${++this.turnSeq}`, startMs: this.offsetMs() };
@@ -2016,6 +2120,7 @@ export class VoiceEngine {
           return;
         }
         this.trace("buyer speech started");
+        this.outQ?.buyer();
         this.buyerActivity();
         if (!this.buyerTurn) this.buyerTurn = { id: `b${++this.turnSeq}`, startMs: this.offsetMs() };
         // Text output: our speaker is the one speaking (the model's in-flight response, if any, is cancelled by its own VAD).
@@ -2029,6 +2134,8 @@ export class VoiceEngine {
           // Barge-in: the browser drops the agent audio it still has queued; the turn is stored as cut.
           if (this.agentTurn) this.agentTurn.interrupted = true;
           this.send({ t: "flush" });
+          this.outFlushed();
+          this.outQ?.end("cut");
           // The browser drops the agent audio it still had queued: never heard, not in the recording.
           this.recorder?.cut(this.offsetMs());
           this.agentSpeaking = false;
@@ -2059,6 +2166,12 @@ export class VoiceEngine {
       case "turn-done":
         this.trace(`turn done interrupted=${e.interrupted ? "yes" : "no"} ${this.traceRespSummary()}`);
         this.traceResp = null;
+        // The one output queue: an audio model's output ends with its turn; our speaker's ends with its speech (a
+        // response asked for that said nothing ends here).
+        if (this.outQ) {
+          if (this.speaker) this.outQ.endSilent("no speech");
+          else this.outQ.end(e.interrupted ? "cut" : "done");
+        }
         if (!this.agentTurn) this.cutText = null;
         // The after-question guard: the dropped continuation ended (one we cancelled ends "interrupted"). The agent's
         // line before it is stored as said: whole, unless the buyer cut into it; its late transcript (which would
@@ -2371,6 +2484,7 @@ export class VoiceEngine {
     this.rt.heardAt = null;
     this.rt.toolRounds = 0;
     const job = this.player!.play(turn.id, said, language);
+    this.outQ?.modelStart(`speech=${job.id}`);
     this.rtReplies.set(job.id, { job, turn, said, messageId: null, from, doneAt: now, toolRounds });
     this.agentSpeaking = true;
     this.clearQuiet();
@@ -2390,6 +2504,7 @@ export class VoiceEngine {
     // Whose line this audio speaks, and its whole length once synthesis finished (the browser paces the line by it).
     if (job) this.markAgentAudio(job.turnId, job.synthDone ? job.receivedMs : null);
     this.send(frame);
+    this.outAudio(frame.byteLength);
     this.noteOpenerAudio(frame.byteLength);
     this.recorder?.agent(frame, this.offsetMs());
   }
@@ -2421,6 +2536,7 @@ export class VoiceEngine {
   private onSpeechJobEnd(job: SpeechJob) {
     if (job.state === "failed") this.trace(`rt speech failed after sentMs=${Math.round(job.sentMs)}${job.firstAudioAt === null ? " (nothing heard)" : ""}`);
     else this.trace(`rt speech done streams=1 chars=${job.chars} audioMs=${Math.round(job.receivedMs)}`);
+    this.outQ?.end(job.state === "failed" ? "speech failed" : "done");
   }
 
   /** Every reply was spoken and played out: the agent is quiet (what turn-done does for the audio models). */
@@ -2435,6 +2551,7 @@ export class VoiceEngine {
     if (this.agentTurn) return;
     this.setState("listening");
     if (this.warnHeld) this.warnLimit();
+    this.outQ?.kick();
     this.startQuiet();
   }
 
@@ -2451,6 +2568,8 @@ export class VoiceEngine {
     this.agentSpeaking = false;
     this.rt.bargeIns++;
     this.send({ t: "flush" });
+    this.outFlushed();
+    this.outQ?.end("cut");
     this.recorder?.cut(this.offsetMs());
     this.setState("listening");
     if (!job) return;
@@ -2822,6 +2941,8 @@ export class VoiceEngine {
       if (this.agentTurn) this.agentTurn.interrupted = true;
       this.conn?.cancelResponse?.();
       this.send({ t: "flush" });
+      this.outFlushed();
+      this.outQ?.end("cut");
       this.recorder?.cut(this.offsetMs());
       this.agentSpeaking = false;
     }
@@ -2879,7 +3000,8 @@ export class VoiceEngine {
       this.noteSent("card number", true);
       // (Call wiring v2, B3: the same fixed reply, worded for a call.)
       const reply = this.profile && this.wiringV2() ? CALL_CARD_REPLY[this.spokenLanguage] ?? CALL_CARD_REPLY.en : CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en;
-      this.conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${reply}"`);
+      const conn = this.conn;
+      this.outNote("card number", () => conn.requestResponse(`The buyer started reading out a card number. Stop them politely and say exactly this and nothing else: "${reply}"`));
     } else if (typed) {
       this.noteSent("typed line", schemaFamilyOf(this.model.modelId) !== "gemini");
       this.conn.sendText(masked.text);
@@ -2936,7 +3058,8 @@ export class VoiceEngine {
       return;
     }
     this.noteSent("opt-out reply", true);
-    this.conn?.requestResponse(`The buyer asked not to be contacted again and is now opted out. Say exactly this and nothing else: "${reply}"`);
+    const conn = this.conn;
+    this.outNote("opt-out reply", () => conn?.requestResponse(`The buyer asked not to be contacted again and is now opted out. Say exactly this and nothing else: "${reply}"`));
   }
 
   private afterOptOut() {
@@ -3293,6 +3416,8 @@ export class VoiceEngine {
         this.trace(`tool result sent name=${clip(name, 40)} id=${clip(callId, 200).slice(-8)} took=${at === undefined ? "?" : `${Math.round(this.clock.now() - at)}ms`} chars=${JSON.stringify(forModel)?.length ?? 0}${typeof forModel.scheduling === "string" ? ` sched=${clip(forModel.scheduling, 20)}` : ""}${heldNow || quoteHeld ? " held=yes" : ""}${noTotals ? " nototals=yes" : ""}`);
         // The model's audio from here on is its next response (Gemini continues by itself after a result).
         if (this.traceResp && !this.traceResp.closedBy) this.traceResp.closedBy = "tool-result";
+        // The one output queue: the model's words after the result are its next output (a new number).
+        if (!this.speaker) this.outQ?.end("tool");
       }
       this.conn?.sendToolResult(callId, name, forModel);
       if (staged && this.conn) this.stageSentConn = staged.key;
@@ -3650,6 +3775,7 @@ export class VoiceEngine {
     if (this.warnHeld) this.warnLimit();
     // W1: a quote correction held while the agent spoke goes now.
     if (this.framingNote) this.sendFramingNote();
+    this.outQ?.kick();
     this.startQuiet();
   }
 
@@ -3712,6 +3838,18 @@ export class VoiceEngine {
     this.trace(`quote framing mismatch reason=${reasons}`);
     if (!f.totalsSay) return;
     this.framingNote = `${audioCorrectionNote(f.totalsSay, reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
+    // The one output queue: the correction waits its turn there; only the item prices (the total was right) is an
+    // add-on, dropped when the buyer speaks first.
+    if (this.outQ) {
+      const note = this.framingNote;
+      this.framingNote = null;
+      this.outQ.note(reason === "items missing" ? "quote items" : "quote correction", () => {
+        if (!this.conn || this.ended) return;
+        this.noteSent("quote correction", true);
+        this.conn.requestResponse(note);
+      });
+      return;
+    }
     this.sendFramingNote();
   }
 
@@ -3913,8 +4051,10 @@ export class VoiceEngine {
       // The retried session says the opening now; a first one still waiting for the browser is not sent as well.
       this.pendingOpener = null;
       this.clearTimer("ready");
-      this.noteSent("opener (retry)", true);
-      opened.conn.requestResponse(opened.openerPrompt);
+      this.outNote("opener (retry)", () => {
+        this.noteSent("opener (retry)", true);
+        opened.conn.requestResponse(opened.openerPrompt);
+      });
     }
     else this.startQuiet();
   }

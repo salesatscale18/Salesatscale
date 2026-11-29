@@ -1,0 +1,258 @@
+/**
+ * The one numbered output queue (lib/voice/output-queue.ts; test calls, ONE_VOICE_QUEUE_FOR_BUYER_CALLS off) on the
+ * guarded engine, the Polar demo seed, PGlite and a fake realtime model whose events the test emits by hand (the
+ * scripted speaker on the text + ElevenLabs path). No paid call. For every model family:
+ * - a note never starts before the browser's `played`;
+ * - a must-happen note (the time-limit warning) waits for the buyer's turn and the agent's reply to it;
+ * - the safety timeout drops a note, never sends it late;
+ * - the outputs are numbered in the order they start;
+ * - an add-on note (the quote's item prices) is dropped when the buyer speaks first (audio-out models: the text path
+ *   checks the quote before speech and has no add-on note);
+ * and a buyer call runs exactly as before (no queue, the warning at once).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { agentVersions, users, voiceSessions, type User } from "@/db/schema";
+import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
+import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
+import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
+import { NOTE_POLICY, OutputQueue } from "@/lib/voice/output-queue";
+import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
+import { ONE_VOICE_QUEUE_FOR_BUYER_CALLS, oneVoiceQueueFor } from "@/lib/voice/settings";
+import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
+import { createTestDb, type TestDb } from "../helpers/db";
+
+const SCRIPTED = { VOICE_REALTIME: "scripted" };
+const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, deadlineSec: 120 };
+
+type Conn = { cfg: RealtimeSessionConfig; emit: (e: RealtimeEvent) => void; results: { id: string; name: string; result: Record<string, unknown> }[]; responses: (string | undefined)[]; notes: string[] };
+class FakeModel implements RealtimeModel {
+  readonly conns: Conn[] = [];
+  constructor(readonly modelId: string, readonly mode: "scripted" | "live" = "scripted") {}
+  async connect(cfg: RealtimeSessionConfig, onEvent: (e: RealtimeEvent) => void): Promise<RealtimeConnection> {
+    const c: Conn = { cfg, emit: onEvent, results: [], responses: [], notes: [] };
+    this.conns.push(c);
+    return {
+      sendAudio: () => undefined, sendText: () => undefined, close: () => undefined, requestResponse: (t) => void c.responses.push(t), sendNote: (n) => void c.notes.push(n),
+      cancelResponse: () => undefined, sendToolResult: (id, name, result) => void c.results.push({ id, name, result: structuredClone(result) as Record<string, unknown> }),
+    };
+  }
+}
+
+/** The five families: Gemini Live, GPT-Realtime 2.1 and mini (own voice), GPT + our ElevenLabs speaker, ElevenLabs Realtime. */
+export const FAMILIES = [
+  { name: "Gemini 3.8 Live", modelId: "google/gemini-3.8-live", speaker: false },
+  { name: "GPT-Realtime 2.1", modelId: "openai/gpt-realtime-2.1", speaker: false },
+  { name: "GPT-Realtime mini", modelId: "openai/gpt-realtime-mini", speaker: false },
+  { name: "GPT + ElevenLabs speaker", modelId: "openai/gpt-realtime-2.1", speaker: true },
+  { name: "ElevenLabs Realtime", modelId: "elevenlabs/eleven-realtime-v1-mini", speaker: false },
+] as const;
+type Family = (typeof FAMILIES)[number];
+
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: TestDb;
+let admin: User;
+let acc: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  [admin] = await db.insert(users).values({ clerkId: "c_ov", email: "ov@platform.test", role: "super_admin" }).returning();
+  const { createDemoAccount } = await import("@/lib/demo/seed");
+  const a = await createDemoAccount(db, admin, { name: "Polar Demo", ownerEmail: "owner-ov@platform.test", now: new Date(Date.UTC(2026, 10, 26, 8, 0, 0)) });
+  if (!a.ok) throw new Error("refused");
+  acc = a.summary.accountId;
+}, 180_000);
+afterAll(async () => t.close());
+
+const facts = { updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "12", provenance: "buyer" }, { key: "current_monitoring", value: "Paper logs", provenance: "buyer" }], next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null };
+const quoteArgs = { lines: [{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], discount_percent: 0, offer: null, sites: 2, remove_auto_added: null, exception: null, headline: "Monitoring for your two sites", assumed: null };
+
+/** A call on the Polar demo (a test call unless `buyer`) on one family, driven by hand. */
+async function call(f: Family, o: { buyer?: boolean; limits?: VoiceLimits } = {}) {
+  const vs = await db.select().from(agentVersions).where(eq(agentVersions.accountId, acc));
+  for (const v of vs) await db.update(agentVersions).set({ voiceSettings: { ...(v.voiceSettings ?? {}), model: f.modelId, ...(f.speaker ? { speech: "elevenlabs" } : {}) } as never }).where(eq(agentVersions.id, v.id));
+  const c = (await startVoiceTestConversation(db, acc, admin.id, { scenario: null }))!;
+  const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED, engine: "guarded" });
+  if (!s.ok) throw new Error(s.reason);
+  if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
+  const clock = new ManualClock(Date.UTC(2026, 10, 26, 10, 0, 0));
+  const model = new FakeModel(f.modelId);
+  const logs: string[] = [];
+  const log = { info: (l: string) => logs.push(l), warn: (l: string) => logs.push(l), error: (l: string) => logs.push(l) };
+  const speaker = f.speaker ? new ScriptedSpeaker("elevenlabs/eleven-v4-turbo") : null;
+  const sent: unknown[] = [];
+  const engine = new VoiceEngine({
+    db, model, sessionId: s.sessionId, clock, send: (m) => void sent.push(m), log, limits: o.limits ?? LIMITS,
+    recording: { store: null, reason: "test" }, profile: GUARDED_PROFILE, ...(speaker ? { speaker } : {}),
+  });
+  const settle = async () => { for (let i = 0; i < 4; i++) { await flushAsync(); await engine.idle(); } };
+  const run = (ms: number) => clock.advance(ms, settle);
+  await engine.start();
+  await settle();
+  const conn = () => model.conns.at(-1)!;
+  let n = 0;
+  /** One agent reply: its audio and transcript (audio-out models), or its text, spoken by our speaker (played out). */
+  const reply = async (text: string) => {
+    if (f.speaker) {
+      conn().emit({ type: "response-started" });
+      conn().emit({ type: "response-text", text, toolCalls: 0 });
+      conn().emit({ type: "turn-done" });
+      await run(4_000);
+      return;
+    }
+    conn().emit({ type: "audio", pcm: new Uint8Array(4_800) });
+    conn().emit({ type: "agent-transcript", text, final: true });
+    conn().emit({ type: "turn-done" });
+    await run(300);
+  };
+  return {
+    engine, clock, model, conn, logs, sent, run, reply, settle,
+    /** The browser: its playback ran empty. */
+    played: async () => { engine.onClientMessage({ t: "played", tailMs: 40 }); await settle(); },
+    buyerSays: async (text: string) => {
+      conn().emit({ type: "speech-started" });
+      conn().emit({ type: "trace", what: "buyer speech stopped" });
+      conn().emit({ type: "buyer-transcript", text, final: true });
+      await run(50);
+    },
+    tool: async (name: string, args: unknown) => {
+      const callId = `c${++n}`;
+      conn().emit({ type: "tool-call", callId, name, args });
+      conn().emit({ type: "response-started" });
+      conn().emit({ type: "response-text", text: "", toolCalls: 1 });
+      conn().emit({ type: "turn-done" });
+      await run(300);
+      return conn().results.filter((r) => r.id === callId).at(-1)!.result;
+    },
+    warnings: () => conn().responses.filter((r) => /time limit/.test(String(r))),
+    outs: () => logs.map((l) => / out (#\d+|q\d+) .*/.exec(l)?.[0].trim().replace(/ t=\d+$/, "")).filter((l): l is string => !!l),
+    end: async () => { engine.onClientMessage({ t: "end" }); await settle(); },
+  };
+}
+
+describe("the switch and the protocol", () => {
+  it("test calls only; the browser's played and the call message's flag parse", () => {
+    expect(ONE_VOICE_QUEUE_FOR_BUYER_CALLS).toBe(false);
+    expect(oneVoiceQueueFor(true)).toBe(true);
+    expect(oneVoiceQueueFor(false)).toBe(false);
+    expect(oneVoiceQueueFor(false, true)).toBe(true);
+    expect(parseClientMessage({ t: "played", tailMs: 120.4 })).toEqual({ t: "played", tailMs: 120 });
+    expect(parseClientMessage({ t: "played" })).toBeNull();
+    expect(parseServerMessage({ t: "call", maxSec: 60, mode: "live", played: true })).toEqual({ t: "call", maxSec: 60, mode: "live", played: true });
+    expect(parseServerMessage({ t: "call", maxSec: 60, mode: "live" })).toEqual({ t: "call", maxSec: 60, mode: "live" });
+  });
+
+  it("the note table: every kind classified", () => {
+    expect(NOTE_POLICY).toEqual({
+      opener: "now", "pick-up line": "now", "opener (retry)": "now", "card number": "now", "opt-out reply": "now", "language retry": "now",
+      "time limit": "must", "quote correction": "must", "quote items": "addon", "language drift": "addon",
+    });
+  });
+
+  it("the queue alone: numbers in start order; a must note waits for the buyer's turn and the reply; an add-on is dropped", () => {
+    const clock = new ManualClock();
+    const lines: string[] = [];
+    const gate = { midResponse: false, playing: false, buyerSpeaking: false, offline: false };
+    const q = new OutputQueue({ clock, log: (l) => lines.push(l), gate: () => gate });
+    const sent: string[] = [];
+    q.modelStart();
+    gate.playing = true;
+    q.end("done");
+    q.note("time limit", () => sent.push("time limit"));
+    q.note("quote items", () => sent.push("items"));
+    q.buyer();
+    gate.playing = false;
+    q.kick();
+    expect(sent).toEqual([]);
+    q.modelStart();
+    q.end("done");
+    expect(sent).toEqual(["time limit"]);
+    expect(lines).toEqual([
+      "out #1 kind=model start", expect.stringMatching(/^out #1 end \(done\)/),
+      "out q1 kind=note:time limit queued (waits: played)", "out q2 kind=note:quote items queued (waits: played)",
+      "out q2 kind=note:quote items dropped (buyer spoke)",
+      "out #2 kind=model start", expect.stringMatching(/^out #2 end \(done\)/),
+      "out #3 kind=note:time limit start (q1, waited 0ms, after the buyer's turn)",
+    ]);
+  });
+});
+
+describe.each(FAMILIES)("the one output queue on $name (test call)", (f) => {
+  it("a note never starts before the browser's played; the outputs are numbered in order", async () => {
+    const k = await call(f);
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.run(61_000);
+    expect(k.warnings()).toEqual([]);
+    expect(k.outs()).toContain("out q1 kind=note:time limit queued (waits: played)");
+    await k.played();
+    expect(k.warnings()).toHaveLength(1);
+    await k.reply("We are close to the time limit; we can go on in the chat.");
+    const starts = k.outs().filter((l) => / start/.test(l) && l.startsWith("out #")).map((l) => Number(/#(\d+)/.exec(l)![1]));
+    expect(starts).toEqual([1, 2]);
+    expect(k.outs().filter((l) => l.startsWith("out #2 "))[0]).toMatch(/^out #2 kind=note:time limit start \(q1, waited \d+ms\)/);
+    expect(k.outs().some((l) => /^out #2 end \(done\)/.test(l))).toBe(true);
+    await k.end();
+  });
+
+  it("a must-happen note waits for the buyer's turn and the agent's reply to it", async () => {
+    const k = await call(f);
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.run(61_000);
+    await k.buyerSays("Paper logs, mostly.");
+    await k.played();
+    expect(k.warnings()).toEqual([]);
+    expect(k.outs().some((l) => /dropped/.test(l))).toBe(false);
+    await k.reply("Got it. How many fridges do you have?");
+    // The reply's audio still plays in the browser: nothing yet.
+    expect(k.warnings()).toEqual([]);
+    await k.played();
+    expect(k.warnings()).toHaveLength(1);
+    expect(k.outs()).toEqual(expect.arrayContaining([expect.stringMatching(/^out #3 kind=note:time limit start \(q1, waited \d+ms, after the buyer's turn\)$/)]));
+    const starts = k.outs().filter((l) => l.startsWith("out #") && / start/.test(l)).map((l) => Number(/#(\d+)/.exec(l)![1]));
+    expect(starts).toEqual([1, 2, 3]);
+    await k.end();
+  });
+
+  it("the safety timeout drops a note (never sent late)", async () => {
+    const k = await call(f);
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.run(61_000);
+    await k.run(9_000);
+    expect(k.outs()).toContain("out q1 kind=note:time limit dropped (timeout)");
+    await k.played();
+    expect(k.warnings()).toEqual([]);
+    await k.end();
+  });
+
+  it.skipIf(f.speaker)("an add-on note (the quote's item prices) is dropped when the buyer speaks first", async () => {
+    const k = await call(f);
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.played();
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    const say = q.say_exactly as string[];
+    await k.reply(`All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    await k.run(2_000);
+    expect(k.outs()).toContain("out q1 kind=note:quote items queued (waits: played)");
+    await k.buyerSays("Yes please.");
+    expect(k.outs()).toContain("out q1 kind=note:quote items dropped (buyer spoke)");
+    await k.played();
+    expect(k.conn().responses.filter((r) => /^You did not say what each item costs/.test(String(r)))).toEqual([]);
+    await k.end();
+  });
+});
+
+describe.each(FAMILIES)("a buyer call on $name: as before", (f) => {
+  it("no queue: the warning goes at once, nothing waits for played", async () => {
+    const k = await call(f, { buyer: true });
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.run(61_000);
+    expect(k.warnings()).toHaveLength(1);
+    expect(k.outs()).toEqual([]);
+    expect(k.logs.some((l) => l.includes("output queue: on"))).toBe(false);
+    await k.end();
+  });
+});
