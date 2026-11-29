@@ -121,8 +121,49 @@ export function elevenModelOptionLabel(id: string, companyLanguages: readonly st
   return langs ? `${m?.label ?? id} · ${langs}` : (m?.label ?? id);
 }
 
-/** The speaking model a reply in `language` uses when the chosen one does not speak it. */
+/**
+ * The speaking model preferred when the chosen one does not speak all of a call's languages (the whole call then speaks
+ * with it: one speaking model per call, owner 29 Nov 2026).
+ */
 export const ELEVEN_LANGUAGE_SUBSTITUTE: ElevenModelId = "elevenlabs/eleven-v4-turbo";
+
+/** A call's languages as base codes, no repeats; English when none is given. */
+export function callLanguageCodes(languages: readonly string[]): string[] {
+  return uniqueLanguages(languages);
+}
+
+/**
+ * Whether a model can speak every one of `languages`: none of them is known to be missing (elevenModelSpeaks false). A
+ * language that is not on file for a model (a v3/v4 model and a language other than English or Hebrew: "70+
+ * languages") counts as spoken, as the speaker always treated it.
+ */
+export function elevenModelSpeaksAll(id: string, languages: readonly string[]): boolean {
+  if (!elevenModelInfo(id)) return false;
+  return uniqueLanguages(languages).every((l) => elevenModelSpeaks(id, l) !== false);
+}
+
+/**
+ * The speaking models that speak every one of `languages` (English when none is given), in the order a call prefers
+ * them: v4 Turbo (ELEVEN_LANGUAGE_SUBSTITUTE) first, then the catalog's order. Pure: for the server's choice of a call's
+ * model (./speaker.ts) and for a later Voice settings change that offers only these.
+ */
+export function elevenModelsFor(languages: readonly string[]): ElevenModelId[] {
+  const ids = ELEVEN_MODELS.map((m) => m.id).filter((id) => elevenModelSpeaksAll(id, languages));
+  return [...ids.filter((id) => id === ELEVEN_LANGUAGE_SUBSTITUTE), ...ids.filter((id) => id !== ELEVEN_LANGUAGE_SUBSTITUTE)];
+}
+
+/**
+ * THE speaking model of a call (one per call, owner 29 Nov 2026): the version's chosen model when it speaks all of the
+ * call's languages, else the first of elevenModelsFor (v4 Turbo first). `replaced`: the call's languages the chosen
+ * model does not speak (empty when it is kept). No model speaks them all (not possible with today's catalog): the
+ * chosen model is kept and `replaced` still names what it lacks.
+ */
+export function elevenCallModel(chosen: ElevenModelId, languages: readonly string[]): { model: ElevenModelId; languages: string[]; replaced: string[] } {
+  const langs = uniqueLanguages(languages);
+  const replaced = langs.filter((l) => elevenModelSpeaks(chosen, l) === false);
+  if (!replaced.length) return { model: chosen, languages: langs, replaced };
+  return { model: elevenModelsFor(langs)[0] ?? chosen, languages: langs, replaced };
+}
 
 /**
  * The ONE line under the model select, for the chosen model against the company's selling languages: neutral "Speaks

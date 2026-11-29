@@ -73,7 +73,7 @@ import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
-import { baseLanguage, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
+import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 
@@ -1541,6 +1541,9 @@ export class VoiceEngine {
     this.langLock = this.limits.languageLock ?? languageLockFor(session.isTest);
     this.callLanguages = this.profile && (this.wiringV2() || this.langLock) && ctx.callLanguages?.length ? [...ctx.callLanguages] : null;
     if (this.callLanguages) this.log.info(voiceLine(this.sessionId, `languages: ${this.spokenLanguage} (call), ${this.callLanguages.join(",")} (seller); switch_language only`));
+    // Text output with our speaker (ElevenLabs, test calls): ONE speaking model for the whole call, decided from the
+    // call's languages (the conversation's and the seller's) before anything is said.
+    this.speaker?.setCallLanguages?.(ctx.callLanguages?.length ? ctx.callLanguages : callLanguagesOf(this.spokenLanguage, account.languages ?? []));
     if (this.langLock) {
       // The words of the catalog's product names never count as another language (a Spanish product name on an English call).
       const catalog = await publishedCatalog(this.db, accountId).catch(() => null);

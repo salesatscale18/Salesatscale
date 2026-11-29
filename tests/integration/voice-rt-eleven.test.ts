@@ -29,6 +29,8 @@ import type { VoiceLog } from "@/lib/voice/log";
 import { guardedTools } from "@/lib/voice-guarded/profile";
 import { rtElevenProfile } from "@/lib/voice-rt-eleven/profile";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
+import { ElevenSpeaker, type ElevenLink } from "@/lib/voice-rt-eleven/speaker";
+import { rtElevenCallInfo } from "@/lib/voice-rt-eleven/summary";
 import { PIPELINE_VOICE_NAME, SPEAK_MICROS_PER_CHAR } from "@/lib/voice-pipeline/models";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { withOpenerUnprotected } from "../helpers/voice-opener";
@@ -449,5 +451,95 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect(ws.out.some((d) => d instanceof Uint8Array)).toBe(true);
     expect(lines.some((l) => l.endsWith("engine=rt_eleven_mini"))).toBe(true);
     expect((await sessionRow(s.sessionId)).settings).toMatchObject({ engine: "rt_eleven_mini", rtEleven: { realtimeModel: "openai/gpt-realtime-mini" } });
+  });
+});
+
+const FLASH = "elevenlabs/eleven-flash-v2.5";
+const TURBO = "elevenlabs/eleven-v4-turbo";
+const SARAH = "EXAVITQu4vr4xnSDxMaL";
+
+/** An ElevenSpeaker over free scripted speakers (one per attempt), the version's choice Flash v2.5 with Sarah. */
+function oneSpeaker(fail: (l: ElevenLink) => string | null = () => null) {
+  const made: { link: ElevenLink; speaker: ScriptedSpeaker }[] = [];
+  const sp = new ElevenSpeaker({ model: FLASH, voice: SARAH, stability: 0.5 }, (l) => {
+    const f = fail(l);
+    const s = new ScriptedSpeaker(l.model, { msPerChar: 2, maxMs: 200, voice: l.voice, ...(f ? { failWith: f } : {}) });
+    made.push({ link: l, speaker: s });
+    return s;
+  });
+  return { sp, made };
+}
+
+describe("one speaking model and one voice per call (realtime + ElevenLabs, owner 29 Nov 2026)", () => {
+  it("a Hebrew + English seller, Flash v2.5 chosen: the engine gives the call's languages; v4 Turbo speaks every reply, English and Hebrew", async () => {
+    const { sp, made } = oneSpeaker();
+    const c = await rtCall({ speaker: sp as never });
+    expect(c.logs.filter((l) => l.includes("rt speech model for the call:")).map((l) => l.replace(/^.*trace t=\d+ /, ""))).toEqual([
+      `rt speech model for the call: ${TURBO} (languages en,he; chosen ${FLASH}, replaced: does not speak Hebrew)`,
+    ]);
+    c.engine.onClientMessage({ t: "ready", waitedMs: 10 } as never);
+    await c.run(10);
+    await c.respond("Hi, this is Ava from Acme. How can I help you today?");
+    await c.run(3_000);
+    await c.buyerSays("אפשר בעברית? כמה עולה חיישן?");
+    await c.run(400);
+    expect(await c.tool("l1", "switch_language", { language: "he" })).toMatchObject({ ok: true, language: "he" });
+    await c.respond("חיישן עולה ארבע מאות וחמישים שקלים.");
+    await c.run(3_000);
+    const spoke = made.filter((m) => m.speaker.said.length);
+    expect(spoke.map((m) => `${m.link.model} ${m.link.voice}`)).toEqual([`${TURBO} ${SARAH}`]);
+    expect(spoke[0].speaker.said.map((x) => x.text)).toEqual(["Hi, this is Ava from Acme. How can I help you today?", "חיישן עולה ארבע מאות וחמישים שקלים."]);
+    expect(made.some((m) => m.link.model === FLASH)).toBe(false);
+    expect(c.logs.some((l) => l.includes("has no Hebrew"))).toBe(false);
+    expect(sp.applied()).toMatchObject({ model: TURBO, voice: SARAH, fallback: null, voiceFallback: null, substituted: [], callModel: TURBO, languages: ["en", "he"], replaced: ["he"] });
+    await c.end();
+    expect((await sessionRow(c.sessionId)).usage).toMatchObject({ rtEleven: { speakModel: TURBO } });
+  });
+
+  it("the relay stores what applied: the one model and voice that spoke; a voice fallback when every model failed with the chosen voice", async () => {
+    const conv = (await startVoiceTestConversation(db, acc, me.id, { scenario: null, language: "en" }))!;
+    const s = await createVoiceSession(db, { accountId: acc, conversationId: conv.conversationId, userId: me.id, isTest: true }, { env: SCRIPTED, engine: "rt_eleven_mini" });
+    if (!s.ok) throw new Error(s.reason);
+    const clock = new ManualClock();
+    const model = new ScriptedRealtime({ clock });
+    const { sp, made } = oneSpeaker((l) => (l.voice === SARAH ? "voice_not_found" : null));
+    const { lines, log } = memLog();
+    class FakeWs extends EventEmitter implements VoiceSocket {
+      bufferedAmount = 0;
+      out: (string | Uint8Array)[] = [];
+      closed = false;
+      send(d: string | Uint8Array) { this.out.push(d); }
+      close(code?: number) {
+        if (this.closed) return;
+        this.closed = true;
+        setImmediate(() => this.emit("close", code, ""));
+      }
+    }
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) {
+        await flushAsync(4);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+    const ws = new FakeWs();
+    const done = handleVoiceSocket(ws, { db, deadlineSec: null, env: SCRIPTED, clock, model, rtSpeaker: sp, log, limits: QUIET });
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "auth", sessionId: s.sessionId, ticket: s.ticket, waitAudio: true })), false);
+    await settle();
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "ready" })), false);
+    await clock.advance(5_000, settle);
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "end" })), false);
+    await clock.advance(100, settle);
+    await done;
+    // Every Hebrew-capable model was tried with Sarah first; then Rachel on the call's model, kept.
+    expect(made.filter((m) => m.speaker.said.length).map((m) => `${m.link.model} ${m.link.dialogue ? "dialogue" : "speech"} ${m.link.voice === SARAH ? "Sarah" : "Rachel"}`)).toEqual([
+      `${TURBO} dialogue Sarah`, "elevenlabs/eleven-v3-conversational dialogue Sarah", "elevenlabs/eleven-v3-conversational speech Sarah", "elevenlabs/eleven-v4 dialogue Sarah", `${TURBO} dialogue Rachel`,
+    ]);
+    expect(lines.filter((l) => l.includes("rt speech fallback: voice changed to Rachel because Sarah failed on every speaking model of the call (voice_not_found)"))).toHaveLength(1);
+    const applied = ((await sessionRow(s.sessionId)).settings as { elevenApplied?: Record<string, unknown> }).elevenApplied;
+    expect(applied).toMatchObject({
+      model: TURBO, voice: "21m00Tcm4TlvDq8ikWAM", fallback: "voice_not_found", voiceFallback: expect.stringContaining("Sarah failed"), substituted: [], callModel: TURBO, replaced: ["he"],
+    });
+    const info = rtElevenCallInfo((await sessionRow(s.sessionId)).settings, (await sessionRow(s.sessionId)).usage)!;
+    expect(info).toMatchObject({ voice: "Rachel (ElevenLabs)", voiceFallback: expect.stringContaining("Sarah failed"), substituted: [] });
   });
 });
