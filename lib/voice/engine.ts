@@ -3262,7 +3262,7 @@ export class VoiceEngine {
     if (this.profile && this.wiringV2()) {
       const next = offerNextLine(name, r.result);
       if (next) forModel = { ...forModel, next };
-      // B1: an objection saved comes back with its card (what to do now, what may be offered, tries left in plain words).
+      // B1: an objection saved comes back with its card (its moves with when each fits, what may be offered, answers left in plain words).
       if (name === "update_deal_state" && r.outcome === "ok" && this.profile.objectionCard && r.result.objection_recorded) {
         const { account, conv, version } = this.loaded!;
         forModel = await this.profile.objectionCard(this.db, { accountId: account.id, leadId: conv.leadId, playbook: version.playbook, result: r.result, args, forModel })

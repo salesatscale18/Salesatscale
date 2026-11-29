@@ -5,11 +5,12 @@
  * cards (objectionInstructions: done on the guarded profile's own output, never by editing lib/agent or
  * lib/voice-classic). When update_deal_state saves an open objection, its result gets an `objection_card` built here
  * from the SAME card data the agent's prompt uses (lib/agent/core/plays.ts effectivePlay, the seller's play facts,
- * the seller's approved answers, the attempts setting), in call wording (Classic's PLAYS_VOICE replacements):
- * what to do now, the card's moves with the ones already done marked in plain words, the seller's facts, the matching
- * approved answer, the price offer allowed now, and the tries left in plain words (never a number, never "attempt",
- * "step" or "rung"). The `## Open objection` block at call start and the stage block's "Paused" line use the same plain
- * words. Pure except loadObjectionCard (reads the lead's latest quote).
+ * the seller's approved answers, the attempts setting), in call wording (Classic's PLAYS_VOICE replacements). Since
+ * 29 Nov 2026 (owner-approved) it has the chat card's shape (callObjectionCard): every move of the card as an option
+ * with when it fits (lib/agent/v2/card-steps.ts stepWhen) and the ones already done marked, no single "do now"; the
+ * buyer's words, the seller's facts, the matching approved answers, the price offer allowed now, and the answers left
+ * in plain words (never a number, never "attempt" or "rung"). The `## Open objection` block at call start and the
+ * stage block's "Paused" line use the same plain words. Pure except loadObjectionCard (reads the lead's latest quote).
  */
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -19,6 +20,7 @@ import { callRoleOf, withCallRole } from "@/lib/agent/core/call-role";
 import { objectionAttemptsOf, OBJECTION_PLAYS, readObjections } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { applyVoiceReplacements, PLAYS_VOICE } from "@/lib/voice-classic/voice-block";
+import { stepWhen } from "@/lib/agent/v2/card-steps";
 import { cardDescription, describedStep } from "./wording";
 
 /** The objection cards that stay up front on a test call: they need an immediate, correct reaction. */
@@ -30,7 +32,7 @@ export const CARD_PLAYS: readonly PlayKey[] = OBJECTION_PLAYS.filter((k) => !(SA
 export const objectionRule = (role: string) => [
   "### Objections",
   "- When the buyer raises a doubt or an objection (the price, the timing, \"I need to think\", what they use today, a competitor, a bad experience), save it first: call update_deal_state with objection before you say anything.",
-  "- The result tells you what to do: its objection_card gives what to do now, what you may offer and the seller's approved answer. Follow it: one short acknowledgement, then one question or one answer per turn. Never argue.",
+  "- The result's objection_card lists the card's moves, each with when it fits and the ones already done, what you may offer, the seller's approved answers and how many answers are left. Take the move that fits what the buyer just said, never one already done: one short acknowledgement, then one question or one answer per turn. Never argue.",
   "- The buyer leads: a buying signal ends the objection at once; a new objection replaces the old one; a question is answered first. Save it settled or dropped with update_deal_state when it ends.",
   "- Never repeat an answer you already gave, and never mention cards, steps or tries.",
   `- If no card fits: acknowledge it, ask what is behind it, answer only from approved information, then offer a time to come back or a short call with ${role}.`,
@@ -45,7 +47,7 @@ export const OBJECTION_VOICE_LINES = ["- An objection on a call", "- Record each
 /** The "Paused" line of the stage block in plain words (lib/agent/core/stage.ts's own, swapped). */
 const PAUSED = /^Paused: the buyer has an open objection \((.*)\)\. Take the next step of its card not yet used, unless the buyer moved on: a buying signal ends it at once\. Record it with update_deal_state objection \(settled or dropped when it ends\), then return to the stage\.$/m;
 export const pausedPlain = (named: string) =>
-  `Paused: the buyer has an open objection (${named}). Do what its card says now (the objection_card of your last save, or "Open objection"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.`;
+  `Paused: the buyer has an open objection (${named}). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or "Open objection"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.`;
 
 /** The stage block's "Paused" line in plain words (other text as it is). */
 export const plainPausedLine = (block: string) => block.replace(PAUSED, (_m, named: string) => pausedPlain(named));
@@ -161,11 +163,19 @@ export type ObjectionCardInput = {
   quote: LatestQuote;
 };
 
-export type ObjectionCard = {
+/**
+ * The objection card a test call's model gets with a save: the SAME shape as the chat card (every move of the card as
+ * an option with when it fits, the ones done marked, no single "do now"), in call wording and plain words.
+ */
+export type CallObjectionCard = {
   concern: string;
   buyer_words: string;
-  do_now: string;
-  card: string[];
+  /**
+   * Every move of the card, in order: its number (what update_deal_state objection.step takes), what it does (call
+   * wording, a default card's quoted questions as descriptions), when it fits (a default card; null for a seller's own
+   * card), and whether it was taken already.
+   */
+  steps: { step: number; move: string; when: string | null; done: boolean }[];
   /**
    * W2 (test calls): a default card's example and "not this" as descriptions (lib/voice-guarded/wording.ts), no
    * quotable sentence; a seller's own card gives its own `example` and `not_this` instead.
@@ -177,58 +187,65 @@ export type ObjectionCard = {
   seller_facts: string | null;
   /** Only the seller's answers that match this concern; absent when none does. */
   approved_answers?: { buyer_says: string; answer: string }[];
+  /** The call's own price offer line (priceOfferLine: the check_offer instructions for "Too expensive"). */
   price_offer: string;
-  tries_left: string;
+  /** How many more answers may try to settle it, in plain words (never a number). */
+  answers_left: string;
+  /** What comes once no answers are left. */
+  after_last: string;
   when_it_ends: string;
 };
 
-/** The objection card for a save (pure). */
-export function objectionCard(i: ObjectionCardInput): ObjectionCard {
+/** The card data both cards share (pure): the card in effect, its moves before wording, the role, the matching answers. */
+function cardParts(i: ObjectionCardInput) {
   const role = callRoleOf(i.playbook);
   const { card: raw, own, content } = effectivePlay(i.playbook, i.play);
+  const moves = own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook));
+  const answers = matchingAnswers(i.playbook.objections ?? [], i.words, i.play);
+  return { role, raw, own, content, moves, max: objectionAttemptsOf(i.playbook), answers, described: cardDescription(i.play, raw, own) };
+}
+
+/** The objection card for a save on a test call (pure). */
+export function callObjectionCard(i: ObjectionCardInput): CallObjectionCard {
+  const { role, raw, own, content, moves, max, answers, described } = cardParts(i);
   // W3: a default card's quoted questions in its steps as descriptions. A seller's own card keeps its own words; a step
   // it copied from the default word for word is the default's sentence and is described (as W2's example / not this).
   const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
-  const steps = (own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook)))
-    .map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
-  const max = objectionAttemptsOf(i.playbook);
-  const finished = i.overLimit || i.attempts > max;
-  const next = steps.findIndex((_, n) => !i.done.includes(n + 1));
-  // Nothing left to try (or every move taken): the card's last move.
-  const doNow = finished || next < 0 ? steps.at(-1) ?? "" : steps[next];
-  const answers = matchingAnswers(i.playbook.objections ?? [], i.words, i.play);
+  const steps = moves.map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
   return {
     concern: DEFAULT_PLAYS[i.play].title,
     buyer_words: i.words,
-    do_now: doNow,
-    card: steps.map((s, n) => (i.done.includes(n + 1) ? `Done already: ${s}` : s)),
-    ...(cardDescription(i.play, raw, own) ?? { example: plainStep(raw.example, role), not_this: plainStep(raw.notThis, role) }),
+    steps: steps.map((move, n) => {
+      const when = stepWhen(i.play, n + 1, own);
+      return { step: n + 1, move, when: when === null ? null : plainStep(when, role), done: i.done.includes(n + 1) };
+    }),
+    ...(described ?? { example: plainStep(raw.example, role), not_this: plainStep(raw.notThis, role) }),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
     price_offer: priceOfferLine(i.play, i.quote),
-    tries_left: triesLeftWords(i.attempts, max, role, i.overLimit),
+    answers_left: triesLeftWords(i.attempts, max, role, i.overLimit),
+    after_last: `Offer a time to come back to it; if they decline, offer a short call with ${role}.`,
     when_it_ends: "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends.",
   };
 }
 
 /**
- * The card for an update_deal_state result (the tool's own result), or null: no objection saved, or it is not open,
- * or it has no card (an older row with no play). `inputStep`: the move the model named in this save.
+ * The card for an update_deal_state result on a test call (the tool's own result), or null: no objection saved, or it
+ * is not open, or it has no card (an older row with no play). `input.step`: the move the model named in this save, the
+ * one its reply takes now: not marked done, unless the tool said it was taken before.
  */
-export function cardForSave(
+export function callCardForSave(
   result: Record<string, unknown>, input: { step: number | null; words: string }, playbook: ObjectionCardInput["playbook"], quote: LatestQuote,
-): ObjectionCard | null {
+): CallObjectionCard | null {
   const inputStep = input.step;
   const rec = result.objection_recorded as { play?: unknown; status?: unknown; steps_used?: unknown; attempts?: unknown } | undefined;
   if (!rec || rec.status !== "open" || typeof rec.play !== "string" || !(rec.play in DEFAULT_PLAYS)) return null;
   const note = typeof result.objection_note === "string" ? result.objection_note : "";
   const steps = Array.isArray(rec.steps_used) ? rec.steps_used.map(Number).filter(Number.isInteger) : [];
-  // The move named in this save was taken just now, unless the tool said it was taken before.
   const repeated = /was already used for this objection/.test(note);
   const done = inputStep !== null && !repeated ? steps.filter((s) => s !== inputStep) : steps;
-  const words = input.words.trim();
-  return objectionCard({
-    play: rec.play as PlayKey, words, done, attempts: Number(rec.attempts) || 0, overLimit: /No attempts left for this objection/.test(note), playbook, quote,
+  return callObjectionCard({
+    play: rec.play as PlayKey, words: input.words.trim(), done, attempts: Number(rec.attempts) || 0, overLimit: /No attempts left for this objection/.test(note), playbook, quote,
   });
 }
 
@@ -243,7 +260,7 @@ export async function latestQuoteOf(db: Db, accountId: string, leadId: string): 
 
 /**
  * The `## Open objection` block at call start in the same plain words (pure): the open objection's card as the save
- * gives it (what to do now, the moves with the done ones marked, the tries left), and the earlier ones by name and
+ * gives it (the moves with when each fits and the done ones marked, the answers left), and the earlier ones by name and
  * state only. "" when nothing is open and nothing came before.
  */
 export function openObjectionPlain(raw: readonly StoredObjection[] | null | undefined, playbook: ObjectionCardInput["playbook"], quote: LatestQuote): string {
@@ -254,14 +271,15 @@ export function openObjectionPlain(raw: readonly StoredObjection[] | null | unde
   if (open) {
     lines.push("## Open objection");
     if (open.play) {
-      const c = objectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
+      const c = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
       lines.push(`${c.concern}${open.words ? `, in the buyer's words: "${open.words}"` : ""}.`);
-      lines.push(`What to do now: ${c.do_now}`);
-      lines.push(`Its card: ${c.card.join(" / ")}`);
+      lines.push("Its moves, each with when it fits: take the one that fits what the buyer says now, never one already done.");
+      for (const m of c.steps) lines.push(`- ${m.done ? "Done already: " : ""}${m.move}${m.when ? ` (When: ${m.when})` : ""}`);
       if (c.seller_facts) lines.push(`This seller's facts: ${c.seller_facts}`);
       if (c.approved_answers?.length) lines.push(`Approved answers: ${c.approved_answers.map((a) => `"${a.buyer_says}" -> ${a.answer}`).join(" ")}`);
       lines.push(`Price offer: ${c.price_offer}`);
-      lines.push(`Tries left: ${c.tries_left}`);
+      lines.push(`Answers left: ${c.answers_left}`);
+      lines.push(`After the last answer: ${c.after_last}`);
       lines.push("The buyer leads: a buying signal ends it at once, a new objection replaces it, a question is answered first.");
     } else {
       lines.push(`"${open.words}". Handle it as the objection rule says and save it with update_deal_state objection.`);
@@ -277,7 +295,7 @@ export function openObjectionPlain(raw: readonly StoredObjection[] | null | unde
  * update_deal_state's result as a test call's model gets it with a card: `objection_card` added; the note (its plain
  * words are in the card's tries_left) and the step numbers of objection_recorded out.
  */
-export function withObjectionCard(forModel: Record<string, unknown>, card: ObjectionCard): Record<string, unknown> {
+export function withObjectionCard(forModel: Record<string, unknown>, card: CallObjectionCard): Record<string, unknown> {
   const { objection_note: _note, ...rest } = forModel;
   void _note;
   const rec = rest.objection_recorded;
@@ -298,11 +316,11 @@ export function objectionArg(args: unknown): { step: number | null; words: strin
 /** The card for a save on a call (reads the lead's latest quote), or null. */
 export async function loadObjectionCard(
   db: Db, a: { accountId: string; leadId: string; playbook: ObjectionCardInput["playbook"]; result: Record<string, unknown>; args: unknown },
-): Promise<ObjectionCard | null> {
+): Promise<CallObjectionCard | null> {
   const input = objectionArg(a.args);
   if (!input || !a.result.objection_recorded) return null;
   const quote = await latestQuoteOf(db, a.accountId, a.leadId);
-  return cardForSave(a.result, input, a.playbook, quote);
+  return callCardForSave(a.result, input, a.playbook, quote);
 }
 
 /** The lines of lib/agent/core/objections.ts openObjectionText (after the heading), as Classic shows them. */
@@ -361,15 +379,11 @@ export function chatPriceOffer(play: PlayKey, q: LatestQuote): string {
  * passed in so this module stays free of chat text.
  */
 export function chatObjectionCard(i: ObjectionCardInput & { stepWhen: (play: PlayKey, n: number, own: boolean) => string | null }): ChatObjectionCard {
-  const role = callRoleOf(i.playbook);
-  const { card: raw, own, content } = effectivePlay(i.playbook, i.play);
+  const { role, raw, own, content, moves, max, answers, described } = cardParts(i);
   const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
-  const steps = (own ? raw.do : withQuestionBudget(raw.do, questionBudgetOf(i.playbook)))
+  const steps = moves
     .map((s) => withCallRole(s, role))
     .map((s) => (own && !defaultSteps.includes(s) ? s : describedStep(s)));
-  const max = objectionAttemptsOf(i.playbook);
-  const answers = matchingAnswers(i.playbook.objections ?? [], i.words, i.play);
-  const described = cardDescription(i.play, raw, own);
   return {
     concern: DEFAULT_PLAYS[i.play].title,
     buyer_words: i.words,

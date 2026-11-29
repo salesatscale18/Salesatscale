@@ -815,7 +815,7 @@ describe("Classic + guards", () => {
     expect(model.connections[0].cfg.tools.map((x) => x.name)).toContain("order_form_status");
     // (A test call, B1: the objection lines of the voice block are replaced by the 5-line rule.)
     expect(model.connections[0].cfg.instructions).toContain("- If the buyer starts reading out a card number");
-    expect(model.connections[0].cfg.instructions).toContain("its objection_card gives what to do now");
+    expect(model.connections[0].cfg.instructions).toContain("objection_card lists the card's moves, each with when it fits");
     // A buyer session (not a test) never runs it, even if the field were stored.
     await db.update(voiceSessions).set({ isTest: false }).where(and(eq(voiceSessions.id, s.sessionId)));
   });

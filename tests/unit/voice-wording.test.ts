@@ -13,7 +13,7 @@ import { deriveStage, NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { buildVoiceInstructions as classicInstructions, classicStageText, expectedCallLanguages } from "@/lib/voice-classic/instructions";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import { quoteFlowStage, swapsFound } from "@/lib/voice-guarded/quote-flow";
-import { objectionCard } from "@/lib/voice-guarded/objection-card";
+import { callObjectionCard as objectionCard } from "@/lib/voice-guarded/objection-card";
 import {
   avoidLine, CARD_DESCRIPTIONS, describedCards, describedInstructions, EXAMPLE_PATTERNS, EXAMPLE_SWAPS, goodMoveLine, patternsFound, STAGE_EXAMPLE_SWAPS, STEP_SWAPS,
 } from "@/lib/voice-guarded/wording";
@@ -150,11 +150,12 @@ describe("W3: quoted questions in the default cards' steps, described", () => {
   it("the card delivered with a save: every default card's steps without a quoted sentence (a card named by its title kept)", () => {
     for (const k of Object.keys(DEFAULT_PLAYS) as PlayKey[]) {
       const c = objectionCard({ play: k, words: "w", done: [], attempts: 0, playbook: pb(), quote: null });
-      expect(c.card.filter((s) => s.includes("\"") && s !== "If the difference is price: go to \"Too expensive\"."), k).toEqual([]);
-      for (const s of STEP_SWAPS.filter((x) => x.play === k)) expect(c.card.join("\n"), k).toContain(s.to);
+      const moves = c.steps.map((s) => s.move);
+      expect(moves.filter((s) => s.includes("\"") && s !== "If the difference is price: go to \"Too expensive\"."), k).toEqual([]);
+      for (const s of STEP_SWAPS.filter((x) => x.play === k)) expect(moves.join("\n"), k).toContain(s.to);
     }
     // Before → after, whole steps (call wording applied).
-    const card = (k: PlayKey) => objectionCard({ play: k, words: "w", done: [], attempts: 0, playbook: pb(), quote: null }).card;
+    const card = (k: PlayKey) => objectionCard({ play: k, words: "w", done: [], attempts: 0, playbook: pb(), quote: null }).steps.map((s) => s.move);
     expect(card("too_expensive")[2]).toBe("Ask whether anything else would be in the way if the price worked. If something else is, handle that first.");
     expect(card("existing_solution")[2]).toBe("If they name none: ask how they handle today the one gap it usually leaves.");
     expect(card("need_to_think")[0]).toBe("Agree without pressure, and find what is behind it: ask which is closest for them: the price, whether it fits, or someone else who needs to agree.");
@@ -162,17 +163,18 @@ describe("W3: quoted questions in the default cards' steps, described", () => {
     expect(card("not_now")[2]).toBe("Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.");
     expect(card("no_answer")[2]).toContain("promise in one short line that they will get an exact answer, and move the sale forward");
     expect(card("no_answer")[3]).toContain("Frame it as progress: the point matters for their decision, so you set a short call with a member of our team, who will have the exact answer, and the link to pick a time is in the chat.");
-    // The step to do now is the described one too.
+    // The first move not done is the described one too, with when it fits, and no single "do now".
     const c = objectionCard({ play: "too_expensive", words: "w", done: [1, 2], attempts: 1, playbook: pb(), quote: null });
-    expect(c.do_now).toBe(card("too_expensive")[2]);
+    expect(c.steps.find((s) => !s.done)).toMatchObject({ step: 3, move: card("too_expensive")[2], when: "After an answer, to see whether the price is the only thing in the way." });
+    expect(c).not.toHaveProperty("do_now");
   });
 
   it("a seller's own card keeps its own steps as written, quotes included; a step copied from the default word for word is described", () => {
     const own = pb({ not_now: { own: { when: "w", do: ["Ask: \"Is it the timing, or is this not a priority right now?\"", DEFAULT_PLAYS.not_now.do[2]], example: "e?", notThis: "n" } } });
     const c = objectionCard({ play: "not_now", words: "w", done: [], attempts: 0, playbook: own, quote: null });
-    expect(c.card).toEqual([
-      "Ask: \"Is it the timing, or is this not a priority right now?\"",
-      "Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.",
+    expect(c.steps).toEqual([
+      { step: 1, move: "Ask: \"Is it the timing, or is this not a priority right now?\"", when: null, done: false },
+      { step: 2, move: "Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.", when: null, done: false },
     ]);
   });
 
