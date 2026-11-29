@@ -123,7 +123,7 @@ describe("Classic + guards: objection notes on a call", () => {
     const deal = g.results.filter((r) => r.name === "update_deal_state").map((r) => r.result);
     expect(deal).toHaveLength(4);
     expect(deal.map((r) => r.objection_note)).toEqual([undefined, undefined, undefined, undefined]);
-    expect(deal.map((r) => (r.objection_card as { tries_left: string }).tries_left)).toEqual([
+    expect(deal.map((r) => (r.objection_card as { answers_left: string }).answers_left)).toEqual([
       "One more answer, then offer a time to come back.",
       "One more answer, then offer a time to come back.",
       "This is your last answer to this concern: if it does not settle it, offer a time to come back to it; if they decline, offer a short call with a member of our team.",

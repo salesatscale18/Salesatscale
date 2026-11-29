@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import { AnthropicLlm, isGrammarTooLarge, isRetryableModelError, resetStrictToolsMemo, withoutStrict } from "@/lib/agent/llm";
 import { PIPELINE_TOOLS } from "@/lib/pipeline/prompts/system";
@@ -9,6 +9,13 @@ const grammarError = Object.assign(new Error("400 The compiled grammar is too la
   error: { type: "error", error: { type: "invalid_request_error", message: "The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools." } },
 });
 
+// The API's answer when the strict tool schemas have more than 16 union-typed parameters (seen on prod, 2026-11-29).
+const UNION_MESSAGE = "Schemas contains too many parameters with union types (17 parameters with type arrays or anyOf). This causes exponential compilation cost. Reduce the number of nullable or union-typed parameters (limit: 16 parameters with unions).";
+const unionError = Object.assign(new Error(`400 ${UNION_MESSAGE}`), {
+  status: 400,
+  error: { type: "error", error: { type: "invalid_request_error", message: UNION_MESSAGE } },
+});
+
 describe("strict tool grammar too large", () => {
   it("the pipeline's two big result tools are not strict (validated in code instead)", () => {
     expect(PIPELINE_TOOLS.map((t) => t.strict)).toEqual([undefined, undefined]);
@@ -16,7 +23,9 @@ describe("strict tool grammar too large", () => {
 
   it("recognises the API error and strips strict from every tool", () => {
     expect(isGrammarTooLarge(grammarError)).toBe(true);
+    expect(isGrammarTooLarge(unionError)).toBe(true);
     expect(isGrammarTooLarge(Object.assign(new Error("other"), { status: 400 }))).toBe(false);
+    expect(isGrammarTooLarge(Object.assign(new Error("too many parameters with union types"), { status: 500 }))).toBe(false);
     const p = withoutStrict({ tools: [{ name: "a", strict: true }, { name: "b" }] });
     expect(p.tools).toEqual([{ name: "a" }, { name: "b" }]);
   });
@@ -89,6 +98,23 @@ describe("strict mode stays the same for every round of a turn", () => {
     const other = [{ ...tools[0], name: "other_tool" }];
     await a.llm.create(req({ tools: other }));
     expect(a.sent.at(-2)?.tools?.[0]).toMatchObject({ name: "other_tool", strict: true });
+  });
+
+  it("too many union-typed parameters (prod 400, 2026-11-29): one retry without strict, remembered for this tool list", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = fakeSdk((_n, body) => (body.tools?.[0].strict ? unionError : null));
+    const res = await a.llm.create(req());
+    expect(res.content).toEqual([{ type: "text", text: "Hi" }]);
+    expect(res.strictTools).toBe(false);
+    expect((await a.llm.create(req())).strictTools).toBe(false);
+    expect(a.sent.map((b) => b.tools?.[0].strict)).toEqual([true, undefined, undefined]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0][0])).toMatch(/union-typed parameters\); retrying without strict/);
+    log.mockRestore();
+    // A turn already pinned to strict does not fall back.
+    const b = fakeSdk(() => unionError);
+    await expect(b.llm.create(req({ strictTools: true }))).rejects.toBe(unionError);
+    expect(isRetryableModelError(unionError)).toBe(false);
   });
 
   it("retryable model errors: no response, timeouts, 408/409/429/5xx and a tools-differ 400; not auth or other 400s", () => {

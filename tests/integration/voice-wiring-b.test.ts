@@ -10,6 +10,7 @@ import { agentVersions, conversations, messages, quotes, rateLimits, sellerAccou
 import { loadQuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuoteOrder } from "@/lib/voice-guarded/quote-framing";
 import { STEP_SWAPS } from "@/lib/voice-guarded/wording";
+import { CARD_STEP_WHEN } from "@/lib/agent/v2/card-steps";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
@@ -163,14 +164,20 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
         const card = r.objection_card as Record<string, unknown>;
         expect(card).toMatchObject({
           concern: "\"I already have something\"", buyer_words: "We already pay for an alarm company",
-          do_now: "Say what their current solution does well, and ask what they would improve about it if they could.",
+
           approved_answers: [{ buyer_says: "We already pay for an alarm company." }],
           price_offer: "No price offer for this concern. A smaller first step or other terms only from approved information.",
-          tries_left: "A couple more answers at most, then offer a time to come back.",
+          answers_left: "A couple more answers at most, then offer a time to come back.",
+          after_last: "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
         });
+        // The moves as options with when each fits; the move named in this save (1) is the one taken now, not done.
+        const steps = card.steps as { step: number; move: string; when: string | null; done: boolean }[];
+        expect(steps[0]).toEqual({ step: 1, move: "Say what their current solution does well, and ask what they would improve about it if they could.", when: "First reply, when they name what they use today.", done: false });
+        expect(steps.map((s) => s.when)).toEqual(CARD_STEP_WHEN.existing_solution);
+        expect(card).not.toHaveProperty("do_now");
         expect(String(card.seller_facts)).toMatch(/alarm company covers doors/);
         expect(r.objection_recorded).toEqual({ play: "existing_solution", status: "open" });
-        expect(String(r.stage)).toMatch(/\nPaused: the buyer has an open objection \("I already have something": "We already pay for an alarm company"\)\. Do what its card says now/);
+        expect(String(r.stage)).toMatch(/\nPaused: the buyer has an open objection \("I already have something": "We already pay for an alarm company"\)\. Take the move of its card that fits what the buyer just said and is not done yet/);
       }
       await k.end();
     }
@@ -187,10 +194,10 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     await k.respond(`${await fixedSentence(q)} Shall I send you the order form?`);
     await k.buyerSays("That's too expensive for us. Can you do anything on the price?");
     const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
-    const card = saved.objection_card as Record<string, string>;
+    const card = saved.objection_card as { concern: string; price_offer: string; steps: { move: string }[] };
     expect(card.concern).toBe("\"Too expensive\"");
     // W3: the card's step question as a description (no quoted sentence to read out).
-    expect(card.card, JSON.stringify(card.card)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
+    expect(card.steps.map((s) => s.move), JSON.stringify(card.steps)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
     expect(JSON.stringify(card)).not.toContain("If the price worked, is anything else in the way?");
     expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${number} with the trade the buyer named \\(or next\\)\\.`));
     const offer = await k.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
@@ -216,8 +223,10 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     await k.end();
     const next = await call({ conversationId: k.conversationId });
     const ti = next.conn().cfg.instructions;
-    expect(ti).toContain("## Open objection\n\"I need to think\" or \"I'll ask my partner\", in the buyer's words: \"Let me think about it\".\nWhat to do now: ");
-    expect(ti).toContain("\nTries left: One more answer, then offer a time to come back.");
+    expect(ti).toContain("## Open objection\n\"I need to think\" or \"I'll ask my partner\", in the buyer's words: \"Let me think about it\".\nIts moves, each with when it fits: take the one that fits what the buyer says now, never one already done.\n- Done already: ");
+    expect(ti).toContain("\n- If someone else decides: ask what that person will care about most, then sum it up for them in two or three short sentences (what it solves, what it costs, the next step) and offer to answer their questions in the chat or on a short call. (When: Someone else decides.)\n");
+    expect(ti).toContain("\nAnswers left: One more answer, then offer a time to come back.");
+    expect(ti).not.toContain("What to do now");
     expect(ti).not.toMatch(/Attempts used|\[used\]|Last rung/);
     await next.end();
     const buyerNext = await call({ conversationId: k.conversationId, buyer: true });
