@@ -2087,9 +2087,21 @@ label.st-voice__row { cursor: pointer; }
 .lab-empty strong { color: var(--ink); font-weight: 600; }
 .lab-art { width: 160px; height: 120px; display: block; }
 .lab-history .lab-empty { border: 0; border-radius: 0; }
-/* The open chat: a tall, scrolling conversation area (the composer stays under it). */
-.lab-chat .sas-chat { min-height: 420px; height: calc(100vh - 360px); max-height: 900px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-end: var(--space-4); }
-@media (max-width: 767px) { .lab-chat .sas-chat { min-height: 360px; height: 65vh; } }
+/*
+ * The open chat fits the screen (owner, 29 Nov 2026: the message box was below the fold): the card is at most the
+ * viewport's height, the conversation area takes what is left and scrolls inside itself, and the composer stays in
+ * view under it (sticky at the card's bottom while the page scrolls). The page scrolls the card into view on open
+ * (scroll-end.tsx). The card clips rather than hides its overflow: a hidden overflow would stop the sticky composer.
+ */
+.lab-chat { display: flex; flex-direction: column; max-height: calc(100dvh - 2 * var(--space-4)); scroll-margin-block: var(--space-4); }
+.lab-chat > * { flex: none; }
+.lab-chat .sas-chat { flex: 1 1 auto; min-height: 180px; height: 900px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-end: var(--space-4); }
+.lab-chat .lab-composer { position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised); }
+@media (max-width: 767px) {
+  /* Below the sticky top bar (52px). */
+  .lab-chat { max-height: calc(100dvh - 52px - 2 * var(--space-3)); scroll-margin-block-start: calc(52px + var(--space-3)); scroll-margin-block-end: var(--space-3); }
+  .lab-chat .sas-chat { min-height: 160px; }
+}
 /* History: one row per test chat or call, with a kind tile. */
 .lab-kind { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; flex: none; }
 .lab-kind .sas-ico { width: 18px; height: 18px; }

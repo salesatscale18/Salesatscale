@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { AnthropicLlm, llmConfigured } from "@/lib/agent/llm";
-import { getConversation, publishDraftVersion, rollbackTo, startTestConversation } from "@/lib/agent/service";
+import { getConversation, publishDraftVersion, rollbackTo } from "@/lib/agent/service";
+import { startTestLabChat } from "@/lib/chat/start";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { scenarioById } from "@/lib/agent/scenarios";
 import { isUuid } from "@/lib/security/ids";
@@ -37,7 +38,8 @@ export async function startChatAction(form: FormData) {
   const language = a.account.languages.includes(wanted) ? wanted : a.account.languages[0] ?? "en";
   // At the monthly spend cap no new test chat starts (open chats keep replying).
   if (await spendCapped(appDb, a.account.id)) redirect(`${path(a.account.slug)}?error=spend_cap`);
-  const r = await startTestConversation(appDb, a.account.id, a.user.id, {
+  // A free chat starts with the agent's opener for the tested version (no model call); a scenario chat stays buyer-first.
+  const r = await startTestLabChat(appDb, a.account.id, a.user.id, {
     language, scenario: scenario && scenario.language === language ? scenario.id : null, versionId: isUuid(form.get("versionId")) ? String(form.get("versionId")) : undefined,
   });
   revalidatePath(path(a.account.slug));

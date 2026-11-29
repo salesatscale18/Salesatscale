@@ -19,7 +19,7 @@ function Send() {
 /** Message box for a test chat. The turn runs on the server; the page reloads with the reply. */
 export function Composer({ slug, conversationId, dir, initialText }: { slug: string; conversationId: string; dir: "ltr" | "rtl"; initialText?: string }) {
   return (
-    <form action={sendTestMessageAction} className="sas-stack-2" style={{ padding: 16, borderBlockStart: "1px solid var(--line)" }}>
+    <form action={sendTestMessageAction} className="sas-stack-2 lab-composer" style={{ padding: 16, borderBlockStart: "1px solid var(--line)" }}>
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="conversationId" value={conversationId} />
       <label className="sas-input-label" htmlFor="lab-text">{t("lab.message")}</label>

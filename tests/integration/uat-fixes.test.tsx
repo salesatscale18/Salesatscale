@@ -160,7 +160,8 @@ describe("UAT round 2 fixes", () => {
     const sent = await run(sendTestMessageAction(form({ slug: acc.slug, conversationId, text: "Hello" })));
     expect((sent as { redirect: string }).redirect).toBe(`${lab}?c=${conversationId}#end`);
     expect(holder.revalidated).toContain(lab);
-    expect(await db.select().from(messages).where(eq(messages.conversationId, conversationId))).toHaveLength(1);
+    // The agent's opener (a free test chat starts with it, no model call) and the tester's buyer message (no reply: a person handles the chat).
+    expect((await db.select().from(messages).where(eq(messages.conversationId, conversationId))).map((m) => m.actor).sort()).toEqual(["agent", "buyer"]);
     holder.revalidated = [];
     await run(handBackAction(form({ slug: acc.slug, conversationId, from: "lab" })));
     expect(holder.revalidated).toContain(lab);

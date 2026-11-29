@@ -4826,5 +4826,6 @@
   "playbook.quote_presentation.order.totals_then_items": "Totals first, then items",
   "playbook.quote_presentation.order.monthly_first": "Monthly price first",
   "playbook.quote_presentation.note": "Note for the agent",
-  "playbook.quote_presentation.note_hint": "Optional. For example: Say the setup fee is paid once."
+  "playbook.quote_presentation.note_hint": "Optional. For example: Say the setup fee is paid once.",
+  "lab.chat_empty_scenario": "In this scenario the buyer writes first. Send the message below to start."
 }
