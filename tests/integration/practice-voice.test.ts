@@ -10,11 +10,13 @@
  * - Practice calls and test-lab calls neither block nor end each other; the call actions: a member on their own session, the switch off refuses everyone.
  * - The session row's duration and cost are written at the end; a scorecard is produced from spoken lines.
  * - The scripted default script of ordinary calls is unchanged.
+ * - Company buyers ("buyer:<uuid>") on calls: the fixed session language, their answers as facts, the start form
+ *   (voice first, the company buyer picked), Practise again, the scorecard.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
-import { agentVersions, conversations, leadEvents, leads, messages, practiceSessions, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type SellerAccount, type User } from "@/db/schema";
+import { agentVersions, conversations, leadEvents, leads, messages, practiceBuyers, practiceSessions, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type SellerAccount, type User } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { scorecardInput } from "../helpers/practice";
 
@@ -53,6 +55,7 @@ const { toSdkSessionConfig } = await import("@/lib/voice/gateway-realtime");
 const { loadPracticeCallInstructions, PRACTICE_PROFILE, practiceLimitPrompt, practicePickUpPrompt, practiceRecap } = await import("@/lib/practice/voice-profile");
 const { buyerSystemPrompt } = await import("@/lib/practice/prompts");
 const { startPracticeSession } = await import("@/lib/practice/service");
+const companyBuyers = await import("@/lib/practice/company-buyers");
 const { runPracticeTurn } = await import("@/lib/practice/buyer");
 const { endUserPracticeCalls, runningPracticeCall } = await import("@/lib/practice/calls");
 const { scorePracticeSession } = await import("@/lib/practice/judge");
@@ -845,5 +848,137 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
       expect(labCfg.semanticVad).toEqual({ eagerness: "high" });
       expect(labCfg.reasoningEffort).toBe("low");
     });
+  });
+});
+
+describe("company buyers on calls with the fixed language (the buyers branch and the language fix together)", () => {
+  const { createCompanyBuyer, buyerQuestions } = companyBuyers;
+  const judgeLlm = () => new ScriptedLlm([() => ({ content: [{ type: "tool_use", id: "tu1", name: "submit_scorecard", input: scorecardInput({ questions_covered: [] }) }], usage: { inputTokens: 3000, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: "claude-sonnet-5-5" })]);
+  let buyerId: string;
+  let questionLabel: string;
+
+  beforeAll(async () => {
+    const [q] = await buyerQuestions(db, account.id);
+    if (!q) throw new Error("the draft playbook has no question to answer");
+    questionLabel = q.label.trim();
+    const row = await createCompanyBuyer(db, { userId: admin.id, actingAs: false }, account.id, {
+      name: "Lena", look: "violet_crop", title: "Happy with spreadsheets", description: "Show what the spreadsheet costs them.", difficulty: "medium", language: null,
+      sheet: {
+        who: "You manage a team of twelve at a small agency.", situation: "Two people booked the same slot last week.", answers: { [q.key]: "Fourteen, give or take" },
+        attitude: "Friendly but busy.", concern: { surface: "You say the spreadsheet works well enough", when: "Raise it when a price comes up", hidden: "You fear the team will not switch", settles: "A simple start for one team" },
+        practicalQuestion: null, goodOutcome: "meeting", plays: [],
+      },
+    });
+    buyerId = row.id;
+  });
+  afterAll(async () => {
+    await db.update(practiceBuyers).set({ status: "archived" }).where(eq(practiceBuyers.id, buyerId));
+  });
+
+  it("a company buyer's call instructions: the session's language on every connection, the buyer's answers as facts; the chat prompt too", async () => {
+    const s = await voiceSession(`buyer:${buyerId}`, "en");
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
+    expect(row).toMatchObject({ personaId: `buyer:${buyerId}`, mode: "voice", language: "en" });
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
+    type Args = Parameters<typeof loadPracticeCallInstructions>;
+    for (const opts of [{ recorded: false }, { recorded: false, language: "he", resumed: true }] as Args[2][]) {
+      const ctx = await loadPracticeCallInstructions(db, { account, conv } as unknown as Args[1], opts);
+      expect(ctx).toMatchObject({ language: "en", expectedLanguages: ["en"], openerPrompt: practicePickUpPrompt("en") });
+      expect(ctx.instructions.startsWith(`${PRACTICE_CALL_MARKER} The call is in English.`)).toBe(true);
+      expect(ctx.instructions).toContain("- Speak only in English, for the whole call");
+      expect(ctx.instructions).toContain("Your name is Lena. You manage a team of twelve at a small agency. Two people booked the same slot last week.");
+      expect(ctx.instructions).toContain(`- ${questionLabel}: Fourteen, give or take\n`);
+      expect(ctx.instructions).not.toMatch(/follow them|Hebrew/);
+    }
+    // The same buyer in a Hebrew session: the call is in Hebrew.
+    const he = await voiceSession(`buyer:${buyerId}`, "he");
+    const [heConv] = await db.select().from(conversations).where(eq(conversations.id, he.conversationId));
+    const heCtx = await loadPracticeCallInstructions(db, { account, conv: heConv } as unknown as Args[1], { recorded: false, language: "en" } as Args[2]);
+    expect(heCtx).toMatchObject({ language: "he", expectedLanguages: ["he"] });
+    expect(heCtx.instructions).toContain("The call is in Hebrew.");
+    expect(heCtx.instructions).toContain("Speak only in Hebrew");
+    // The chat prompt of the same snapshot: the fixed language line.
+    const chat = buyerSystemPrompt(row.persona);
+    expect(chat).toContain("The conversation is in English.");
+    expect(chat).toContain("- Write only in English, for the whole conversation.");
+    expect(chat).not.toContain("follow them");
+  });
+
+  it("on the engine (Gemini fake): the session config and a reconnect carry the company buyer and the session's language; the time-limit prompt in it", async () => {
+    const s = await voiceSession(`buyer:${buyerId}`, "en");
+    const fake = new FakeModel();
+    const c = await practiceCall({ model: fake, conversationId: s.conversationId, limits: { oneVoiceQueue: false } });
+    const first = fake.conns[0];
+    expect(first.cfg).toMatchObject({ language: "en", expectedLanguages: ["en"], tools: [], withoutTools: true });
+    expect(first.cfg.instructions).toContain("The call is in English.");
+    expect(first.cfg.instructions).toContain(`- ${questionLabel}: Fourteen, give or take`);
+    first.emit({ type: "buyer-transcript", text: "שלום, מה שלומך?", final: true });
+    await c.settle();
+    first.emit({ type: "going-away" });
+    await c.run(1_000);
+    expect(fake.conns[1].cfg).toMatchObject({ language: "en", expectedLanguages: ["en"] });
+    expect(fake.conns[1].cfg.instructions).toContain("Your name is Lena.");
+    expect(PRACTICE_PROFILE.rolePlay?.limitPrompt).toBe(practiceLimitPrompt);
+    await c.end();
+  });
+
+  it("a company buyer's scripted call is scored from its spoken lines", async () => {
+    const s = await voiceSession(`buyer:${buyerId}`, "en");
+    const c = await practiceCall({ conversationId: s.conversationId });
+    await c.run(2_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.end();
+    const llm = judgeLlm();
+    expect(await scorePracticeSession(db, llm, { accountId: account.id, sessionId: s.sessionId })).toMatchObject({ status: "scored" });
+    const judged = JSON.stringify(llm.requests[0]);
+    expect(judged).toContain("Buyer: Lena, Happy with spreadsheets (medium).");
+    expect(judged).toContain("[S1] Salesperson: Hi, this is Dana.");
+  });
+
+  it("the start form with a company buyer and calls on: Voice call first and selected, the company buyer picked; the voice room; Practise again keeps buyer and mode", async () => {
+    holder.access = { account, user: admin, actingAs: true, role: "platform_admin" };
+    type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<import("react").ReactElement>;
+    const render = async (sp: Record<string, string> = {}) =>
+      renderToStaticMarkup(await (PracticePage as unknown as Page)({ params: Promise.resolve({ account: account.slug }), searchParams: Promise.resolve(sp) }));
+    const form = (fields: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ slug: account.slug, ...fields })) f.set(k, v);
+      return f;
+    };
+    const redirected = async (p: Promise<unknown>): Promise<string> => {
+      try {
+        await p;
+      } catch (e) {
+        const url = (e as { url?: string }).url;
+        if (url) return url;
+        throw e;
+      }
+      throw new Error("no redirect");
+    };
+    const before = process.env.VOICE_REALTIME;
+    try {
+      process.env.VOICE_REALTIME = "scripted";
+      const start = await render();
+      expect(start).toMatch(/<select[^>]*id="practice-mode"[^>]*><option value="voice" selected="">Voice call<\/option><option value="chat">[^<]*<\/option><\/select>/);
+      expect(start).toContain(`name="persona" checked="" value="buyer:${buyerId}"`);
+      expect(start).not.toContain('name="persona" checked="" value="ready"');
+      expect(start.indexOf('data-practice-group="company"')).toBeLessThan(start.indexOf('data-practice-group="platform"'));
+      const url = await redirected(actions.startPracticeAction(form({ persona: `buyer:${buyerId}`, language: "en", mode: "voice" })));
+      const sessionId = new URL(url, "http://x").searchParams.get("s")!;
+      expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId)))[0]).toMatchObject({ personaId: `buyer:${buyerId}`, mode: "voice", language: "en" });
+      const view = await render({ s: sessionId });
+      expect(view).toContain('<h2 id="practice-call-h" class="sas-display">Lena</h2>');
+      expect(view).toContain('data-buyer-avatar="violet_crop"');
+      expect(view).toContain('data-voice-action="start"');
+      expect(view).not.toContain("data-practice-composer");
+      const again = new URL(await redirected(actions.practiseAgainAction(form({ sessionId }))), "http://x").searchParams.get("s")!;
+      expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, again)))[0]).toMatchObject({ personaId: `buyer:${buyerId}`, mode: "voice", language: "en" });
+    } finally {
+      if (before === undefined) delete process.env.VOICE_REALTIME;
+      else process.env.VOICE_REALTIME = before;
+    }
   });
 });
