@@ -101,6 +101,8 @@ export async function scorePracticeAction(form: FormData) {
   const r = await scorePracticeSession(appDb, llm, { accountId: a.account.id, sessionId });
   revalidatePath(base);
   if (r.status === "not_found") redirect(base);
+  // Another click or tab holds the scoring claim: back to the session, which shows "Writing the scorecard…".
+  if (r.status === "already_scoring") redirect(back);
   const error = SCORE_ERRORS[r.status];
   redirect(error ? `${back}&error=${error}` : `${back}#scorecard`);
 }

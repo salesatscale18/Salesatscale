@@ -11,7 +11,8 @@ export type PracticeDifficulty = "easy" | "medium" | "hard";
 export const PRACTICE_MODES = ["chat", "voice"] as const;
 export type PracticeMode = (typeof PRACTICE_MODES)[number];
 
-export const PRACTICE_STATUSES = ["open", "ended", "scored", "score_failed"] as const;
+/** "scoring": the judge's call is running (a claim, lib/practice/judge.ts); a claim older than SCORING_STALE_MS may be taken again. */
+export const PRACTICE_STATUSES = ["open", "ended", "scoring", "scored", "score_failed"] as const;
 export type PracticeStatus = (typeof PRACTICE_STATUSES)[number];
 
 /** One thing true for the buyer: a playbook question and the buyer's answer (null: the buyer has a plausible answer of their own). */

@@ -44,7 +44,7 @@ const ERRORS: Record<string, { key: MessageKey; tone: "danger" | "warning" }> = 
   voice_off: { key: "practice.voice.off", tone: "warning" },
 };
 
-const statusTone: Record<PracticeSession["status"], string> = { open: "sas-pill--agent", ended: "", scored: "sas-pill--success", score_failed: "sas-pill--danger" };
+const statusTone: Record<PracticeSession["status"], string> = { open: "sas-pill--agent", ended: "", scoring: "sas-pill--agent", scored: "sas-pill--success", score_failed: "sas-pill--danger" };
 
 /**
  * Simulation room (lib/practice): a person practises selling to an AI buyer built from this account's playbook,
@@ -234,8 +234,15 @@ export default async function PracticePage({ params, searchParams }: { params: P
           </>
         ) : (
           <div className="sas-stack-2" style={{ padding: 16, borderBlockStart: "1px solid var(--line)" }}>
-            <span className="sas-small" role="status">{t("practice.closed")}</span>
-            {session.status !== "scored" ? <PracticeScoreButton slug={account.slug} sessionId={session.id} retry /> : null}
+            {session.status === "scoring" ? (
+              // The judge's call is running (another click or tab): a short state, no second button.
+              <span className="sas-small" role="status" data-practice-scoring="">{t("practice.scoring_state")}</span>
+            ) : (
+              <>
+                <span className="sas-small" role="status">{t("practice.closed")}</span>
+                {session.status !== "scored" ? <PracticeScoreButton slug={account.slug} sessionId={session.id} retry /> : null}
+              </>
+            )}
           </div>
         )}
       </section>

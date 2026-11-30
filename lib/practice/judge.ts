@@ -5,7 +5,7 @@
  * ("End and get scorecard"); a failed score can be retried. Its usage goes on a system line of the session's
  * conversation, so lib/ai/usage.ts counts it.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, lt, or } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { agentVersions, practiceSessions } from "@/db/schema";
 import type { LlmClient } from "@/lib/agent/llm";
@@ -21,13 +21,21 @@ import type { PracticeScorecard } from "./types";
 /** The judge needs at least this many lines from the person; fewer: no model call. */
 export const MIN_SALESPERSON_MESSAGES = 2;
 export const JUDGE_MAX_TOKENS = 8000;
+/**
+ * A "scoring" claim older than this may be taken again (the function running the judge died mid-call). The claim's
+ * time is `ended_at` (set on every claim). A judge call that finishes after its claim was taken over stores its usage
+ * line but does not overwrite the session.
+ */
+export const SCORING_STALE_MS = 3 * 60_000;
 
 export type ScoreResult =
   | { status: "scored"; scorecard: PracticeScorecard }
-  | { status: "not_found" | "too_short" | "already_scored" | "rate_limited" | "spend_cap" | "budget" | "failed" };
+  | { status: "not_found" | "too_short" | "already_scored" | "already_scoring" | "rate_limited" | "spend_cap" | "budget" | "failed" };
 
 /**
- * Ends the session (when open) and scores it. Refused with no model call and no change when the person wrote fewer
+ * Ends the session (when open) and scores it. Scoring is a claim: one conditional update moves the session to
+ * "scoring" (from open, ended or score_failed, or from a "scoring" claim older than SCORING_STALE_MS); only the
+ * caller whose update took it calls the judge, every other one gets `already_scoring` with no model call. Refused with no model call and no change when the person wrote fewer
  * than MIN_SALESPERSON_MESSAGES lines (`too_short`: the session stays open). Ends as `scored` with the scorecard, or
  * `score_failed` (model error, refusal, no or invalid tool input), which a later call retries.
  */
@@ -36,22 +44,33 @@ export async function scorePracticeSession(db: Db, llm: LlmClient, args: { accou
   if (!found) return { status: "not_found" };
   const { session, conversation } = found;
   if (session.status === "scored") return { status: "already_scored" };
-  const lines = await practiceLines(db, args.accountId, conversation.id);
-  const mine = lines.filter((l) => l.actor === "human").length;
-  if (mine < MIN_SALESPERSON_MESSAGES) return { status: "too_short" };
   const now = args.now ?? new Date();
+  if (session.status === "scoring" && session.endedAt && now.getTime() - session.endedAt.getTime() < SCORING_STALE_MS) return { status: "already_scoring" };
+  const lines = await practiceLines(db, args.accountId, conversation.id);
+  const mineCount = lines.filter((l) => l.actor === "human").length;
+  if (mineCount < MIN_SALESPERSON_MESSAGES) return { status: "too_short" };
   if (!(await rateLimit(db, rateKey(args.accountId), { limit: PRACTICE_TURNS_PER_HOUR, windowSeconds: 3600 }, now)).ok) return { status: "rate_limited" };
   if (await spendCapped(db, args.accountId, now)) return { status: "spend_cap" };
 
-  // End it (no more lines), keeping the first end time on a retry.
-  await db.update(practiceSessions).set({ status: "ended", endedAt: session.endedAt ?? now })
-    .where(and(eq(practiceSessions.id, session.id), eq(practiceSessions.accountId, args.accountId), inArray(practiceSessions.status, ["open", "ended", "score_failed"])));
+  // The claim (and the end: no more lines). ended_at = now: the last end or scoring attempt, the claim's time.
+  const claimedAt = now;
+  const [claimed] = await db.update(practiceSessions).set({ status: "scoring", endedAt: claimedAt })
+    .where(and(
+      eq(practiceSessions.id, session.id), eq(practiceSessions.accountId, args.accountId),
+      or(
+        inArray(practiceSessions.status, ["open", "ended", "score_failed"]),
+        and(eq(practiceSessions.status, "scoring"), lt(practiceSessions.endedAt, new Date(now.getTime() - SCORING_STALE_MS))),
+      ),
+    ))
+    .returning({ id: practiceSessions.id });
+  if (!claimed) return { status: "already_scoring" };
+  /** Only while this call still holds the claim (a stale claim taken over is not overwritten). */
+  const mine = and(eq(practiceSessions.id, session.id), eq(practiceSessions.accountId, args.accountId), eq(practiceSessions.status, "scoring"), eq(practiceSessions.endedAt, claimedAt));
   const [version] = await db.select({ playbook: agentVersions.playbook }).from(agentVersions)
     .where(and(eq(agentVersions.id, conversation.agentVersionId), eq(agentVersions.accountId, args.accountId)));
   const fail = async (body: string, usage?: LineUsage) => {
     await storePracticeLine(db, { accountId: args.accountId, conversationId: conversation.id, actor: "system", body, language: "en", ...(usage ? { usage } : {}) });
-    await db.update(practiceSessions).set({ status: "score_failed" })
-      .where(and(eq(practiceSessions.id, session.id), eq(practiceSessions.accountId, args.accountId)));
+    await db.update(practiceSessions).set({ status: "score_failed" }).where(mine);
   };
   if (!version) {
     await fail("The scorecard could not be written: the agent version is gone.");
@@ -61,7 +80,7 @@ export async function scorePracticeSession(db: Db, llm: LlmClient, args: { accou
   const model = modelFor("practice_judge");
   const usage: LineUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, model };
   const spent = () => (usage.inputTokens || usage.outputTokens ? usage : undefined);
-  const salespersonMessages = mine;
+  const salespersonMessages = mineCount;
   try {
     const res = await budgetGuarded(db, llm).create({
       model, effort: "medium", maxTokens: JUDGE_MAX_TOKENS,
@@ -86,8 +105,7 @@ export async function scorePracticeSession(db: Db, llm: LlmClient, args: { accou
     }
     const scorecard: PracticeScorecard = { ...parsed.value, model: res.model };
     await storePracticeLine(db, { accountId: args.accountId, conversationId: conversation.id, actor: "system", body: "Scorecard written.", language: "en", usage });
-    await db.update(practiceSessions).set({ status: "scored", scorecard, scoredAt: new Date() })
-      .where(and(eq(practiceSessions.id, session.id), eq(practiceSessions.accountId, args.accountId)));
+    await db.update(practiceSessions).set({ status: "scored", scorecard, scoredAt: new Date() }).where(mine);
     return { status: "scored", scorecard };
   } catch (e) {
     if (e instanceof AiBudgetError) {

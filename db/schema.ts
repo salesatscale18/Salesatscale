@@ -2008,6 +2008,10 @@ export const practiceSessions = pgTable(
     mode: text("mode").$type<PracticeMode>().notNull().default("chat"),
     language: text("language").notNull(),
     status: text("status").$type<PracticeStatus>().notNull().default("open"),
+    /**
+     * The last end or scoring attempt: set when the scorecard is claimed (status "scoring", lib/practice/judge.ts) and
+     * again on each retry, so it is also the claim's time (a claim older than 3 minutes may be taken again).
+     */
     endedAt: timestamp("ended_at", { withTimezone: true }),
     scorecard: jsonb("scorecard").$type<PracticeScorecard>(),
     scoredAt: timestamp("scored_at", { withTimezone: true }),

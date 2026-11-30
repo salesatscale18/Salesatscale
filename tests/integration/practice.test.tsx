@@ -193,6 +193,61 @@ describe("a whole chat session with the scripted model", () => {
     expect(row.status).toBe("scored");
   });
 
+  it("scoring is a claim: two at once make one model call and one usage row; a stale claim can be taken again, a fresh one cannot", async () => {
+    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "price", language: "en" });
+    if (!s.ok) throw new Error();
+    const talk = new ScriptedLlm([buyer("Hi."), buyer("Too expensive.")]);
+    await runPracticeTurn(db, talk, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "Hello" });
+    await runPracticeTurn(db, talk, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "What is your budget?" });
+    // A judge that waits until the test lets it answer: both callers are in flight together.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const slow: LlmClient = {
+      create: async (req) => {
+        calls++;
+        await gate;
+        return new ScriptedLlm([judge(scorecardInput({ questions_covered: [] }))]).create(req);
+      },
+    };
+    const first = scorePracticeSession(db, slow, { accountId: account.id, sessionId: s.sessionId });
+    const second = scorePracticeSession(db, slow, { accountId: account.id, sessionId: s.sessionId });
+    const loser = await Promise.race([first, second]);
+    expect(loser.status).toBe("already_scoring");
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId)))[0].status).toBe("scoring");
+    // The page shows the short scoring state, and the action sends a second click back to the session (no error).
+    as(admin);
+    const view = await render({ s: s.sessionId });
+    expect(view).toContain("data-practice-scoring");
+    expect(view).not.toContain('data-practice-score="retry"');
+    holder.llm = never;
+    expect(await redirected(actions.scorePracticeAction(form({ sessionId: s.sessionId })))).toBe(`/app/${account.slug}/practice?s=${s.sessionId}`);
+    release();
+    expect((await Promise.all([first, second])).map((r) => r.status).sort()).toEqual(["already_scoring", "scored"]);
+    expect(calls).toBe(1);
+    const usageRows = (await db.select().from(messages).where(and(eq(messages.conversationId, s.conversationId), eq(messages.actor, "system")))).filter((m) => m.usage);
+    expect(usageRows).toHaveLength(1);
+    // Scored is never scored again.
+    expect((await scorePracticeSession(db, never, { accountId: account.id, sessionId: s.sessionId })).status).toBe("already_scored");
+
+    // A claim left by a function that died: not taken again within 3 minutes, taken again after.
+    const t = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
+    if (!t.ok) throw new Error();
+    const talk2 = new ScriptedLlm([buyer("Hi."), buyer("Ok.")]);
+    await runPracticeTurn(db, talk2, { accountId: account.id, conversationId: t.conversationId, userId: admin.id, text: "Hello" });
+    await runPracticeTurn(db, talk2, { accountId: account.id, conversationId: t.conversationId, userId: admin.id, text: "How many people?" });
+    const claimedAt = new Date();
+    await db.update(practiceSessions).set({ status: "scoring", endedAt: claimedAt }).where(eq(practiceSessions.id, t.sessionId));
+    const at = (ms: number) => new Date(claimedAt.getTime() + ms);
+    expect((await scorePracticeSession(db, never, { accountId: account.id, sessionId: t.sessionId, now: at(2 * 60_000) })).status).toBe("already_scoring");
+    const retry = new ScriptedLlm([judge(scorecardInput({ questions_covered: [] }))]);
+    expect((await scorePracticeSession(db, retry, { accountId: account.id, sessionId: t.sessionId, now: at(3 * 60_000 + 1) })).status).toBe("scored");
+    expect(retry.requests).toHaveLength(1);
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, t.sessionId));
+    expect(row.status).toBe("scored");
+    expect(row.endedAt?.getTime()).toBe(at(3 * 60_000 + 1).getTime());
+  });
+
   it("the spend cap stops turns and scorecards before any model call", async () => {
     const s = await startPracticeSession(db, account.id, admin.id, { personaId: "partner", language: "en" });
     if (!s.ok) throw new Error();

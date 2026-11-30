@@ -26,7 +26,8 @@ the user row. Hiding the item is not the control.
   call are `system` lines; the judge's carries its usage.
 - `practice_sessions` (one row per session, account-scoped): `persona_id`, `persona` (the built persona sheet as used:
   a snapshot), `mode` (`chat`; `voice` in phase 2), `language`, `status` (`open` → `ended` → `scored` |
-  `score_failed`), `ended_at`, `scorecard`, `scored_at`. Migration `drizzle/0022_practice_sessions.sql`.
+  `score_failed`; `scoring` while the judge runs), `ended_at` (the last end or scoring attempt, so also the scoring
+  claim's time), `scorecard`, `scored_at`. Migration `drizzle/0022_practice_sessions.sql`.
 
 ## Personas (`lib/practice/personas.ts`, no model call)
 
@@ -53,6 +54,16 @@ the persona's plays, active offers, limits, never-do rules), the persona's hidde
 salesperson's messages numbered. The tool input is checked in code; anything invalid → `score_failed` (retry with
 the same button). The overall 0-100 is computed in code from the applicable criteria (mean of 1-5 mapped to
 0-100). Fewer than 2 messages from the person: refused with no model call and the session stays open.
+
+Scoring is a **claim** (a double click or two tabs never run two judge calls): after the checks that need no model
+call (not found, already scored, too short, rate limit, spend cap), one conditional update moves the session to
+`scoring` and sets `ended_at` to now, from `open`, `ended` or `score_failed`, or from a `scoring` claim older than 3
+minutes (`SCORING_STALE_MS`: the function running the judge died). Only the caller whose update returned the row calls
+the judge; any other gets `already_scoring` (the action redirects back to the session, which shows "The scorecard is
+being prepared"). The result is written only while that claim still holds (`status = scoring` and `ended_at` = the
+claim's time), so a late judge call whose claim was taken over stores its usage line and nothing else. Success:
+`scored` (never scored again); failure or an invalid scorecard: `score_failed` (retry allowed). The button is
+disabled while its form is pending.
 
 ## Gates and costs
 
