@@ -137,11 +137,19 @@ export default async function PracticePage({ params, searchParams }: { params: P
               </div>
               <div className="sas-input-group">
                 <label className="sas-input-label" htmlFor="practice-mode">{t("practice.mode")}</label>
-                {/* Voice (phase 2): a call on the voice relay; off when calls are off on this deployment. */}
-                <select className="sas-select" id="practice-mode" name="mode" defaultValue="chat">
-                  <option value="chat">{t("practice.mode.chat")}</option>
-                  <option value="voice" disabled={!voiceOn}>{t(voiceOn ? "practice.mode.voice" : "practice.mode.voice_off")}</option>
-                </select>
+                {/* Voice (phase 2): a call on the voice relay. The default and listed first while calls are on (owner, 30 Nov
+                    2026); off on this deployment: chat is selected and voice is shown disabled. */}
+                {voiceOn ? (
+                  <select className="sas-select" id="practice-mode" name="mode" defaultValue="voice">
+                    <option value="voice">{t("practice.mode.voice")}</option>
+                    <option value="chat">{t("practice.mode.chat")}</option>
+                  </select>
+                ) : (
+                  <select className="sas-select" id="practice-mode" name="mode" defaultValue="chat">
+                    <option value="chat">{t("practice.mode.chat")}</option>
+                    <option value="voice" disabled>{t("practice.mode.voice_off")}</option>
+                  </select>
+                )}
               </div>
               <Button type="submit" variant="primary"><Icon name="plus" />{t("practice.start")}</Button>
             </div>

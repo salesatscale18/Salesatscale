@@ -255,7 +255,7 @@ export type VoiceProfile = {
    */
   objectionCard?(db: Db, a: { accountId: string; leadId: string; playbook: AgentVersion["playbook"]; result: Record<string, unknown>; args: unknown; forModel: Record<string, unknown> }): Promise<Record<string, unknown>>;
   /** The Simulation room: the person at the mic sells, the model plays a buyer. Absent: a selling call, unchanged. */
-  rolePlay?: { micActor: "human"; modelActor: "buyer"; /** asked for when the time limit is near */ limitPrompt: string };
+  rolePlay?: { micActor: "human"; modelActor: "buyer"; /** asked for when the time limit is near (a function: in the call's language) */ limitPrompt: string | ((language: string) => string) };
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -628,7 +628,8 @@ export const QUOTE_WALKTHROUGH = "Walk the buyer through it in three or four sho
 
 /** What a connection was given, for the log: the config kind (full, or the safe retry), instruction length and tool count. */
 export function configSummary(cfg: RealtimeSessionConfig, family?: "gpt" | "gemini" | null): string {
-  if (cfg.withoutTools) return `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=0 (without tools)`;
+  // (A practice call's transcription language hint, GPT-Realtime: named as on a call with tools; the retry never sends it.)
+  if (cfg.withoutTools) return `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=0 (without tools)${cfg.transcriptionLanguage && !cfg.safe ? ` transcriptionLanguage=${cfg.transcriptionLanguage}` : ""}`;
   // parallel tool calls asked for (GPT-Realtime 2.1 test calls); the safe retry never sends it.
   // The transcription language hint (L, GPT test calls); the safe retry never sends it.
   const base = `config=${cfg.safe ? "safe" : "full"} instructions=${cfg.instructions.length} tools=${cfg.tools.length}${cfg.parallelToolCalls && !cfg.safe ? " parallelTools=on" : ""}${cfg.transcriptionLanguage && !cfg.safe ? ` transcriptionLanguage=${cfg.transcriptionLanguage}` : ""}`;
@@ -651,6 +652,23 @@ export function geminiTurnLine(cfg: RealtimeSessionConfig): string {
   const g = cfg.safe ? undefined : cfg.geminiActivity;
   const word = (v: string | undefined) => (v ? v.replace(/^(START|END)_SENSITIVITY_/, "") : "-");
   return `gemini turn-taking sent: start=${word(g?.startOfSpeechSensitivity)} end=${word(g?.endOfSpeechSensitivity)} prefix=${g?.prefixPaddingMs ?? "-"} silence=${g?.silenceDurationMs ?? "-"} setup=${cfg.safe ? "retry (proven fields only)" : "first"}`;
+}
+
+/**
+ * Simulation room, the early-close log: the fields of a FULL setup beyond the proven ones (the safe retry sends none of
+ * them): Gemini's turn-taking block, the transcription language hint, GPT's smart turn ending and thinking effort.
+ */
+export function practiceExtras(cfg: RealtimeSessionConfig | null): string {
+  if (!cfg) return "?";
+  if (cfg.safe) return "-";
+  const g = cfg.geminiActivity;
+  const out = [
+    ...(g ? [`realtimeInputConfig(${Object.keys(g).join("+")})`] : []),
+    ...(cfg.transcriptionLanguage ? [`transcriptionLanguage=${cfg.transcriptionLanguage}`] : []),
+    ...(cfg.semanticVad ? ["semanticVad"] : []),
+    ...(cfg.reasoningEffort ? ["reasoningEffort"] : []),
+  ];
+  return out.join(",") || "-";
 }
 
 /** The log line when ElevenLabs Realtime's last retry leaves the tools out. */
@@ -1575,6 +1593,10 @@ export class VoiceEngine {
       const catalog = await publishedCatalog(this.db, accountId).catch(() => null);
       this.langIgnore = namesToIgnore((catalog?.items ?? []).flatMap((i) => [i.name, (i as { plainName?: string | null }).plainName, i.sku]));
       this.log.info(voiceLine(this.sessionId, `language lock: on (call ${this.spokenLanguage}; changes only by switch_language; ${this.langIgnore.size} product-name words ignored)`));
+    } else if (this.rolePlay) {
+      // Simulation room: the fixed language's safety net (practiceLanguageCheck) ignores the product names as the lock does.
+      const catalog = await publishedCatalog(this.db, accountId).catch(() => null);
+      this.langIgnore = namesToIgnore((catalog?.items ?? []).flatMap((i) => [i.name, (i as { plainName?: string | null }).plainName, i.sku]));
     }
     const gen = ++this.gen;
     let conn: RealtimeConnection;
@@ -1914,6 +1936,9 @@ export class VoiceEngine {
     };
   }
 
+  /** Simulation room: the last session config built for a practice call (the early-close log names its extras). */
+  private practiceSent: RealtimeSessionConfig | null = null;
+
   private sessionConfig(instructions: string, languages?: { language: string; expectedLanguages: string[] }): RealtimeSessionConfig {
     // A recorded call (and only one): how to answer if the buyer raises the recording; on every connection of the call.
     const cfg = this.fullSessionConfig(instructions, languages);
@@ -1921,7 +1946,8 @@ export class VoiceEngine {
     // ElevenLabs Realtime's last retry: no tools either.
     const safe = this.safeConfig ? { ...cfg, safe: true } : cfg;
     // Simulation room: a practice call sends no tools at all (as the retry without tools).
-    return this.toolsDropped || this.rolePlay ? { ...safe, tools: [], withoutTools: true } : safe;
+    if (this.rolePlay) return (this.practiceSent = { ...safe, tools: [], withoutTools: true });
+    return this.toolsDropped ? { ...safe, tools: [], withoutTools: true } : safe;
   }
 
   private fullSessionConfig(instructions: string, languages?: { language: string; expectedLanguages: string[] }): RealtimeSessionConfig {
@@ -1960,7 +1986,9 @@ export class VoiceEngine {
 
   /** The new turn-taking fields of this call's sessions; a Gemini block also asks for its setup's acknowledgement (log). */
   private turnExtras(settings: ReturnType<typeof resolveVoiceSettings>): Partial<RealtimeSessionConfig> {
-    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest);
+    // Simulation room: a practice call is product use, not an experiment: it gets what a buyer call gets here (the
+    // *_FOR_BUYER_CALLS constants), never the test-calls-only turn-taking, smart turn ending or thinking effort.
+    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest && !this.rolePlay);
     return { ...x, ...(x.geminiActivity ? { logSessionAck: true } : {}) };
   }
 
@@ -1989,6 +2017,13 @@ export class VoiceEngine {
     const next = spokenLanguageOf(text, this.spokenLanguage, this.latinLanguage);
     if (next === this.spokenLanguage) {
       this.heardLanguage = null;
+      return;
+    }
+    // Simulation room (owner, 30 Nov 2026): the session's language is fixed. What the person seems to speak never
+    // changes the language of a practice call (instructions, hints, notes, the wake and reconnect): logged only.
+    if (this.rolePlay) {
+      if (this.heardLanguage !== next) this.log.info(voiceLine(this.sessionId, `practice language: heard ${next}; the call stays ${this.spokenLanguage}`));
+      this.heardLanguage = next;
       return;
     }
     // L (call wiring v2, test calls), and the language lock: the buyer's script (or a mis-heard word) never changes the
@@ -2060,7 +2095,9 @@ export class VoiceEngine {
 
   /** Simulation room: the practice profile's own time-limit prompt; every other call today's. */
   private limitPrompt(): string {
-    return this.rolePlay?.limitPrompt ?? `The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`;
+    const practice = this.rolePlay?.limitPrompt;
+    if (practice !== undefined) return typeof practice === "function" ? practice(this.spokenLanguage) : practice;
+    return `The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`;
   }
 
   private warnLimit() {
@@ -2301,6 +2338,9 @@ export class VoiceEngine {
         this.modelClose = { code: e.code ?? null, reason: clip(e.reason), msAfterConnect: ms, error: !!e.error };
         // Closed before it said anything: not a normal drop (a session the provider refused, e.g. a setting it does not take).
         const early = !this.connAudio;
+        // Simulation room: which session fields that setup carried (Gemini's first setup of a practice call was closed
+        // with 1008 in 16 ms on production, 30 Nov 2026; the retry with the proven fields only went through).
+        if (early && this.rolePlay && gen === this.gen) this.log.warn(voiceLine(this.sessionId, `practice setup closed early: config=${this.practiceSent ? (this.practiceSent.safe ? "safe" : "full") : "?"} sent=${this.conn?.sessionFields?.join(",") ?? "?"} extras=${practiceExtras(this.practiceSent)}`));
         void this.enqueue(() => this.reconnect(early));
         return;
       }
@@ -2613,6 +2653,43 @@ export class VoiceEngine {
       if (!usable() || !this.conn!.sendNote) return;
       this.noteSent("language drift");
       this.conn!.sendNote(note);
+    };
+    if (this.outQ) this.outQ.silent("language note", send);
+    else send();
+  }
+
+  /**
+   * Simulation room (rolePlay only): the safety net of the fixed language. The persona's finished line clearly in
+   * another language than the session's (the language lock's word check, replyLanguageDrift) gets ONE short note to
+   * continue in the session's language, at most once per line, through the output queue as the lock's note goes; one
+   * log line. A model that takes notes mid-call gets the silent note; Gemini answers any note as a turn, so it gets a
+   * response request instead (as the lock does there): say it again briefly in the session's language.
+   */
+  private practiceLangChecked: string | null = null;
+  private practiceLanguageCheck(lineId: string, text: string) {
+    if (!this.rolePlay || this.practiceLangChecked === lineId || !text.trim()) return;
+    const drift = replyLanguageDrift(this.clean(text), this.spokenLanguage, this.langIgnore);
+    if (!drift) return;
+    // Once per line: its late transcript (Gemini) is checked again only while no note went for it.
+    this.practiceLangChecked = lineId;
+    const name = languageNameEn(this.spokenLanguage);
+    const usable = () => !!this.conn && !this.reconnecting && !this.waking && this.standbySince === null && !this.ended;
+    const sent = () => {
+      this.afterQReset(false);
+      this.log.info(voiceLine(this.sessionId, `practice language: note sent (line in ${drift}, call ${baseLanguage(this.spokenLanguage)})`));
+    };
+    if (!this.notesMidCall()) {
+      this.outNote("language drift", () => {
+        if (!usable()) return;
+        sent();
+        this.conn!.requestResponse(`(Note from the system, not from the caller: this call is in ${name}. Continue in ${name} only: say your last line again briefly in ${name}.)`);
+      });
+      return;
+    }
+    const send = () => {
+      if (!usable() || !this.conn!.sendNote) return;
+      sent();
+      this.conn!.sendNote(`(Note from the system, not from the caller: this call is in ${name}. Continue in ${name} only. Do not answer this note.)`);
     };
     if (this.outQ) this.outQ.silent("language note", send);
     else send();
@@ -3903,6 +3980,7 @@ export class VoiceEngine {
     if (framing) framing.text = text;
     const last = this.lastLine;
     if (this.langLock) this.checkSpokenLanguage(this.lateTarget !== "none" && last && last.messageId === this.lateTarget ? last.turnId : `late:${this.lateTarget}`, text);
+    if (this.rolePlay) this.practiceLanguageCheck(this.lateTarget !== "none" && last && last.messageId === this.lateTarget ? last.turnId : `late:${this.lateTarget}`, text);
     if (this.lateTarget !== "none" && last && last.messageId === this.lateTarget) {
       if (text === last.raw) return;
       const body = last.cut ? cutLine(text) : text;
@@ -3943,6 +4021,8 @@ export class VoiceEngine {
     await this.finalizeAgentTurn(interrupted ? "interrupted" : "done");
     // The language lock (audio output): the reply's words, once (Gemini: its late transcript when none came yet).
     if (turn && !interrupted && this.langLock) this.checkSpokenLanguage(turn.id, maskCardNumbers(turn.text).text);
+    // Simulation room: the persona's finished line in another language than the session's gets one short note.
+    if (turn && !interrupted && this.rolePlay) this.practiceLanguageCheck(turn.id, turn.text);
     // Late transcription of this response (Gemini) goes to its row: the row it stored, or a new one when none.
     this.lateTarget = turn ? (this.lastLine && this.lastLine.turnId === turn.id ? this.lastLine.messageId : "none") : null;
     // W1: the quote's reply on an audio-out model ended: its transcript is checked (after the late one, on Gemini).
@@ -4212,9 +4292,12 @@ export class VoiceEngine {
     await this.reconnect(true, { dropTools: blamesTools });
   }
 
-  /** L: this call's sessions carry the transcription language hint (test calls on GPT-Realtime, until refused once). */
+  /**
+   * L: this call's sessions carry the transcription language hint (test calls on GPT-Realtime, until refused once).
+   * Simulation room: a practice call has ONE fixed language, so it sends the hint too (without switch_language).
+   */
   private sendsTranscriptionHint(): boolean {
-    return !!this.callLanguages && isOpenAiVoiceModel(this.model.modelId) && !this.transcriptionHintOff;
+    return (!!this.callLanguages || !!this.rolePlay) && isOpenAiVoiceModel(this.model.modelId) && !this.transcriptionHintOff;
   }
 
   /**

@@ -101,7 +101,15 @@ describe("the buyer prompt", () => {
     expect(p).toContain("- Team size: not written down; decide on a plausible answer for your business the first time it comes up (Whole number), and keep to it");
     expect(p).toContain("- monthly user seat: Everyone sees the same plan on their phone.");
     expect(p).toContain("What is really behind it: you are not yet sure the value fits your own situation");
-    expect(p).toContain("Write in English. If the salesperson switches to another language, follow them.");
+    // The fixed language (owner, 30 Nov 2026): at the top and in "How you write"; the buyer never follows a switch.
+    expect(p).toContain("Write only in English, for the whole conversation. If the salesperson writes in another language, answer in English and say you would rather continue in English.");
+    expect(p.startsWith("You are playing a buyer in a sales practice conversation. The conversation is in English. A salesperson from Acme")).toBe(true);
+    expect(p).not.toMatch(/follow them/i);
+    const call = buyerSystemPrompt(buildPersona(PERSONA_TEMPLATES.price, { account, playbook, catalog, language: "en" }), "call");
+    expect(call.startsWith("You are playing a buyer in a sales practice call. The call is in English. A salesperson from Acme")).toBe(true);
+    expect(call).toContain("- Speak only in English, for the whole call, whatever language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say in English that you did not catch it and ask them to repeat.");
+    expect(call).not.toMatch(/follow them/i);
+    expect(call).not.toContain("Write only in");
     expect(p).toMatch(/never say or hint that this is practice or that you are an AI/);
   });
 
@@ -109,7 +117,9 @@ describe("the buyer prompt", () => {
     const p = buyerSystemPrompt(buildPersona(PERSONA_TEMPLATES.ready, { account, playbook, catalog: [], language: "he" }));
     expect(p).not.toContain("Your concern");
     expect(p).toContain("Your practical question");
-    expect(p).toContain("Write in Hebrew.");
+    expect(p).toContain("Write only in Hebrew, for the whole conversation. If the salesperson writes in another language, answer in Hebrew and say you would rather continue in Hebrew.");
+    expect(p).toContain("The conversation is in Hebrew.");
+    expect(buyerSystemPrompt(buildPersona(PERSONA_TEMPLATES.ready, { account, playbook, catalog: [], language: "he" }), "call")).toContain("The call is in Hebrew.");
     expect(p).toContain("You have not looked at their products in detail.");
   });
 

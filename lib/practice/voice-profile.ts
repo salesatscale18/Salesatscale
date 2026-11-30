@@ -28,8 +28,13 @@ export function practicePickUpPrompt(language: string): string {
     : `The salesperson is calling you and you pick up the phone. Say only what a person says when picking up the phone, in ${languageName(language)}, such as "Hello?" in English.`;
 }
 
-/** Asked for when the call's time limit is near (replaces the selling call's "offer to continue in the chat"). */
-export const PRACTICE_LIMIT_PROMPT = "The call is about to end. Say in one short sentence, in character, that you have to go.";
+/**
+ * Asked for when the call's time limit is near (replaces the selling call's "offer to continue in the chat"), in the
+ * session's language (the engine passes the call's language, which on a practice call is always the session's).
+ */
+export function practiceLimitPrompt(language: string): string {
+  return `The call is about to end. Say in one short sentence, in ${languageName(language)}, in character, that you have to go.`;
+}
 
 /** Lines of the session shown to the model as what was said so far (the newest). */
 const RECAP_LINES = 60;
@@ -71,13 +76,17 @@ export async function loadPracticeCallInstructions(
   // superset of the engine's own recap (opts.recap) on a reconnect or wake.
   const recap = practiceRecap(await practiceLines(db, a.account.id, a.conv.id));
   const instructions = `${buyerSystemPrompt(session.persona, "call")}\n\n${callBlock(recap)}`;
+  // Owner decision (30 Nov 2026): the session's language is fixed. On every connection (the start, a reconnect, a
+  // wake) the instructions, the pick-up and the session's language fields are the session's; the language the engine
+  // reports as spoken now (opts.language) is ignored.
+  void opts.language;
   const language = session.language;
   return {
     instructions,
     opener: "",
     openerPrompt: practicePickUpPrompt(language),
-    language: opts.language ?? language,
-    expectedLanguages: [...new Set([language, "en"])],
+    language,
+    expectedLanguages: [language],
     continuing: false,
   };
 }
@@ -92,5 +101,5 @@ export const PRACTICE_PROFILE: VoiceProfile = {
   resultMessage: (text) => text,
   quoteMessage: () => "",
   quoteSummary: async () => null,
-  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: PRACTICE_LIMIT_PROMPT },
+  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt },
 };
