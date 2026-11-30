@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatMessage } from "@/components/sas/chat";
 import { DealStateFields, WindowTimer } from "@/components/sas/record";
-import { SELLER_NAV, SideNav } from "@/components/sas/nav";
+import { SELLER_NAV, SideNav, visibleNavItems } from "@/components/sas/nav";
 import { StatusPill } from "@/components/sas/primitives";
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
@@ -49,7 +49,8 @@ describe("design system components", () => {
       <SideNav mode="seller" basePath="/app/acme" active="leads" accountName="Acme" user={{ name: "D L", initials: "DL" }} />,
     );
     expect(out).toContain('href="/app/acme/leads" aria-current="page"');
-    const itemCount = SELLER_NAV.flatMap((g) => g.items).filter((it) => !it.hidden).length;
+    // Super-admin-only items (Simulation room) are not listed for a seller.
+    const itemCount = visibleNavItems(SELLER_NAV).length;
     expect(out.match(/class="sas-nav__item"/g)).toHaveLength(itemCount);
     // Meetings and Reports are hidden until they are built (live review Package 5.9); their routes stay.
     expect(out).not.toContain('href="/app/acme/meetings"');

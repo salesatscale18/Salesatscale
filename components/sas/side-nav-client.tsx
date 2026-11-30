@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { usePathname } from "next/navigation";
 import { t } from "@/lib/i18n";
 import { Icon } from "./icon";
-import { ADMIN_NAV, SELLER_NAV, SideNav, type NavCount, type NavSetup } from "./nav";
+import { ADMIN_NAV, SELLER_NAV, SideNav, navItemShown, type NavCount, type NavSetup } from "./nav";
 
 /**
  * The active nav item for a URL: the longest matching path wins. An item whose
@@ -34,6 +34,8 @@ type NavProps = {
   user: { name: string; initials: string; role?: string };
   counts?: Record<string, NavCount>;
   setup?: NavSetup;
+  /** The viewer is a platform admin: super-admin-only items (Simulation room) are listed. */
+  superAdmin?: boolean;
 };
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -111,7 +113,7 @@ function TopBar(props: NavProps & { active: string }) {
 /** SideNav with the active item taken from the current URL: a side column on wide screens, a top bar with a drawer on phones. */
 export function SideNavForPath(props: NavProps) {
   const pathname = usePathname();
-  const items = (props.mode === "admin" ? ADMIN_NAV : SELLER_NAV).flatMap((g) => g.items);
+  const items = (props.mode === "admin" ? ADMIN_NAV : SELLER_NAV).flatMap((g) => g.items).filter((it) => navItemShown(it, { superAdmin: props.superAdmin }));
   const active = activeNavId(items, props.basePath, pathname, props.mode);
   return (
     <>

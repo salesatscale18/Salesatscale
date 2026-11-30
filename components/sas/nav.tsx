@@ -6,8 +6,11 @@ import { t, type MessageKey } from "@/lib/i18n";
 import { Icon, type IconName } from "./icon";
 import { Avatar } from "./primitives";
 
-/** `hidden`: the route exists (a "not built yet" placeholder) but the nav does not list it. */
-export type NavItem = { id: string; label: MessageKey; icon: IconName; path: string; hidden?: true };
+/**
+ * `hidden`: the route exists (a "not built yet" placeholder) but the nav does not list it.
+ * `superAdminOnly`: listed only for a platform admin (the page checks the role again on the server; hiding it is not the control).
+ */
+export type NavItem = { id: string; label: MessageKey; icon: IconName; path: string; hidden?: true; superAdminOnly?: true };
 export type NavGroup = { label?: MessageKey; items: NavItem[] };
 
 export const SELLER_NAV: NavGroup[] = [
@@ -38,11 +41,18 @@ export const SELLER_NAV: NavGroup[] = [
       { id: "go-live", label: "nav.go_live", icon: "rocket", path: "/setup/go-live" },
     ],
   },
+  {
+    label: "nav.group.training",
+    items: [{ id: "practice", label: "nav.practice", icon: "trophy", path: "/practice", superAdminOnly: true }],
+  },
   { items: [{ id: "settings", label: "nav.settings", icon: "sliders", path: "/settings" }] },
 ];
 
-/** The nav items a seller sees (hidden placeholders left out). */
-export const visibleNavItems = (groups: NavGroup[]) => groups.flatMap((g) => g.items).filter((it) => !it.hidden);
+/** Whether the nav lists an item for this viewer: never a hidden placeholder; a super-admin-only item only for a super admin. */
+export const navItemShown = (it: NavItem, opts: { superAdmin?: boolean } = {}) => !it.hidden && (!it.superAdminOnly || !!opts.superAdmin);
+
+/** The nav items a seller sees (hidden placeholders left out; super-admin-only items only with `superAdmin`). */
+export const visibleNavItems = (groups: NavGroup[], opts: { superAdmin?: boolean } = {}) => groups.flatMap((g) => g.items).filter((it) => navItemShown(it, opts));
 
 export const ADMIN_NAV: NavGroup[] = [
   {
@@ -65,6 +75,7 @@ export function SideNav({
   user,
   counts = {},
   setup,
+  superAdmin = false,
 }: {
   mode: "seller" | "admin";
   /** e.g. `/app/polar-monitoring` for a seller, `/sadmin` for the platform admin. */
@@ -76,6 +87,8 @@ export function SideNav({
   counts?: Record<string, NavCount>;
   /** Setup progress while the account is not live: the menu shows the bar, the checks and "Next". */
   setup?: NavSetup;
+  /** The viewer is a platform admin: super-admin-only items are listed. */
+  superAdmin?: boolean;
 }) {
   const groups = mode === "admin" ? ADMIN_NAV : SELLER_NAV;
   const done = new Set(setup?.done ?? []);
@@ -96,7 +109,7 @@ export function SideNav({
           <Icon name="chevrons-up-down" />
         </div>
       )}
-      {groups.map((g, gi) => (
+      {groups.map((g, gi) => g.items.some((it) => navItemShown(it, { superAdmin })) ? (
         <div key={gi}>
           {g.label ? <div className="sas-label sas-nav__group-label">{t(g.label)}</div> : null}
           {setup && g.label === "nav.group.setup" ? (
@@ -106,7 +119,7 @@ export function SideNav({
             </div>
           ) : null}
           <ul className="sas-nav__group">
-            {g.items.filter((it) => !it.hidden).map((it) => {
+            {g.items.filter((it) => navItemShown(it, { superAdmin })).map((it) => {
               const count = counts[it.id];
               const step = setup ? NAV_STEP[it.id] : undefined;
               return (
@@ -127,7 +140,7 @@ export function SideNav({
             })}
           </ul>
         </div>
-      ))}
+      ) : null)}
       <div className="sas-nav__user">
         <Avatar actor="human" initials={user.initials} />
         <span className="sas-nav__user-text">

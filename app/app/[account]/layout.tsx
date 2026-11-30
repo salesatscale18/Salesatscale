@@ -48,6 +48,8 @@ export default async function AccountLayout({ children, params }: { children: Re
           user={{ name: personName(user), initials: initials(user), role: actingAs ? t("settings.users.platform_acting") : undefined }}
           counts={needsYouCount ? { overview: { value: needsYouCount, tone: "human" } } : undefined}
           setup={progress ? { done: [...progress] } : undefined}
+          // Super-admin-only items (Simulation room): from the user row; each such page checks the role again.
+          superAdmin={user.role === "super_admin"}
         />
         {/* Banners come first: the top row on a phone (above the menu bar), above the page on wide screens. */}
         {actingAs || account.status === "paused" || spendAlert ? (

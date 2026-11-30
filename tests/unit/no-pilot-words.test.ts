@@ -25,6 +25,8 @@ import { DEFAULT_SCRIPT, VOICE_SCRIPTS } from "@/lib/voice/scripted-realtime";
 import { FACTS_INSTRUCTION, FACTS_ONE_SOURCE_INSTRUCTION } from "@/lib/pipeline/prompts/facts";
 import { playbookInstruction, PLAYBOOK_INSTRUCTION } from "@/lib/pipeline/prompts/playbook";
 import { PIPELINE_TOOLS, SYSTEM_PROMPT } from "@/lib/pipeline/prompts/system";
+import { buildPersona, personaTemplates } from "@/lib/practice/personas";
+import { buyerSystemPrompt, judgeInput, JUDGE_SYSTEM, SCORECARD_TOOL_DEF } from "@/lib/practice/prompts";
 import en from "@/lib/i18n/messages/en.json";
 import he from "@/lib/i18n/messages/he.json";
 
@@ -144,6 +146,16 @@ describe("no pilot words in shared code", () => {
     expectClean("facts", `${FACTS_INSTRUCTION}\n${FACTS_ONE_SOURCE_INSTRUCTION}`);
     expectClean("playbook", `${PLAYBOOK_INSTRUCTION}\n${playbookInstruction({ facts: [], catalog: [], playbook: pb, calls: 0 })}`);
     expectClean("lib/pipeline/prompts", sourceText("lib/pipeline/prompts"));
+  });
+
+  it("the Simulation room: persona templates, the buyer prompt and the judge's texts (lib/practice)", () => {
+    for (const tpl of personaTemplates()) {
+      const persona = buildPersona(tpl, { account: { tradeName: "Acme" }, playbook: withExamples, catalog: catalog.map((c) => ({ ...c, name: c.sku, description: null, active: true })), language: "en" });
+      expectClean(`buyer prompt ${tpl.id}`, buyerSystemPrompt(persona));
+      expectClean(`judge input ${tpl.id}`, judgeInput({ playbook: withExamples, persona, lines: [{ actor: "human", body: "Hi" }], language: "en" }));
+    }
+    expectClean("judge", `${JUDGE_SYSTEM}\n${JSON.stringify(SCORECARD_TOOL_DEF)}`);
+    expectClean("lib/practice", sourceText("lib/practice"));
   });
 
   it("every seller- and buyer-facing string (en.json, he.json)", () => {
