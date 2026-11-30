@@ -1986,7 +1986,9 @@ export class VoiceEngine {
 
   /** The new turn-taking fields of this call's sessions; a Gemini block also asks for its setup's acknowledgement (log). */
   private turnExtras(settings: ReturnType<typeof resolveVoiceSettings>): Partial<RealtimeSessionConfig> {
-    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest);
+    // Simulation room: a practice call is product use, not an experiment: it gets what a buyer call gets here (the
+    // *_FOR_BUYER_CALLS constants), never the test-calls-only turn-taking, smart turn ending or thinking effort.
+    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest && !this.rolePlay);
     return { ...x, ...(x.geminiActivity ? { logSessionAck: true } : {}) };
   }
 

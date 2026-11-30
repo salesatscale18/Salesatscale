@@ -774,28 +774,76 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
     await settle();
   });
 
-  it("an early close of a practice setup logs the fields it carried (Gemini's turn-taking block on the first setup only)", async () => {
+  /** A test-lab (selling) call on the account's version with a hand-driven model: its first session config. */
+  const labFirstConfig = async (fake: FakeModel) => {
+    await db.update(voiceSessions).set({ status: "ended", endedAt: new Date(), endReason: "user_hangup" }).where(eq(voiceSessions.accountId, account.id));
+    const lab = (await startVoiceTestConversation(db, account.id, admin.id, { language: "en" }))!;
+    const v = await createVoiceSession(db, { accountId: account.id, conversationId: lab.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED });
+    if (!v.ok) throw new Error(v.reason);
+    const e = new VoiceEngine({ db, model: fake, sessionId: v.sessionId, send: () => undefined, clock: new ManualClock(Date.UTC(2026, 10, 30, 10, 0, 0)), log: memLog().log, limits: { ...QUIET, languageLock: false, oneVoiceQueue: false }, recording: { store: null, reason: "test" } });
+    await e.start();
+    for (let i = 0; i < 4; i++) { await flushAsync(); await e.idle(); }
+    e.onClientMessage({ t: "end" });
+    for (let i = 0; i < 4; i++) { await flushAsync(); await e.idle(); }
+    return fake.conns[0].cfg;
+  };
+  const withVersionSettings = async (settings: Record<string, unknown>, fn: () => Promise<void>) => {
     const kept = await db.select({ id: agentVersions.id, voiceSettings: agentVersions.voiceSettings }).from(agentVersions).where(eq(agentVersions.accountId, account.id));
-    await db.update(agentVersions).set({ voiceSettings: { style: "quick" } as never }).where(eq(agentVersions.accountId, account.id));
+    await db.update(agentVersions).set({ voiceSettings: settings as never }).where(eq(agentVersions.accountId, account.id));
     try {
-      const fake = new FakeModel();
-      const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false } });
-      expect(fake.conns[0].cfg.geminiActivity).toMatchObject({ endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 });
-      // The full no-tools frame: exactly the proven retry frame plus Google's turn-taking block (no tools, no empty
-      // function declarations: the tool option rides in providerOptions.google, which the Google mapping stamps onto
-      // declarations only).
-      const full = toSdkSessionConfig(fake.conns[0].cfg, fake.modelId) as Record<string, unknown>;
-      const safe = toSdkSessionConfig({ ...fake.conns[0].cfg, safe: true }, fake.modelId) as Record<string, unknown>;
-      const { realtimeInputConfig, ...fullOptions } = full.providerOptions as Record<string, unknown>;
-      expect(realtimeInputConfig).toEqual({ automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 } });
-      expect({ ...full, providerOptions: fullOptions }).toEqual(safe);
-      fake.conns[0].emit({ type: "closed", code: 1008, reason: "WebSocket transform rejected frame" });
-      await c.run(1_000);
-      expect(c.lines.some((l) => l.includes("practice setup closed early: config=full sent=instructions,voice,outputModalities,inputAudioFormat,outputAudioFormat,inputAudioTranscription,outputAudioTranscription,turnDetection,providerOptions extras=realtimeInputConfig(endOfSpeechSensitivity+silenceDurationMs)"))).toBe(true);
-      expect(fake.conns[1].cfg).toMatchObject({ safe: true, withoutTools: true, tools: [] });
-      await c.end();
+      await fn();
     } finally {
       for (const k of kept) await db.update(agentVersions).set({ voiceSettings: k.voiceSettings }).where(eq(agentVersions.id, k.id));
     }
+  };
+
+  it("Gemini: a practice call's FIRST setup is the frame the retry sends (no turn-taking block); a test-lab call on the same version still sends the block", async () => {
+    await withVersionSettings({ style: "quick" }, async () => {
+      const fake = new FakeModel();
+      const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false } });
+      const cfg = fake.conns[0].cfg;
+      // A practice call gets what a buyer call gets from callTurnExtras (GEMINI_TURN_TAKING_FOR_BUYER_CALLS is off).
+      expect(cfg.geminiActivity).toBeUndefined();
+      expect(cfg.logSessionAck).toBeUndefined();
+      const full = toSdkSessionConfig(cfg, fake.modelId) as Record<string, unknown>;
+      expect(JSON.stringify(full)).not.toContain("automaticActivityDetection");
+      expect("realtimeInputConfig" in (full.providerOptions as Record<string, unknown>)).toBe(false);
+      // The full no-tools frame IS the proven retry frame (no tools key, no empty function declarations).
+      expect(full).toEqual(toSdkSessionConfig({ ...cfg, safe: true }, fake.modelId));
+      expect("tools" in full).toBe(false);
+      // The early-close diagnostic stays: it names the frame's fields and no unproven extras.
+      fake.conns[0].emit({ type: "closed", code: 1008, reason: "WebSocket transform rejected frame" });
+      await c.run(1_000);
+      expect(c.lines.some((l) => l.includes("practice setup closed early: config=full sent=instructions,voice,outputModalities,inputAudioFormat,outputAudioFormat,inputAudioTranscription,outputAudioTranscription,turnDetection,providerOptions extras=-"))).toBe(true);
+      expect(fake.conns[1].cfg).toMatchObject({ safe: true, withoutTools: true, tools: [] });
+      await c.end();
+
+      // A test-lab Gemini call on the same version: the block exactly as before (full = retry + the block).
+      const lab = new FakeModel();
+      const labCfg = await labFirstConfig(lab);
+      expect(labCfg.geminiActivity).toEqual({ endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 });
+      expect(labCfg.logSessionAck).toBe(true);
+      const labFull = toSdkSessionConfig(labCfg, lab.modelId) as Record<string, unknown>;
+      const { realtimeInputConfig, ...rest } = labFull.providerOptions as Record<string, unknown>;
+      expect(realtimeInputConfig).toEqual({ automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 } });
+      expect({ ...labFull, providerOptions: rest }).toEqual(toSdkSessionConfig({ ...labCfg, safe: true }, lab.modelId));
+    });
+  });
+
+  it("GPT-Realtime: a practice call gets no smart turn ending and no thinking effort; a test-lab call on the same version does", async () => {
+    await withVersionSettings({ style: "quick", turnEnd: "smart", thinking: "low" }, async () => {
+      const fake = new FakeModel("openai/gpt-realtime-2.1");
+      const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false } });
+      const cfg = fake.conns[0].cfg;
+      expect(cfg.semanticVad).toBeUndefined();
+      expect(cfg.reasoningEffort).toBeUndefined();
+      expect(cfg.geminiActivity).toBeUndefined();
+      // The transcription hint stays (the fixed language), and nothing else of the experiment.
+      expect(cfg.transcriptionLanguage).toBe("en");
+      await c.end();
+      const labCfg = await labFirstConfig(new FakeModel("openai/gpt-realtime-2.1"));
+      expect(labCfg.semanticVad).toEqual({ eagerness: "high" });
+      expect(labCfg.reasoningEffort).toBe("low");
+    });
   });
 });

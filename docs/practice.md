@@ -231,6 +231,8 @@ and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
 15. The `closed` event: an early close of a practice setup logs `practice setup closed early: config=… sent=<the
     frame's field names> extras=<the unproven fields of a full setup>`.
 16. `configSummary` names the transcription hint on a config without tools (only a practice call has both).
+17. `turnExtras`: `callTurnExtras` is asked as for a buyer call (`isTest && !rolePlay`): none of the test-calls-only
+    turn-taking, smart turn ending or thinking effort (below, "Gemini: the first setup…").
 
 Socket: the channel read, then `practice` excludes Classic, the pipeline and the retired rt engines and picks
 `PRACTICE_PROFILE` first. Service: `createVoiceSession` no longer refuses practice conversations;
@@ -277,7 +279,7 @@ another language.
   a response request instead, as the language lock does on Gemini: `(Note from the system, not from the caller: this
   call is in {language}. Continue in {language} only: say your last line again briefly in {language}.)`.
 
-### Gemini: the first setup of a practice call is closed (open)
+### Gemini: the first setup of a practice call was closed (fixed for practice; open for test-lab calls)
 
 Production, 30 Nov 2026: every practice call on `google/gemini-3.8-live` had its first setup (config=full, no tools)
 closed by the Gateway in 16 ms with 1008 "WebSocket transform rejected frame"; the safe retry went through. What the
@@ -286,21 +288,21 @@ follows):
 
 - The full no-tools frame is well formed: no `tools` key at all (`withoutTools` removes it), so no empty tools array
   and no empty function declarations; `providerOptions.google.defaultToolBehavior` is only stamped onto declarations
-  and never reaches the setup by itself; no `toolConfig` is sent. The same no-tools frame is what the accepted safe
-  retry sends.
-- The ONLY difference between the rejected full frame and the accepted retry frame is Google's turn-taking block,
+  and never reaches the setup by itself; no `toolConfig` is sent.
+- The ONLY difference between the rejected full frame and the accepted retry frame was Google's turn-taking block,
   `providerOptions.realtimeInputConfig.automaticActivityDetection` (the version's "quick" style: end sensitivity HIGH,
-  silence 350 ms; test calls only, `GEMINI_TURN_TAKING_FOR_BUYER_CALLS`), which the retry never sends.
-  `tests/integration/practice-voice.test.ts` pins that (full = retry + that block).
-- So the absence of tools is not the cause by itself. Ranked hypotheses: (1) the Gateway's transform rejects the
-  turn-taking block in a setup (then a test-lab Gemini call on a version with a non-default style, pause or
-  interruption level is rejected the same way and also runs on the retry); (2) it rejects the block only in a setup
-  without tools; (3) something outside the session frame (none found: the frames after it are the same on both
-  connections).
-- Not guess-fixed. A practice call's early close now logs the frame's field names and its unproven extras
-  (`practice setup closed early: … extras=realtimeInputConfig(…)`). One live Gemini call (owner's approval) settles
-  it: a test-lab call on the same version (tools + the same turn-taking) — rejected on the first setup means
-  hypothesis 1, and the fix is in the turn-taking block for every test call, not in practice.
+  silence 350 ms), which `callTurnExtras` sends on test calls only (`GEMINI_TURN_TAKING_FOR_BUYER_CALLS` off).
+- **Decision (30 Nov 2026): a practice call is product use, not an experiment.** The engine's `turnExtras` asks
+  `callTurnExtras` with `isTest && !rolePlay` (guarded spot 17), so a practice call gets exactly what a buyer call gets
+  there: no Gemini turn-taking block, no smart turn ending and no thinking effort while the `*_FOR_BUYER_CALLS`
+  constants are off (and no `logSessionAck` from the block). A Gemini practice call's first setup is now the frame the
+  Gateway accepted on the retry (`tests/integration/practice-voice.test.ts` pins full = retry), so it should connect on
+  the first try; only a live call confirms it. The early-close log stays (`practice setup closed early: config=…
+  sent=… extras=…`).
+- **Still open, for the voice session (test-lab calls):** whether the Gateway rejects the turn-taking block on test-lab
+  calls too (with tools), i.e. whether every test-lab Gemini call on a version with a non-default style, pause or
+  interruption level also runs on the retry, or whether it rejects the block only in a setup without tools. One live
+  test-lab Gemini call on such a version (owner's approval) settles it.
 
 ### Shared with real calls, and switched off
 
@@ -330,7 +332,8 @@ the models (the prompts, the hint and the note are tested with fakes only).
 
 `tests/integration/practice-voice.test.ts` (free fakes only: the scripted model and a hand-driven fake; `ScriptedLlm`
 for the scorecard; "the fixed language": the profile on a wake/reconnect, the Gemini and GPT language fields and
-frames, the note once per line and never on a selling call, the early-close log and the no-tools frame) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
+frames, the note once per line and never on a selling call, the early-close log, the first setup equal to the retry
+frame on Gemini and no turn experiments on GPT, while a test-lab call on the same version keeps them) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
 
 Names and the voice room: `tests/unit/practice-buyers.test.tsx` (names and faces for all five, the CSS colour pairs,
 the avatar, the prompt's name sentence exactly once with the rest byte for byte as before (snapshots recorded from the
