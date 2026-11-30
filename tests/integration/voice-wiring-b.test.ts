@@ -437,7 +437,7 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     await buyer.end();
   });
 
-  const ASK = /^You did not say at the start of the call that calls may be recorded for quality review\. Tell the buyer briefly, in your own words, in one short plain sentence, that calls may be recorded for quality review, then stop and wait for the buyer\. Say it in English/;
+  const ASK = /^You did not say at the start of the call that calls may be recorded for quality review\. Tell the buyer briefly, in your own words, in one short plain sentence, only that calls may be recorded for quality review\. Do not use the answer for when a buyer asks about the recording\. Then stop and wait for the buyer\. Say it in English/;
   const asks = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => ASK.test(String(r)));
   const line = async (k: Awaited<ReturnType<typeof call>>, text: string) => {
     k.conn().emit({ type: "audio", pcm: new Uint8Array(480) });

@@ -76,9 +76,9 @@ describe("ElevenLabs Realtime: the family", () => {
     // A switch to ElevenLabs Realtime keeps a stored voice (the settings value), which the call then filters.
     const v = validateVoiceSettings({ model: MINI, voice: "alloy", pauseMs: "900" }, GPT);
     expect(v).toEqual({ ok: true, value: { model: MINI, voice: "alloy" } });
-    // The other families are unchanged.
+    // The other families: their named default (PIN_VOICE_NAME).
     expect(sentCallVoice(null, GPT)).toBe("alloy");
-    expect(sentCallVoice(null, GEMINI)).toBeNull();
+    expect(sentCallVoice(null, GEMINI)).toBe("Puck");
   });
 });
 
@@ -97,11 +97,12 @@ describe("ElevenLabs Realtime: the session config", () => {
     expect(toSdkSessionConfig({ ...cfg, voice: "Rachel" }, MINI).voice).toBe("Rachel");
   });
 
-  it("the retry (`safe`): exactly OpenAI's safe config, no voice", () => {
+  it("the retry (`safe`): exactly OpenAI's safe config, the stored voice kept (PIN_VOICE_NAME); none when none is stored", () => {
     const sdk = toSdkSessionConfig({ ...cfg, voice: "Rachel", safe: true }, MAX);
     expect(Object.keys(sdk).sort()).toEqual([...SETUP_RETRY_FIELDS.openai].sort());
-    expect(sdk).toEqual(toSdkSessionConfig({ ...cfg, safe: true }, GPT));
-    expect(sdk.voice).toBeUndefined();
+    expect(sdk).toEqual(toSdkSessionConfig({ ...cfg, voice: "Rachel", safe: true }, GPT));
+    expect(sdk.voice).toBe("Rachel");
+    expect(toSdkSessionConfig({ ...cfg, safe: true }, MAX).voice).toBeUndefined();
   });
 
   it("the last retry: no tools field at all; the log line says so", () => {

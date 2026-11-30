@@ -56,6 +56,15 @@ export type ClientMessage =
    */
   | { t: "played"; tailMs: number }
   /**
+   * Browser playback stats (lib/voice/client/playback-stats.ts; log only): sent only on calls whose `call` message
+   * carried `test` (test calls), with each `played` and once when the call ends. `route` where the agent played;
+   * `underruns`/`gapMs` agent chunks of a turn that came after the playback ran dry and the silence that left;
+   * `maxQueueMs` the most audio queued ahead; `driftMinMs`/`driftMaxMs` (element route) how much further the <audio>
+   * element's time ran than the context clock (both or neither); `ctxRate` the AudioContext sample rate; the context's
+   * base/output latency where the browser has them; `final` the end-of-call report.
+   */
+  | ({ t: "playback" } & PlaybackReport)
+  /**
    * The order form open in another tab of the buyer's browser (relayed by the chat tab): which step it shows.
    * `step` is a fixed id, `label` the step's name as the page shows it; never what the buyer typed.
    */
@@ -88,6 +97,22 @@ export type ReadyDiagnostics = {
   outputLatencyMs?: number;
 };
 
+/** A browser's playback stats (the `playback` message). */
+export type PlaybackReport = {
+  route: "element" | "context";
+  underruns: number;
+  gapMs: number;
+  maxQueueMs: number;
+  driftMinMs?: number;
+  driftMaxMs?: number;
+  ctxRate?: number;
+  baseLatencyMs?: number;
+  outputLatencyMs?: number;
+  final?: true;
+};
+/** Largest underrun count a `playback` message may carry; larger values are clamped. */
+export const MAX_DIAG_COUNT = 100_000;
+
 /** A finite number as an int in 0..MAX_DIAG_MS, or undefined (untrusted input). */
 function diagMs(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_DIAG_MS, Math.max(0, Math.round(v))) : undefined;
@@ -109,6 +134,34 @@ function parseReady(o: Record<string, unknown>): ClientMessage {
   if (base !== undefined) out.baseLatencyMs = base;
   const output = diagMs(o.outputLatencyMs);
   if (output !== undefined) out.outputLatencyMs = output;
+  return out;
+}
+
+/** A finite number as an int in -MAX_DIAG_MS..MAX_DIAG_MS, or undefined (untrusted input; a drift may be negative). */
+function signedDiagMs(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_DIAG_MS, Math.max(-MAX_DIAG_MS, Math.round(v))) : undefined;
+}
+
+/** A `playback` frame: route, underruns, gapMs and maxQueueMs required; invalid optional fields are dropped. */
+function parsePlayback(o: Record<string, unknown>): ClientMessage | null {
+  if (o.route !== "element" && o.route !== "context") return null;
+  const underruns = typeof o.underruns === "number" && Number.isFinite(o.underruns) ? Math.min(MAX_DIAG_COUNT, Math.max(0, Math.round(o.underruns))) : undefined;
+  const gap = diagMs(o.gapMs);
+  const queue = diagMs(o.maxQueueMs);
+  if (underruns === undefined || gap === undefined || queue === undefined) return null;
+  const out: { t: "playback" } & PlaybackReport = { t: "playback", route: o.route, underruns, gapMs: gap, maxQueueMs: queue };
+  const dMin = signedDiagMs(o.driftMinMs);
+  const dMax = signedDiagMs(o.driftMaxMs);
+  if (dMin !== undefined && dMax !== undefined && dMin <= dMax) {
+    out.driftMinMs = dMin;
+    out.driftMaxMs = dMax;
+  }
+  if (typeof o.ctxRate === "number" && Number.isInteger(o.ctxRate) && o.ctxRate >= 3000 && o.ctxRate <= 768_000) out.ctxRate = o.ctxRate;
+  const base = diagMs(o.baseLatencyMs);
+  if (base !== undefined) out.baseLatencyMs = base;
+  const output = diagMs(o.outputLatencyMs);
+  if (output !== undefined) out.outputLatencyMs = output;
+  if (o.final === true) out.final = true;
   return out;
 }
 
@@ -148,6 +201,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const tail = diagMs(o.tailMs);
       return tail === undefined ? null : { t: "played", tailMs: tail };
     }
+    case "playback":
+      return parsePlayback(o);
     case "mute":
       return typeof o.on === "boolean" ? { t: "mute", on: o.on } : null;
     case "text": {
@@ -246,8 +301,11 @@ export type ServerMessage =
    * setting, VOICE_MAX_CALL_SECONDS and the hosting function's deadline) and the mode.
    * `played` (the one output queue, test calls): the browser reports each time its agent playback runs empty
    * (`{t:"played"}`); absent, the page sends nothing new.
+   * `test` (test calls only; buyer calls send nothing new): the page may play on the direct route on desktop
+   * (lib/voice/client/output.ts wantedRoute), honours the `?audioRoute=` override and reports its playback stats
+   * (`{t:"playback"}`).
    */
-  | { t: "call"; maxSec: number; mode: "scripted" | "live"; played?: true }
+  | { t: "call"; maxSec: number; mode: "scripted" | "live"; played?: true; test?: true }
   | { t: "state"; state: VoiceState }
   /** `text` is the whole text of that turn so far (card numbers masked). */
   | { t: "transcript"; id: string; role: "buyer" | "agent"; text: string; final: boolean; atMs: number; typed?: true }
@@ -287,7 +345,9 @@ export function parseServerMessage(raw: unknown): ServerMessage | null {
   switch (o.t) {
     case "call":
       if (!num("maxSec") || (o.mode !== "scripted" && o.mode !== "live")) return null;
-      return o.played === true ? { t: "call", maxSec: o.maxSec as number, mode: o.mode, played: true } : (o as ServerMessage);
+      return {
+        t: "call", maxSec: o.maxSec as number, mode: o.mode, ...(o.played === true ? { played: true as const } : {}), ...(o.test === true ? { test: true as const } : {}),
+      };
     case "state":
       return (VOICE_STATES as readonly unknown[]).includes(o.state) ? (o as ServerMessage) : null;
     case "transcript":

@@ -206,8 +206,8 @@ export function voiceCapabilities(modelId: string): VoiceCapabilities {
 
 /**
  * The version's voice, else the model family's default (the one the picker shows as "(default)": Puck for
- * Gemini, alloy for OpenAI). Null for the scripted model (it has no voices). The engine sends the default only to
- * OpenAI; Gemini with no choice gets no voice field (owner, 22 Nov), see VoiceEngine.voiceInEffect.
+ * Gemini, alloy for OpenAI). Null for the scripted model (it has no voices). With PIN_VOICE_NAME the engine sends it
+ * on every connection of both families (see VoiceEngine.voiceInEffect).
  */
 export function callVoice(chosen: string | null | undefined, modelId: string): string | null {
   if (typeof chosen === "string" && chosen.trim()) return chosen.trim();
@@ -218,14 +218,23 @@ export function callVoice(chosen: string | null | undefined, modelId: string): s
 }
 
 /**
- * The voice a call sends the model: the version's choice, else the family default for OpenAI; Gemini with no choice
- * gets no voice field (null: the model's own default). As VoiceEngine.voiceInEffect on a first connection.
+ * Always send an explicit voice name on every voice-call connection (owner decision, 30 Nov 2026): the version's
+ * choice, else the family's named default (Gemini Live: Puck; OpenAI realtime: alloy), on the first connect, the safe
+ * retry after an early close and every reconnect. Without a pinned voice the owner heard the voice change between
+ * replies. ElevenLabs Realtime is not affected (no verified voice name for it: none is sent unless the version stores
+ * one). False rolls back to before: Gemini with no choice got no voice field, OpenAI's safe retry dropped its default.
  */
-export function sentCallVoice(chosen: string | null | undefined, modelId: string): string | null {
+export const PIN_VOICE_NAME = true;
+
+/**
+ * The voice a call sends the model: the version's choice, else the family default (PIN_VOICE_NAME; without it Gemini
+ * with no choice gets no voice field, null: the model's own default). As VoiceEngine.voiceInEffect on a first connection.
+ */
+export function sentCallVoice(chosen: string | null | undefined, modelId: string, pin: boolean = PIN_VOICE_NAME): string | null {
   // ElevenLabs Realtime: only a voice stored for it (never another family's preset left from an earlier model).
   if (isElevenRealtimeModel(modelId)) return elevenRealtimeVoice(chosen);
   if (typeof chosen === "string" && chosen.trim()) return chosen.trim();
-  if (/^google\/|gemini/i.test(modelId)) return null;
+  if (!pin && /^google\/|gemini/i.test(modelId)) return null;
   return callVoice(null, modelId);
 }
 
@@ -549,6 +558,20 @@ export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = false;
 /** Whether a call says the recording notice in its own words (test calls only unless FREE_RECORDING_NOTICE_FOR_BUYER_CALLS is on). */
 export function freeRecordingNoticeFor(isTest: boolean, forBuyers: boolean = FREE_RECORDING_NOTICE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
+}
+/**
+ * The lean prompt on voice calls (owner-approved, 30 Nov 2026): a voice TEST call whose conversation carries the lean
+ * prompt's marker (`testlab.prompt_v2`, written when a super admin starts the test call on "Lean prompt (V2)") speaks
+ * from the V2 stable prompt plus the call's own parts (lib/voice-guarded/lean.ts). Off: no BUYER call runs it, and a
+ * test call without the marker keeps today's instructions byte for byte. Roll back: revert its commit.
+ */
+export const VOICE_LEAN_PROMPT_FOR_BUYER_CALLS: boolean = false;
+/**
+ * Whether a call runs the lean prompt: a test call when its conversation carries the marker (`marked`) or the constant
+ * is on; a buyer call only when the constant is on (as the chat's AGENT_PROMPT_V2_CHAT, lib/agent/v2/switch.ts).
+ */
+export function voiceLeanFor(isTest: boolean, marked: boolean, forBuyers: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS): boolean {
+  return isTest ? marked || forBuyers : forBuyers;
 }
 /** Natural voice: the steadiness of a call whose version stored none ("Natural"; the catalog's default stays "Steady"). */
 export const NATURAL_ELEVEN_STABILITY: ElevenStability = 0.5;

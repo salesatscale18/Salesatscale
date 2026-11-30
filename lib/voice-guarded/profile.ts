@@ -32,7 +32,7 @@ import { realtimeTools as classicRealtimeTools } from "@/lib/voice-classic/tool-
 import { classicStageText } from "@/lib/voice-classic/instructions";
 import { voiceToolResultMessage as classicResultMessage } from "@/lib/voice-classic/voice-block";
 import { GUARDED_ENGINE, GUARDED_SILENT_ENGINE } from "@/lib/voice-classic/engine-choice";
-import { loadGuardedInstructions } from "./instructions";
+import { loadCallInstructions } from "./lean";
 import { loadQuoteSummary } from "./quote-summary";
 import { loadQuoteSpoken } from "./quote-spoken";
 import { loadObjectionCard, withObjectionCard } from "./objection-card";
@@ -60,7 +60,8 @@ export function guardedShapeResult(name: string, forModel: Record<string, unknow
 
 export const GUARDED_PROFILE: VoiceProfile = {
   engine: GUARDED_ENGINE,
-  loadInstructions: loadGuardedInstructions,
+  // Today's guarded instructions; a lean test call (the lean prompt's marker): lib/voice-guarded/lean.ts.
+  loadInstructions: loadCallInstructions,
   tools: guardedTools,
   // Current's cleaner (since 26 Nov 2026; T4 stored transcripts as said): transcription markers never stored or shown.
   clean: cleanTranscript,

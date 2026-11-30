@@ -105,7 +105,7 @@ export function VoiceLabBackGuard() {
   return g.sheet ? <LeaveSheet ask={g.sheet} tr={translator("en")} dir="ltr" onChoose={g.choose} callWords="end" /> : null;
 }
 
-type StartInput = { slug: string; lab: string; versionId: string | null; scenario: string | null; language?: string | null; maxSec?: number | null; engine?: VoiceEngineName | null };
+type StartInput = { slug: string; lab: string; versionId: string | null; scenario: string | null; language?: string | null; maxSec?: number | null; engine?: VoiceEngineName | null; promptV2?: boolean };
 
 /** Starts a call: audio unlocked in the click, the mic, then the server creates the call, then the socket. */
 function useStartCall() {
@@ -119,7 +119,7 @@ function useStartCall() {
       if (!(await c.prepare())) return;
       let r: Awaited<ReturnType<typeof startVoiceCallAction>>;
       try {
-        r = await startVoiceCallAction({ slug: input.slug, versionId: input.versionId, scenario: input.scenario, language: input.language ?? null, engine: input.engine ?? null });
+        r = await startVoiceCallAction({ slug: input.slug, versionId: input.versionId, scenario: input.scenario, language: input.language ?? null, engine: input.engine ?? null, ...(input.promptV2 ? { promptV2: true } : {}) });
       } catch {
         c.unavailable("error");
         return;
@@ -164,7 +164,7 @@ export type StarterOption = { value: string; label: string };
  */
 export function VoiceLabChoices({
   slug, lab, scenarios, languages, defaultLanguage, versions, defaultVersionId, callMax, limitLines, usageHref, settingsLine, settingsHref,
-  engines = false, classicModelNotes = {}, callOnly = false,
+  engines = false, classicModelNotes = {}, callOnly = false, prompts = false,
 }: {
   slug: string;
   lab: string;
@@ -189,6 +189,8 @@ export function VoiceLabChoices({
   classicModelNotes?: Record<string, string>;
   /** The Voice call tab: the same choices with Start call only (chats start on the Chat tab). */
   callOnly?: boolean;
+  /** The "Prompt" select (Current / Lean prompt (V2)): super admins only; the action and the service check the role again. */
+  prompts?: boolean;
 }) {
   const c = labClient();
   const s = useVoiceSnapshot(c);
@@ -196,12 +198,13 @@ export function VoiceLabChoices({
   const [language, setLanguage] = useState(defaultLanguage);
   const [versionId, setVersionId] = useState(defaultVersionId);
   const [engine, setEngine] = useState<VoiceEngineName>(BUYER_VOICE_ENGINE);
+  const [promptV2, setPromptV2] = useState(false);
   const start = useStartCall();
   const busy = !isIdlePhase(s.phase) && !STARTER_PHASES.has(s.phase);
   const own = STARTER_PHASES.has(s.phase);
   // A scenario brings its own buyer language (as for a chat).
   const callLanguage = scenarios.find((x) => x.value === scenario)?.language ?? language;
-  const startCall = () => start({ slug, lab, versionId: versionId || null, scenario: scenario || null, language: callLanguage, maxSec: callMax[versionId] ?? null, engine: engines ? engine : null });
+  const startCall = () => start({ slug, lab, versionId: versionId || null, scenario: scenario || null, language: callLanguage, maxSec: callMax[versionId] ?? null, engine: engines ? engine : null, promptV2: prompts && promptV2 });
   const geminiNote = engines && engine === "classic" ? classicModelNotes[versionId] : undefined;
   const onAction = (a: BarAction) => {
     if (a.kind === "cancel") c.cancel();
@@ -236,6 +239,16 @@ export function VoiceLabChoices({
             {versions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
+        {prompts ? (
+          <div className="sas-input-group lab-choices__ver" data-prompt-v2="">
+            <label className="sas-input-label" htmlFor="lab-prompt">{t("lab.prompt_label")}</label>
+            {/* The chat form posts it (Start chat); Start call sends it from this state. */}
+            <select className="sas-select" id="lab-prompt" name="promptV2" value={promptV2 ? "1" : ""} onChange={(e) => setPromptV2(e.target.value === "1")} title={t("lab.prompt_v2_hint")}>
+              <option value="">{t("lab.prompt_current")}</option>
+              <option value="1">{t("lab.prompt_v2")}</option>
+            </select>
+          </div>
+        ) : null}
         {engines ? (
           <div className="sas-input-group lab-choices__engine">
             <label className="sas-input-label" htmlFor="lab-engine">{t("lab.voice.engine")}</label>

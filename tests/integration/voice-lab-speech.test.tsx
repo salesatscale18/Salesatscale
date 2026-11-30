@@ -307,14 +307,14 @@ describe("the one rule through the start action and the relay", () => {
     await endMyVoiceCallAction({ slug });
   });
 
-  it("a Gemini version (ElevenLabs stored anyway): the model's own voice", async () => {
+  it("a Gemini version (ElevenLabs stored anyway): the model's own voice, sent by name (Puck)", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
     vi.stubEnv("VOICE_WS_URL", "");
     as(admin);
     await setDraft({ model: GEMINI, speech: "elevenlabs", maxCallSec: 300 });
     const r = await startVoiceCallAction({ slug, scenario: "ready_buyer", engine: "current" });
     if (!r.ok) throw new Error(r.reason);
-    expect(r.voiceUsed.voice).toBe("default");
+    expect(r.voiceUsed.voice).toBe("Puck");
     expect((await sessionRow(r.sessionId)).settings).toBeNull();
     const run = await relay(r);
     expect(run.cfg?.outputModality).toBeUndefined();

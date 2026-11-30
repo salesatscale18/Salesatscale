@@ -38,7 +38,7 @@ import { systemClock, type Clock, type RealtimeConnection, type RealtimeEvent, t
 import { isSpokenOptOut, maskCardNumbers, maskPartialDigits } from "./safety";
 import { languageNameEn, loadVoiceInstructions, RECAP_LINES, type TranscriptLine, type VoiceCallContext } from "./instructions";
 import {
-  afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
+  afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, PIN_VOICE_NAME, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
 import { freeRecordingNoticeFor, languageLockFor, naturalVoiceFor, oneVoiceQueueFor } from "./settings";
@@ -677,6 +677,18 @@ export function browserReadyLine(msg: Extract<ClientMessage, { t: "ready" }>): s
 export function browserHeardLine(sentAgoMs: number | null, msg: Extract<ClientMessage, { t: "heard" }>): string {
   const v = (n: number | null | undefined) => (n === null || n === undefined ? "-" : `${n}ms`);
   return `browser heard first audio +${sentAgoMs === null ? "-" : Math.max(0, Math.round(sentAgoMs))}ms after it was sent (browser: ${msg.sinceFirstChunkMs}ms after it arrived, queued ${msg.queuedMs}ms) afterRelease=${v(msg.afterReleaseMs)} leadIn=${v(msg.leadInMs)}`;
+}
+
+/**
+ * The log line of a browser's `playback` stats (test calls; lib/voice/client/playback-stats.ts), logged by the socket
+ * for every engine: the route, underruns and their total gap, the most audio queued, the <audio> element's drift
+ * against the context clock (min..max; "-" on the context route), the context's sample rate and base/output latency
+ * ("-" where unknown), and `at=played` (with a `played`) or `at=end` (the end-of-call report).
+ */
+export function browserPlaybackLine(msg: Extract<ClientMessage, { t: "playback" }>): string {
+  const v = (n: number | undefined) => (n === undefined ? "-" : String(n));
+  const drift = msg.driftMinMs === undefined || msg.driftMaxMs === undefined ? "-" : `${msg.driftMinMs}..${msg.driftMaxMs}`;
+  return `playback route=${msg.route} underruns=${msg.underruns} gapMs=${msg.gapMs} maxQueueMs=${msg.maxQueueMs} elementDriftMs=${drift} ctxRate=${v(msg.ctxRate)} baseLatencyMs=${v(msg.baseLatencyMs)} outLatencyMs=${v(msg.outputLatencyMs)} at=${msg.final ? "end" : "played"}`;
 }
 
 /**
@@ -1542,6 +1554,8 @@ export class VoiceEngine {
       ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded, ...this.callModel() })
       : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded });
     this.continuingCall = ctx.continuing;
+    // Once per call: a lean call (a test call on the lean prompt, lib/voice-guarded/lean.ts) and its size.
+    if (ctx.lean) this.log.info(voiceLine(this.sessionId, `instructions: lean (V2) chars=${ctx.lean.chars}${ctx.lean.missing.length ? ` missing=${ctx.lean.missing.join("|")}` : ""}`));
     // Once per call: a conversation with no agent message gets the opener spoken (the hand-over's "Talk now"); one that
     // already has it (or more) gets the pick-up line.
     this.log.info(voiceLine(this.sessionId, ctx.continuing ? "opener: pick-up (continuing)" : "opener: spoken (fresh conversation)"));
@@ -1576,6 +1590,7 @@ export class VoiceEngine {
     }
     this.log.info(voiceLine(this.sessionId, `model connected in ${Math.round(this.clock.now() - t0)}ms (${this.model.modelId}${this.model.mode === "live" && !isProvenVoiceModel(this.model.modelId) ? ", not tried live before" : ""}) ${configSummary(cfg, this.turnLogFamily())}`));
     if (this.turnLogFamily() === "gemini") this.log.info(voiceLine(this.sessionId, geminiTurnLine(cfg)));
+    this.logVoiceSent();
     if (this.ended || gen !== this.gen) {
       conn.close();
       return;
@@ -1820,20 +1835,37 @@ export class VoiceEngine {
   }
 
   /**
-   * The voice sent to the model: the seller's choice always. With no choice: Gemini gets no voice field (its own
-   * default, as in the owner's working calls before 21 Nov; owner, 22 Nov: the pinned default sounded worse);
-   * OpenAI gets its pinned default (alloy), except after the early-close retry (proven fields only).
+   * The voice sent to the model: the seller's choice always. With no choice and PIN_VOICE_NAME (owner, 30 Nov 2026):
+   * the family's named default (Gemini: Puck; OpenAI: alloy) on every connection, the safe retry and reconnects too, so
+   * the whole call has one voice. Without PIN_VOICE_NAME (before): Gemini got no voice field and OpenAI's early-close
+   * retry dropped its pinned default.
    */
   private voiceInEffect(): string | null {
+    return this.voiceSent()?.name ?? null;
+  }
+
+  /** The voice sent and whether the seller chose it (null: no voice field sent). */
+  private voiceSent(): { name: string; chosen: boolean } | null {
     // Text output: the model has no voice; ours is the speaker's.
     if (this.speaker) return null;
     const chosen = resolveVoiceSettings(this.loaded!.version.voiceSettings).voice;
     // ElevenLabs Realtime: no voice unless the version stores one for it (which names it accepts is not known yet);
     // never a default of ours, never another family's preset left from the version's earlier model.
-    if (isElevenRealtimeModel(this.model.modelId)) return elevenRealtimeVoice(chosen);
-    if (chosen) return chosen;
-    if (schemaFamilyOf(this.model.modelId) === "gemini") return null;
-    return this.safeConfig ? null : callVoice(null, this.model.modelId);
+    if (isElevenRealtimeModel(this.model.modelId)) {
+      const v = elevenRealtimeVoice(chosen);
+      return v ? { name: v, chosen: true } : null;
+    }
+    if (chosen) return { name: chosen, chosen: true };
+    if (!PIN_VOICE_NAME && (schemaFamilyOf(this.model.modelId) === "gemini" || this.safeConfig)) return null;
+    const def = callVoice(null, this.model.modelId);
+    return def ? { name: def, chosen: false } : null;
+  }
+
+  /** The once-per-connection voice line: "voice sent: Puck (default)" (nothing for text output: our speaker talks). */
+  private logVoiceSent(): void {
+    if (this.speaker) return;
+    const v = this.voiceSent();
+    this.log.info(voiceLine(this.sessionId, v ? `voice sent: ${v.name} (${v.chosen ? "chosen" : "default"})` : "voice sent: none (provider default)"));
   }
 
   /**
@@ -3027,6 +3059,7 @@ export class VoiceEngine {
     }
     this.log.info(voiceLine(this.sessionId, `${what} connected in ${took}ms${this.safeConfig ? " (proven session fields only)" : ""} ${sent}`));
     if (geminiLine) this.log.info(voiceLine(this.sessionId, geminiLine));
+    this.logVoiceSent();
     return { conn, openerPrompt };
   }
 
@@ -4238,8 +4271,8 @@ export class VoiceEngine {
     // Text output: a reply already handed to our speaker goes on playing (the model is not needed for it).
     if (!this.player?.active) this.agentSpeaking = false;
     const fresh = early && !this.openerDone && !this.lastLine;
-    // Our pinned default voice has never been proven on every account: the retry leaves it out (the model's own default).
-    const droppedVoice = early && !withoutHint && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
+    // PIN_VOICE_NAME off only: the retry left our pinned default voice out (the model's own default).
+    const droppedVoice = !PIN_VOICE_NAME && early && !withoutHint && !this.speaker && !resolveVoiceSettings(this.loaded.version.voiceSettings).voice && schemaFamilyOf(this.model.modelId) !== "gemini" && !!callVoice(null, this.model.modelId);
     const what = withoutHint ? "retry without transcription language hint" : early ? (droppingTools ? "retry without tools" : droppedVoice ? "retry without pinned default voice" : "retry after early close") : "reconnect";
     const opened = await this.openModel({ resumed: !fresh }, this.limits.reconnectMs, what);
     if (!opened || this.ended) {

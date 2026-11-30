@@ -50,7 +50,7 @@ export const VOICE_WORDS: Record<string, string> = {
   cedar: "natural, steady",
 };
 
-/** The voice a model uses when none is set (no voice sent). Gemini Live: Puck; OpenAI realtime: alloy. */
+/** The voice a model uses when none is set (sent by name: lib/voice/settings.ts PIN_VOICE_NAME). Gemini Live: Puck; OpenAI realtime: alloy. */
 export function defaultVoiceOf(caps: VoiceCapabilities): string | null {
   // The same default the call sends (lib/voice/settings.ts callVoice).
   if (caps.voices.includes("Puck")) return "Puck";

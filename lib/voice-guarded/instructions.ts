@@ -24,7 +24,7 @@ import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
 import { chatOpenerText } from "./chat-opener";
-import { callWiringV2For, languageLockFor } from "@/lib/voice/settings";
+import { callWiringV2For, freeRecordingNoticeFor, languageLockFor } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
@@ -139,6 +139,11 @@ export function guardedInstructions(
   o: {
     recorded?: boolean; gptToolRules?: boolean; quoteFlow?: boolean;
     /**
+     * The free recording notice's test calls (freeRecordingNoticeFor with call wiring v2): the recording rule's answer
+     * marked "only if the buyer asks about the recording" (lib/voice/recording-settings.ts RECORDING_ASKED_ONLY).
+     */
+    recordingAskedOnly?: boolean;
+    /**
      * Call wiring v2 (with `quoteFlow`), B1: the objection method and the non-safety objection cards out, the 5-line
      * rule in (lib/voice-guarded/objection-card.ts), and the open objection in plain words (`openBlock`: its plain
      * block, "" for none; undefined: Classic's block as it is).
@@ -171,7 +176,7 @@ export function guardedInstructions(
   return test;
 }
 
-function guardedBody(classic: string, o: { recorded?: boolean }): string {
+function guardedBody(classic: string, o: { recorded?: boolean; recordingAskedOnly?: boolean }): string {
   let out = replaceLine(classic, CLASSIC_HANDOFF_LINE, currentHandoffLines());
   out = replaceLine(out, CLASSIC_PRICES_LINE, [CLASSIC_PRICES_LINE, READ_AS_GIVEN_LINE, NO_INTERNALS_LINE]);
   const checks = CLASSIC_CHECKS_LINE_STARTS.map((s) => (out.includes(`\n${s}`) ? lineStarting(out, s) : null)).find((l) => l !== null);
@@ -184,7 +189,7 @@ function guardedBody(classic: string, o: { recorded?: boolean }): string {
     // As Current (lib/voice/instructions.ts): the rule at the end of the voice block, before the deal-state fields.
     const at = out.indexOf("\n\n### Deal-state fields\n");
     if (at < 0) throw new Error("guarded instructions: no deal-state fields block");
-    out = `${out.slice(0, at)}\n${recordedCallRule()}${out.slice(at)}`;
+    out = `${out.slice(0, at)}\n${recordedCallRule({ askedOnly: o.recordingAskedOnly })}${out.slice(at)}`;
   }
   return out;
 }
@@ -193,10 +198,10 @@ function guardedBody(classic: string, o: { recorded?: boolean }): string {
  * The lines guarded adds to Classic's instructions, in the order they appear (tests assert exactly these). `fillers`:
  * the version's setting; with fillers on, Classic's filler line is replaced, so its "Do not announce" line is added.
  */
-export function guardedAddedLines(o: { recorded?: boolean; fillers?: boolean } = {}): string[] {
+export function guardedAddedLines(o: { recorded?: boolean; fillers?: boolean; recordingAskedOnly?: boolean } = {}): string[] {
   return [
     READ_AS_GIVEN_LINE, NO_INTERNALS_LINE, TOOLS_FIRST_LINE, ...(o.fillers ? [CLASSIC_NO_ANNOUNCE_LINE] : []), ...currentHandoffLines(), currentOrderFormStatusLine(),
-    ...(o.recorded ? [recordedCallRule()] : []),
+    ...(o.recorded ? [recordedCallRule({ askedOnly: o.recordingAskedOnly })] : []),
   ];
 }
 
@@ -244,6 +249,8 @@ export async function loadGuardedInstructions(
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    // The calls that may get the free notice's ask (lib/voice/engine.ts: call wiring v2 and freeRecordingNoticeFor).
+    ...(v2 && freeRecordingNoticeFor(opts.isTest ?? false) ? { recordingAskedOnly: true } : {}),
     ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
     ...(callLanguages ? { languages: { call: ctx.language, languages: callLanguages } } : {}),
   });
