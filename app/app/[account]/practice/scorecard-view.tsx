@@ -6,6 +6,7 @@
  * the "adapting" criterion and the stance timeline next to the key moments.
  */
 import { BuyerAvatar } from "@/components/sas/practice/buyer-avatar";
+import { Icon } from "@/components/sas/icon";
 import { dir, t } from "@/lib/i18n";
 import { CHARACTERS } from "@/lib/practice/characters";
 import { objectionLabel } from "@/lib/practice/labels";
@@ -65,7 +66,7 @@ function RecipeReveal({ card, recipe, locale }: { card: PracticeScorecardV2; rec
         <div className="sas-pobj__head">
           <strong>{objectionLabel(o)}</strong>
           {o.must ? <span className="sas-pill">{t("practice.card.must")}</span> : null}
-          {r ? <span className="sas-num sas-pill sas-pill--success">{t("practice.card.score_value", { score: r.score })}</span> : <span className="sas-pill">{t("practice.card.not_raised")}</span>}
+          {r ? <span className={`sas-num sas-pill${r.score >= 4 ? " sas-pill--success" : r.score <= 2 ? " sas-pill--warning" : ""}`} data-objection-score={r.score}>{t("practice.card.score_value", { score: r.score })}</span> : <span className="sas-pill">{t("practice.card.not_raised")}</span>}
           {r ? <span className={`sas-pill ${r.foundBehind ? "sas-pill--success" : "sas-pill--warning"}`} data-found-behind={r.foundBehind ? "yes" : "no"}>{`${t("practice.card.found")}: ${t(r.foundBehind ? "practice.card.found.yes" : "practice.card.found.no")}`}</span> : null}
         </div>
         <span className="sas-small">{t("practice.card.behind", { behind: o.behind })}</span>
@@ -95,7 +96,7 @@ function RecipeReveal({ card, recipe, locale }: { card: PracticeScorecardV2; rec
         {pool.length ? <ul className="sas-pobjs">{shown.map(row)}</ul> : <p className="sas-small" style={{ margin: 0 }}>{t("practice.card.recipe.no_objection")}</p>}
         {rest.length ? (
           <details className="sas-pcustom" data-practice-pool-rest="">
-            <summary className="sas-pcustom__summary">{t("practice.card.pool_rest", { n: rest.length })}</summary>
+            <summary className="sas-pcustom__summary">{t("practice.card.pool_rest", { n: rest.length })}<Icon name="chevron-down" className="sas-pcustom__chev" /></summary>
             <ul className="sas-pobjs">{rest.map(row)}</ul>
           </details>
         ) : null}
@@ -108,7 +109,7 @@ function RecipeReveal({ card, recipe, locale }: { card: PracticeScorecardV2; rec
 function StanceTimeline({ card, locale }: { card: PracticeScorecardV2; locale: Locale }) {
   return (
     <div className="sas-stack-2" data-practice-stance="">
-      <h3 className="sas-group-label" style={{ margin: 0, padding: 0 }}>{t("practice.card.stance")}</h3>
+      <h3 className="sas-group-label" style={{ margin: 0 }}>{t("practice.card.stance")}</h3>
       <ol className="sas-pstance">
         <li className="sas-pstance__end" data-stance={card.stance.start}>{t("practice.card.stance.start", { stance: t(`practice.stance.${card.stance.start}`) })}</li>
         {card.stance.turns.map((s, i) => (
@@ -134,7 +135,7 @@ export function Scorecard({ card, questionsTotal, locale, buyer, recipe }: {
   return (
     <section className="sas-panel" id="scorecard" aria-labelledby="practice-card-h" data-practice-scorecard="" data-practice-card-version={v2 ? 2 : 1}>
       <div className="sas-panel__body sas-stack-4">
-        <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <h2 id="practice-card-h" className="sas-heading">{t("practice.card.title")}</h2>
           <span className="sas-pwho" data-practice-card-buyer="">
             <BuyerAvatar personaId={buyer.personaId} size={32} />

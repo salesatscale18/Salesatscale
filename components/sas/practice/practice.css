@@ -47,11 +47,19 @@
 .sas-pfaces__item { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 56px; }
 .sas-pfaces__name { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--buyer-text); }
 .sas-pcustom { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
-.sas-pcustom__summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-4); font-weight: 600; cursor: pointer; border-radius: var(--radius-lg); }
+.sas-pcustom__summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-4); font-weight: 600; cursor: pointer; border-radius: var(--radius-lg); list-style: none; }
+.sas-pcustom__summary::-webkit-details-marker { display: none; }
+.sas-pcustom__summary:hover { background: var(--surface-sunken); }
+.sas-pcustom__chev { margin-inline-start: auto; transition: transform 120ms ease-out; }
+.sas-pcustom[open] > .sas-pcustom__summary .sas-pcustom__chev { transform: rotate(180deg); }
 .sas-pcustom__summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sas-pcustom__body { padding: 0 var(--space-4) var(--space-4); }
 .sas-ppart { display: flex; flex-direction: column; gap: var(--space-2); border: 0; border-block-start: 1px solid var(--line); margin: 0; padding: var(--space-3) 0 0; min-width: 0; }
 .sas-ppart > legend { margin-block-end: var(--space-2); padding: 0; }
+/* Character cards in the Customise panel: two per row on a phone. */
+.sas-ppart .sas-pcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); }
+/* Ticked objections replace Autopilot: its choice no longer reads as the selected one. */
+.sas-ppart:has(input[name="objection"]:checked) .sas-pchoice--auto { opacity: .55; border-color: var(--line); background: var(--surface-raised); }
 .sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
 .sas-pchoices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .sas-pchoice { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; }
@@ -77,7 +85,7 @@
 .sas-pobj__head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .sas-pobjs + .sas-pcustom, .sas-pcustom .sas-pobjs { margin-block-start: var(--space-2); }
 .sas-pcustom .sas-pobjs { padding: 0 var(--space-3) var(--space-3); }
-.sas-pstance { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--space-3); }
+.sas-pstance { list-style: none; margin: 0; margin-inline-start: var(--space-4); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--space-3); }
 .sas-pstance__end { font-weight: 600; }
 .sas-phead__brief { display: flex; flex-direction: column; gap: 2px; }
 .sas-phead__brief p { margin: 0; }
@@ -161,7 +169,7 @@
   .sas-pstage__face { width: 200px; height: 200px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sas-pcard, .sas-pchoice { transition: none; }
+  .sas-pcard, .sas-pchoice, .sas-pcustom__chev { transition: none; }
   .sas-pstage--speaking .sas-pstage__ring, .sas-psound--on i { animation: none; }
   .sas-pstage--speaking .sas-pstage__ring { opacity: .55; }
 }

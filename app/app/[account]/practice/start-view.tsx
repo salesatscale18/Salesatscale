@@ -85,7 +85,7 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
       </div>
 
       <details className="sas-pcustom" data-practice-customise="">
-        <summary className="sas-pcustom__summary"><Icon name="sliders" />{t("practice.customise")}</summary>
+        <summary className="sas-pcustom__summary"><Icon name="sliders" />{t("practice.customise")}<Icon name="chevron-down" className="sas-pcustom__chev" /></summary>
         <div className="sas-pcustom__body sas-stack-4">
           <p className="sas-small" style={{ margin: 0 }}>{t("practice.customise.hint")}</p>
 
