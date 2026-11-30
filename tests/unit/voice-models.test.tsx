@@ -105,11 +105,22 @@ describe("OpenAI session config (normalized SDK fields)", () => {
     expect(JSON.stringify(first.tools)).not.toContain("strict");
   });
 
-  it("retry after a refused setup: the smallest config that still carries the instructions and tools", () => {
+  it("retry after a refused setup: the smallest config that still carries the instructions, the voice and tools", () => {
     expect(toSdkSessionConfig({ ...cfg, safe: true } as never, MINI)).toEqual({
-      instructions: "Be brief.", outputModalities: ["audio"],
+      instructions: "Be brief.", voice: "alloy", outputModalities: ["audio"],
       inputAudioFormat: { type: "audio/pcm", rate: 24000 }, outputAudioFormat: { type: "audio/pcm", rate: 24000 }, tools: [tool],
     });
+  });
+
+  it("the pinned voice reaches the provider config on both families, first connect and safe retry (PIN_VOICE_NAME)", () => {
+    const gem = { ...cfg, tools: realtimeTools("gemini").filter((t) => t.name === "search_catalog"), voice: "Puck", turnTaking: undefined };
+    expect(toSdkSessionConfig(gem as never, GEMINI).voice).toBe("Puck");
+    expect(toSdkSessionConfig({ ...gem, safe: true } as never, GEMINI).voice).toBe("Puck");
+    expect(toSdkSessionConfig(cfg as never, GPT).voice).toBe("alloy");
+    expect(toSdkSessionConfig({ ...cfg, safe: true } as never, GPT).voice).toBe("alloy");
+    expect(toSdkSessionConfig({ ...cfg, voice: "coral", safe: true } as never, MINI).voice).toBe("coral");
+    expect(SETUP_RETRY_FIELDS.openai).toContain("voice");
+    expect(SETUP_RETRY_FIELDS.gemini).toContain("voice");
   });
 
   it("the config snapshot per family (Gemini unchanged: exactly what its working calls sent)", () => {

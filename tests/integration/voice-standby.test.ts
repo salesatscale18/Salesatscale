@@ -214,6 +214,24 @@ describe("voice standby (scripted realtime model, fake clock)", () => {
     expect(u.wakeLog![0].firstAudioMs).toBeGreaterThanOrEqual(u.wakeLog![0].readyMs!);
   });
 
+  it("a wake sends the same voice as the first connection (Gemini, no voice chosen: Puck, PIN_VOICE_NAME)", async () => {
+    const clock = new ManualClock();
+    const inner = new ScriptedRealtime({ clock });
+    // The scripted model under Gemini's id (never live, never priced): the engine resolves Gemini's voice for it.
+    const model = { modelId: "google/gemini-3.8-live", mode: "scripted" as const, connections: inner.connections, connect: inner.connect.bind(inner) };
+    const c = await newCall(null, { clock, model: model as never });
+    await toStandby(c);
+    const first = c.conn();
+    await c.audio(micPcm(1_000, true));
+    await c.audio(micPcm(800, false));
+    const woke = c.conn();
+    expect(woke).not.toBe(first);
+    expect(inner.connections.map((x) => x.cfg.voice)).toEqual(inner.connections.map(() => "Puck"));
+    expect(woke.cfg.voice).toBe(first.cfg.voice);
+    c.engine.onClientMessage({ t: "end" });
+    await c.settle();
+  });
+
   it("a click does not wake it (shorter than 250 ms)", async () => {
     const c = await newCall(null);
     await toStandby(c);
@@ -487,10 +505,11 @@ describe("voice standby (scripted realtime model, fake clock)", () => {
       expect(c.engine.isEnded).toBe(false);
     });
 
-    it("a setup error before the first audio is logged at error level with the fields sent, and ONE retry carries instructions and tools only", async () => {
+    it("a setup error before the first audio is logged at error level with the fields sent, and ONE retry carries instructions, the voice and tools only", async () => {
       const clock = new ManualClock();
-      // Refuses anything beyond the smallest config (as an unknown future refusal would).
-      const { model, sent } = await rejectingModel(clock, (sdk) => (sdk.inputAudioTranscription || sdk.voice || sdk.turnDetection ? PROMPT_ERR : null));
+      // Refuses anything beyond the smallest config (as an unknown future refusal would). The voice is part of it
+      // (PIN_VOICE_NAME: the same voice as the first connection).
+      const { model, sent } = await rejectingModel(clock, (sdk) => (sdk.inputAudioTranscription || sdk.turnDetection ? PROMPT_ERR : null));
       const l = logs();
       const c = await newCall(null, { clock, model: model as never, log: l.log, limits: { standbyAfterQuietMs: 600_000 } });
       await c.run(15_000);
@@ -501,8 +520,9 @@ describe("voice standby (scripted realtime model, fake clock)", () => {
       expect(sent[0].providerOptions).toEqual({ parallel_tool_calls: true });
       expect(err.line).not.toContain("Be brief");
       expect(sent).toHaveLength(2);
-      // The retry never carries it: a refusal never costs the call.
-      expect(Object.keys(sent[1])).toEqual(["instructions", "outputModalities", "inputAudioFormat", "outputAudioFormat", "tools"]);
+      // The retry never carries it: a refusal never costs the call. It keeps the voice (PIN_VOICE_NAME).
+      expect(Object.keys(sent[1])).toEqual(["instructions", "voice", "outputModalities", "inputAudioFormat", "outputAudioFormat", "tools"]);
+      expect(sent.map((x) => x.voice)).toEqual(["alloy", "alloy"]);
       expect(sent[1].instructions).toBe(sent[0].instructions);
       expect(sent[1].tools).toEqual(sent[0].tools);
       // The retried session says the opener and the call goes on.

@@ -22,7 +22,7 @@ import { VOICE_SAMPLE_RATE } from "./protocol";
 import type { RealtimeConnection, RealtimeEvent, RealtimeModel, RealtimeSessionConfig } from "./realtime";
 import { schemaFamilyOf } from "./tool-schema";
 import { cleanTranscript, joinTranscript, markerKinds, sameUtterance } from "./transcript-clean";
-import { isElevenRealtimeModel, voiceModelId } from "./settings";
+import { isElevenRealtimeModel, PIN_VOICE_NAME, voiceModelId } from "./settings";
 import { sessionAckSummary } from "./eleven-realtime";
 
 type SdkTool = NonNullable<SdkSessionConfig["tools"]>[number];
@@ -37,8 +37,7 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 /**
  * Session fields (and values) proven in working live calls, per model family (what the first connect sends).
  * Gemini, also its retry after an early close (`cfg.safe`): exactly what 6e06fe8 sent in the owner's working calls (20 Nov 2026):
- * instructions, tools, voice (only when the seller chose one; none sent otherwise, as then and again since
- * 22 Nov), audio out, PCM 24 kHz in and out, EMPTY input and output transcription, plain server VAD and the
+ * instructions, tools, voice (the seller's, else Puck with PIN_VOICE_NAME since 30 Nov), audio out, PCM 24 kHz in and out, EMPTY input and output transcription, plain server VAD and the
  * Google BLOCKING tool option.
  * OpenAI (GPT-Realtime 2.1, GPT-Realtime mini): the full first connect was accepted in the live calls of 21-22 Nov
  * 2026 (session-updated, buyer lines transcribed, tools used): instructions, voice, output modalities, PCM 24 kHz in
@@ -63,12 +62,13 @@ export const ELEVEN_FIRST_SESSION_FIELDS: readonly (keyof SdkSessionConfig)[] = 
 /**
  * What the retry after a refused (or early-closed) session setup sends (`cfg.safe`), per family. Gemini: its proven
  * fields with the proven plain values (below). OpenAI: the smallest config that still carries the playbook and the
- * tools (the audio formats keep our PCM 24 kHz); voice, transcription and turn detection take the provider's
- * defaults, so a setting the provider stops taking costs the call those, never its instructions.
+ * tools (the audio formats keep our PCM 24 kHz) and, with PIN_VOICE_NAME, the voice (proven on first connects: the same
+ * voice as the first connection, owner 30 Nov 2026); transcription and turn detection take the provider's defaults, so
+ * a setting the provider stops taking costs the call those, never its instructions.
  */
 export const SETUP_RETRY_FIELDS: Record<"gemini" | "openai", readonly (keyof SdkSessionConfig)[]> = {
   gemini: PROVEN_SESSION_FIELDS.gemini,
-  openai: ["instructions", "outputModalities", "inputAudioFormat", "outputAudioFormat", "tools"],
+  openai: ["instructions", ...(PIN_VOICE_NAME ? (["voice"] as const) : []), "outputModalities", "inputAudioFormat", "outputAudioFormat", "tools"],
 };
 
 /**
