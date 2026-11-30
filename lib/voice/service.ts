@@ -6,6 +6,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { isPracticeChannel } from "@/lib/practice/channel";
 import type { Db } from "@/db/types";
 import { agentVersions, conversations, messages, sellerAccounts, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
 import { ensureDraftVersion, startTestConversation } from "@/lib/agent/service";
@@ -72,6 +73,8 @@ export async function createVoiceSession(
     db.select().from(conversations).where(and(eq(conversations.id, a.conversationId), eq(conversations.accountId, a.accountId))),
   ]);
   if (!account || !conv) return { ok: false, reason: "not_found" };
+  // A Simulation room conversation (lib/practice) never gets an agent call (phase 2 voice practice has its own path).
+  if (isPracticeChannel(conv.channel)) return { ok: false, reason: "not_found" };
   if (a.isTest !== conv.isTest) return { ok: false, reason: "not_found" };
   if (account.status === "paused") return { ok: false, reason: "account_paused" };
   if (conv.status === "closed") return { ok: false, reason: "conversation_closed" };

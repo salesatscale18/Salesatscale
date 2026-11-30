@@ -1,4 +1,5 @@
 import { isUuid } from "@/lib/security/ids";
+import { isPracticeChannel } from "@/lib/practice/channel";
 import { Fragment } from "react";
 import { Button, StatusPill, buttonClass } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
@@ -95,7 +96,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
     listVersions(appDb, account.id),
     // History lists up to 100; the side list on Chat / Voice call shows the newest few.
     listTestConversations(appDb, account.id, one(sp.mode) === "history" ? 100 : 20),
-    isUuid(one(sp.c)) ? getConversation(appDb, account.id, one(sp.c)) : Promise.resolve(null),
+    // A Simulation room conversation (lib/practice) is not a test-lab chat: never opened here.
+    isUuid(one(sp.c)) ? getConversation(appDb, account.id, one(sp.c)).then((c) => (c && isPracticeChannel(c.channel) ? null : c)) : Promise.resolve(null),
     listConnections(appDb, account.id),
   ]);
   const testerNumbers = waNumbers.filter((c) => c.status === "active" && c.testerNumbers.length > 0);
