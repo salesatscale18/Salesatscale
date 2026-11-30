@@ -62,3 +62,53 @@ export function outputChoices(devices: readonly Pick<MediaDeviceInfo, "kind" | "
   outs.sort((a, b) => Number(b.deviceId === "default") - Number(a.deviceId === "default"));
   return outs.length > 1 ? outs : [];
 }
+
+/**
+ * The direct route on desktop (owner, 30 Nov 2026: the agent's tone and pace change mid-sentence in browser calls,
+ * on every model, while the server recording of the same PCM sounds fine). Suspected cause: on the element route the
+ * browser renders the MediaStream in a second clock domain and time-stretches or resamples it to correct drift. On a
+ * TEST call in a desktop browser the agent plays straight to the AudioContext's destination ("context"); phones and
+ * tablets keep the element route (the loudspeaker, see the header). BUYER calls follow
+ * DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS (off: the element route, as before). Roll back the test calls:
+ * DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS = false. A/B on the test lab: `?audioRoute=element|context`.
+ */
+export const DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS: boolean = false;
+/** The test-call half of the switch above: on, desktop test calls play on the context route. */
+export const DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS: boolean = true;
+
+/** What the browser says about the device (read once per call; all optional). */
+export type DeviceHints = {
+  userAgent?: string | null;
+  /** navigator.userAgentData.mobile (Chromium only). */
+  uaDataMobile?: boolean | null;
+  /** navigator.maxTouchPoints (iPadOS reports a Mac user agent but has a touch screen). */
+  maxTouchPoints?: number | null;
+};
+
+const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|webOS|BlackBerry|IEMobile|Opera Mini/i;
+
+/** A phone or tablet (keeps the element route): a mobile user agent, userAgentData.mobile, or iPadOS (a Mac with touch). */
+export function isPhoneOrTablet(h: DeviceHints): boolean {
+  const ua = h.userAgent ?? "";
+  if (h.uaDataMobile === true || MOBILE_UA.test(ua)) return true;
+  return /Macintosh/i.test(ua) && (h.maxTouchPoints ?? 0) > 1;
+}
+
+/** The page's A/B override (`?audioRoute=element|context`; the client reads it on test calls only), or null. */
+export function routeOverrideOf(search: string | null | undefined): PlaybackRoute | null {
+  const m = /[?&]audioRoute=(element|context)(?:&|$)/.exec(search ?? "");
+  return m ? (m[1] as PlaybackRoute) : null;
+}
+
+/**
+ * The route a call wants (the browser's support still decides: the element route needs a MediaStream destination and
+ * an element that plays). The override wins; phones and tablets keep the element route; a desktop browser plays on
+ * the context route on test calls (DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS) and on buyer calls only with
+ * DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS.
+ */
+export function wantedRoute(o: { phone: boolean; testCall: boolean; override?: PlaybackRoute | null; forTests?: boolean; forBuyers?: boolean }): PlaybackRoute {
+  if (o.override) return o.override;
+  if (o.phone) return "element";
+  const direct = o.testCall ? (o.forTests ?? DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS) : (o.forBuyers ?? DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS);
+  return direct ? "context" : "element";
+}

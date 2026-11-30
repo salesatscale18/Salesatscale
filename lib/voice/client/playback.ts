@@ -71,6 +71,14 @@ export class PlaybackSchedule {
   isPlaying(now: number): boolean {
     return this.next > now;
   }
+
+  /**
+   * When the queued audio ran out, if it did (audio was queued since the last flush or new call and its end has
+   * passed by `now`); null while audio is still queued or nothing was. Read before placing a chunk (playback stats).
+   */
+  ranDryAt(now: number): number | null {
+    return this.next > 0 && this.next <= now ? this.next : null;
+  }
 }
 
 /**

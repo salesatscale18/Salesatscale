@@ -17,7 +17,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { agentVersions, conversations, type VoiceSession } from "@/db/schema";
-import { VoiceEngine, type VoiceLimits } from "./engine";
+import { VoiceEngine, browserPlaybackLine, type VoiceLimits } from "./engine";
 import {
   AUTH_TIMEOUT_MS, MAX_CLIENT_AUDIO_BYTES, VOICE_CLOSE, VOICE_SAMPLE_RATE, parseAuthMessage, parseClientMessage, pcmDurationMs,
   type ClientMessage, type ServerMessage, type VoiceErrorCode,
@@ -43,6 +43,9 @@ import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFo
  * pipeline proof (lib/voice-pipeline/engine.ts PipelineVoiceEngine, which implements the same methods).
  */
 type RelayEngine = Pick<VoiceEngine, "sessionId" | "start" | "onClientMessage" | "onClientAudio" | "onClientGone" | "stop">;
+
+/** At most this many browser `playback` lines are logged per socket (one per `played` and one at the end). */
+export const MAX_PLAYBACK_LINES = 200;
 
 /**
  * The engine a call runs on (one engine for every call, owner 26 Nov 2026). A buyer call: BUYER_VOICE_ENGINE, never
@@ -179,6 +182,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     hold.releasedAt = clock.now();
     logRelease();
   };
+  /** The accepted session is a test call (the `call` message's `test`; the browser's `playback` lines are logged). */
+  let testCall = false;
+  let playbackLines = 0;
   let lastSeen = clock.now();
   let audioBudget = { at: clock.now(), tokens: MAX_CLIENT_AUDIO_BYTES * MAX_AUDIO_RATE };
   const timers: { auth: TimerHandle | null; ping: TimerHandle | null; hard: TimerHandle | null } = { auth: null, ping: null, hard: null };
@@ -304,7 +310,8 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     const maxSec = maxCallSeconds({ settings: version?.voiceSettings ?? null, deadlineSec: opts.deadlineSec, env });
     sessionId = session.id;
     log.info(voiceLine(session.id, `socket accepted mode=${callMode} engine=${pipelineEngine} think=${parts.thinkModel ?? version?.model ?? "-"} maxSec=${maxSec}${session.isTest ? " test" : ""}`));
-    sendJson({ t: "call", maxSec, mode: callMode });
+    testCall = session.isTest;
+    sendJson({ t: "call", maxSec, mode: callMode, ...(session.isTest ? { test: true as const } : {}) });
     engine = new PipelineVoiceEngine({
       db: opts.db, sessionId: session.id, mode: callMode, clock, log, onEnding: keepAlive,
       send: (msg: ServerMessage | Uint8Array) => {
@@ -433,7 +440,12 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     }
     // The one output queue (test calls; ONE_VOICE_QUEUE_FOR_BUYER_CALLS): the page reports when its playback runs empty.
     // Today's engine only (Classic is frozen); off, the message is exactly as before.
-    sendJson({ t: "call", maxSec, mode: model.mode, ...(!classic && (opts.limits?.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) ? { played: true as const } : {}) });
+    // `test` (test calls only): the page may play on the direct route on desktop and reports its playback stats.
+    testCall = session.isTest;
+    sendJson({
+      t: "call", maxSec, mode: model.mode, ...(!classic && (opts.limits?.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) ? { played: true as const } : {}),
+      ...(session.isTest ? { test: true as const } : {}),
+    });
     const deps = {
       db: opts.db, model, sessionId: session.id, clock, log, onEnding: keepAlive, writtenOpener: opts.writtenOpener,
       // holdGreeting (the lead page hand-over): the page's `ready` comes once it shows the chat (it implies waitAudio).
@@ -507,6 +519,14 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       const text = toText(data, false);
       const msg = text === null ? null : parseClientMessage(text);
       if (!msg) return; // unknown frames are ignored
+      if (msg.t === "playback") {
+        // Browser playback stats (test calls only; log only, any engine, also after the engine stopped). Capped per socket.
+        if (testCall && playbackLines < MAX_PLAYBACK_LINES) {
+          playbackLines++;
+          log.info(voiceLine(sessionId, browserPlaybackLine(msg)));
+        }
+        return;
+      }
       noteReady(msg);
       if (phase === "checking" || !engine) {
         if (early.length < MAX_EARLY_MESSAGES) early.push(msg);

@@ -678,6 +678,18 @@ export function browserHeardLine(sentAgoMs: number | null, msg: Extract<ClientMe
 }
 
 /**
+ * The log line of a browser's `playback` stats (test calls; lib/voice/client/playback-stats.ts), logged by the socket
+ * for every engine: the route, underruns and their total gap, the most audio queued, the <audio> element's drift
+ * against the context clock (min..max; "-" on the context route), the context's sample rate and base/output latency
+ * ("-" where unknown), and `at=played` (with a `played`) or `at=end` (the end-of-call report).
+ */
+export function browserPlaybackLine(msg: Extract<ClientMessage, { t: "playback" }>): string {
+  const v = (n: number | undefined) => (n === undefined ? "-" : String(n));
+  const drift = msg.driftMinMs === undefined || msg.driftMaxMs === undefined ? "-" : `${msg.driftMinMs}..${msg.driftMaxMs}`;
+  return `playback route=${msg.route} underruns=${msg.underruns} gapMs=${msg.gapMs} maxQueueMs=${msg.maxQueueMs} elementDriftMs=${drift} ctxRate=${v(msg.ctxRate)} baseLatencyMs=${v(msg.baseLatencyMs)} outLatencyMs=${v(msg.outputLatencyMs)} at=${msg.final ? "end" : "played"}`;
+}
+
+/**
  * The one output queue: a browser's `played` is taken when the estimated end of the agent audio sent is at most this
  * far ahead (network and scheduling slack); one that left before newer audio was sent is not.
  */
