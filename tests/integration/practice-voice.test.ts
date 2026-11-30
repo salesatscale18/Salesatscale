@@ -619,7 +619,14 @@ describe("the page", () => {
       const view = await render({ s: sessionId });
       expect(view).toContain("data-practice-voice");
       expect(view).toContain("data-practice-call");
-      expect(view).toContain("Call the buyer");
+      // The voice room: the buyer's stage (name, face, "Ready when you are" and Start call), the brief and the transcript.
+      expect(view).toContain('data-practice-stage=""');
+      expect(view).toContain('<h2 id="practice-call-h" class="sas-display">Maya</h2>');
+      expect(view).toContain('data-buyer-avatar="ready"');
+      expect(view).toContain("Ready when you are");
+      expect(view).toContain('data-voice-action="start"');
+      expect(view).toContain("Maya left their details. You are calling them back.");
+      expect(view).toContain('data-practice-limit=""');
       expect(view).not.toContain("data-practice-composer");
       expect(view).toContain("The scorecard needs at least 2 spoken lines from you.");
       // A call pending on the session: End and get scorecard waits for it.

@@ -13,9 +13,11 @@ import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
 import { maySeePracticeSession, practiceAccess, seesAllPracticeSessions } from "@/lib/practice/access";
-import { personaTemplates } from "@/lib/practice/personas";
+import { personaName, personaTemplate, personaTemplates } from "@/lib/practice/personas";
+import { lookId } from "@/lib/practice/buyer-look";
+import { BuyerAvatar, DifficultyPill } from "@/components/sas/practice/buyer-avatar";
 import { listPracticeSessions, loadPracticeSession, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
-import { CRITERION_IDS, type PracticeScorecard } from "@/lib/practice/types";
+import { CRITERION_IDS, type PracticePersona, type PracticeScorecard } from "@/lib/practice/types";
 import type { PracticeSession } from "@/db/schema";
 import { maxCallSeconds, voiceMode } from "@/lib/voice/settings";
 import { resolveRecordingSettings } from "@/lib/voice/recording-settings";
@@ -101,18 +103,21 @@ export default async function PracticePage({ params, searchParams }: { params: P
             <p className="sas-small" style={{ margin: 0 }}>{t("practice.intro")} {t("practice.cost_note")}</p>
             {voiceOn ? <p className="sas-small" style={{ margin: 0 }} data-practice-voice-intro="">{t("practice.voice_intro")} {t("practice.cost_note_voice")}{recorded ? ` ${t("practice.recorded")}` : ""}</p> : null}
             <input type="hidden" name="slug" value={account.slug} />
-            <fieldset className="sas-stack-2" style={{ border: 0, margin: 0, padding: 0 }}>
+            {/* The buyer cards: real radio inputs (keyboard: Tab, then the arrow keys); the whole card is the label. */}
+            <fieldset className="sas-pcards" data-practice-buyers="">
               <legend className="sas-input-label">{t("practice.persona")}</legend>
               {personaTemplates().map((p, i) => (
-                <label key={p.id} className="sas-panel" style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: 12, cursor: "pointer" }} data-persona={p.id}>
-                  <input type="radio" name="persona" value={p.id} defaultChecked={i === 0} required />
-                  <span className="sas-stack-2" style={{ minWidth: 0 }}>
-                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <strong>{p.title}</strong>
-                      <span className={`sas-pill${p.difficulty === "hard" ? " sas-pill--danger" : p.difficulty === "medium" ? " sas-pill--warning" : " sas-pill--success"}`}>{t(`practice.difficulty.${p.difficulty}`)}</span>
-                    </span>
-                    <span className="sas-small">{p.description}</span>
+                <label key={p.id} className={`sas-pcard sas-buyer--${p.id}`} data-persona={p.id}>
+                  <input type="radio" className="sas-sr" name="persona" value={p.id} defaultChecked={i === 0} required />
+                  <span className="sas-pcard__top">
+                    <BuyerAvatar personaId={p.id} size={64} />
+                    <DifficultyPill difficulty={p.difficulty} label={t(`practice.difficulty.${p.difficulty}`)} />
                   </span>
+                  <span className="sas-pcard__names">
+                    <span className="sas-pcard__name">{p.name}</span>
+                    <span className="sas-pcard__type">{p.title}</span>
+                  </span>
+                  <span className="sas-pcard__text">{p.description}</span>
                 </label>
               ))}
             </fieldset>
@@ -152,7 +157,11 @@ export default async function PracticePage({ params, searchParams }: { params: P
                 <li key={s.id}>
                   <a className="sas-list__row" href={`${base}?s=${s.id}`} data-practice-row={s.id}>
                     <span className="sas-list__main">
-                      <strong>{s.persona.title}</strong>
+                      <span className="sas-pwho" data-practice-buyer={lookId(s.personaId)}>
+                        <BuyerAvatar personaId={s.personaId} size={28} />
+                        <strong>{personaName(s.persona)}</strong>
+                        <span className="sas-pwho__type">{s.persona.title}</span>
+                      </span>
                       <span className="sas-small">
                         {t("practice.history.row", { mode: t(`practice.mode.${s.mode === "voice" ? "voice" : "chat"}`), status: t(`practice.status.${s.status}`), messages: s.messages })} · {languageName(s.language)}
                       </span>
@@ -180,6 +189,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const unanswered = session.status === "open" && talk.at(-1)?.actor === "human" && lines.at(-1)?.actor === "system";
   const open = session.status === "open";
   const voice = session.mode === "voice";
+  const buyer = stageBuyer(session.persona, session.personaId);
   // The call's limit as the relay will report it (the session's version's voice settings).
   const maxSec = voice && open && voiceOn
     ? maxCallSeconds({ settings: (await appDb.select({ v: agentVersions.voiceSettings }).from(agentVersions).where(and(eq(agentVersions.id, conversation.agentVersionId), eq(agentVersions.accountId, account.id))))[0]?.v ?? null, deadlineSec: deploymentCallLimitSec() })
@@ -189,32 +199,42 @@ export default async function PracticePage({ params, searchParams }: { params: P
       {head}
       {banners}
       {voice && open ? (
-        <section className="sas-panel" aria-labelledby="practice-call-h" data-practice-voice="">
-          <div className="sas-panel__body sas-stack-2">
-            <h2 id="practice-call-h" className="sas-heading">{t("practice.voice.heading")}</h2>
-            {voiceOn ? (
-              <>
-                <PracticeCall slug={account.slug} sessionId={session.id} persona={session.persona.title} usageHref={`/app/${account.slug}/settings`} maxSec={maxSec} />
-                <span className="sas-small">{t("practice.voice.lines_hint")}{recorded ? ` ${t("practice.recorded")}` : ""}</span>
-              </>
-            ) : <span className="sas-small" role="status" data-practice-voice-off="">{t("practice.voice.off")}</span>}
+        voiceOn ? (
+          <div className="sas-stack-2" data-practice-voice="">
+            <PracticeCall
+              slug={account.slug} sessionId={session.id} buyer={buyer} usageHref={`/app/${account.slug}/settings`} maxSec={maxSec} recorded={recorded}
+              afterCall={<PracticeScoreButton slug={account.slug} sessionId={session.id} retry={false} />}
+            />
+            <span className="sas-small">{t("practice.voice.lines_hint")}</span>
           </div>
-        </section>
+        ) : (
+          <section className="sas-panel" aria-labelledby="practice-call-h" data-practice-voice="">
+            <div className="sas-panel__body sas-stack-2">
+              <h2 id="practice-call-h" className="sas-heading">{t("practice.voice.heading")}</h2>
+              <span className="sas-small" role="status" data-practice-voice-off="">{t("practice.voice.off")}</span>
+            </div>
+          </section>
+        )
       ) : null}
-      <section className="sas-panel" aria-labelledby="practice-chat-h" style={{ overflow: "clip" }}>
-        <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 id="practice-chat-h" className="sas-heading">{session.persona.title}</h2>
-          <span className="sas-pill">{t(`practice.difficulty.${session.persona.difficulty}`)}</span>
-          <span className={`sas-pill ${statusTone[session.status]}`} data-practice-status-pill="">{t(`practice.status.${session.status}`)}</span>
-          <span className="sas-small">
-            {languageName(session.language)}{version ? ` · ${t("lab.version", { version: version.version })}` : ""} · <time dateTime={session.createdAt.toISOString()} title={zoneTitle(session.createdAt, tz)}>{formatLocalDateTime(session.createdAt, tz)}</time>
-          </span>
+      <section className={`sas-panel sas-pthread sas-buyer--${buyer.personaId}`} aria-labelledby="practice-chat-h" style={{ overflow: "clip" }}>
+        <div className="sas-panel__body sas-phead" data-practice-head="">
+          <BuyerAvatar personaId={buyer.personaId} size={48} />
+          <div className="sas-phead__text">
+            <h2 id="practice-chat-h" className="sas-heading">{t("practice.buyer.name_type", { name: buyer.name, type: buyer.type })}</h2>
+            <div className="sas-phead__meta">
+              <DifficultyPill difficulty={buyer.difficulty} label={t(`practice.difficulty.${buyer.difficulty}`)} />
+              <span className={`sas-pill ${statusTone[session.status]}`} data-practice-status-pill="">{t(`practice.status.${session.status}`)}</span>
+              <span className="sas-small">
+                {languageName(session.language)}{version ? ` · ${t("lab.version", { version: version.version })}` : ""} · <time dateTime={session.createdAt.toISOString()} title={zoneTitle(session.createdAt, tz)}>{formatLocalDateTime(session.createdAt, tz)}</time>
+              </span>
+            </div>
+          </div>
         </div>
-        <ChatThread label={t("practice.thread", { persona: session.persona.title })}>
+        <ChatThread label={t("practice.thread", { persona: buyer.name })}>
           {talk.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t(voice ? "practice.voice.empty" : "practice.empty")}</p> : null}
           {numbered.map(({ line: m, n: k }) => {
             const actor = m.actor === "human" ? "human" : m.actor === "buyer" ? "buyer" : "system";
-            const who = actor === "human" ? t("practice.who.you_n", { n: k ?? 0 }) : actor === "buyer" ? session.persona.title : t("practice.who.system");
+            const who = actor === "human" ? t("practice.who.you_n", { n: k ?? 0 }) : actor === "buyer" ? buyer.name : t("practice.who.system");
             return (
               <Fragment key={m.id}>
                 {k ? <span id={`msg-${k}`} /> : null}
@@ -250,7 +270,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
           </div>
         )}
       </section>
-      {session.status === "scored" && session.scorecard ? <Scorecard card={session.scorecard} questionsTotal={session.persona.facts.length} locale={locale} /> : null}
+      {session.status === "scored" && session.scorecard ? <Scorecard card={session.scorecard} questionsTotal={session.persona.facts.length} locale={locale} buyer={buyer} /> : null}
       {!open ? (
         <form action={practiseAgainAction} data-practice-again="">
           <input type="hidden" name="slug" value={account.slug} />
@@ -262,14 +282,34 @@ export default async function PracticePage({ params, searchParams }: { params: P
   );
 }
 
+/**
+ * The buyer as the session views show it: name (the snapshot's, else the template's), type, difficulty, face (by
+ * the template id; the session's `persona_id` for a snapshot without one), the picker line and the enquiry topic.
+ */
+function stageBuyer(persona: PracticePersona, personaId: string) {
+  const id = lookId(persona.templateId ?? personaId);
+  return {
+    personaId: id,
+    name: personaName({ ...persona, templateId: id }),
+    type: persona.title,
+    difficulty: persona.difficulty,
+    description: personaTemplate(id)?.description ?? "",
+    topic: persona.topic,
+  };
+}
+
 /** The scorecard: overall score and outcome, the summary, one row per criterion, strengths, improvements, moments. */
-function Scorecard({ card, questionsTotal, locale }: { card: PracticeScorecard; questionsTotal: number; locale: "en" | "he" }) {
+function Scorecard({ card, questionsTotal, locale, buyer }: { card: PracticeScorecard; questionsTotal: number; locale: "en" | "he"; buyer: ReturnType<typeof stageBuyer> }) {
   const textDir = dir(locale);
   return (
     <section className="sas-panel" id="scorecard" aria-labelledby="practice-card-h" data-practice-scorecard="">
       <div className="sas-panel__body sas-stack-4">
         <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
           <h2 id="practice-card-h" className="sas-heading">{t("practice.card.title")}</h2>
+          <span className="sas-pwho" data-practice-card-buyer="">
+            <BuyerAvatar personaId={buyer.personaId} size={32} />
+            <span>{t("practice.card.buyer", { name: buyer.name, type: buyer.type })}</span>
+          </span>
           <span className="sas-title sas-num" data-practice-overall={card.overall ?? ""}>
             {card.overall === null ? t("practice.card.no_overall") : t("practice.card.overall_value", { score: card.overall })}
           </span>

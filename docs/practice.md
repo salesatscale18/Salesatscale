@@ -53,7 +53,42 @@ and the published catalog's plain names and value sentences (never prices). The 
 *question* per question, not an example answer, so the buyer decides a plausible answer of its own and keeps to it
 (the prompt says so; no value is invented in code).
 
+### Names, faces and colours (owner, 30 Nov 2026)
+
+Each buyer has a first name, a drawn face and a colour:
+
+| id | name | colour (light tint / accent) | face |
+|---|---|---|---|
+| `ready` | Maya | green `#d8f0e0` / `#1d7a35` | long hair, smile |
+| `price` | Daniel | amber `#fdecc8` / `#a15c07` | short hair, one raised brow, flat mouth |
+| `competitor` | Priya | blue `#dbe7fb` / `#2357d0` | hair in a bun, slight smile |
+| `partner` | Tom | teal `#d3eeec` / `#0f6f6c` | curly hair, thoughtful |
+| `not_now` | Noa | coral `#fbdfd6` / `#b23a22` | bob, frown |
+
+- The name is on the template (`PersonaTemplate.name`) and in the session's snapshot (`PracticePersona.name`, set by
+  `buildPersona`). Snapshots stored before names have none: `personaName(persona)` falls back to the template's, so
+  an old session shows (and its buyer answers to) the same name. No migration: `persona` is jsonb.
+- The face and colour are platform data beside the templates, keyed by persona id (`lib/practice/buyer-look.ts`,
+  `BUYER_LOOKS`), never in the database: every session finds its face from its template id. `BuyerAvatar`
+  (`components/sas/practice/buyer-avatar.tsx`) draws it as an inline 64×64 SVG (server-renderable, sized by a prop;
+  `role="img"` named by the buyer's name, or `aria-hidden` next to a written name). The avatar keeps its own colours
+  in both themes, like a photo.
+- The page's surfaces read each buyer's pair from CSS variables (`.sas-buyer--<id>`: `--buyer-tint`,
+  `--buyer-accent`, `--buyer-text`) in `components/sas/practice/practice.css`, with dark values for the seller
+  workspace's dark theme. `--buyer-text` is the accent for words (a little darker than the accent for green and
+  amber in light, so it keeps at least 4.5:1 on the tint). A unit test keeps the CSS's light pairs equal to the data.
+- Where the page shows a buyer, the name comes first and the type second ("Daniel" / "Says it is too expensive"),
+  with the difficulty pill (Easy green, Medium amber, Hard red): the start view's buyer cards (64px face; the picked
+  card takes the buyer's tint and a 2px border in its accent; real radio inputs, so keyboard and focus work and the
+  form posts the persona id as before), the history list (28px face, the name before the type), the chat header
+  (48px face, "{name} · {type}"; the buyer's bubbles in the buyer's tint, labelled with the name; the person's stay
+  "You"), and the scorecard's header (the face and "{name}, {type}").
+
 ## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`)
+
+The prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
+rest of the prompt is unchanged and still built from the snapshot only (stable per session). The judge's buyer sheet
+starts `Buyer: {name}, {title} ({difficulty}).`
 
 `runPracticeTurn` stores the person's line, sends one request (`practice_buyer` role, effort low, no tools, the
 persona's stable prompt cached, the person's lines as `user` turns and the buyer's as `assistant`) and stores the
@@ -113,9 +148,9 @@ an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the sessi
 `VoiceEngine` (`lib/voice/engine.ts`) with its own profile, `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`).
 
 - **Start**: the start form's Mode offers "Voice call" when `VOICE_REALTIME` is not `off` (else disabled, and the
-  action refuses `voice_off`). A voice session's page shows a call panel (the test lab's `VoiceCall`: call bar, live
-  transcript, mute, end, time and cost; no typing, no tool chips) above the conversation, and "End and get scorecard".
-  No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice sessions).
+  action refuses `voice_off`). A voice session's page shows the voice room (below) above the conversation, and "End
+  and get scorecard". No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice
+  sessions).
 - **Actions** (`app/app/[account]/practice/voice-actions.ts`): `startPracticeCallAction` checks the account, the
   Simulation room's switch and the session's owner (a super admin: any session), voice on, the session open and of mode voice, the account not paused, the
   spend cap and the platform budget when live, one practice call per account (`lib/practice/calls.ts`), then
@@ -137,6 +172,34 @@ an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the sessi
   in `lib/voice/client/view.ts`). Stored rows: the person's lines `actor "human"` with `actor_user_id` = who started
   the call, the persona's `actor "buyer"` with no agent version, both with `voice_session_id`. The thread and the
   scorecard read them as chat lines.
+
+### The voice room (the main practice experience)
+
+`components/sas/practice/voice-stage.tsx` (`PracticeVoiceStage`, presentation only) on the test lab's call wiring
+(`app/app/[account]/practice/call.tsx`: the same `VoiceClient`, server actions, protocol, readiness handshake, mute,
+end, errors, "already in a call", time-limit notice). The shared `VoiceCall`, call bar and `VoiceClient` are
+unchanged; the room reuses `VoiceTranscript` and the bar's state→words mapping (`barView`).
+
+- **The stage**, a large rounded panel in the buyer's tint: a "Live" pill while the call is live and the time as
+  "mm:ss of mm:ss" (before the call: "Up to mm:ss"); the face large (184px) on a disc inside two rings in the buyer's
+  accent, which pulse only while the buyer speaks (static otherwise, none with `prefers-reduced-motion`); the name as
+  the heading (`sas-display`), the type and the difficulty pill.
+- **The status line** (`role="status"`): `barView` with `audience: "practice"` and the buyer's name
+  (`agentName`), which reads the named practice copy of `PRACTICE_NAMED_WORDS` (`practice.voice.….named`, `{name}`):
+  "Ready when you are" with Start call, "Calling {name}…", "{name} is speaking" (with a small animated sound bar),
+  "{name} is listening" / "Your turn", "You are muted" / "{name} can't hear you", standby ("Wake {name}"),
+  reconnecting, ending, and the ended state ("Call ended · m:ss", the cost exactly as the call bar shows it, then
+  Call again and End and get scorecard). Without a name the practice bar reads `PRACTICE_WORDS` as before.
+- **The caption**: the buyer's current or last spoken line (the model's lines only) in large text under the status;
+  hidden until the buyer has said something. The person's lines are not captioned.
+- **Controls**: round buttons with visible labels: Mute / Unmute (56px), End call (72px, danger; "Cancel call" while
+  connecting), and a "You · Mic on / Muted" indicator in the person colour.
+- **Side column** (under the stage on narrow screens): "Your brief" ("{name} left their details about {topic}. You
+  are calling them back.", or without a topic "{name} left their details. You are calling them back.", then the
+  buyer's one-line description), the running transcript (compact: name, time offset, line; the person's lines "You";
+  follows new lines), and the recording note when the account records calls.
+
+After a call the page refreshes as before and the stored lines show in the conversation below.
 
 ### The engine's guarded spots (`rolePlay`)
 
@@ -196,3 +259,10 @@ to confirm the provider accepts a session without a tools field and that the per
 
 `tests/integration/practice-voice.test.ts` (free fakes only: the scripted model and a hand-driven fake; `ScriptedLlm`
 for the scorecard) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
+
+Names and the voice room: `tests/unit/practice-buyers.test.tsx` (names and faces for all five, the CSS colour pairs,
+the avatar, the prompt's name sentence exactly once with the rest byte for byte as before (snapshots recorded from the
+prompts before the change), the judge's sheet, an old snapshot's fallback name) and
+`tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
+snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the buyer cards, the
+history row, the chat and scorecard headers and an old snapshot's name.

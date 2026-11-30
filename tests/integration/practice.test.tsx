@@ -417,6 +417,15 @@ describe("the page and actions: every member while the room is on", () => {
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
     for (const id of ["ready", "price", "competitor", "partner", "not_now"]) expect(start).toContain(`data-persona="${id}"`);
+    // The buyer cards: a radio per buyer (the form posts its persona id), the face, the difficulty, the name and the type.
+    expect(start.match(/<label class="sas-pcard sas-buyer--/g)).toHaveLength(5);
+    expect(start.match(/<input type="radio" class="sas-sr" required="" name="persona"( checked="")? value="(ready|price|competitor|partner|not_now)"\/>/g)).toHaveLength(5);
+    expect(start).toContain('name="persona" checked="" value="ready"');
+    for (const [id, name] of [["ready", "Maya"], ["price", "Daniel"], ["competitor", "Priya"], ["partner", "Tom"], ["not_now", "Noa"]]) {
+      expect(start).toContain(`data-buyer-avatar="${id}"`);
+      expect(start).toContain(`<span class="sas-pcard__name">${name}</span>`);
+    }
+    expect(start).toContain('<span class="sas-pcard__type">Says it is too expensive</span>');
     expect(start).toContain("Voice (calls are off)");
     const url = await redirected(actions.startPracticeAction(form({ persona: "partner", language: "en" })));
     const sessionId = new URL(url, "http://x").searchParams.get("s")!;
@@ -432,12 +441,18 @@ describe("the page and actions: every member while the room is on", () => {
     expect(open).toContain('data-practice-status="open"');
     expect(open).toContain("You · 2");
     expect(open).toContain("Needs to think it over with a partner");
+    // The header: the buyer's face, "Tom · Needs to think it over with a partner"; the buyer's bubbles by name in the buyer's colour.
+    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Needs to think it over with a partner</h2>');
+    expect(open).toContain('class="sas-panel sas-pthread sas-buyer--partner"');
+    expect(open).toMatch(/data-practice-head=""><svg width="48" height="48"[^>]*data-buyer-avatar="partner"/);
+    expect(open).toMatch(/sas-msg--buyer"><div class="sas-msg__meta"><span class="sas-msg__who">Tom<\/span>/);
     expect(open).toContain('data-practice-composer=""');
     expect(open).toContain('data-practice-score="end"');
     expect(await redirected(actions.scorePracticeAction(form({ sessionId })))).toMatch(/#scorecard$/);
     const scored = await render({ s: sessionId });
     expect(scored).toContain('data-practice-scorecard=""');
     expect(scored).toContain('data-practice-overall="75"');
+    expect(scored).toMatch(/data-practice-card-buyer=""><svg width="32" height="32"[^>]*data-buyer-avatar="partner"[\s\S]*?<span>Tom, Needs to think it over with a partner<\/span>/);
     expect(scored).toContain('data-criterion="objection"');
     expect(scored).toContain('href="#msg-2"');
     expect(scored).not.toContain('data-practice-composer=""');
@@ -445,6 +460,16 @@ describe("the page and actions: every member while the room is on", () => {
     const list = await render();
     expect(list).toContain(`data-practice-row="${sessionId}"`);
     expect(list).toContain("75/100");
+    expect(list).toMatch(/data-practice-buyer="partner"><svg width="28" height="28"[^>]*><\/svg>|data-practice-buyer="partner"><svg width="28"/);
+    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Needs to think it over with a partner</span>');
+    // A session stored before buyers had names (no name in its snapshot) shows the template's name.
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId));
+    const { name: _old, ...oldPersona } = row.persona;
+    void _old;
+    await db.update(practiceSessions).set({ persona: oldPersona }).where(eq(practiceSessions.id, sessionId));
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId)))[0].persona.name).toBeUndefined();
+    expect(await render()).toContain("<strong>Tom</strong>");
+    expect(await render({ s: sessionId })).toContain("Tom · Needs to think it over with a partner");
     const again = await redirected(actions.practiseAgainAction(form({ sessionId })));
     const next = new URL(again, "http://x").searchParams.get("s")!;
     expect(next).not.toBe(sessionId);
