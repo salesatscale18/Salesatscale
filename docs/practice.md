@@ -84,6 +84,59 @@ Each buyer has a first name, a drawn face and a colour:
   (48px face, "{name} · {type}"; the buyer's bubbles in the buyer's tint, labelled with the name; the person's stay
   "You"), and the scorecard's header (the face and "{name}, {type}").
 
+## Company buyers (`lib/practice/company-buyers.ts`, owner decision 30 Nov 2026)
+
+Besides the five platform buyers, a company has buyers of its own: made by hand on the room's **Buyers** page now
+(origin `manual`), and later proposed by the source analysis and approved by the company (origin `analysis`; the
+stage's pure pieces and a paid eval exist, see "Proposing buyers from the sources" below; nothing in the product runs
+it yet).
+
+- **Data** (migration `drizzle/0024_practice_buyers.sql`): `practice_buyers` (`account_id` cascade, `name`, `look`,
+  `title` (the type line), `description` (the picker's line), `difficulty`, `sheet` jsonb, `origin`, `evidence` jsonb
+  (`SuggestionEvidence[]`, empty for manual), `status` `active` | `archived`, `language` (null = any),
+  `created_by_user_id`, `created_at`, `updated_at`; index `(account_id, status)`) and `practice_platform_buyers_off`
+  (`account_id`, `persona_id`, primary key both): the platform buyers a company switched off. No change to
+  `seller_accounts`.
+- **The sheet** (`PracticeBuyerSheet`, `lib/practice/types.ts`): `who`, `situation`, `answers` (playbook field key →
+  this buyer's answer), `attitude`, `concern` (`{surface, when, hidden, settles}` or null), `practicalQuestion`,
+  `goodOutcome` (`order` | `meeting` | `follow_up`), `plays`.
+- **Sessions**: `practice_sessions.persona_id` stays text: a platform buyer keeps its id (`price`, …), a company
+  buyer is `buyer:<uuid>`. `startPracticeSession` resolves either (`resolveSessionBuyer`: a platform buyer that is on,
+  or an active company buyer of the same account; anything else `unknown_persona`; a buyer written for one language
+  in another language `buyer_language`) and builds the snapshot with one function, `buildBuyerPersona`. For a company
+  buyer (`buildCompanyPersona`): `templateId: "company"`, plus `buyerId`, `look`, `description`, `goodOutcome`;
+  `who` + `situation` → "Who you are"; the playbook's questions become the facts WITH this buyer's answers (labelled
+  by the playbook field's label; a question without an answer keeps "not written down; decide on a plausible
+  answer…"; answers to keys not in the playbook are left out); attitude, concern, practical question and plays as
+  written; topic and products from the playbook and catalog as for the platform buyers. The prompt wording is
+  unchanged; the chat turn, the voice profile, the judge and every view read only the snapshot, so they work
+  unchanged. Archiving a buyer later never changes a past session.
+- **Faces**: `lib/practice/buyer-look.ts` keeps the five platform looks (keys and data unchanged) and adds
+  `COMPANY_LOOKS`, twelve faces from seven hair shapes, seven skin tones and six colour pairs (violet, rose, slate,
+  olive, indigo, sky); `LOOKS` is the whole set (the keys `practice_buyers.look` may hold). Each has its light pair and
+  dark pairs in `practice.css` (`.sas-buyer--<key>`), `--buyer-text` at least 5:1 on the tint and the raised surface
+  in both themes (a unit test computes the contrast). A snapshot's face: `personaLookKey` (a company buyer's `look`,
+  else the template id, else the session's `persona_id`). Names: `lib/practice/buyer-pool.ts`, 30 neutral first names
+  (none of the platform buyers'), and `assignNamesAndLooks(count, seed, taken)`, deterministic by seed, skipping names
+  and looks in use.
+- **The Buyers page** (`/app/<slug>/practice/buyers`, linked from the start view): the company's buyers (active, then
+  archived) with Edit and Archive / Restore, and the five platform buyers with an on/off switch each. "Add a buyer" and
+  Edit open a side panel (the list kit's `SidePanel`, `?panel=new`, `?panel=edit&buyer=<id>`): name (prefilled from
+  the pool), a look picker, type, what to do, difficulty, best result, language, then the hidden sheet with short
+  helper text, an answer input per current playbook question (the draft's, else the live version's), the concern (all
+  four or none), the practical question and the plays (up to 6). `parseBuyerInput` checks everything on the server
+  (required fields, enums, lengths, a half-filled concern, unknown plays or languages) and the form shows each error
+  with the values kept. Edits keep answers to questions the form did not show.
+- **Rules**: at least one buyer always stays available (switching off the last platform buyer, or archiving the last
+  company buyer when every platform buyer is off, is refused: `last_buyer`). Access is the room's rule
+  (`practiceAccess`: any member while the room is on; the page and every action check it on the server). Every query
+  is scoped by account id. Audited: `practice.buyer_created`, `practice.buyer_updated`, `practice.buyer_archived`,
+  `practice.buyer_restored`, `practice.platform_buyer_changed`.
+- **The start view**: "Your buyers" (the active company buyers, the first one picked) before "Platform buyers" (the
+  ones that are on); the group headings only show when the company has buyers of its own. A company buyer's card,
+  history row, chat header, bubbles, scorecard header and voice stage show its name, look and type exactly as a
+  platform buyer's.
+
 ## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`)
 
 The prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
@@ -266,3 +319,9 @@ prompts before the change), the judge's sheet, an old snapshot's fallback name) 
 `tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
 snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the buyer cards, the
 history row, the chat and scorecard headers and an old snapshot's name.
+
+Company buyers: `tests/unit/practice-company-buyers.test.tsx` (the snapshot from a company buyer, its prompt's facts
+and structure, the form's validation, the looks and their CSS contrast, the name pool) and
+`tests/integration/practice-company-buyers.test.tsx` (add / edit / archive / restore through the actions, platform
+buyers off and the last-buyer rule, account isolation, the room's switch, the start view's groups, a whole chat session
+with `buyer:<uuid>` through the scorecard with `ScriptedLlm`, past sessions unaffected, a one-language buyer).

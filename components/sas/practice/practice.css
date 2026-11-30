@@ -23,12 +23,69 @@
 .sas-app[data-theme="dark"] .sas-buyer--competitor { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
 .sas-app[data-theme="dark"] .sas-buyer--partner { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
 .sas-app[data-theme="dark"] .sas-buyer--not_now { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+/* Company buyers (lib/practice/buyer-look.ts COMPANY_LOOKS): the same rule, --buyer-text >= 5:1 on the tint and the raised surface. */
+.sas-buyer--violet_crop { --buyer-tint: #ebe3fb; --buyer-accent: #6b3fc7; --buyer-text: #6b3fc7; }
+.sas-buyer--violet_long { --buyer-tint: #ebe3fb; --buyer-accent: #6b3fc7; --buyer-text: #6b3fc7; }
+.sas-buyer--rose_bun { --buyer-tint: #fbe0ea; --buyer-accent: #b0285d; --buyer-text: #a3245a; }
+.sas-buyer--rose_wave { --buyer-tint: #fbe0ea; --buyer-accent: #b0285d; --buyer-text: #a3245a; }
+.sas-buyer--slate_short { --buyer-tint: #e2e8f0; --buyer-accent: #475569; --buyer-text: #3f4c5e; }
+.sas-buyer--slate_curly { --buyer-tint: #e2e8f0; --buyer-accent: #475569; --buyer-text: #3f4c5e; }
+.sas-buyer--olive_bob { --buyer-tint: #ecf0d4; --buyer-accent: #5c6b12; --buyer-text: #4f5c10; }
+.sas-buyer--olive_crop { --buyer-tint: #ecf0d4; --buyer-accent: #5c6b12; --buyer-text: #4f5c10; }
+.sas-buyer--indigo_wave { --buyer-tint: #e0e4fb; --buyer-accent: #3a46b8; --buyer-text: #3a46b8; }
+.sas-buyer--indigo_long { --buyer-tint: #e0e4fb; --buyer-accent: #3a46b8; --buyer-text: #3a46b8; }
+.sas-buyer--sky_curly { --buyer-tint: #d6eef8; --buyer-accent: #0b6688; --buyer-text: #0a5d7c; }
+.sas-buyer--sky_short { --buyer-tint: #d6eef8; --buyer-accent: #0b6688; --buyer-text: #0a5d7c; }
+@media (prefers-color-scheme: dark) {
+  .sas-app:not([data-theme="light"]) .sas-buyer--violet_crop { --buyer-tint: #221a38; --buyer-accent: #b99cff; --buyer-text: #b99cff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--violet_long { --buyer-tint: #221a38; --buyer-accent: #b99cff; --buyer-text: #b99cff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--rose_bun { --buyer-tint: #35141f; --buyer-accent: #ff8fb5; --buyer-text: #ff8fb5; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--rose_wave { --buyer-tint: #35141f; --buyer-accent: #ff8fb5; --buyer-text: #ff8fb5; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--slate_short { --buyer-tint: #1c232d; --buyer-accent: #a9b8cc; --buyer-text: #a9b8cc; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--slate_curly { --buyer-tint: #1c232d; --buyer-accent: #a9b8cc; --buyer-text: #a9b8cc; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--olive_bob { --buyer-tint: #242910; --buyer-accent: #c4d46a; --buyer-text: #c4d46a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--olive_crop { --buyer-tint: #242910; --buyer-accent: #c4d46a; --buyer-text: #c4d46a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--indigo_wave { --buyer-tint: #181c3a; --buyer-accent: #9fa8ff; --buyer-text: #9fa8ff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--indigo_long { --buyer-tint: #181c3a; --buyer-accent: #9fa8ff; --buyer-text: #9fa8ff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--sky_curly { --buyer-tint: #0e2531; --buyer-accent: #6ccdf0; --buyer-text: #6ccdf0; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--sky_short { --buyer-tint: #0e2531; --buyer-accent: #6ccdf0; --buyer-text: #6ccdf0; }
+}
+.sas-app[data-theme="dark"] .sas-buyer--violet_crop { --buyer-tint: #221a38; --buyer-accent: #b99cff; --buyer-text: #b99cff; }
+.sas-app[data-theme="dark"] .sas-buyer--violet_long { --buyer-tint: #221a38; --buyer-accent: #b99cff; --buyer-text: #b99cff; }
+.sas-app[data-theme="dark"] .sas-buyer--rose_bun { --buyer-tint: #35141f; --buyer-accent: #ff8fb5; --buyer-text: #ff8fb5; }
+.sas-app[data-theme="dark"] .sas-buyer--rose_wave { --buyer-tint: #35141f; --buyer-accent: #ff8fb5; --buyer-text: #ff8fb5; }
+.sas-app[data-theme="dark"] .sas-buyer--slate_short { --buyer-tint: #1c232d; --buyer-accent: #a9b8cc; --buyer-text: #a9b8cc; }
+.sas-app[data-theme="dark"] .sas-buyer--slate_curly { --buyer-tint: #1c232d; --buyer-accent: #a9b8cc; --buyer-text: #a9b8cc; }
+.sas-app[data-theme="dark"] .sas-buyer--olive_bob { --buyer-tint: #242910; --buyer-accent: #c4d46a; --buyer-text: #c4d46a; }
+.sas-app[data-theme="dark"] .sas-buyer--olive_crop { --buyer-tint: #242910; --buyer-accent: #c4d46a; --buyer-text: #c4d46a; }
+.sas-app[data-theme="dark"] .sas-buyer--indigo_wave { --buyer-tint: #181c3a; --buyer-accent: #9fa8ff; --buyer-text: #9fa8ff; }
+.sas-app[data-theme="dark"] .sas-buyer--indigo_long { --buyer-tint: #181c3a; --buyer-accent: #9fa8ff; --buyer-text: #9fa8ff; }
+.sas-app[data-theme="dark"] .sas-buyer--sky_curly { --buyer-tint: #0e2531; --buyer-accent: #6ccdf0; --buyer-text: #6ccdf0; }
+.sas-app[data-theme="dark"] .sas-buyer--sky_short { --buyer-tint: #0e2531; --buyer-accent: #6ccdf0; --buyer-text: #6ccdf0; }
 
 .sas-buyer-avatar { display: block; flex: none; }
 
 /* Start view: the buyer cards (radio inputs; the whole card is the label). */
 .sas-pcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
 .sas-pcards > legend { margin-block-end: var(--space-2); padding: 0; }
+.sas-pcards__group { grid-column: 1 / -1; margin: 0; padding: 0; }
+.sas-pcards__group:not(:first-of-type) { margin-block-start: var(--space-2); }
+
+/* Buyers page: the look picker (radio inputs; the face is the label) and the buyer rows. */
+.sas-plooks { display: flex; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0; padding: 0; min-width: 0; }
+.sas-plooks > legend { margin-block-end: var(--space-2); padding: 0; }
+.sas-plook { display: inline-flex; padding: 3px; border-radius: var(--radius-pill); border: 2px solid transparent; cursor: pointer; }
+.sas-plook:hover { border-color: var(--line-strong); }
+.sas-plook:has(input:checked) { border-color: var(--buyer-accent); background: var(--buyer-tint); }
+.sas-plook:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pbuyers { list-style: none; margin: 0; padding: 0; }
+.sas-pbuyer { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.sas-pbuyer:first-child { border-block-start: 0; }
+.sas-pbuyer__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; }
+.sas-pbuyer__type { color: var(--buyer-text); font-weight: 600; font-size: 13px; line-height: 18px; }
+.sas-pbuyer__actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.sas-pbuyer__actions form { display: contents; }
+.sas-pbuyer--saved { background: var(--buyer-tint); }
 .sas-pcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); min-height: 44px; border-radius: var(--radius-lg); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
 .sas-pcard:hover { border-color: var(--buyer-accent); }
 .sas-pcard:has(input:checked) { background: var(--buyer-tint); border-color: var(--buyer-accent); }

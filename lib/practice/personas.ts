@@ -8,13 +8,13 @@
  * say: a model copies example lines word for word. Nothing here may be specific to one product category
  * (tests/unit/no-pilot-words.test.ts checks the texts).
  */
-import type { CatalogItem, Playbook, PlayKey } from "@/db/schema";
+import type { CatalogItem, Playbook, PlayKey, PracticeBuyer } from "@/db/schema";
 import { isReservedFieldKey } from "@/lib/agent/core/facts";
 import { readOpener, textIn } from "@/lib/agent/core/opener";
 import { isOrderFormField } from "@/lib/agent/playbook-parts";
 import { isLocale } from "@/lib/i18n";
 import type { PersonaFact, PracticeDifficulty, PracticePersona, PracticePersonaId } from "./types";
-import { PRACTICE_PERSONA_IDS } from "./types";
+import { COMPANY_TEMPLATE_ID, PRACTICE_PERSONA_IDS } from "./types";
 
 export type PersonaTemplate = {
   id: PracticePersonaId;
@@ -144,23 +144,36 @@ type CatalogLike = Pick<CatalogItem, "name" | "plainName" | "valueLine" | "descr
  *   plausible answer of their own and keeps to it (the prompt says so); nothing is invented here;
  * - the products: the published catalog's active items, plain name and value sentence, never a price.
  */
-export function buildPersona(
-  template: PersonaTemplate,
-  input: { account: { tradeName: string; tradeNameLocal?: Partial<Record<string, string>> | null }; playbook: Playbook; catalog: readonly CatalogLike[] | null; language: string },
-): PracticePersona {
+export type PersonaInput = {
+  account: { tradeName: string; tradeNameLocal?: Partial<Record<string, string>> | null };
+  playbook: Playbook;
+  catalog: readonly CatalogLike[] | null;
+  language: string;
+};
+
+/** The playbook's questions the buyer knows the answer to ("What it asks"): what buildPersona turns into facts. */
+export const personaQuestions = (playbook: Pick<Playbook, "fields">) =>
+  playbook.fields.filter((f) => !isReservedFieldKey(f.key) && !isOrderFormField(f) && clean(f.label));
+
+/** The seller's own material every buyer gets: the company name, the topic, the questions and the products. */
+function sellerMaterial(input: PersonaInput, answers: Readonly<Record<string, string>> = {}) {
   const lang = isLocale(input.language) ? input.language : "en";
   const company = clean(input.account.tradeNameLocal?.[input.language]) || input.account.tradeName;
   const opener = readOpener(input.playbook.opener);
   const topicText = opener.topics[opener.defaultTopic];
   const topic = topicText ? textIn(topicText, lang) || clean(topicText.en) || clean(topicText.he) || null : null;
-  const facts: PersonaFact[] = input.playbook.fields
-    .filter((f) => !isReservedFieldKey(f.key) && !isOrderFormField(f) && clean(f.label))
-    .map((f) => ({ label: clean(f.label), value: null, ...(clean(f.hint) ? { hint: clean(f.hint) } : {}) }));
+  const facts: PersonaFact[] = personaQuestions(input.playbook)
+    .map((f) => ({ label: clean(f.label), value: clean(answers[f.key]) || null, ...(clean(f.hint) ? { hint: clean(f.hint) } : {}) }));
   const products = (input.catalog ?? [])
     .filter((i) => i.active)
     .map((i) => ({ name: clean(i.plainName) || clean(i.name), value: clean(i.valueLine) || clean(i.description) || null }))
     .filter((p) => p.name)
     .slice(0, MAX_PERSONA_PRODUCTS);
+  return { company, topic, facts, products };
+}
+
+export function buildPersona(template: PersonaTemplate, input: PersonaInput): PracticePersona {
+  const { company, topic, facts, products } = sellerMaterial(input);
   return {
     templateId: template.id,
     name: template.name,
@@ -177,4 +190,46 @@ export function buildPersona(
     plays: template.plays,
     language: input.language,
   };
+}
+
+/** A company buyer as the persona builder reads it (a practice_buyers row, or the analysis stage's proposal). */
+export type CompanyBuyerLike = Pick<PracticeBuyer, "id" | "name" | "look" | "title" | "description" | "difficulty" | "sheet">;
+
+/**
+ * A company buyer's persona sheet (lib/practice/company-buyers.ts), the same shape as a platform buyer's, so the
+ * chat turn, the voice profile, the judge and the pages read it unchanged: "Who you are" is the sheet's `who` and
+ * `situation`; the facts are the playbook's questions WITH this buyer's answers (a question without one keeps the
+ * "decide a plausible answer" line); attitude, concern, practical question and plays as written; topic and products
+ * from the playbook and catalog, as for the platform buyers.
+ */
+export function buildCompanyPersona(buyer: CompanyBuyerLike, input: PersonaInput): PracticePersona {
+  const s = buyer.sheet;
+  const { company, topic, facts, products } = sellerMaterial(input, s.answers ?? {});
+  return {
+    templateId: COMPANY_TEMPLATE_ID,
+    buyerId: buyer.id,
+    look: buyer.look,
+    description: clean(buyer.description),
+    goodOutcome: s.goodOutcome,
+    name: clean(buyer.name),
+    title: clean(buyer.title),
+    difficulty: buyer.difficulty,
+    company,
+    topic,
+    who: [clean(s.who), clean(s.situation)].filter(Boolean).join(" "),
+    facts,
+    products,
+    attitude: clean(s.attitude),
+    concern: s.concern,
+    practicalQuestion: s.practicalQuestion,
+    plays: s.plays,
+    language: input.language,
+  };
+}
+
+/** Either kind of buyer → the session's persona snapshot (the one builder every session start goes through). */
+export function buildBuyerPersona(
+  buyer: { kind: "platform"; template: PersonaTemplate } | { kind: "company"; buyer: CompanyBuyerLike }, input: PersonaInput,
+): PracticePersona {
+  return buyer.kind === "platform" ? buildPersona(buyer.template, input) : buildCompanyPersona(buyer.buyer, input);
 }
