@@ -1,5 +1,6 @@
 /**
- * Simulation room (lib/practice) on PGlite with the scripted model (ScriptedLlm): a whole chat session (start,
+ * Simulation room (lib/practice) on PGlite with the scripted model (ScriptedLlm): a whole chat session (start, a
+ * version 2 recipe,
  * turns, end, scorecard), what is stored and counted, the refusals, account isolation, the seller agent kept off
  * practice conversations, the page and actions behind the company's switch (each person their own sessions, a super
  * admin all), and the switch in Settings. No real API is called:
@@ -10,9 +11,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { and, eq } from "drizzle-orm";
 import { conversations, leads, messages, practiceSessions, sellerAccounts, users, type SellerAccount, type User } from "@/db/schema";
+import { CHARACTERS } from "@/lib/practice/characters";
+import { isRecipe, type PracticePersona } from "@/lib/practice/types";
 import type { Block, LlmClient, LlmRequest } from "@/lib/agent/llm";
 import { createTestDb, type TestDb } from "../helpers/db";
-import { scorecardInput } from "../helpers/practice";
+import { scorecardInput, scorecardInputV2 } from "../helpers/practice";
+import { asVersion1 } from "../helpers/practice-v1";
 
 const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown, llm: null as unknown }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: vi.fn() }));
@@ -121,24 +125,28 @@ const render = async (sp: Record<string, string> = {}) =>
 describe("a whole chat session with the scripted model", () => {
   it("start, two turns, end and scorecard: actors, usage, status and the rollup", async () => {
     const before = (await aiUsageThisMonth(db, account.id)).byModel.find((m) => m.model === "claude-sonnet-5-5")?.calls ?? 0;
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "price", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en", choice: { character: "daniel", objections: { mode: "pick", keys: ["play:too_expensive"] } } });
     expect(s.ok).toBe(true);
     if (!s.ok) return;
     const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
-    expect(row).toMatchObject({ accountId: account.id, userId: admin.id, personaId: "price", mode: "chat", language: "en", status: "open" });
-    expect(row.persona.templateId).toBe("price");
+    // New sessions are version 2 recipes; persona_id holds the character.
+    expect(row).toMatchObject({ accountId: account.id, userId: admin.id, personaId: "daniel", mode: "chat", language: "en", status: "open" });
+    expect(row.persona).toMatchObject({ v: 2, character: { id: "daniel" }, objections: { mode: "focus" }, hidden: { character: false, objections: false } });
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
     expect(conv).toMatchObject({ channel: "practice", isTest: true, agentVersionId: s.version.id });
     const [lead] = await db.select().from(leads).where(eq(leads.id, conv.leadId));
-    expect(lead).toMatchObject({ isTest: true, sourceLabel: "Simulation room", fullName: "Practice buyer · Says it is too expensive" });
+    expect(lead).toMatchObject({ isTest: true, sourceLabel: "Simulation room", fullName: "Practice buyer · Daniel" });
 
-    const llm = new ScriptedLlm([buyer("Hi. What is it about?"), buyer("It sounds expensive."), judge(scorecardInput({ questions_covered: [] }, { closing: 2 }))]);
+    const oneConcern = [{ concern: 1, score: 4, found_behind: "yes", evidence: "", advice: "Keep asking why." }];
+    const llm = new ScriptedLlm([buyer("Hi. What is it about?"), buyer("It sounds expensive."), judge(scorecardInputV2({ questions_covered: [], objections: oneConcern }, { closing: 2 }))]);
     expect(await runPracticeTurn(db, llm, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "Hello, this is Ada from Practiceco." })).toMatchObject({ status: "replied", text: "Hi. What is it about?" });
     expect(await runPracticeTurn(db, llm, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "You asked about a plan. How many people?" })).toMatchObject({ status: "replied" });
     // The buyer request: the persona's stable prompt, no tools, the person's lines as user turns.
     const req = llm.requests[1] as LlmRequest;
     expect(req).toMatchObject({ model: "claude-sonnet-5-5", effort: "low", tools: [] });
     expect(req.system[0]).toContain("You are playing a buyer in a sales practice conversation");
+    expect(req.system[0]).toContain("Your name is Daniel.");
+    expect(req.system[0]).toContain('You raise "you say the price is too high" at a natural moment');
     expect(req.system[1]).toBe("");
     expect(req.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
 
@@ -152,10 +160,14 @@ describe("a whole chat session with the scripted model", () => {
     const judgeReq = llm.requests[2] as LlmRequest;
     expect(judgeReq.tools.map((t) => t.name)).toEqual(["submit_scorecard"]);
     expect(String(judgeReq.messages[0].content)).toContain("[S2] Salesperson: You asked about a plan.");
+    // The version 2 judge: its instructions, tool and the recipe sheet.
+    expect(judgeReq.system[0]).toContain("Judge how the salesperson adapted to this buyer's manner");
+    expect(JSON.stringify(judgeReq.tools[0].input_schema)).toContain("found_behind");
+    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Daniel (easy).");
     const [scored] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
     expect(scored.status).toBe("scored");
     expect(scored.endedAt).not.toBeNull();
-    expect(scored.scorecard).toMatchObject({ outcome: "next_step", overall: 69, model: "claude-sonnet-5-5" });
+    expect(scored.scorecard).toMatchObject({ v: 2, outcome: "next_step", overall: 69, model: "claude-sonnet-5-5", objectionScore: 4, objections: [{ key: "play:too_expensive", score: 4, foundBehind: true }] });
     // The judge's usage is on a system line; the rollup counts both buyer replies and the judge.
     const system = (await db.select().from(messages).where(and(eq(messages.conversationId, s.conversationId), eq(messages.actor, "system"))));
     expect(system.map((m) => [m.body, m.usage?.inputTokens])).toEqual([["Scorecard written.", 3000]]);
@@ -167,7 +179,7 @@ describe("a whole chat session with the scripted model", () => {
   });
 
   it("fewer than 2 messages from the person: no scorecard and no model call; the session stays open", async () => {
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "he" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "he" });
     if (!s.ok) throw new Error();
     expect((await scorePracticeSession(db, never, { accountId: account.id, sessionId: s.sessionId })).status).toBe("too_short");
     await runPracticeTurn(db, new ScriptedLlm([buyer("שלום")]), { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "שלום, כאן עדה" });
@@ -176,7 +188,7 @@ describe("a whole chat session with the scripted model", () => {
   });
 
   it("a failed buyer reply keeps the person's line; the retry answers it. An invalid scorecard fails and can be retried", async () => {
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "competitor", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok) throw new Error();
     const failing = new ScriptedLlm([() => { throw new Error("overloaded"); }]);
     expect((await runPracticeTurn(db, failing, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "Hi there" })).status).toBe("error");
@@ -190,7 +202,7 @@ describe("a whole chat session with the scripted model", () => {
     expect(lines.map((l) => l.actor)).toEqual(["human", "system", "buyer", "human", "buyer"]);
 
     // A moment pointing to a message that does not exist: invalid, so score_failed (usage kept on the system line).
-    const bad = new ScriptedLlm([judge(scorecardInput({ moments: [{ message: 9, kind: "good", note: "x" }] }))]);
+    const bad = new ScriptedLlm([judge(scorecardInputV2({ moments: [{ message: 9, kind: "good", note: "x" }] }))]);
     expect((await scorePracticeSession(db, bad, { accountId: account.id, sessionId: s.sessionId })).status).toBe("failed");
     let [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
     expect(row.status).toBe("score_failed");
@@ -198,13 +210,13 @@ describe("a whole chat session with the scripted model", () => {
     expect(failedLine?.usage?.inputTokens).toBe(3000);
     // No tool call at all: failed too.
     expect((await scorePracticeSession(db, new ScriptedLlm([() => ({ content: [say("Here is my view")] })]), { accountId: account.id, sessionId: s.sessionId })).status).toBe("failed");
-    expect((await scorePracticeSession(db, new ScriptedLlm([judge(scorecardInput())]), { accountId: account.id, sessionId: s.sessionId })).status).toBe("scored");
+    expect((await scorePracticeSession(db, new ScriptedLlm([judge(scorecardInputV2())]), { accountId: account.id, sessionId: s.sessionId })).status).toBe("scored");
     [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
     expect(row.status).toBe("scored");
   });
 
   it("scoring is a claim: two at once make one model call and one usage row; a stale claim can be taken again, a fresh one cannot", async () => {
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "price", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok) throw new Error();
     const talk = new ScriptedLlm([buyer("Hi."), buyer("Too expensive.")]);
     await runPracticeTurn(db, talk, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "Hello" });
@@ -217,7 +229,7 @@ describe("a whole chat session with the scripted model", () => {
       create: async (req) => {
         calls++;
         await gate;
-        return new ScriptedLlm([judge(scorecardInput({ questions_covered: [] }))]).create(req);
+        return new ScriptedLlm([judge(scorecardInputV2({ questions_covered: [] }))]).create(req);
       },
     };
     const first = scorePracticeSession(db, slow, { accountId: account.id, sessionId: s.sessionId });
@@ -241,7 +253,7 @@ describe("a whole chat session with the scripted model", () => {
     expect((await scorePracticeSession(db, never, { accountId: account.id, sessionId: s.sessionId })).status).toBe("already_scored");
 
     // A claim left by a function that died: not taken again within 3 minutes, taken again after.
-    const t = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
+    const t = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!t.ok) throw new Error();
     const talk2 = new ScriptedLlm([buyer("Hi."), buyer("Ok.")]);
     await runPracticeTurn(db, talk2, { accountId: account.id, conversationId: t.conversationId, userId: admin.id, text: "Hello" });
@@ -250,7 +262,7 @@ describe("a whole chat session with the scripted model", () => {
     await db.update(practiceSessions).set({ status: "scoring", endedAt: claimedAt }).where(eq(practiceSessions.id, t.sessionId));
     const at = (ms: number) => new Date(claimedAt.getTime() + ms);
     expect((await scorePracticeSession(db, never, { accountId: account.id, sessionId: t.sessionId, now: at(2 * 60_000) })).status).toBe("already_scoring");
-    const retry = new ScriptedLlm([judge(scorecardInput({ questions_covered: [] }))]);
+    const retry = new ScriptedLlm([judge(scorecardInputV2({ questions_covered: [] }))]);
     expect((await scorePracticeSession(db, retry, { accountId: account.id, sessionId: t.sessionId, now: at(3 * 60_000 + 1) })).status).toBe("scored");
     expect(retry.requests).toHaveLength(1);
     const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, t.sessionId));
@@ -259,7 +271,7 @@ describe("a whole chat session with the scripted model", () => {
   });
 
   it("the spend cap stops turns and scorecards before any model call", async () => {
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "partner", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok) throw new Error();
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, account.id));
     try {
@@ -270,19 +282,20 @@ describe("a whole chat session with the scripted model", () => {
     }
   });
 
-  it("refuses unknown personas, languages the account does not sell in, another account's version and unknown modes", async () => {
-    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "nope", language: "en" })).toEqual({ ok: false, reason: "unknown_persona" });
-    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "fr" })).toEqual({ ok: false, reason: "bad_language" });
+  it("refuses languages the account does not sell in, another account's version and unknown modes; an unknown character is Autopilot", async () => {
+    const auto = await startPracticeSession(db, account.id, admin.id, { language: "en", choice: { character: "nope" as never } });
+    expect(auto.ok).toBe(true);
+    expect(await startPracticeSession(db, account.id, admin.id, { language: "fr" })).toEqual({ ok: false, reason: "bad_language" });
     const theirs = await ensureDraftVersion(db, other.id);
-    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en", versionId: theirs.id })).toEqual({ ok: false, reason: "no_version" });
+    expect(await startPracticeSession(db, account.id, admin.id, { language: "en", versionId: theirs.id })).toEqual({ ok: false, reason: "no_version" });
     // Phase 2: voice is a mode (tests/integration/practice-voice.test.ts); anything else is refused.
-    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en", mode: "video" as never })).toEqual({ ok: false, reason: "bad_mode" });
+    expect(await startPracticeSession(db, account.id, admin.id, { language: "en", mode: "video" as never })).toEqual({ ok: false, reason: "bad_mode" });
   });
 });
 
 describe("account isolation", () => {
   it("another account cannot read, list, write to or score a session", async () => {
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "not_now", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok) throw new Error();
     expect(await loadPracticeSession(db, other.id, s.sessionId)).toBeNull();
     expect((await listPracticeSessions(db, other.id)).some((x) => x.id === s.sessionId)).toBe(false);
@@ -296,7 +309,7 @@ describe("account isolation", () => {
 describe("the seller agent stays off practice conversations", () => {
   it("not in the test lab's list, the inbox (any filter), go-live's test count; refused by runBuyerTurn and the opener", async () => {
     const lab = await startTestConversation(db, account.id, admin.id, { language: "en" });
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok || !lab) throw new Error();
     const listed = (await listTestConversations(db, account.id, 100)).map((c) => c.id);
     expect(listed).toContain(lab.conversationId);
@@ -331,7 +344,7 @@ describe("the page and actions: every member while the room is on", () => {
   });
 
   it("with the room off: 404 on the page and every action, for a member and for a super admin, nothing written", async () => {
-    const s = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
+    const s = await startPracticeSession(db, account.id, seller.id, { language: "en" });
     if (!s.ok) throw new Error();
     await room(false);
     try {
@@ -355,7 +368,7 @@ describe("the page and actions: every member while the room is on", () => {
   });
 
   it("a member cannot open, send to, score or redo another member's session; a super admin can open it", async () => {
-    const theirs = await startPracticeSession(db, account.id, admin.id, { personaId: "price", language: "en" });
+    const theirs = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!theirs.ok) throw new Error();
     as(seller);
     holder.llm = never;
@@ -368,7 +381,7 @@ describe("the page and actions: every member while the room is on", () => {
     expect(await redirected(actions.practiseAgainAction(form({ sessionId: theirs.sessionId })))).toBe(base);
     expect(await db.select().from(messages).where(eq(messages.conversationId, theirs.conversationId))).toEqual([]);
     // A super admin sees every session of the account (the list and the session).
-    const mineS = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
+    const mineS = await startPracticeSession(db, account.id, seller.id, { language: "en" });
     if (!mineS.ok) throw new Error();
     as(admin);
     expect(await render({ s: mineS.sessionId })).toContain('data-practice-view="session"');
@@ -416,23 +429,38 @@ describe("the page and actions: every member while the room is on", () => {
     as(seller);
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
-    for (const id of ["ready", "price", "competitor", "partner", "not_now"]) expect(start).toContain(`data-persona="${id}"`);
-    // The buyer cards: a radio per buyer (the form posts its persona id), the face, the difficulty, the name and the type.
-    expect(start.match(/<label class="sas-pcard sas-buyer--/g)).toHaveLength(5);
-    expect(start.match(/<input type="radio" class="sas-sr" required="" name="persona"( checked="")? value="(ready|price|competitor|partner|not_now)"\/>/g)).toHaveLength(5);
-    expect(start).toContain('name="persona" checked="" value="ready"');
-    for (const [id, name] of [["ready", "Maya"], ["price", "Daniel"], ["competitor", "Priya"], ["partner", "Tom"], ["not_now", "Noa"]]) {
-      expect(start).toContain(`data-buyer-avatar="${id}"`);
-      expect(start).toContain(`<span class="sas-pcard__name">${name}</span>`);
+    // No fused buyers to pick any more: the six faces (decoration), the Customise panel with four parts on Autopilot.
+    expect(start).not.toContain('name="persona"');
+    expect(start).toMatch(/<ul class="sas-pfaces" aria-hidden="true" data-practice-faces="">/);
+    for (const id of ["maya", "tom", "daniel", "priya", "noa", "omar"]) {
+      expect(start).toContain(`data-character="${id}"`);
+      expect(start).toContain(`<input type="radio" class="sas-sr" name="character" value="${id}"/>`);
     }
-    expect(start).toContain('<span class="sas-pcard__type">Says it is too expensive</span>');
-    expect(start).toContain("Voice (calls are off)");
-    const url = await redirected(actions.startPracticeAction(form({ persona: "partner", language: "en" })));
+    expect(start).toContain('<input type="radio" class="sas-sr" name="character" checked="" value="auto"/>');
+    for (const part of ["character", "customer", "objections", "difficulty"]) expect(start).toContain(`data-practice-part="${part}"`);
+    for (const name of ["profile", "objections", "difficulty"]) expect(start).toContain(`<input type="radio" name="${name}" checked="" value="auto"/>`);
+    expect(start.match(/<input type="checkbox" name="objection" value="play:[a-z_]+"\/>/g)).toHaveLength(11);
+    expect(start).toContain('name="surprise"');
+    // Calls are off on this test deployment: one button, chat, and the note.
+    expect(start).toContain('value="chat" name="mode"');
+    expect(start).toContain("Start a chat");
+    expect(start).not.toContain("Start a call");
+    expect(start).toContain("Voice calls are off on this deployment, so practice is in chat.");
+    // The coverage strip, before any scored session of this person.
+    expect(start).toContain('data-practice-coverage=""');
+    expect(start).toContain("No scored sessions yet.");
+    expect(start.match(/Not yet practised/g)!.length).toBeGreaterThanOrEqual(17);
+
+    const url = await redirected(actions.startPracticeAction(form({ character: "tom", profile: "auto", objections: "auto", objection: "play:someone_else_decides", difficulty: "medium", mode: "chat", language: "en" })));
     const sessionId = new URL(url, "http://x").searchParams.get("s")!;
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId)))[0]).toMatchObject({
+      personaId: "tom", mode: "chat", persona: { v: 2, character: { id: "tom", level: "mild" }, difficulty: "medium", objections: { mode: "focus", pool: [{ key: "play:someone_else_decides", must: true }] } },
+    });
     // Without a model (no key) the turn is refused with a clear error, no line stored.
     expect(await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "Hi" })))).toContain("error=no_key");
-    holder.llm = new ScriptedLlm([buyer("Hello."), buyer("I need to ask my partner."), judge(scorecardInput({ questions_covered: [] }))]);
+    const oneConcern = [{ concern: 1, score: 3, found_behind: "no", evidence: "", advice: "Ask who else decides and what they worry about." }];
+    holder.llm = new ScriptedLlm([buyer("Hello."), buyer("I need to ask my partner."), judge(scorecardInputV2({ questions_covered: [], objections: oneConcern, stance: { start: "open", end: "neutral", turns: [{ message: 2, direction: "down", note: "Pushed for a decision." }] } }))]);
     expect(await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "Hi, this is Ada" })))).toMatch(/#end$/);
     // Ending with one message: refused, no model call.
     expect(await redirected(actions.scorePracticeAction(form({ sessionId })))).toContain("error=too_short");
@@ -440,45 +468,154 @@ describe("the page and actions: every member while the room is on", () => {
     const open = await render({ s: sessionId });
     expect(open).toContain('data-practice-status="open"');
     expect(open).toContain("You · 2");
-    expect(open).toContain("Needs to think it over with a partner");
-    // The header: the buyer's face, "Tom · Needs to think it over with a partner"; the buyer's bubbles by name in the buyer's colour.
-    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Needs to think it over with a partner</h2>');
-    expect(open).toContain('class="sas-panel sas-pthread sas-buyer--partner"');
-    expect(open).toMatch(/data-practice-head=""><svg width="48" height="48"[^>]*data-buyer-avatar="partner"/);
+    // The header: the chosen character with the temperament, the level; the brief with the chosen objection.
+    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Friendly and talkative. Long answers that drift off topic.</h2>');
+    expect(open).toContain('data-practice-level="mild"');
+    expect(open).toContain('class="sas-panel sas-pthread sas-buyer--tom"');
+    expect(open).toMatch(/data-practice-head=""><svg width="48" height="48"[^>]*data-buyer-avatar="tom"/);
+    expect(open).not.toContain("data-buyer-neutral");
     expect(open).toMatch(/sas-msg--buyer"><div class="sas-msg__meta"><span class="sas-msg__who">Tom<\/span>/);
+    expect(open).toContain("Customer: A small business, the owner decides");
+    expect(open).toContain("Practising: Someone else decides");
     expect(open).toContain('data-practice-composer=""');
     expect(open).toContain('data-practice-score="end"');
     expect(await redirected(actions.scorePracticeAction(form({ sessionId })))).toMatch(/#scorecard$/);
     const scored = await render({ s: sessionId });
-    expect(scored).toContain('data-practice-scorecard=""');
-    expect(scored).toContain('data-practice-overall="75"');
-    expect(scored).toMatch(/data-practice-card-buyer=""><svg width="32" height="32"[^>]*data-buyer-avatar="partner"[\s\S]*?<span>Tom, Needs to think it over with a partner<\/span>/);
-    expect(scored).toContain('data-criterion="objection"');
+    expect(scored).toContain('data-practice-scorecard="" data-practice-card-version="2"');
+    // Criteria 4 × 7 and adapting 4, the objection 3: mean 3.875 → 72.
+    expect(scored).toContain('data-practice-overall="72"');
+    expect(scored).toMatch(/data-practice-card-buyer=""><svg width="32" height="32"[^>]*data-buyer-avatar="tom"[\s\S]*?<span>Tom<\/span>/);
+    // The recipe revealed, one row per objection, adapting, the stance timeline.
+    expect(scored).toContain('data-practice-reveal-character="tom"');
+    expect(scored).toContain("Level: Mild · started open");
+    expect(scored).toContain("Customer: A small business, the owner decides");
+    expect(scored).toContain("Best realistic result: an order");
+    expect(scored).toMatch(/data-practice-card-objection="play:someone_else_decides" data-raised="yes">[\s\S]*?Someone else decides[\s\S]*?3\/5[\s\S]*?data-found-behind="no"[\s\S]*?What was behind it: that person worries about/);
+    expect(scored).toContain('data-criterion="adapting"');
+    expect(scored).not.toContain('data-criterion="objection"');
+    expect(scored).toContain('data-practice-stance=""');
+    expect(scored).toContain("Started open");
+    expect(scored).toContain('data-stance-turn="down"');
+    expect(scored).toContain("Ended neutral");
     expect(scored).toContain('href="#msg-2"');
     expect(scored).not.toContain('data-practice-composer=""');
     expect(scored).toContain('data-practice-again=""');
     const list = await render();
     expect(list).toContain(`data-practice-row="${sessionId}"`);
-    expect(list).toContain("75/100");
-    expect(list).toMatch(/data-practice-buyer="partner"><svg width="28" height="28"[^>]*><\/svg>|data-practice-buyer="partner"><svg width="28"/);
-    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Needs to think it over with a partner</span>');
-    // A session stored before buyers had names (no name in its snapshot) shows the template's name.
-    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId));
-    const { name: _old, ...oldPersona } = row.persona;
-    void _old;
-    await db.update(practiceSessions).set({ persona: oldPersona }).where(eq(practiceSessions.id, sessionId));
-    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId)))[0].persona.name).toBeUndefined();
-    expect(await render()).toContain("<strong>Tom</strong>");
-    expect(await render({ s: sessionId })).toContain("Tom · Needs to think it over with a partner");
+    expect(list).toContain("72/100");
+    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Friendly and talkative. Long answers that drift off topic.</span>');
+    // The coverage strip counts it: Tom 72 once, the objection 50 (3 of 5) once.
+    expect(list).toContain("1 scored sessions · average 72/100");
+    expect(list).toMatch(/data-coverage-character="tom">[\s\S]*?72\/100 · 1×/);
+    expect(list).toMatch(/data-coverage-objection="play:someone_else_decides">[\s\S]*?50\/100 · 1×/);
     const again = await redirected(actions.practiseAgainAction(form({ sessionId })));
     const next = new URL(again, "http://x").searchParams.get("s")!;
     expect(next).not.toBe(sessionId);
-    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, next)))[0]).toMatchObject({ personaId: "partner", status: "open" });
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, next)))[0]).toMatchObject({
+      personaId: "tom", status: "open", mode: "chat", persona: { v: 2, difficulty: "medium", objections: { mode: "focus", pool: [{ key: "play:someone_else_decides" }] } },
+    });
+  });
+
+  it("Autopilot: the character and objections hidden while open (the name and a neutral face), revealed on the scorecard", async () => {
+    as(seller);
+    holder.llm = null;
+    const url = await redirected(actions.startPracticeAction(form({ mode: "chat", language: "en" })));
+    const sessionId = new URL(url, "http://x").searchParams.get("s")!;
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, sessionId));
+    if (!isRecipe(row.persona)) throw new Error("not a recipe");
+    const name = CHARACTERS[row.persona.character.id].name;
+    expect(row.persona.hidden).toEqual({ character: true, objections: true });
+    expect(row.persona.objections.mode).toBe("autopilot");
+    const open = await render({ s: sessionId });
+    expect(open).toContain(`<h2 id="practice-chat-h" class="sas-heading">${name}</h2>`);
+    expect(open).toMatch(/data-practice-head=""><svg[^>]*data-buyer-neutral=""/);
+    expect(open).not.toContain(CHARACTERS[row.persona.character.id].temperament);
+    expect(open).not.toContain("data-practice-level");
+    expect(open).toContain("Read the buyer: the scorecard will show who they were.");
+    const list = await render();
+    expect(list).toMatch(new RegExp(`data-practice-row="${sessionId}"[\\s\\S]*?data-buyer-neutral=""[\\s\\S]*?<strong>${name}</strong><span class="sas-pwho__type">Hidden until the scorecard</span>`));
+    holder.llm = new ScriptedLlm([buyer("Yes?"), buyer("Not sure."), judge(scorecardInputV2({ questions_covered: [] }))]);
+    await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "Hi" })));
+    await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "How do you plan today?" })));
+    await redirected(actions.scorePracticeAction(form({ sessionId })));
+    const scored = await render({ s: sessionId });
+    expect(scored).toContain(CHARACTERS[row.persona.character.id].temperament);
+    expect(scored).not.toContain("data-buyer-neutral");
+    // The pool's must-raise and raised ones are shown; the rest folded away.
+    expect(scored).toContain('data-practice-pool-rest=""');
+    expect(scored.match(/data-raised="yes"/g)).toHaveLength(2);
+  });
+
+  it("version 1 sessions keep working: an open one continues and is scored with the version 1 prompt and judge; past ones render as before", async () => {
+    as(seller);
+    const s = await startPracticeSession(db, account.id, seller.id, { language: "en" });
+    if (!s.ok) throw new Error();
+    await asVersion1(db, s.sessionId, "partner");
+    const open = await render({ s: s.sessionId });
+    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Needs to think it over with a partner</h2>');
+    expect(open).toContain('class="sas-panel sas-pthread sas-buyer--tom"');
+    expect(open).not.toContain("data-practice-brief=");
+    const llm = new ScriptedLlm([buyer("Hello."), buyer("I need to ask my partner."), judge(scorecardInput({ questions_covered: [] }))]);
+    holder.llm = llm;
+    await redirected(actions.sendPracticeMessageAction(form({ sessionId: s.sessionId, text: "Hi, this is Sol" })));
+    await redirected(actions.sendPracticeMessageAction(form({ sessionId: s.sessionId, text: "What would your partner worry about?" })));
+    // The version 1 prompt ("How you feel about buying", "Your concern") and the version 1 judge.
+    const turn = llm.requests[0] as LlmRequest;
+    expect(turn.system[0]).toContain("\n\nHow you feel about buying\n");
+    expect(turn.system[0]).toContain("\n\nYour concern\nYou say you need to think it over with your partner.");
+    await redirected(actions.scorePracticeAction(form({ sessionId: s.sessionId })));
+    const judgeReq = llm.requests[2] as LlmRequest;
+    expect(judgeReq.system[0]).not.toContain("adapted to this buyer's manner");
+    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Tom, Needs to think it over with a partner (medium).");
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
+    expect(row.status).toBe("scored");
+    expect(row.scorecard).toMatchObject({ overall: 75 });
+    expect(row.scorecard).not.toHaveProperty("v");
+    const scored = await render({ s: s.sessionId });
+    expect(scored).toContain('data-practice-card-version="1"');
+    expect(scored).toContain('data-criterion="objection"');
+    expect(scored).not.toContain('data-criterion="adapting"');
+    expect(scored).toMatch(/<span>Tom, Needs to think it over with a partner<\/span>/);
+    expect(scored).not.toContain("data-practice-reveal");
+    const list = await render();
+    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Needs to think it over with a partner</span>');
+    // A version 1 snapshot stored before buyers had names shows the template's name.
+    const { name: _old, ...oldPersona } = row.persona as PracticePersona;
+    void _old;
+    await db.update(practiceSessions).set({ persona: oldPersona }).where(eq(practiceSessions.id, s.sessionId));
+    expect(await render()).toContain("<strong>Tom</strong>");
+    expect(await render({ s: s.sessionId })).toContain("Tom, Needs to think it over with a partner");
+    // Practise again: a version 2 session with that buyer's character and objection.
+    const again = new URL(await redirected(actions.practiseAgainAction(form({ sessionId: s.sessionId }))), "http://x").searchParams.get("s")!;
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, again)))[0]).toMatchObject({
+      personaId: "tom", persona: { v: 2, character: { id: "tom" }, objections: { mode: "focus", pool: [{ key: "play:someone_else_decides" }] } },
+    });
+  });
+
+  it("smart autopilot reads the person's own scored sessions: difficulty and coverage", async () => {
+    const u = (await db.insert(users).values({ clerkId: "pq", email: "q@p.test", firstName: "Q", role: "user" }).returning())[0];
+    const first = await startPracticeSession(db, account.id, u.id, { language: "en" });
+    if (!first.ok) throw new Error();
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, first.sessionId)))[0].persona).toMatchObject({ difficulty: "easy" });
+    // Two scored sessions (one of them version 1): the third is medium.
+    for (const [i, template] of [[0, null], [1, "price"]] as const) {
+      const x = await startPracticeSession(db, account.id, u.id, { language: "en", choice: { character: "noa" } });
+      if (!x.ok) throw new Error();
+      if (template) await asVersion1(db, x.sessionId, template);
+      await db.update(practiceSessions).set({ status: "scored", scorecard: { overall: 40 + i * 20 } as never }).where(eq(practiceSessions.id, x.sessionId));
+    }
+    const third = await startPracticeSession(db, account.id, u.id, { language: "en" });
+    if (!third.ok) throw new Error();
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, third.sessionId)))[0].persona).toMatchObject({ difficulty: "medium" });
+    // Another person's history does not count.
+    const fresh = await startPracticeSession(db, account.id, (await db.insert(users).values({ clerkId: "pr", email: "r@p.test", firstName: "R", role: "user" }).returning())[0].id, { language: "en" });
+    if (!fresh.ok) throw new Error();
+    expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, fresh.sessionId)))[0].persona).toMatchObject({ difficulty: "easy" });
   });
 
   it("another account's session id shows the start view, not the session", async () => {
     as(admin, other);
-    const s = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en" });
     if (!s.ok) throw new Error();
     const html = renderToStaticMarkup(await (PracticePage as unknown as Page)({ params: Promise.resolve({ account: other.slug }), searchParams: Promise.resolve({ s: s.sessionId }) }));
     expect(html).toContain('data-practice-view="start"');

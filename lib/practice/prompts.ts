@@ -50,7 +50,20 @@ function howYouSpeak(language: string): string {
 }
 
 /**
- * The buyer's whole system prompt for one session (stable: built from the persona snapshot only). `channel` "call":
+ * The buyer prompt's last section, "How you write" (chat) or "How you speak" (call): the fixed-language line and the
+ * channel's lines. Shared by the version 1 and version 2 prompts, unchanged.
+ */
+export function howYouTalk(language: string, channel: PracticeChannel): string {
+  return channel === "call" ? howYouSpeak(language) : `How you write
+- ${languageLine(language)}
+- Short, like a busy person in a chat: one to three sentences. Plain text only.
+- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
+- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
+- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
+}
+
+/**
+ * VERSION 1: the buyer's whole system prompt for one session (stable: built from the persona snapshot only). `channel` "call":
  * the same sheet for the voice model, with "How you speak" instead of "How you write" and the call named as such.
  */
 export function buyerSystemPrompt(p: PracticePersona, channel: PracticeChannel = "chat"): string {
@@ -77,12 +90,7 @@ ${p.practicalQuestion ?? "Ask one practical question about timing or how it work
   const opening = call
     ? `${PRACTICE_CALL_MARKER} The call is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole call. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`
     : `You are playing a buyer in a sales practice conversation. The conversation is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`;
-  const style = call ? howYouSpeak(p.language) : `How you write
-- ${languageLine(p.language)}
-- Short, like a busy person in a chat: one to three sentences. Plain text only.
-- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
-- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
+  const style = howYouTalk(p.language, channel);
   return `${opening}
 
 Who you are

@@ -1,28 +1,31 @@
 /*
- * Simulation room buyers and the voice room (lib/practice, app/app/[account]/practice).
- * Each buyer has a colour pair (a tint for surfaces and an accent) plus a text colour for accent-coloured words, light
+ * Simulation room characters and the voice room (lib/practice, app/app/[account]/practice).
+ * Each character has a colour pair (a tint for surfaces and an accent) plus a text colour for accent-coloured words, light
  * and dark. The light values match lib/practice/buyer-look.ts (tests/unit/practice-buyers.test.tsx checks them).
  * Contrast: --buyer-text on --buyer-tint and on the raised surface >= 4.9:1 in both themes; the page's ink and muted
  * text on --buyer-tint >= 5.6:1. Logical properties only (RTL mirrors). Motion only while the buyer speaks, and none
  * with prefers-reduced-motion.
  */
-.sas-buyer--ready { --buyer-tint: #d8f0e0; --buyer-accent: #1d7a35; --buyer-text: #186a2e; }
-.sas-buyer--price { --buyer-tint: #fdecc8; --buyer-accent: #a15c07; --buyer-text: #8a4e06; }
-.sas-buyer--competitor { --buyer-tint: #dbe7fb; --buyer-accent: #2357d0; --buyer-text: #2357d0; }
-.sas-buyer--partner { --buyer-tint: #d3eeec; --buyer-accent: #0f6f6c; --buyer-text: #0f6f6c; }
-.sas-buyer--not_now { --buyer-tint: #fbdfd6; --buyer-accent: #b23a22; --buyer-text: #b23a22; }
+.sas-buyer--maya { --buyer-tint: #d8f0e0; --buyer-accent: #1d7a35; --buyer-text: #186a2e; }
+.sas-buyer--daniel { --buyer-tint: #fdecc8; --buyer-accent: #a15c07; --buyer-text: #8a4e06; }
+.sas-buyer--priya { --buyer-tint: #dbe7fb; --buyer-accent: #2357d0; --buyer-text: #2357d0; }
+.sas-buyer--tom { --buyer-tint: #d3eeec; --buyer-accent: #0f6f6c; --buyer-text: #0f6f6c; }
+.sas-buyer--noa { --buyer-tint: #fbdfd6; --buyer-accent: #b23a22; --buyer-text: #b23a22; }
+.sas-buyer--omar { --buyer-tint: #dde5f0; --buyer-accent: #3d5a80; --buyer-text: #3d5a80; }
 @media (prefers-color-scheme: dark) {
-  .sas-app:not([data-theme="light"]) .sas-buyer--ready { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
-  .sas-app:not([data-theme="light"]) .sas-buyer--price { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
-  .sas-app:not([data-theme="light"]) .sas-buyer--competitor { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
-  .sas-app:not([data-theme="light"]) .sas-buyer--partner { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
-  .sas-app:not([data-theme="light"]) .sas-buyer--not_now { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--maya { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--daniel { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--priya { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--tom { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--noa { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--omar { --buyer-tint: #18202c; --buyer-accent: #9db8e0; --buyer-text: #9db8e0; }
 }
-.sas-app[data-theme="dark"] .sas-buyer--ready { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
-.sas-app[data-theme="dark"] .sas-buyer--price { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
-.sas-app[data-theme="dark"] .sas-buyer--competitor { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
-.sas-app[data-theme="dark"] .sas-buyer--partner { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
-.sas-app[data-theme="dark"] .sas-buyer--not_now { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+.sas-app[data-theme="dark"] .sas-buyer--maya { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
+.sas-app[data-theme="dark"] .sas-buyer--daniel { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
+.sas-app[data-theme="dark"] .sas-buyer--priya { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
+.sas-app[data-theme="dark"] .sas-buyer--tom { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
+.sas-app[data-theme="dark"] .sas-buyer--noa { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+.sas-app[data-theme="dark"] .sas-buyer--omar { --buyer-tint: #18202c; --buyer-accent: #9db8e0; --buyer-text: #9db8e0; }
 
 .sas-buyer-avatar { display: block; flex: none; }
 
@@ -38,6 +41,46 @@
 .sas-pcard__type { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--buyer-text); }
 .sas-pcard__text { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
 .sas-pcard__names { display: flex; flex-direction: column; }
+
+/* Start view (session recipes): the six faces (decoration), the Customise panel and its four parts, the buttons. */
+.sas-pfaces { display: flex; flex-wrap: wrap; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.sas-pfaces__item { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 56px; }
+.sas-pfaces__name { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--buyer-text); }
+.sas-pcustom { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.sas-pcustom__summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-4); font-weight: 600; cursor: pointer; border-radius: var(--radius-lg); }
+.sas-pcustom__summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pcustom__body { padding: 0 var(--space-4) var(--space-4); }
+.sas-ppart { display: flex; flex-direction: column; gap: var(--space-2); border: 0; border-block-start: 1px solid var(--line); margin: 0; padding: var(--space-3) 0 0; min-width: 0; }
+.sas-ppart > legend { margin-block-end: var(--space-2); padding: 0; }
+.sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
+.sas-pchoices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.sas-pchoice { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; }
+.sas-pchoice:hover { background: var(--surface-sunken); }
+.sas-pchoice:has(input:checked) { border-color: var(--ink); background: var(--surface-sunken); }
+.sas-pchoice:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pchoice input { margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--ink); }
+.sas-pchoice__text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 20px; }
+.sas-pchoice--check { align-self: flex-start; }
+.sas-pstart { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+
+/* "Your practice": the coverage strip. Not yet practised items are quieter. */
+.sas-pcover { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.sas-pcover__item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); min-width: 0; }
+.sas-pcover__item--new { border-style: dashed; color: var(--ink-muted); }
+.sas-pcover__text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+
+/* Version 2 scorecard: the recipe revealed, the objection rows, the stance timeline. */
+.sas-preveal { border-block-start: 1px solid var(--line); }
+.sas-pobjs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.sas-pobj { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.sas-pobj[data-raised="no"] { color: var(--ink-muted); }
+.sas-pobj__head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.sas-pobjs + .sas-pcustom, .sas-pcustom .sas-pobjs { margin-block-start: var(--space-2); }
+.sas-pcustom .sas-pobjs { padding: 0 var(--space-3) var(--space-3); }
+.sas-pstance { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--space-3); }
+.sas-pstance__end { font-weight: 600; }
+.sas-phead__brief { display: flex; flex-direction: column; gap: 2px; }
+.sas-phead__brief p { margin: 0; }
 
 /* Names next to a small avatar (history list, headers). */
 .sas-pwho { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -118,7 +161,7 @@
   .sas-pstage__face { width: 200px; height: 200px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sas-pcard { transition: none; }
+  .sas-pcard, .sas-pchoice { transition: none; }
   .sas-pstage--speaking .sas-pstage__ring, .sas-psound--on i { animation: none; }
   .sas-pstage--speaking .sas-pstage__ring { opacity: .55; }
 }

@@ -1,6 +1,7 @@
 /**
  * The AI buyer's chat turn in the Simulation room (lib/practice). The person is the seller and writes first; the
- * buyer never opens. One model call per turn (role practice_buyer), no tools, the persona's stable prompt cached.
+ * buyer never opens. One model call per turn (role practice_buyer), no tools, the session's stable prompt cached (a
+ * version 2 recipe's or a version 1 persona's, lib/practice/recipe-prompts.ts sessionBuyerPrompt).
  * Gates, as the test lab's sendTestMessageAction: the session open and of this account, a rate limit
  * (practice:<accountId>, 120 per hour), the account's spend cap and the platform budget. The model is only called
  * from a click by the person (the page's Send button).
@@ -11,7 +12,8 @@ import { plainChatText } from "@/lib/agent/core/plain-text";
 import { modelFor } from "@/lib/ai/models";
 import { AiBudgetError, budgetGuarded, spendCapped } from "@/lib/ai/usage";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { buyerHistory, buyerSystemPrompt } from "./prompts";
+import { buyerHistory } from "./prompts";
+import { sessionBuyerPrompt } from "./recipe-prompts";
 import { practiceLines, practiceSessionByConversation, storePracticeLine, type LineUsage } from "./service";
 import { getConversation } from "@/lib/agent/service";
 import { isPracticeChannel } from "./channel";
@@ -69,7 +71,7 @@ export async function runPracticeTurn(
   try {
     const res = await budgetGuarded(db, llm).create({
       model, effort: "low", maxTokens: BUYER_MAX_TOKENS,
-      system: [buyerSystemPrompt(session.persona), ""], tools: [], messages: history,
+      system: [sessionBuyerPrompt(session.persona), ""], tools: [], messages: history,
     });
     usage.inputTokens = res.usage.inputTokens;
     usage.outputTokens = res.usage.outputTokens;

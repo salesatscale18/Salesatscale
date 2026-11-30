@@ -7,14 +7,17 @@
  * person's ("human") and the model's as the buyer's ("buyer"), no agent version on it, no lead status change.
  *
  * On the wire the protocol roles stay as they are: "buyer" is the mic, "agent" the model. The instructions are the
- * chat persona's sheet (lib/practice/prompts.ts buyerSystemPrompt, channel "call") plus a short call block and, when
+ * session's buyer prompt for a call (lib/practice/recipe-prompts.ts sessionBuyerPrompt, channel "call": a version 2
+ * recipe's, or a version 1 persona's) plus a short call block and, when
  * the session already has lines (an earlier call, a reconnect or a wake), what was said so far, relabelled.
  */
 import type { VoiceProfile } from "@/lib/voice/engine";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { cleanTranscript } from "@/lib/voice/transcript-clean";
 import { languageName } from "@/lib/agent/core/names";
-import { buyerSystemPrompt } from "./prompts";
+import { sessionBuyerPrompt } from "./recipe-prompts";
+import { CHARACTERS } from "./characters";
+import { isRecipe } from "./types";
 import { practiceLines, practiceSessionByConversation } from "./service";
 
 /** What the persona says when it picks up, by session language (others: English, with the language named). */
@@ -75,7 +78,9 @@ export async function loadPracticeCallInstructions(
   // What was said so far comes from the stored rows (every call of the session, this one's lines included), a
   // superset of the engine's own recap (opts.recap) on a reconnect or wake.
   const recap = practiceRecap(await practiceLines(db, a.account.id, a.conv.id));
-  const instructions = `${buyerSystemPrompt(session.persona, "call")}\n\n${callBlock(recap)}`;
+  const instructions = `${sessionBuyerPrompt(session.persona, "call")}\n\n${callBlock(recap)}`;
+  // The character's voice levers (version 2 only), read by the engine for this connection's session config.
+  rememberVoice(a.conv.id, isRecipe(session.persona) ? CHARACTERS[session.persona.character.id].voice : null);
   // Owner decision (30 Nov 2026): the session's language is fixed. On every connection (the start, a reconnect, a
   // wake) the instructions, the pick-up and the session's language fields are the session's; the language the engine
   // reports as spoken now (opts.language) is ignored.
@@ -91,6 +96,27 @@ export async function loadPracticeCallInstructions(
   };
 }
 
+/** A character's voice levers (lib/practice/characters.ts): the pace and the turn-taking style of the call. */
+export type PracticeVoice = { pace?: "slower" | "normal" | "faster"; style?: "patient" | "balanced" | "quick" };
+
+/**
+ * The voice levers of the practice calls this process is running, by conversation id: set by loadPracticeCallInstructions
+ * (which the engine runs before it builds each connection's session config) and read by the engine through
+ * `rolePlay.voice`. The profile is one shared object, so the per-session value is looked up here. Bounded: the
+ * oldest entries go first.
+ */
+const VOICES = new Map<string, PracticeVoice | null>();
+const MAX_VOICES = 500;
+
+function rememberVoice(conversationId: string, voice: PracticeVoice | null) {
+  VOICES.delete(conversationId);
+  VOICES.set(conversationId, voice);
+  while (VOICES.size > MAX_VOICES) VOICES.delete(VOICES.keys().next().value!);
+}
+
+/** The voice levers of a practice call's conversation (null: the version's own pace and style, as before). */
+export const practiceVoiceFor = (conversationId: string): PracticeVoice | null => VOICES.get(conversationId) ?? null;
+
 export const PRACTICE_PROFILE: VoiceProfile = {
   engine: "practice",
   loadInstructions: loadPracticeCallInstructions,
@@ -101,5 +127,5 @@ export const PRACTICE_PROFILE: VoiceProfile = {
   resultMessage: (text) => text,
   quoteMessage: () => "",
   quoteSummary: async () => null,
-  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt },
+  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor },
 };

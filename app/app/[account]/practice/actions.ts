@@ -7,7 +7,8 @@ import { isUuid } from "@/lib/security/ids";
 import { spendCapped } from "@/lib/ai/usage";
 import { maySeePracticeSession, practiceAccess } from "@/lib/practice/access";
 import { practiceModel } from "@/lib/practice/model";
-import { loadPracticeSession, startPracticeSession } from "@/lib/practice/service";
+import { againChoice, loadPracticeSession, startPracticeSession } from "@/lib/practice/service";
+import { parseRecipeChoice } from "@/lib/practice/recipe";
 import { runPracticeTurn } from "@/lib/practice/buyer";
 import { scorePracticeSession } from "@/lib/practice/judge";
 import { activeCallOn } from "@/lib/voice/one-agent";
@@ -33,26 +34,37 @@ async function mine(a: Access, sessionId: string) {
   return found && maySeePracticeSession(a.user, found.session) ? found : null;
 }
 
-/** Starts a session (no model call: the person writes first). */
+/**
+ * Starts a session (no model call: the person writes or calls first). The start view's one form: the language and
+ * version, the Customise panel's four parts (each Autopilot unless chosen; lib/practice/recipe.ts parseRecipeChoice)
+ * and the button pressed: "Start a call" (mode voice) or "Chat instead" (mode chat).
+ */
 export async function startPracticeAction(form: FormData) {
   const a = await access(form);
   const base = path(a.account.slug);
   if (await spendCapped(appDb, a.account.id)) redirect(`${base}?error=spend_cap`);
   const versionId = String(form.get("versionId") ?? "");
-  const mode = String(form.get("mode") ?? "chat") === "chat" ? "chat" : "voice";
+  const mode = String(form.get("mode") ?? "chat") === "voice" ? "voice" : "chat";
   // A voice session needs calls on (VOICE_REALTIME): no session that could never call.
   if (mode === "voice" && voiceMode() === "off") redirect(`${base}?error=voice_off`);
   const r = await startPracticeSession(appDb, a.account.id, a.user.id, {
-    personaId: String(form.get("persona") ?? ""),
     language: String(form.get("language") ?? ""),
     versionId: isUuid(versionId) ? versionId : undefined,
     mode,
+    choice: parseRecipeChoice({
+      character: form.get("character"), profile: form.get("profile"), objections: form.get("objections"),
+      objection: form.getAll("objection"), difficulty: form.get("difficulty"), surprise: form.get("surprise"),
+    }),
   });
   revalidatePath(base);
   redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);
 }
 
-/** "Practise again": a new session with the same buyer, language and playbook version as the one shown. */
+/**
+ * "Practise again": a new (version 2) session with the same character, difficulty, chosen objections, language,
+ * playbook version and mode as the one shown (lib/practice/service.ts againChoice; a version 1 session: its buyer's
+ * character and objection).
+ */
 export async function practiseAgainAction(form: FormData) {
   const a = await access(form);
   const base = path(a.account.slug);
@@ -61,7 +73,7 @@ export async function practiseAgainAction(form: FormData) {
   if (!found) redirect(base);
   if (await spendCapped(appDb, a.account.id)) redirect(`${base}?s=${sessionId}&error=spend_cap`);
   const r = await startPracticeSession(appDb, a.account.id, a.user.id, {
-    personaId: found.session.personaId, language: found.session.language, versionId: found.conversation.agentVersionId, mode: found.session.mode,
+    language: found.session.language, versionId: found.conversation.agentVersionId, mode: found.session.mode, choice: againChoice(found.session.persona),
   });
   revalidatePath(base);
   redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);

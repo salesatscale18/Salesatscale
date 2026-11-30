@@ -1,5 +1,5 @@
 /**
- * The Simulation room's buyers (lib/practice): five platform persona templates and buildPersona, which fills a
+ * VERSION 1 of the Simulation room's buyers (lib/practice): five fused persona templates and buildPersona, which fills a
  * template with the SELLER'S OWN material (opening topic, the playbook's questions, the published catalog in plain
  * words), so the same five buyers work for any product category. Pure: no model call, no database.
  *
@@ -7,13 +7,17 @@
  * exercises, which the judge reads as part of the standard. They describe behaviour and facts, never sentences to
  * say: a model copies example lines word for word. Nothing here may be specific to one product category
  * (tests/unit/no-pilot-words.test.ts checks the texts).
+ *
+ * Since the session recipes (docs/practice-design.md) new sessions are version 2 (lib/practice/recipe.ts); the five
+ * templates stay so version 1 sessions keep working (an open one continues with this sheet, a past one renders), and
+ * `sellerMaterial` is shared by both.
  */
 import type { CatalogItem, Playbook, PlayKey } from "@/db/schema";
 import { isReservedFieldKey } from "@/lib/agent/core/facts";
 import { readOpener, textIn } from "@/lib/agent/core/opener";
 import { isOrderFormField } from "@/lib/agent/playbook-parts";
 import { isLocale } from "@/lib/i18n";
-import type { PersonaFact, PracticeDifficulty, PracticePersona, PracticePersonaId } from "./types";
+import type { PersonaFact, PracticeDifficulty, PracticePersona, PracticePersonaId, ProfileFact } from "./types";
 import { PRACTICE_PERSONA_IDS } from "./types";
 
 export type PersonaTemplate = {
@@ -136,31 +140,48 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
 
 type CatalogLike = Pick<CatalogItem, "name" | "plainName" | "valueLine" | "description" | "active">;
 
+export type PersonaInput = {
+  account: { tradeName: string; tradeNameLocal?: Partial<Record<string, string>> | null };
+  playbook: Playbook;
+  catalog: readonly CatalogLike[] | null;
+  language: string;
+};
+
 /**
- * The persona sheet for one session, from the template and the seller's own material:
+ * The seller's own material every buyer gets (version 1 personas and version 2 recipes alike):
+ * - the company name in the session's language;
  * - the topic: the playbook's default opening topic in the session's language (null without one);
- * - the facts: the playbook's questions asked in chat ("What it asks"), each with the buyer's answer. The playbook
- *   stores an example QUESTION per question, not an example answer, so every value is null: the buyer gives a
- *   plausible answer of their own and keeps to it (the prompt says so); nothing is invented here;
+ * - the facts: the playbook's questions asked in chat ("What it asks"), each with the buyer's answer from `answers`
+ *   (playbook field key → answer). The playbook stores an example QUESTION per question, not an example answer, so
+ *   without an answer the value is null: the buyer gives a plausible answer of their own and keeps to it (the prompt
+ *   says so); nothing is invented here;
  * - the products: the published catalog's active items, plain name and value sentence, never a price.
  */
-export function buildPersona(
-  template: PersonaTemplate,
-  input: { account: { tradeName: string; tradeNameLocal?: Partial<Record<string, string>> | null }; playbook: Playbook; catalog: readonly CatalogLike[] | null; language: string },
-): PracticePersona {
+export function sellerMaterial(input: PersonaInput, answers: Readonly<Record<string, string>> = {}): { company: string; topic: string | null; facts: ProfileFact[]; products: { name: string; value: string | null }[] } {
   const lang = isLocale(input.language) ? input.language : "en";
   const company = clean(input.account.tradeNameLocal?.[input.language]) || input.account.tradeName;
   const opener = readOpener(input.playbook.opener);
   const topicText = opener.topics[opener.defaultTopic];
   const topic = topicText ? textIn(topicText, lang) || clean(topicText.en) || clean(topicText.he) || null : null;
-  const facts: PersonaFact[] = input.playbook.fields
+  const facts: ProfileFact[] = input.playbook.fields
     .filter((f) => !isReservedFieldKey(f.key) && !isOrderFormField(f) && clean(f.label))
-    .map((f) => ({ label: clean(f.label), value: null, ...(clean(f.hint) ? { hint: clean(f.hint) } : {}) }));
+    .map((f) => ({ key: f.key, label: clean(f.label), value: clean(answers[f.key]) || null, ...(clean(f.hint) ? { hint: clean(f.hint) } : {}) }));
   const products = (input.catalog ?? [])
     .filter((i) => i.active)
     .map((i) => ({ name: clean(i.plainName) || clean(i.name), value: clean(i.valueLine) || clean(i.description) || null }))
     .filter((p) => p.name)
     .slice(0, MAX_PERSONA_PRODUCTS);
+  return { company, topic, facts, products };
+}
+
+/**
+ * VERSION 1: the persona sheet of one of the five fused buyers, from the template and the seller's own material. New
+ * sessions are version 2 recipes (lib/practice/recipe.ts); this stays for the version 1 sessions' tests and tools.
+ */
+export function buildPersona(template: PersonaTemplate, input: PersonaInput): PracticePersona {
+  const material = sellerMaterial(input);
+  const { company, topic, products } = material;
+  const facts: PersonaFact[] = material.facts.map(({ key: _key, ...f }) => f);
   return {
     templateId: template.id,
     name: template.name,
