@@ -7,8 +7,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "@/db/types";
-import { agentVersions, conversations, messages, sellerAccounts, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
+import { agentVersions, conversations, leadEvents, leads, messages, sellerAccounts, users, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
 import { ensureDraftVersion, startTestConversation } from "@/lib/agent/service";
+import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
 import { platformBudget, spendCapped } from "@/lib/ai/usage";
 import { estimatedRealtimeUsage, estimateRealtimeCostMicros } from "@/lib/ai/models";
 import { rateLimit } from "@/lib/security/rate-limit";
@@ -255,8 +256,32 @@ export async function closeStaleVoiceSessions(
  * draft or chosen version) with channel "voice". The call starts in `language`
  * (English by default) and the buyer can switch.
  */
-export function startVoiceTestConversation(db: Db, accountId: string, userId: string | null, opts: { scenario?: string | null; versionId?: string; language?: string } = {}) {
-  return startTestConversation(db, accountId, userId, { language: opts.language ?? "en", scenario: opts.scenario ?? null, versionId: opts.versionId, channel: "voice" });
+export async function startVoiceTestConversation(
+  db: Db, accountId: string, userId: string | null, opts: { scenario?: string | null; versionId?: string; language?: string; promptV2?: boolean } = {},
+) {
+  const r = await startTestConversation(db, accountId, userId, { language: opts.language ?? "en", scenario: opts.scenario ?? null, versionId: opts.versionId, channel: "voice" });
+  if (!r) return null;
+  // The lean prompt (lib/voice-guarded/lean.ts): a super admin's test call only; anyone else's request is ignored.
+  const promptV2 = opts.promptV2 ? await markVoicePromptV2(db, accountId, r.conversationId, userId) : false;
+  return { ...r, promptV2 };
+}
+
+/**
+ * Marks a voice test call's conversation as lean (the lean prompt, "Lean prompt (V2)"): the same `testlab.prompt_v2`
+ * lead event a lean test-lab chat gets (lib/agent/v2/switch.ts), on the call's own test lead. Only when `userId` is a
+ * super admin (read here from the database, never from the caller) and the conversation is a voice test call of a test
+ * lead of this account; returns whether it was marked. The voice engine reads it with hasPromptV2Marker at call start.
+ */
+export async function markVoicePromptV2(db: Db, accountId: string, conversationId: string, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const [user] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, userId));
+  if (user?.role !== "super_admin") return false;
+  const [row] = await db.select({ conv: conversations, lead: leads }).from(conversations)
+    .innerJoin(leads, eq(leads.id, conversations.leadId))
+    .where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId), eq(leads.accountId, accountId)));
+  if (!row || !row.conv.isTest || row.conv.channel !== "voice" || !row.lead.isTest) return false;
+  await db.insert(leadEvents).values({ accountId, leadId: row.lead.id, type: PROMPT_V2_EVENT, actor: "human", actorUserId: user.id, data: { conversationId } });
+  return true;
 }
 
 /**

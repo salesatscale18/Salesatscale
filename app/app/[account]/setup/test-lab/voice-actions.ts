@@ -51,7 +51,7 @@ export type StartVoiceCallResult =
   | { ok: false; reason: VoiceUnavailableReason; retryAt?: string; ownCall?: boolean };
 
 /** Starts a test-lab call: a new voice test conversation on the chosen version and scenario, and its one-time socket ticket. */
-export async function startVoiceCallAction(input: { slug: string; versionId?: string | null; scenario?: string | null; language?: string | null; engine?: string | null }): Promise<StartVoiceCallResult> {
+export async function startVoiceCallAction(input: { slug: string; versionId?: string | null; scenario?: string | null; language?: string | null; engine?: string | null; promptV2?: boolean | null }): Promise<StartVoiceCallResult> {
   const a = await requireAccount(String(input?.slug ?? ""));
   const gate = voiceLabAccess(a.user);
   if (gate === "not_admin") return { ok: false, reason: "not_allowed" };
@@ -76,7 +76,11 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
   const language = a.account.languages.includes(wanted) ? wanted : "en";
   const rawVersion = input?.versionId;
   const versionId = isUuid(rawVersion) ? rawVersion : undefined;
-  const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, { scenario: scenario && scenario.language === language ? scenario.id : null, versionId, language });
+  const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, {
+    scenario: scenario && scenario.language === language ? scenario.id : null, versionId, language,
+    // The lean prompt (lib/voice-guarded/lean.ts): a super admin's request only (lib/voice/service.ts checks the role again).
+    promptV2: input?.promptV2 === true && a.user.role === "super_admin",
+  });
   if (!conv) return { ok: false, reason: "error" };
   // The voice engine: the buyers' engine (BUYER_VOICE_ENGINE) while the lab select is off; with it on, honoured from
   // a platform admin only (checked here on the server). lib/voice-classic/engine-choice.ts labEngineChoice.

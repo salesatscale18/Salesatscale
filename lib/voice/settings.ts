@@ -550,6 +550,20 @@ export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = false;
 export function freeRecordingNoticeFor(isTest: boolean, forBuyers: boolean = FREE_RECORDING_NOTICE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * The lean prompt on voice calls (owner-approved, 30 Nov 2026): a voice TEST call whose conversation carries the lean
+ * prompt's marker (`testlab.prompt_v2`, written when a super admin starts the test call on "Lean prompt (V2)") speaks
+ * from the V2 stable prompt plus the call's own parts (lib/voice-guarded/lean.ts). Off: no BUYER call runs it, and a
+ * test call without the marker keeps today's instructions byte for byte. Roll back: revert its commit.
+ */
+export const VOICE_LEAN_PROMPT_FOR_BUYER_CALLS: boolean = false;
+/**
+ * Whether a call runs the lean prompt: a test call when its conversation carries the marker (`marked`) or the constant
+ * is on; a buyer call only when the constant is on (as the chat's AGENT_PROMPT_V2_CHAT, lib/agent/v2/switch.ts).
+ */
+export function voiceLeanFor(isTest: boolean, marked: boolean, forBuyers: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS): boolean {
+  return isTest ? marked || forBuyers : forBuyers;
+}
 /** Natural voice: the steadiness of a call whose version stored none ("Natural"; the catalog's default stays "Steady"). */
 export const NATURAL_ELEVEN_STABILITY: ElevenStability = 0.5;
 /**
