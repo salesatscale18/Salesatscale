@@ -147,8 +147,9 @@ reuse the call wiring and configuration of real calls, so improvements to calls 
 an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the session's conversation, run by today's
 `VoiceEngine` (`lib/voice/engine.ts`) with its own profile, `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`).
 
-- **Start**: the start form's Mode offers "Voice call" when `VOICE_REALTIME` is not `off` (else disabled, and the
-  action refuses `voice_off`). A voice session's page shows the voice room (below) above the conversation, and "End
+- **Start**: the start form's Mode offers "Voice call" when `VOICE_REALTIME` is not `off`, listed first and selected by
+  default (owner, 30 Nov 2026); with calls off chat is selected as before, voice is shown disabled and the action
+  refuses `voice_off`. "Practise again" keeps the mode of the session it repeats. A voice session's page shows the voice room (below) above the conversation, and "End
   and get scorecard". No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice
   sessions).
 - **Actions** (`app/app/[account]/practice/voice-actions.ts`): `startPracticeCallAction` checks the account, the
@@ -167,6 +168,8 @@ an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the sessi
   instead of "How you write"), then a short "On this call" block and, when the session already has lines (an earlier
   call, a reconnect or a wake), "What was said so far" from the stored rows, relabelled (the person "Salesperson",
   the persona "You"). The pick-up: `Say only: "Hello?"` (Hebrew: "הלו?"). No tools.
+- **The language is fixed** (owner, 30 Nov 2026, after a live English call on Gemini where the buyer went on in
+  German): see "The fixed language" below.
 - **On the wire** the protocol roles stay "buyer" (the mic) and "agent" (the model); the page labels them "You" and
   the persona (`VoiceTranscript`/`VoiceCall` `agentLabel`, the bar's `audience: "practice"` words, `PRACTICE_WORDS`
   in `lib/voice/client/view.ts`). Stored rows: the person's lines `actor "human"` with `actor_user_id` = who started
@@ -210,8 +213,10 @@ and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
 1. `waitForTextTurn`: no wait (no chat agent answers a practice conversation).
 2. `startRecording`: no spoken recording notice (`recordingNoticeSaid` stays false; the notice checks stay inert).
 3. `sessionConfig`: no tools at all (`tools: [], withoutTools: true`, as the ElevenLabs retry without tools).
-4. `trackSpokenLanguage`: no "the buyer now speaks …" note.
-5. `limitPrompt()`: the practice time-limit prompt instead of "offer to continue in the chat".
+4. `trackSpokenLanguage`: the language heard never changes the call's language (one log line, `practice language:
+   heard …; the call stays …`), so no "the buyer now speaks …" note either.
+5. `limitPrompt()`: the practice time-limit prompt (a function of the call's language, which is the session's) instead
+   of "offer to continue in the chat".
 6. `tool-call`: answered `{ ok: false, error: "No tools on this call." }`, one log line, nothing runs.
 7. The ElevenLabs barge-in note says "the caller".
 8. `handleBuyerFinal`: the mic line stored as `human` with `actorUserId`.
@@ -219,6 +224,13 @@ and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
 10. `reviseBuyerLine`: no opt-out.
 11. `moveAgentLinesAfterBuyer`: moves the `buyer` rows (the model's).
 12. `finalizeAgentTurn`: the model line stored as `buyer`, `agent_version_id` null, no lead status update.
+13. `sendsTranscriptionHint`: GPT-Realtime gets the session's language as the input transcription hint (as a test
+    call with the language lock does), without `switch_language`.
+14. `practiceLanguageCheck` (from `handleTurnDone` and `storeLateTranscript`): the fixed language's safety net (below).
+    At call start the catalog's product names are loaded as the words that check ignores (as the lock does).
+15. The `closed` event: an early close of a practice setup logs `practice setup closed early: config=… sent=<the
+    frame's field names> extras=<the unproven fields of a full setup>`.
+16. `configSummary` names the transcription hint on a config without tools (only a practice call has both).
 
 Socket: the channel read, then `practice` excludes Classic, the pipeline and the retired rt engines and picks
 `PRACTICE_PROFILE` first. Service: `createVoiceSession` no longer refuses practice conversations;
@@ -234,13 +246,70 @@ written opener and the after-call chat reply (both skipped for test calls), the 
 never runs on a voice session), the test lab's lists and call summaries (practice conversations are not listed there),
 usage and spend (`voice_sessions.cost_micros` of a live call counts as any call).
 
+### The fixed language (owner, 30 Nov 2026)
+
+In the Simulation room the session's language is fixed: the buyer never switches. Before, the prompts said "If the
+salesperson switches to another language, follow them", and a voice model that mis-heard a few words "followed" into
+another language.
+
+- **Prompts** (`lib/practice/prompts.ts`): the opening paragraph's second sentence is `The conversation is in
+  {language}.` (call: `The call is in {language}.`), and the language line reads, in a chat, `Write only in
+  {language}, for the whole conversation. If the salesperson writes in another language, answer in {language} and say
+  you would rather continue in {language}.`; on a call, `Speak only in {language}, for the whole call, whatever
+  language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say
+  in {language} that you did not catch it and ask them to repeat.`
+- **Profile**: every connection (start, reconnect, wake) is built for the session's language: the language the engine
+  passes as spoken now is ignored; `expectedLanguages` is that one language; the pick-up word and the time-limit
+  prompt are in it.
+- **Engine**: under `rolePlay` the tracked spoken language never changes (guarded spot 4), so everything that reads it
+  (the wake and reconnect instructions, the transcription hint, "say it in …" texts, the time-limit prompt) reads the
+  session's language.
+- **Provider fields**: GPT-Realtime gets the session's language as the input transcription's language hint on the
+  full setup (the safe retry sends no transcription, as for every call; a refused hint is retried once without it
+  first, as on test calls). Gemini Live has no proven language field (a transcription hint made live calls end on 21
+  Nov 2026), so there the instructions carry it. Nothing unproven was added to the safe retry.
+- **Safety net**: when the persona's finished line is clearly in another language (the language lock's word check,
+  `replyLanguageDrift`: Hebrew and Arabic by letters, English, Spanish, Portuguese, French, Italian and German by their
+  function words; another session language by script only), the engine sends one note, at most once per line, through
+  the output queue, and logs `practice language: note sent (line in …, call …)`. GPT-Realtime and ElevenLabs Realtime:
+  the silent note `(Note from the system, not from the caller: this call is in {language}. Continue in {language} only.
+  Do not answer this note.)`. Gemini answers every text item as a turn (notes never go in mid-call there), so it gets
+  a response request instead, as the language lock does on Gemini: `(Note from the system, not from the caller: this
+  call is in {language}. Continue in {language} only: say your last line again briefly in {language}.)`.
+
+### Gemini: the first setup of a practice call is closed (open)
+
+Production, 30 Nov 2026: every practice call on `google/gemini-3.8-live` had its first setup (config=full, no tools)
+closed by the Gateway in 16 ms with 1008 "WebSocket transform rejected frame"; the safe retry went through. What the
+code shows (the adapter's mapping and `@ai-sdk/google` 4.0.124 `buildGoogleSessionConfig`, which the Gateway's codec
+follows):
+
+- The full no-tools frame is well formed: no `tools` key at all (`withoutTools` removes it), so no empty tools array
+  and no empty function declarations; `providerOptions.google.defaultToolBehavior` is only stamped onto declarations
+  and never reaches the setup by itself; no `toolConfig` is sent. The same no-tools frame is what the accepted safe
+  retry sends.
+- The ONLY difference between the rejected full frame and the accepted retry frame is Google's turn-taking block,
+  `providerOptions.realtimeInputConfig.automaticActivityDetection` (the version's "quick" style: end sensitivity HIGH,
+  silence 350 ms; test calls only, `GEMINI_TURN_TAKING_FOR_BUYER_CALLS`), which the retry never sends.
+  `tests/integration/practice-voice.test.ts` pins that (full = retry + that block).
+- So the absence of tools is not the cause by itself. Ranked hypotheses: (1) the Gateway's transform rejects the
+  turn-taking block in a setup (then a test-lab Gemini call on a version with a non-default style, pause or
+  interruption level is rejected the same way and also runs on the retry); (2) it rejects the block only in a setup
+  without tools; (3) something outside the session frame (none found: the frames after it are the same on both
+  connections).
+- Not guess-fixed. A practice call's early close now logs the frame's field names and its unproven extras
+  (`practice setup closed early: … extras=realtimeInputConfig(…)`). One live Gemini call (owner's approval) settles
+  it: a test-lab call on the same version (tools + the same turn-taking) — rejected on the first setup means
+  hypothesis 1, and the fix is in the turn-taking block for every test call, not in practice.
+
 ### Shared with real calls, and switched off
 
 Shared: the relay, the model connection and its retries, standby and wake, the opener's wait for the browser and its
 protection, the output queue, ElevenLabs speech when the version uses it, recording (the account's switch; the page
 says in one line that practice calls are recorded, since the spoken notice is off), heartbeat and stale close, the
-time limit, cost and the session row. Off: tools, the stage, quotes, order form, opt-out, card reply, language lock
-and notes, the lead's status, the written opener, the after-call reply.
+time limit, cost and the session row. Off: tools, the stage, quotes, order form, opt-out, card reply, language lock,
+`switch_language` and the selling call's language notes (the practice call has its own fixed language and note,
+above), the lead's status, the written opener, the after-call reply.
 
 ### Costs
 
@@ -251,14 +320,17 @@ in development needs the owner's approval with an estimate first (CLAUDE.md).
 
 ### Open live check
 
-A realtime session with **no tools** has only run on real models in the ElevenLabs fallback path. One short live
-practice call per model family (Gemini Live, GPT-Realtime, ElevenLabs Realtime) is needed, with the owner's approval,
-to confirm the provider accepts a session without a tools field and that the persona speaks first on the pick-up.
+Gemini Live has taken a session with **no tools** (the safe retry of the production practice call, 30 Nov 2026); its
+first setup is the open question above. GPT-Realtime and ElevenLabs Realtime have not run a practice call live yet: one
+short call each (owner's approval first) confirms the provider takes a session without a tools field, the transcription
+hint on GPT, and that the persona speaks first on the pick-up. Only live calls can confirm the fixed language works on
+the models (the prompts, the hint and the note are tested with fakes only).
 
 ## Tests (voice)
 
 `tests/integration/practice-voice.test.ts` (free fakes only: the scripted model and a hand-driven fake; `ScriptedLlm`
-for the scorecard) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
+for the scorecard; "the fixed language": the profile on a wake/reconnect, the Gemini and GPT language fields and
+frames, the note once per line and never on a selling call, the early-close log and the no-tools frame) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
 
 Names and the voice room: `tests/unit/practice-buyers.test.tsx` (names and faces for all five, the CSS colour pairs,
 the avatar, the prompt's name sentence exactly once with the rest byte for byte as before (snapshots recorded from the

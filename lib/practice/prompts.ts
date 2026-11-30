@@ -24,10 +24,15 @@ import { personaName } from "./personas";
 // The AI buyer
 // ---------------------------------------------------------------------------
 
-/** The buyer's language line ("Write in …" in a chat, "Speak in …" on a call). */
+/**
+ * The buyer's language line. Owner decision (30 Nov 2026): the session's language is fixed; the buyer never switches
+ * (a voice model that mis-hears a few words as another language must not "follow" into it).
+ */
 export function languageLine(language: string, channel: PracticeChannel = "chat"): string {
   const name = languageName(language);
-  return `${channel === "call" ? "Speak" : "Write"} in ${name}. If the salesperson switches to another language, follow them.`;
+  return channel === "call"
+    ? `Speak only in ${name}, for the whole call, whatever language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say in ${name} that you did not catch it and ask them to repeat.`
+    : `Write only in ${name}, for the whole conversation. If the salesperson writes in another language, answer in ${name} and say you would rather continue in ${name}.`;
 }
 
 /** Where the practice happens: a chat (phase 1) or a voice call (phase 2, lib/practice/voice-profile.ts). */
@@ -67,9 +72,11 @@ What is really behind it: ${p.concern.hidden}. Say this only if the salesperson 
 What would settle it: ${p.concern.settles}.`
     : `Your practical question
 ${p.practicalQuestion ?? "Ask one practical question about timing or how it works in practice before you agree."}`;
+  // The fixed language at the very top too (the second sentence), as well as in "How you speak" / "How you write".
+  const lang = languageName(p.language);
   const opening = call
-    ? `${PRACTICE_CALL_MARKER} A salesperson from ${company} is practising with you. Stay the buyer for the whole call. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`
-    : `You are playing a buyer in a sales practice conversation. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`;
+    ? `${PRACTICE_CALL_MARKER} The call is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole call. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`
+    : `You are playing a buyer in a sales practice conversation. The conversation is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`;
   const style = call ? howYouSpeak(p.language) : `How you write
 - ${languageLine(p.language)}
 - Short, like a busy person in a chat: one to three sentences. Plain text only.

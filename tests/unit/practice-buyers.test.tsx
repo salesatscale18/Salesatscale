@@ -1,7 +1,9 @@
 /**
  * Simulation room buyers: a name and a face for each of the five personas. The prompt change is one sentence
  * ("Your name is {name}.") at the start of "Who you are"; everything else stays byte for byte as before (the snapshots
- * below were recorded from the prompts before the change, with the name sentence taken out).
+ * below were recorded from the prompts before the change, with the name sentence taken out). The fixed language (owner,
+ * 30 Nov 2026) changed exactly two lines per prompt, re-recorded on purpose: the language as the opening paragraph's
+ * second sentence, and the language line of "How you write" / "How you speak".
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
