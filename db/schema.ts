@@ -95,6 +95,11 @@ export const sellerAccounts = pgTable(
      * release 2) are on for every account unless this is set: an opt-out, so no data change is needed.
      */
     voiceBuyerCallsOff: boolean("voice_buyer_calls_off").notNull().default(false),
+    /**
+     * The company turned the Simulation room off (Settings › Simulation room, lib/practice/access.ts). On for every
+     * account unless this is set: an opt-out, so no data change is needed. Off: nobody (super admins too) can use it.
+     */
+    practiceRoomOff: boolean("practice_room_off").notNull().default(false),
     /** Company-level voice settings (Settings › Voice): call recording and its spoken notice. Null = the defaults (both on). */
     voiceSettings: jsonb("voice_settings").$type<AccountVoiceSettings>(),
     rollout: rolloutMode("rollout").notNull().default("test_only"),

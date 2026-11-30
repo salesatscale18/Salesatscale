@@ -1,0 +1,1 @@
+ALTER TABLE "seller_accounts" ADD COLUMN "practice_room_off" boolean DEFAULT false NOT NULL;
