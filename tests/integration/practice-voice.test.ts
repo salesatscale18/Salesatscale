@@ -14,7 +14,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
-import { conversations, leads, messages, practiceSessions, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type SellerAccount, type User } from "@/db/schema";
+import { conversations, leadEvents, leads, messages, practiceSessions, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type SellerAccount, type User } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { scorecardInput } from "../helpers/practice";
 
@@ -55,6 +55,7 @@ const { startPracticeSession } = await import("@/lib/practice/service");
 const { runPracticeTurn } = await import("@/lib/practice/buyer");
 const { endUserPracticeCalls, runningPracticeCall } = await import("@/lib/practice/calls");
 const { scorePracticeSession } = await import("@/lib/practice/judge");
+const { PROMPT_V2_EVENT } = await import("@/lib/agent/v2/switch");
 const voiceActions = await import("@/app/app/[account]/practice/voice-actions");
 const actions = await import("@/app/app/[account]/practice/actions");
 const { default: PracticePage } = await import("@/app/app/[account]/practice/page");
@@ -408,6 +409,87 @@ describe("the relay", () => {
     expect(await saidAfterHi({ tools: [], withoutTools: true })).toBe("Happy to help. One moment, I'm checking what we have.");
     expect(await saidAfterHi({ tools: [], withoutTools: true, instructions: `${PRACTICE_CALL_MARKER} A salesperson…` })).toBe("I have a minute. What is this about?");
     expect(DEFAULT_SCRIPT[1]).toEqual({ kind: "say", text: "Happy to help. One moment, I'm checking what we have." });
+  });
+});
+
+describe("main's voice changes for test calls stay off practice calls", () => {
+  it("lean prompt (V2), pinned voice name, recording reminder: the practice instructions only, a voice, no tools", async () => {
+    // A practice conversation that somehow carries the lean prompt's marker, on an account that records with the notice.
+    const s = await voiceSession();
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
+    await db.insert(leadEvents).values({ accountId: account.id, leadId: conv.leadId, type: PROMPT_V2_EVENT, actor: "human", actorUserId: admin.id, data: { conversationId: s.conversationId } });
+    await saveRecordingSettings(db, { userId: admin.id, actingAs: false }, account.id, { recordCalls: true, recordingNotice: true, keepDays: 30 });
+    try {
+      const fake = new FakeModel();
+      const c = await practiceCall({ model: fake, conversationId: s.conversationId, store: new MemoryRecordingStore(), limits: { oneVoiceQueue: false } });
+      const cfg = fake.conns[0].cfg;
+      expect(cfg.instructions.startsWith(PRACTICE_CALL_MARKER)).toBe(true);
+      expect(cfg.instructions).toContain("How you speak");
+      expect(cfg.instructions).not.toContain("## On a voice call");
+      expect(cfg.instructions).not.toContain("## Seller playbook");
+      expect(cfg.instructions).not.toMatch(/record/i);
+      expect(c.lines.some((l) => l.includes("instructions: lean"))).toBe(false);
+      // PIN_VOICE_NAME: the family's named default voice, and still no tools.
+      expect(cfg.voice).toBe("Puck");
+      expect(c.lines.some((l) => l.endsWith("voice sent: Puck (default)"))).toBe(true);
+      expect(cfg.tools).toEqual([]);
+      expect(cfg.withoutTools).toBe(true);
+      // No recording notice or reminder: only the pick-up was asked for, also after the first line.
+      expect(fake.conns[0].responses).toEqual([practicePickUpPrompt("en")]);
+      fake.conns[0].emit({ type: "audio", pcm: micPcm(200, true) });
+      fake.conns[0].emit({ type: "agent-transcript", text: "Hello?", final: true });
+      fake.conns[0].emit({ type: "turn-done" });
+      await c.run(5_000);
+      expect(fake.conns[0].responses).toEqual([practicePickUpPrompt("en")]);
+      await c.end();
+      const row = await sessionRow(c.sessionId);
+      expect(row.recordingNoticeSaid).toBe(false);
+      expect(row.recordingState).not.toBe("off");
+    } finally {
+      await saveRecordingSettings(db, { userId: admin.id, actingAs: false }, account.id, { recordCalls: false, recordingNotice: true, keepDays: 180 });
+    }
+  });
+
+  it("the relay: the call message says test (direct route, playback stats); a playback report is logged and the call goes on", async () => {
+    const s = await voiceSession();
+    const v = await createVoiceSession(db, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED });
+    if (!v.ok) throw new Error(v.reason);
+    const sent: string[] = [];
+    class Ws extends EventEmitter implements VoiceSocket {
+      bufferedAmount = 0;
+      closed = false;
+      send(d: string | Uint8Array) { if (typeof d === "string") sent.push(d); }
+      close(code?: number) {
+        if (this.closed) return;
+        this.closed = true;
+        setImmediate(() => this.emit("close", code, ""));
+      }
+    }
+    const ws = new Ws();
+    const clock = new ManualClock();
+    const { lines, log } = memLog();
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) {
+        await flushAsync(4);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+    const done = handleVoiceSocket(ws, { db, deadlineSec: null, env: SCRIPTED, clock, model: new ScriptedRealtime({ clock }), limits: QUIET, log });
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "auth", sessionId: v.sessionId, ticket: v.ticket, waitAudio: true })), false);
+    await settle();
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "ready" })), false);
+    await clock.advance(3_000, settle);
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "playback", route: "element", underruns: 0, gapMs: 0, maxQueueMs: 120, driftMinMs: -2, driftMaxMs: 3 })), false);
+    await clock.advance(1_000, settle);
+    const call = sent.map((x) => JSON.parse(x) as { t: string; test?: true }).find((m) => m.t === "call");
+    expect(call?.test).toBe(true);
+    expect(lines.some((l) => l.includes("playback route=element underruns=0"))).toBe(true);
+    expect(lines.some((l) => l.endsWith("engine=practice"))).toBe(true);
+    ws.emit("message", Buffer.from(JSON.stringify({ t: "end" })), false);
+    await clock.advance(100, settle);
+    await done;
+    expect((await thread(s.conversationId)).find((m) => m.actor === "buyer")?.body).toBe("Hello?");
+    expect((await sessionRow(v.sessionId)).status).toBe("ended");
   });
 });
 
