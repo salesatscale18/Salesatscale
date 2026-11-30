@@ -161,6 +161,10 @@ lines replaced, `lib/agent/core/voice.ts`) and calls the same tools, which run o
   choice and route by the system. To check on real phones: speaker (not earpiece) on iOS Safari and
   Android Chrome, volume, echo on speaker and barge-in while the agent talks, a Bluetooth headset,
   the screen locked and back.
+- **Simulation room calls** (`docs/practice.md`, "Voice practice"): a practice call is a test voice session on a
+  practice conversation, run by `VoiceEngine` with `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`): the person at
+  the mic sells, the model plays the buyer persona, no tools. The engine's `profile.rolePlay` guards are listed there;
+  no other profile sets it, so other calls are unchanged.
 - **Buyer calls** (release 2, `lib/voice/buyer.ts`): "Switch to voice" at the edge of the buyer chat's
   composer, a channel switch from text to voice and back (End reads "Back to text"), with no notice
   in between. Offered only when every gate holds (voice on, buyer calls not turned off for the account (`voiceBuyerCallsOff`, an opt-out: on for every account unless a seller turns it off in Settings › Voice), account
