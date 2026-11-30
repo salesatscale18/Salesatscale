@@ -169,6 +169,13 @@
       "when": 1796055096584,
       "tag": "0023_practice_room_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796064378067,
+      "tag": "0024_practice_buyers",
+      "breakpoints": true
     }
   ]
 }

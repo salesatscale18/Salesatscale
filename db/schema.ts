@@ -1,6 +1,8 @@
 import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PracticeMode, PracticePersona, PracticeScorecard, PracticeStatus } from "../lib/practice/types";
+import type {
+  PracticeBuyerOrigin, PracticeBuyerSheet, PracticeBuyerStatus, PracticeDifficulty, PracticeMode, PracticePersona, PracticeScorecard, PracticeStatus,
+} from "../lib/practice/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -2026,3 +2028,53 @@ export const practiceSessions = pgTable(
 );
 
 export type PracticeSession = typeof practiceSessions.$inferSelect;
+
+/**
+ * Simulation room company buyers (lib/practice/company-buyers.ts): buyers that belong to one company, made by hand
+ * (origin "manual") or, later, proposed by the source analysis and approved (origin "analysis", with evidence). A
+ * session with one stores `persona_id` = "buyer:<id>" and the built persona snapshot, so nothing else reads this table.
+ */
+export const practiceBuyers = pgTable(
+  "practice_buyers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    /** The buyer's first name. */
+    name: text("name").notNull(),
+    /** The face and colour: a key of lib/practice/buyer-look.ts LOOKS. */
+    look: text("look").notNull(),
+    /** The buyer's type, the short line a salesperson sees ("Says it is too expensive"). */
+    title: text("title").notNull(),
+    /** The picker's one line: what to do with this buyer. */
+    description: text("description").notNull().default(""),
+    difficulty: text("difficulty").$type<PracticeDifficulty>().notNull(),
+    /** The hidden sheet the AI buyer is built from. */
+    sheet: jsonb("sheet").$type<PracticeBuyerSheet>().notNull(),
+    origin: text("origin").$type<PracticeBuyerOrigin>().notNull().default("manual"),
+    /** Where an analysis buyer comes from (empty for a manual one). */
+    evidence: jsonb("evidence").$type<SuggestionEvidence[]>().notNull().default([]),
+    status: text("status").$type<PracticeBuyerStatus>().notNull().default("active"),
+    /** A buyer written for one session language; null: any. */
+    language: text("language"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("practice_buyers_account_status_idx").on(t.accountId, t.status)],
+);
+
+export type PracticeBuyer = typeof practiceBuyers.$inferSelect;
+
+/** Platform buyers (lib/practice/personas.ts) a company switched off in its Simulation room: one row each. */
+export const practicePlatformBuyersOff = pgTable(
+  "practice_platform_buyers_off",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    personaId: text("persona_id").notNull(),
+  },
+  (t) => [primaryKey({ name: "practice_platform_buyers_off_pk", columns: [t.accountId, t.personaId] })],
+);

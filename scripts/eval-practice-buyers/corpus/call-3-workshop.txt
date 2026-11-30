@@ -1,0 +1,29 @@
+00:00 Rep: Hello, is this Greg? This is Ben from Clearline. You asked us to call you about online booking for the workshop.
+00:06 Buyer: Yeah, that was a while ago. I'm in the middle of something. What is it about?
+00:10 Rep: I'll be quick. You left your details about letting customers book services online. Is that still something you are looking at?
+00:17 Buyer: Maybe. Not really right now.
+00:20 Rep: Understood. Can I ask how bookings work at Kessler Auto today?
+00:24 Buyer: Phone. And a whiteboard.
+00:27 Rep: How many bays?
+00:29 Buyer: Two workshops, four bays each. My brother runs the other one.
+00:34 Rep: And when does the phone and whiteboard system cause you trouble?
+00:38 Buyer: Mondays. Everybody wants their car in on Monday morning. We overbook, then people wait or we send them away. And in the tyre season it is chaos, October and April.
+00:50 Rep: What happens when you send someone away?
+00:53 Buyer: They go to the chain down the road. Some come back, some don't.
+00:58 Rep: That's the kind of thing online booking fixes. Customers only see the slots that are free for that job and that bay. Ridgeway Motors uses it to stop overbooking on Mondays.
+01:08 Buyer: Look, we tried software before. Three years ago. A workshop system with booking, invoicing, everything. The guys hated it, it took forever to enter a job, and after two months they went back to the whiteboard. We paid for a year.
+01:24 Rep: That sounds painful. What was the hardest part for the team?
+01:28 Buyer: Too many fields. They have oil on their hands, they are not going to fill in ten things on a screen. And nobody showed them properly.
+01:37 Rep: That's useful to know. Clearline only does bookings, nothing else. The mechanics only see the day's jobs on a phone or the screen in the workshop. The customer types in their details, not your guys.
+01:49 Buyer: Hm. Still. Now is not a good time. Tyre season starts in three weeks and I am not changing anything during tyre season.
+01:57 Rep: That makes sense. Who else would be involved in deciding?
+02:01 Buyer: My brother. We share the business. He pays the bills, so anything with a monthly fee goes past him. And he is the one who remembers the last system best.
+02:10 Rep: What would he want to see?
+02:13 Buyer: That it is simple. That it does not take the guys' time. And that we can stop if it doesn't work. Not another year contract.
+02:21 Rep: The monthly plan can be cancelled with thirty days' notice. And I could send you a two-minute video of what a mechanic actually sees, to show your brother.
+02:30 Buyer: Send the video. But don't call me during tyre season.
+02:34 Rep: When would be a good time to talk again, after the season?
+02:38 Buyer: End of next month. Mid-week, not Monday.
+02:41 Rep: Wednesday the twenty-ninth, in the afternoon? With your brother, if he can join.
+02:46 Buyer: Put it in. I'll ask him. Bye.
+02:49 Rep: Thanks, Greg. I'll send the video today.

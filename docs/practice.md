@@ -84,6 +84,103 @@ Each buyer has a first name, a drawn face and a colour:
   (48px face, "{name} · {type}"; the buyer's bubbles in the buyer's tint, labelled with the name; the person's stay
   "You"), and the scorecard's header (the face and "{name}, {type}").
 
+## Company buyers (`lib/practice/company-buyers.ts`, owner decision 30 Nov 2026)
+
+Besides the five platform buyers, a company has buyers of its own: made by hand on the room's **Buyers** page now
+(origin `manual`), and later proposed by the source analysis and approved by the company (origin `analysis`; the
+stage's pure pieces and a paid eval exist, see "Proposing buyers from the sources" below; nothing in the product runs
+it yet).
+
+- **Data** (migration `drizzle/0024_practice_buyers.sql`): `practice_buyers` (`account_id` cascade, `name`, `look`,
+  `title` (the type line), `description` (the picker's line), `difficulty`, `sheet` jsonb, `origin`, `evidence` jsonb
+  (`SuggestionEvidence[]`, empty for manual), `status` `active` | `archived`, `language` (null = any),
+  `created_by_user_id`, `created_at`, `updated_at`; index `(account_id, status)`) and `practice_platform_buyers_off`
+  (`account_id`, `persona_id`, primary key both): the platform buyers a company switched off. No change to
+  `seller_accounts`.
+- **The sheet** (`PracticeBuyerSheet`, `lib/practice/types.ts`): `who`, `situation`, `answers` (playbook field key →
+  this buyer's answer), `attitude`, `concern` (`{surface, when, hidden, settles}` or null), `practicalQuestion`,
+  `goodOutcome` (`order` | `meeting` | `follow_up`), `plays`.
+- **Sessions**: `practice_sessions.persona_id` stays text: a platform buyer keeps its id (`price`, …), a company
+  buyer is `buyer:<uuid>`. `startPracticeSession` resolves either (`resolveSessionBuyer`: a platform buyer that is on,
+  or an active company buyer of the same account; anything else `unknown_persona`; a buyer written for one language
+  in another language `buyer_language`) and builds the snapshot with one function, `buildBuyerPersona`. For a company
+  buyer (`buildCompanyPersona`): `templateId: "company"`, plus `buyerId`, `look`, `description`, `goodOutcome`;
+  `who` + `situation` → "Who you are"; the playbook's questions become the facts WITH this buyer's answers (labelled
+  by the playbook field's label; a question without an answer keeps "not written down; decide on a plausible
+  answer…"; answers to keys not in the playbook are left out); attitude, concern, practical question and plays as
+  written; topic and products from the playbook and catalog as for the platform buyers. The prompt wording is
+  unchanged; the chat turn, the voice profile, the judge and every view read only the snapshot, so they work
+  unchanged. Archiving a buyer later never changes a past session.
+- **Faces**: `lib/practice/buyer-look.ts` keeps the five platform looks (keys and data unchanged) and adds
+  `COMPANY_LOOKS`, twelve faces from seven hair shapes, seven skin tones and six colour pairs (violet, rose, slate,
+  olive, indigo, sky); `LOOKS` is the whole set (the keys `practice_buyers.look` may hold). Each has its light pair and
+  dark pairs in `practice.css` (`.sas-buyer--<key>`), `--buyer-text` at least 5:1 on the tint and the raised surface
+  in both themes (a unit test computes the contrast). A snapshot's face: `personaLookKey` (a company buyer's `look`,
+  else the template id, else the session's `persona_id`). Names: `lib/practice/buyer-pool.ts`, 30 neutral first names
+  (none of the platform buyers'), and `assignNamesAndLooks(count, seed, taken)`, deterministic by seed, skipping names
+  and looks in use.
+- **The Buyers page** (`/app/<slug>/practice/buyers`, linked from the start view): the company's buyers (active, then
+  archived) with Edit and Archive / Restore, and the five platform buyers with an on/off switch each. "Add a buyer" and
+  Edit open a side panel (the list kit's `SidePanel`, `?panel=new`, `?panel=edit&buyer=<id>`): name (prefilled from
+  the pool), a look picker, type, what to do, difficulty, best result, language, then the hidden sheet with short
+  helper text, an answer input per current playbook question (the draft's, else the live version's), the concern (all
+  four or none), the practical question and the plays (up to 6). `parseBuyerInput` checks everything on the server
+  (required fields, enums, lengths, a half-filled concern, unknown plays or languages) and the form shows each error
+  with the values kept. Edits keep answers to questions the form did not show.
+- **Rules**: at least one buyer always stays available (switching off the last platform buyer, or archiving the last
+  company buyer when every platform buyer is off, is refused: `last_buyer`). Access is the room's rule
+  (`practiceAccess`: any member while the room is on; the page and every action check it on the server). Every query
+  is scoped by account id. Audited: `practice.buyer_created`, `practice.buyer_updated`, `practice.buyer_archived`,
+  `practice.buyer_restored`, `practice.platform_buyer_changed`.
+- **The start view**: "Your buyers" (the active company buyers, the first one picked) before "Platform buyers" (the
+  ones that are on); the group headings only show when the company has buyers of its own. A company buyer's card,
+  history row, chat header, bubbles, scorecard header and voice stage show its name, look and type exactly as a
+  platform buyer's.
+
+### Proposing buyers from the sources (`lib/practice/buyers-stage.ts`; not wired yet)
+
+The owner wants to judge the quality first, so nothing in the product runs this stage (no change to
+`executeAnalysis`, no run kind, no UI). The pure pieces:
+
+- `BUYERS_PROMPT_VERSION` (`buyers-v1`), `BUYERS_INSTRUCTION` (the owner-approved text, kept exactly) and
+  `buyersInstruction(data)`: the instruction, then `<data>` JSON in a fixed key order (as `playbookInstruction`): the
+  facts so far (topic, statement, status), the playbook (`questions`: key, label, hint, the ones a buyer answers;
+  `objections`; `plays`: key, title, when, the seller's own card's "when" where it has one), the catalog in plain
+  words (name and value line, never a price) and the company buyers it already has (title, who).
+  `buyersStageData(...)` builds it from the account's material.
+- `propose_buyers` (`BUYERS_TOOL_DEF`): strict, every property required, enums for good outcome, difficulty and plays,
+  no nullable or union-typed parameter (the ready buyer's concern is four empty strings). As a wired stage it would
+  go beside the pipeline's two tools (one fixed list, so the cache is shared); `PipelineRequest.tools` (optional,
+  default `PIPELINE_TOOLS`, so stages 1 and 2 are unchanged) lets the eval send that list.
+- `parseProposedBuyers(input, { fieldKeys, playKeys, sources, names })`: required texts, enums, a complete concern or
+  none, answers only to playbook question keys, plays only from the list (at most 6), texts cut to their limits,
+  evidence checked against the corpus with the pipeline's `cleanEvidence` (known source and locator, the quote found
+  where it is credited), a second buyer with the same title dropped, and the privacy check: a buyer whose who or
+  situation names a person or company of the corpus is dropped with the reason (`namesIn`, whole words, any case).
+  The pipeline exposes no list of customer names (`customerNotes` are statements, and transcripts mask personal
+  details), so the names are an input: the calls' speaker headings (`speakerNames`) plus whatever the caller knows
+  (the eval passes its fixture's customer and caller names); wiring a real list is left for when the stage is wired.
+  More than 6 kept are cut; fewer than 2 fail; 2 or 3 pass with a note.
+- `toPracticeBuyer(proposal, { name, look })` / `toPracticeBuyers(proposals, { seed, taken })`: a `practice_buyers` row
+  (origin `analysis`, evidence, no practical question), names and looks from the pool, deterministic by seed.
+
+**The paid eval** (`scripts/eval-practice-buyers.ts`, as `scripts/eval-lean-agent.ts`): refuses without
+`PAID_EVAL_APPROVED=1`; `--estimate` prints the token and USD estimate and makes no call; `EVAL_MAX_USD` is a hard cap
+(max_tokens is lowered so even the worst case of the one call fits, or it refuses). An in-memory PGlite database with
+the committed migrations, never `DATABASE_URL`. It seeds the fixture company Clearline (`scripts/eval-practice-buyers/`:
+a website of three pages, a product sheet, a price list and three call transcripts with different buyers and
+objections, about 3,200 words, all made up and category-neutral; `EVAL_CORPUS=demo` uses the repo's thinner demo
+company instead), builds the corpus as stage 0 does, sends ONE request shaped as stage 2's (pipeline model, system
+prompt and cached corpus block, the pipeline's tools plus `propose_buyers`, then the instruction and data), checks the
+output and writes to `EVAL_OUT` (default a new folder in the OS temp dir): `raw-tool-input.json`, `buyers.json`, one
+buyer prompt per buyer (`prompts/`, through `buildCompanyPersona` + `buyerSystemPrompt`), `report.md` (title,
+difficulty, good outcome, plays, heard_in, answers filled, evidence, notes; dropped buyers; usage and cost) and
+`usage.json`. The model: `ANTHROPIC_API_KEY`, or an Anthropic-compatible gateway at `ANTHROPIC_BASE_URL` (a dummy key
+is sent when none is set); `EVAL_NO_FALLBACKS=1` drops the refusal-fallback beta. Estimate on the fixture (Sonnet 5.5,
+table prices): about $0.12 per run (worst case about $0.20); wired after stage 2, reading the cache, about $0.08.
+Tests (free): `tests/unit/practice-buyers-stage.test.ts`, `tests/unit/eval-practice-buyers.test.ts` and
+`tests/integration/eval-practice-buyers.test.ts` (the whole flow with `ScriptedPipelineLlm`).
+
 ## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`)
 
 The prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
@@ -341,3 +438,9 @@ prompts before the change), the judge's sheet, an old snapshot's fallback name) 
 `tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
 snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the buyer cards, the
 history row, the chat and scorecard headers and an old snapshot's name.
+
+Company buyers: `tests/unit/practice-company-buyers.test.tsx` (the snapshot from a company buyer, its prompt's facts
+and structure, the form's validation, the looks and their CSS contrast, the name pool) and
+`tests/integration/practice-company-buyers.test.tsx` (add / edit / archive / restore through the actions, platform
+buyers off and the last-buyer rule, account isolation, the room's switch, the start view's groups, a whole chat session
+with `buyer:<uuid>` through the scorecard with `ScriptedLlm`, past sessions unaffected, a one-language buyer).

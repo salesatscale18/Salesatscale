@@ -13,8 +13,9 @@ import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
 import { maySeePracticeSession, practiceAccess, seesAllPracticeSessions } from "@/lib/practice/access";
-import { personaName, personaTemplate, personaTemplates } from "@/lib/practice/personas";
-import { lookId } from "@/lib/practice/buyer-look";
+import { personaName, personaTemplate } from "@/lib/practice/personas";
+import { lookId, personaLookKey } from "@/lib/practice/buyer-look";
+import { availableBuyers, companyPersonaId } from "@/lib/practice/company-buyers";
 import { BuyerAvatar, DifficultyPill } from "@/components/sas/practice/buyer-avatar";
 import { listPracticeSessions, loadPracticeSession, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { CRITERION_IDS, type PracticePersona, type PracticeScorecard } from "@/lib/practice/types";
@@ -42,6 +43,7 @@ const ERRORS: Record<string, { key: MessageKey; tone: "danger" | "warning" }> = 
   score_failed: { key: "practice.err.score_failed", tone: "danger" },
   not_open: { key: "practice.err.not_open", tone: "warning" },
   start: { key: "practice.err.start", tone: "danger" },
+  buyer_language: { key: "practice.err.buyer_language", tone: "warning" },
   in_call: { key: "practice.err.in_call", tone: "warning" },
   voice_off: { key: "practice.voice.off", tone: "warning" },
 };
@@ -91,6 +93,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
 
   if (!found) {
     const sessions = await listPracticeSessions(appDb, account.id, 50, seesAllPracticeSessions(user) ? {} : { userId: user.id });
+    const pickable = await availableBuyers(appDb, account.id);
     const draft = versions.find((v) => v.status === "draft");
     const now = new Date();
     return (
@@ -104,11 +107,28 @@ export default async function PracticePage({ params, searchParams }: { params: P
             {voiceOn ? <p className="sas-small" style={{ margin: 0 }} data-practice-voice-intro="">{t("practice.voice_intro")} {t("practice.cost_note_voice")}{recorded ? ` ${t("practice.recorded")}` : ""}</p> : null}
             <input type="hidden" name="slug" value={account.slug} />
             {/* The buyer cards: real radio inputs (keyboard: Tab, then the arrow keys); the whole card is the label. */}
+            {/* Company buyers first ("Your buyers"), then the platform buyers the company has on (lib/practice/company-buyers.ts). */}
             <fieldset className="sas-pcards" data-practice-buyers="">
               <legend className="sas-input-label">{t("practice.persona")}</legend>
-              {personaTemplates().map((p, i) => (
+              {pickable.company.length ? <h3 className="sas-group-label sas-pcards__group" data-practice-group="company">{t("practice.buyers.yours")}</h3> : null}
+              {pickable.company.map((b, i) => (
+                <label key={b.id} className={`sas-pcard sas-buyer--${lookId(b.look)}`} data-persona={companyPersonaId(b.id)}>
+                  <input type="radio" className="sas-sr" name="persona" value={companyPersonaId(b.id)} defaultChecked={i === 0} required />
+                  <span className="sas-pcard__top">
+                    <BuyerAvatar personaId={lookId(b.look)} size={64} />
+                    <DifficultyPill difficulty={b.difficulty} label={t(`practice.difficulty.${b.difficulty}`)} />
+                  </span>
+                  <span className="sas-pcard__names">
+                    <span className="sas-pcard__name">{b.name}</span>
+                    <span className="sas-pcard__type">{b.title}</span>
+                  </span>
+                  <span className="sas-pcard__text">{b.description}{b.language ? ` ${t("practice.buyers.only_language", { language: languageName(b.language) })}` : ""}</span>
+                </label>
+              ))}
+              {pickable.company.length && pickable.platform.length ? <h3 className="sas-group-label sas-pcards__group" data-practice-group="platform">{t("practice.buyers.platform")}</h3> : null}
+              {pickable.platform.map((p, i) => (
                 <label key={p.id} className={`sas-pcard sas-buyer--${p.id}`} data-persona={p.id}>
-                  <input type="radio" className="sas-sr" name="persona" value={p.id} defaultChecked={i === 0} required />
+                  <input type="radio" className="sas-sr" name="persona" value={p.id} defaultChecked={i === 0 && !pickable.company.length} required />
                   <span className="sas-pcard__top">
                     <BuyerAvatar personaId={p.id} size={64} />
                     <DifficultyPill difficulty={p.difficulty} label={t(`practice.difficulty.${p.difficulty}`)} />
@@ -121,6 +141,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
                 </label>
               ))}
             </fieldset>
+            <a className="sas-small" href={`${base}/buyers`} data-practice-buyers-link="">{t("practice.buyers.manage")}</a>
             <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
               <div className="sas-input-group">
                 <label className="sas-input-label" htmlFor="practice-lang">{t("practice.language")}</label>
@@ -165,8 +186,8 @@ export default async function PracticePage({ params, searchParams }: { params: P
                 <li key={s.id}>
                   <a className="sas-list__row" href={`${base}?s=${s.id}`} data-practice-row={s.id}>
                     <span className="sas-list__main">
-                      <span className="sas-pwho" data-practice-buyer={lookId(s.personaId)}>
-                        <BuyerAvatar personaId={s.personaId} size={28} />
+                      <span className="sas-pwho" data-practice-buyer={personaLookKey(s.persona, s.personaId)}>
+                        <BuyerAvatar personaId={personaLookKey(s.persona, s.personaId)} size={28} />
                         <strong>{personaName(s.persona)}</strong>
                         <span className="sas-pwho__type">{s.persona.title}</span>
                       </span>
@@ -291,17 +312,19 @@ export default async function PracticePage({ params, searchParams }: { params: P
 }
 
 /**
- * The buyer as the session views show it: name (the snapshot's, else the template's), type, difficulty, face (by
- * the template id; the session's `persona_id` for a snapshot without one), the picker line and the enquiry topic.
+ * The buyer as the session views show it: name (the snapshot's, else the template's), type, difficulty, face (a
+ * company buyer's own look, else by the template id; the session's `persona_id` for a snapshot without one), the
+ * picker line (a company buyer's own, else the template's) and the enquiry topic. `personaId` is the look key.
  */
 function stageBuyer(persona: PracticePersona, personaId: string) {
-  const id = lookId(persona.templateId ?? personaId);
+  const id = personaLookKey(persona, personaId);
+  const template = personaTemplate(persona.templateId ?? personaId);
   return {
     personaId: id,
-    name: personaName({ ...persona, templateId: id }),
+    name: personaName({ ...persona, templateId: template?.id ?? persona.templateId ?? "ready" }),
     type: persona.title,
     difficulty: persona.difficulty,
-    description: personaTemplate(id)?.description ?? "",
+    description: persona.description ?? template?.description ?? "",
     topic: persona.topic,
   };
 }

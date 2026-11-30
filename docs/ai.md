@@ -52,6 +52,10 @@ judge's on a `system` message of the session's conversation, so they count the s
   may offer it, and a quote that uses it (`create_quote` `exception`) waits for approval with the
   reason "Exception: <text>".
 - Every run needs a confirm click after the estimate; tests use `ScriptedPipelineLlm`.
+- Proposed practice buyers (`lib/practice/buyers-stage.ts`, prompt `buyers-v1`, tool `propose_buyers`): built and
+  tested, NOT part of the analysis run yet. Its paid eval, `scripts/eval-practice-buyers.ts`, sends one stage-2-shaped
+  request on a seeded in-memory company; it refuses without `PAID_EVAL_APPROVED=1`, caps spend with `EVAL_MAX_USD`
+  and `--estimate` is free (about $0.12 per run on its fixture). See docs/practice.md.
 
 `aiUsageThisMonth(db, accountId)` and `platformUsageThisMonth(db)` (`lib/ai/usage.ts`) roll this up
 per UTC calendar month.

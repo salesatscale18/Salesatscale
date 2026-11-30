@@ -1,0 +1,30 @@
+00:00 Rep: Hi Marta, this is Ben from Clearline. You filled in the form on our website yesterday. Is now still a good time?
+00:07 Buyer: Yes, I blocked twenty minutes. We have a gap between patients.
+00:12 Rep: Great. Tell me a bit about the practice.
+00:15 Buyer: We are a physiotherapy practice with two clinics, one in the centre and one near the sports park. Seven physios in total, four and three, and two receptionists who share the phones.
+00:28 Rep: And how do patients book today?
+00:31 Buyer: Mostly by phone. Some send a message on the website and the receptionist calls them back. Everything goes into a desktop diary program that only runs on the reception computer. If the physios want to see their day, they come to the desk or someone prints it.
+00:47 Rep: What made you look now?
+00:50 Buyer: Two things. The phones. Between eight and ten in the morning the receptionists do nothing else, and patients who are standing at the desk wait. And no-shows. We counted last month: about one in nine appointments was a no-show, more on Monday mornings.
+01:08 Rep: One in nine is a lot. What does a no-show cost you?
+01:12 Buyer: A slot is forty-five minutes. The physio is paid either way. So it is simply lost income, and someone on the waiting list could have had it.
+01:21 Rep: You have a waiting list?
+01:23 Buyer: On paper. In practice nobody calls it when someone cancels at short notice, there is no time.
+01:30 Rep: That is exactly the part Clearline takes off the desk. Patients get a text the day before and two hours before, with a link to confirm or move. When someone cancels, the slot goes to the waiting list automatically. Practices like yours usually see no-shows roughly halve within two months.
+01:47 Buyer: That sounds good. Honestly, I have looked at two other tools already and they all do reminders. What I need to know is how we get from where we are to the new thing without chaos.
+01:58 Rep: Fair. What worries you most about the move?
+02:02 Buyer: Our existing bookings. We have about six weeks booked ahead in the old program, around nine hundred appointments. If we lose them or have to type them in by hand, the receptionists will kill me.
+02:14 Rep: We import them for you. Your program can export a spreadsheet, I have seen it with other clinics, and we import bookings, patients and your treatment types. It usually takes one or two working days. You check it, and then we switch over on a quiet day.
+02:30 Buyer: And during those two days?
+02:32 Rep: You keep working in the old program. We take a second export just before the switch, so nothing booked in between is lost.
+02:40 Buyer: Okay. That was the main thing. How long until we are live?
+02:44 Rep: About a week. A thirty-minute call to set up your services and rooms, the import, one training session for the receptionists, and then you turn on online booking.
+02:55 Buyer: The physios don't need training?
+02:58 Rep: They get a short guide and the phone app. Most of them only look at their day and block time off.
+03:05 Buyer: Fine. And deposits, can we ask for one on first visits only? Most no-shows are new patients.
+03:12 Rep: Yes. You choose the services. First visit with a deposit, follow-ups without, and you set the cancellation window, for example twenty-four hours.
+03:21 Buyer: Good. Who decides here is me and the owner, but she told me to sort it out. Budget is fine as long as it is in the range we discussed internally.
+03:30 Rep: Two clinics, booking and reminders, on a yearly plan, would be about one hundred and seventy dollars a month for both clinics together. Setup is two hundred and fifty per clinic.
+03:42 Buyer: That is in the range. Can you send me the order form? I want to start before the summer holidays.
+03:48 Rep: I'll send it today, and I'll book the setup call for next week. Thanks, Marta.
+03:53 Buyer: Thank you, Ben.
