@@ -26,7 +26,12 @@ describe("model roles", () => {
       ["agent", "claude-sonnet-5-5", "AGENT_MODEL"],
       ["pipeline", "claude-sonnet-5-5", "PIPELINE_MODEL"],
       ["pipeline_light", "x", "PIPELINE_LIGHT_MODEL"],
+      ["practice_buyer", "claude-sonnet-5-5", "PRACTICE_BUYER_MODEL"],
+      ["practice_judge", "claude-sonnet-5-5", "PRACTICE_JUDGE_MODEL"],
     ]);
+    // The Simulation room's roles (lib/practice): their own env overrides.
+    expect(modelFor("practice_buyer", { PRACTICE_BUYER_MODEL: "claude-haiku-5-5" })).toBe("claude-haiku-5-5");
+    expect(modelFor("practice_judge", { PRACTICE_JUDGE_MODEL: "claude-opus-5-5" })).toBe("claude-opus-5-5");
   });
 });
 

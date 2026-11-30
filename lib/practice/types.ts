@@ -1,0 +1,71 @@
+/**
+ * Simulation room (practice) data shapes, stored as jsonb on `practice_sessions`
+ * (db/schema.ts imports these as types only). No runtime code here.
+ */
+
+export const PRACTICE_PERSONA_IDS = ["ready", "price", "competitor", "partner", "not_now"] as const;
+export type PracticePersonaId = (typeof PRACTICE_PERSONA_IDS)[number];
+export type PracticeDifficulty = "easy" | "medium" | "hard";
+
+/** "chat" now; "voice" in phase 2 (the voice relay). */
+export const PRACTICE_MODES = ["chat", "voice"] as const;
+export type PracticeMode = (typeof PRACTICE_MODES)[number];
+
+export const PRACTICE_STATUSES = ["open", "ended", "scored", "score_failed"] as const;
+export type PracticeStatus = (typeof PRACTICE_STATUSES)[number];
+
+/** One thing true for the buyer: a playbook question and the buyer's answer (null: the buyer has a plausible answer of their own). */
+export type PersonaFact = { label: string; value: string | null; hint?: string };
+
+/**
+ * The persona sheet as built for one session (lib/practice/personas.ts buildPersona), kept as a snapshot so a
+ * scorecard can always be read against the buyer the person actually met, even after the playbook changes.
+ */
+export type PracticePersona = {
+  templateId: PracticePersonaId;
+  title: string;
+  difficulty: PracticeDifficulty;
+  /** The seller's name as the buyer knows it. */
+  company: string;
+  /** What the buyer enquired about: the playbook's default opening topic, or null when the playbook has none. */
+  topic: string | null;
+  /** "Who you are": the buyer's situation, described. */
+  who: string;
+  facts: PersonaFact[];
+  /** The published catalog in plain words, no prices. */
+  products: { name: string; value: string | null }[];
+  attitude: string;
+  /** The objection (null for "ready"). */
+  concern: { surface: string; when: string; hidden: string; settles: string } | null;
+  /** "ready" only: the one practical question the buyer asks. */
+  practicalQuestion: string | null;
+  /** The playbook's sales plays this persona exercises (lib/agent/core/plays.ts keys). */
+  plays: string[];
+  language: string;
+};
+
+export const CRITERION_IDS = ["opening", "discovery", "listening", "recommendation", "objection", "price", "closing", "rules"] as const;
+export type CriterionId = (typeof CRITERION_IDS)[number];
+
+export const OUTCOMES = ["won", "next_step", "open", "lost"] as const;
+export type PracticeOutcome = (typeof OUTCOMES)[number];
+
+/** One criterion's result: `score` 1-5, null when it did not apply in this conversation. */
+export type CriterionResult = { id: CriterionId; score: number | null; evidence: string; advice: string };
+
+export type PracticeMoment = { message: number; kind: "good" | "missed"; note: string };
+
+/** The judge's scorecard, validated in code (lib/practice/scorecard.ts). `overall` (0-100) is computed in code. */
+export type PracticeScorecard = {
+  overall: number | null;
+  outcome: PracticeOutcome;
+  summary: string;
+  criteria: CriterionResult[];
+  /** The playbook questions the salesperson covered (labels, as the judge was given them). */
+  questionsCovered: string[];
+  strengths: string[];
+  improvements: string[];
+  moments: PracticeMoment[];
+  /** The model that wrote it. */
+  model: string;
+};
