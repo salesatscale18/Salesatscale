@@ -44,7 +44,7 @@ export const BUYER_LOOKS: Record<PracticePersonaId, BuyerLook> = {
   // Curly hair, thoughtful.
   partner: {
     colour: "teal", tint: "#d3eeec", accent: "#0f6f6c", skin: "#f5d6bd", hairColor: "#b5651d",
-    hair: "M18 26c-1-10 6-16 14-16s15 6 14 16c-2-4-4-6-7-6s-4 2-7 2-4-2-7-2-5 2-7 6z", brows: "M24.5 24l5 .8M34.5 24.8l5-.8", mouth: "M28 35q4-1.5 8 0",
+    hair: "M18 26c-1-10 6-16 14-16s15 6 14 16c-2-4-4-6-7-6s-4 2-7 2-4-2-7-2-5 2-7 6z", brows: "M24.5 24.8l5-.8M34.5 24l5 .8", mouth: "M28 34.5q4 1.5 8 0",
   },
   // Bob, frown.
   not_now: {
