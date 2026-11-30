@@ -8,9 +8,11 @@ import { Avatar } from "./primitives";
 
 /**
  * `hidden`: the route exists (a "not built yet" placeholder) but the nav does not list it.
- * `superAdminOnly`: listed only for a platform admin (the page checks the role again on the server; hiding it is not the control).
+ * `feature`: listed only when the account has that feature on (the Simulation room's switch, Settings; the page checks
+ * it again on the server: hiding the item is not the control).
  */
-export type NavItem = { id: string; label: MessageKey; icon: IconName; path: string; hidden?: true; superAdminOnly?: true };
+export type NavFeature = "practice";
+export type NavItem = { id: string; label: MessageKey; icon: IconName; path: string; hidden?: true; feature?: NavFeature };
 export type NavGroup = { label?: MessageKey; items: NavItem[] };
 
 export const SELLER_NAV: NavGroup[] = [
@@ -43,16 +45,16 @@ export const SELLER_NAV: NavGroup[] = [
   },
   {
     label: "nav.group.training",
-    items: [{ id: "practice", label: "nav.practice", icon: "trophy", path: "/practice", superAdminOnly: true }],
+    items: [{ id: "practice", label: "nav.practice", icon: "trophy", path: "/practice", feature: "practice" }],
   },
   { items: [{ id: "settings", label: "nav.settings", icon: "sliders", path: "/settings" }] },
 ];
 
-/** Whether the nav lists an item for this viewer: never a hidden placeholder; a super-admin-only item only for a super admin. */
-export const navItemShown = (it: NavItem, opts: { superAdmin?: boolean } = {}) => !it.hidden && (!it.superAdminOnly || !!opts.superAdmin);
+/** Whether the nav lists an item: never a hidden placeholder; a feature's item only when the account has it on. */
+export const navItemShown = (it: NavItem, opts: { features?: readonly NavFeature[] } = {}) => !it.hidden && (!it.feature || !!opts.features?.includes(it.feature));
 
-/** The nav items a seller sees (hidden placeholders left out; super-admin-only items only with `superAdmin`). */
-export const visibleNavItems = (groups: NavGroup[], opts: { superAdmin?: boolean } = {}) => groups.flatMap((g) => g.items).filter((it) => navItemShown(it, opts));
+/** The nav items a seller sees (hidden placeholders left out; a feature's items only with that feature in `features`). */
+export const visibleNavItems = (groups: NavGroup[], opts: { features?: readonly NavFeature[] } = {}) => groups.flatMap((g) => g.items).filter((it) => navItemShown(it, opts));
 
 export const ADMIN_NAV: NavGroup[] = [
   {
@@ -75,7 +77,7 @@ export function SideNav({
   user,
   counts = {},
   setup,
-  superAdmin = false,
+  features = [],
 }: {
   mode: "seller" | "admin";
   /** e.g. `/app/polar-monitoring` for a seller, `/sadmin` for the platform admin. */
@@ -87,8 +89,8 @@ export function SideNav({
   counts?: Record<string, NavCount>;
   /** Setup progress while the account is not live: the menu shows the bar, the checks and "Next". */
   setup?: NavSetup;
-  /** The viewer is a platform admin: super-admin-only items are listed. */
-  superAdmin?: boolean;
+  /** The account's features that are on (from the account row): their items are listed. */
+  features?: readonly NavFeature[];
 }) {
   const groups = mode === "admin" ? ADMIN_NAV : SELLER_NAV;
   const done = new Set(setup?.done ?? []);
@@ -109,7 +111,7 @@ export function SideNav({
           <Icon name="chevrons-up-down" />
         </div>
       )}
-      {groups.map((g, gi) => g.items.some((it) => navItemShown(it, { superAdmin })) ? (
+      {groups.map((g, gi) => g.items.some((it) => navItemShown(it, { features })) ? (
         <div key={gi}>
           {g.label ? <div className="sas-label sas-nav__group-label">{t(g.label)}</div> : null}
           {setup && g.label === "nav.group.setup" ? (
@@ -119,7 +121,7 @@ export function SideNav({
             </div>
           ) : null}
           <ul className="sas-nav__group">
-            {g.items.filter((it) => navItemShown(it, { superAdmin })).map((it) => {
+            {g.items.filter((it) => navItemShown(it, { features })).map((it) => {
               const count = counts[it.id];
               const step = setup ? NAV_STEP[it.id] : undefined;
               return (

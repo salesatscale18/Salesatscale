@@ -7,7 +7,7 @@
  *   the voice session; no tool_calls; a tool call from the model is refused and nothing runs.
  * - Switched off on a practice call: the spoken recording notice, the seller's opt-out and card replies, the lead's
  *   status change, the after-call chat turn and the written opener. The time-limit prompt is the practice one.
- * - Practice calls and test-lab calls neither block nor end each other; the actions refuse non-super-admins.
+ * - Practice calls and test-lab calls neither block nor end each other; the call actions: a member on their own session, the switch off refuses everyone.
  * - The session row's duration and cost are written at the end; a scorecard is produced from spoken lines.
  * - The scripted default script of ordinary calls is unchanged.
  */
@@ -451,29 +451,50 @@ describe("the call actions", () => {
     }
   };
 
-  it("refuse non-super-admins with nothing created; a super admin gets a ticket; one practice call per account", async () => {
-    const s = await voiceSession();
-    const count = async () => (await db.select().from(voiceSessions).where(eq(voiceSessions.conversationId, s.conversationId))).length;
+  it("a member calls on their own session (scripted); not on another's; one practice call per account; the room off refuses everyone", async () => {
+    const s = await voiceSession(); // the super admin's
+    const count = async (conversationId: string) => (await db.select().from(voiceSessions).where(eq(voiceSessions.conversationId, conversationId))).length;
+    // A member: not on another member's session.
     as(seller);
-    await withVoice("scripted", async () => {
-      expect(await voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId })).toEqual({ ok: false, reason: "not_allowed" });
-      expect(await voiceActions.endMyPracticeCallAction({ slug: account.slug })).toEqual({ ok: false });
-    });
-    expect(await count()).toBe(0);
-    as(admin);
-    expect(await withVoice(undefined, () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }))).toEqual({ ok: false, reason: "voice_off" });
-    const r = await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }));
+    expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }))).toEqual({ ok: false, reason: "error" });
+    expect(await count(s.conversationId)).toBe(0);
+    // Their own: voice off is refused, then a scripted call starts.
+    const own = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en", mode: "voice" });
+    if (!own.ok) throw new Error();
+    expect(await withVoice(undefined, () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: own.sessionId }))).toEqual({ ok: false, reason: "voice_off" });
+    const r = await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: own.sessionId }));
     expect(r).toMatchObject({ ok: true, mode: "scripted", wsUrl: "wss://app.example.com/api/voice/socket" });
-    expect(await count()).toBe(1);
+    expect(await count(own.conversationId)).toBe(1);
     // A second one while the first is pending: refused, the caller's own (they may end it).
-    expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }))).toEqual({ ok: false, reason: "already_in_call", ownCall: true });
+    expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: own.sessionId }))).toEqual({ ok: false, reason: "already_in_call", ownCall: true });
+    // Someone else on the account: refused too (one practice call per account), and their "end my call" ends nothing of it.
+    as(admin);
+    expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }))).toEqual({ ok: false, reason: "already_in_call", ownCall: false });
+    expect(await withVoice("scripted", () => voiceActions.endMyPracticeCallAction({ slug: account.slug }))).toEqual({ ok: true });
+    if (r.ok) expect((await sessionRow(r.sessionId)).status).toBe("pending");
+    as(seller);
     expect(await withVoice("scripted", () => voiceActions.endMyPracticeCallAction({ slug: account.slug }))).toEqual({ ok: true });
     if (r.ok) expect((await sessionRow(r.sessionId)).status).toBe("ended");
     // A chat session never gets a call.
-    const chat = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
+    const chat = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
     if (!chat.ok) throw new Error();
     expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: chat.sessionId }))).toEqual({ ok: false, reason: "error" });
-    expect((await db.select().from(voiceSessions).where(and(eq(voiceSessions.conversationId, chat.conversationId)))).length).toBe(0);
+    expect(await count(chat.conversationId)).toBe(0);
+    // The room off: refused for a member and for a super admin, nothing created.
+    await db.update(sellerAccounts).set({ practiceRoomOff: true }).where(eq(sellerAccounts.id, account.id));
+    account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+    try {
+      for (const [who, sid] of [[seller, own.sessionId], [admin, s.sessionId]] as const) {
+        as(who);
+        expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: sid }))).toEqual({ ok: false, reason: "not_allowed" });
+        expect(await withVoice("scripted", () => voiceActions.endMyPracticeCallAction({ slug: account.slug }))).toEqual({ ok: false });
+      }
+      expect(await count(own.conversationId)).toBe(1);
+      expect(await count(s.conversationId)).toBe(0);
+    } finally {
+      await db.update(sellerAccounts).set({ practiceRoomOff: false }).where(eq(sellerAccounts.id, account.id));
+      account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+    }
   });
 });
 

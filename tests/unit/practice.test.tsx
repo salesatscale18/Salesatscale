@@ -11,7 +11,7 @@ import { buildRequestParams } from "@/lib/agent/llm";
 import { unionTypedParams } from "@/lib/agent/schema-limits";
 import { SELLER_NAV, SideNav, visibleNavItems } from "@/components/sas/nav";
 import { activeNavId } from "@/components/sas/side-nav-client";
-import { mayPractise, practiceAccess } from "@/lib/practice/access";
+import { maySeePracticeSession, practiceAccess, practiceRoomOn, seesAllPracticeSessions } from "@/lib/practice/access";
 import { isPracticeChannel, PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import { buildPersona, PERSONA_TEMPLATES, personaTemplate, personaTemplates } from "@/lib/practice/personas";
 import {
@@ -206,27 +206,33 @@ describe("scorecard validation and the overall score (in code)", () => {
 });
 
 describe("access and the menu item", () => {
-  it("super admins only (also when acting as an account)", () => {
-    expect(practiceAccess({ role: "super_admin" })).toBe("ok");
-    for (const u of [{ role: "user" }, { role: "admin" }, null, undefined]) expect(practiceAccess(u)).toBe("not_admin");
-    expect(mayPractise({ role: "super_admin" })).toBe(true);
+  it("the company's switch decides (everyone when on, nobody when off); own sessions, a super admin all", () => {
+    expect(practiceAccess({ practiceRoomOff: false })).toBe("ok");
+    for (const a of [{ practiceRoomOff: true }, null, undefined]) expect(practiceAccess(a)).toBe("off");
+    expect(practiceRoomOn({ practiceRoomOff: false })).toBe(true);
+    const me = { id: "u1", role: "user" };
+    expect(maySeePracticeSession(me, { userId: "u1" })).toBe(true);
+    expect(maySeePracticeSession(me, { userId: "u2" })).toBe(false);
+    expect(maySeePracticeSession(me, { userId: null })).toBe(false);
+    expect(maySeePracticeSession({ id: "a", role: "super_admin" }, { userId: "u2" })).toBe(true);
+    expect([seesAllPracticeSessions({ role: "super_admin" }), seesAllPracticeSessions({ role: "user" })]).toEqual([true, false]);
   });
 
   it("the channel", () => {
     expect([isPracticeChannel(PRACTICE_CHANNEL), isPracticeChannel("simulator"), isPracticeChannel("testlab"), isPracticeChannel(null)]).toEqual([true, false, false, false]);
   });
 
-  it("is in its own Training group, listed only for a super admin", () => {
+  it("is in its own Training group, listed only when the account has the room on", () => {
     const group = SELLER_NAV.find((g) => g.label === "nav.group.training")!;
-    expect(group.items).toEqual([{ id: "practice", label: "nav.practice", icon: "trophy", path: "/practice", superAdminOnly: true }]);
+    expect(group.items).toEqual([{ id: "practice", label: "nav.practice", icon: "trophy", path: "/practice", feature: "practice" }]);
     expect(visibleNavItems(SELLER_NAV).some((i) => i.id === "practice")).toBe(false);
-    expect(visibleNavItems(SELLER_NAV, { superAdmin: true }).some((i) => i.id === "practice")).toBe(true);
-    const seller = renderToStaticMarkup(<SideNav mode="seller" basePath="/app/acme" active="" accountName="Acme" user={{ name: "D L", initials: "DL" }} />);
-    expect(seller).not.toContain('href="/app/acme/practice"');
-    expect(seller).not.toContain("Training");
-    const admin = renderToStaticMarkup(<SideNav mode="seller" basePath="/app/acme" active="practice" accountName="Acme" user={{ name: "D L", initials: "DL" }} superAdmin />);
-    expect(admin).toContain('href="/app/acme/practice" aria-current="page"');
-    expect(admin).toContain("Simulation room");
+    expect(visibleNavItems(SELLER_NAV, { features: ["practice"] }).some((i) => i.id === "practice")).toBe(true);
+    const off = renderToStaticMarkup(<SideNav mode="seller" basePath="/app/acme" active="" accountName="Acme" user={{ name: "D L", initials: "DL" }} />);
+    expect(off).not.toContain('href="/app/acme/practice"');
+    expect(off).not.toContain("Training");
+    const on = renderToStaticMarkup(<SideNav mode="seller" basePath="/app/acme" active="practice" accountName="Acme" user={{ name: "D L", initials: "DL" }} features={["practice"]} />);
+    expect(on).toContain('href="/app/acme/practice" aria-current="page"');
+    expect(on).toContain("Simulation room");
     expect(activeNavId(SELLER_NAV.flatMap((g) => g.items), "/app/acme", "/app/acme/practice", "seller")).toBe("practice");
   });
 });

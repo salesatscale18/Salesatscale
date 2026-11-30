@@ -101,10 +101,13 @@ export async function practiceSessionByConversation(db: Db, accountId: string, c
 
 export type PracticeSessionSummary = PracticeSession & { messages: number };
 
-/** The account's sessions, newest first, with the number of lines the person wrote. */
-export async function listPracticeSessions(db: Db, accountId: string, limit = 50): Promise<PracticeSessionSummary[]> {
+/**
+ * The account's sessions, newest first, with the number of lines the person wrote. `userId`: only that person's
+ * (everyone but a super admin sees only their own, lib/practice/access.ts); absent: all of the account's.
+ */
+export async function listPracticeSessions(db: Db, accountId: string, limit = 50, o: { userId?: string } = {}): Promise<PracticeSessionSummary[]> {
   const rows = await db.select().from(practiceSessions)
-    .where(eq(practiceSessions.accountId, accountId))
+    .where(and(eq(practiceSessions.accountId, accountId), o.userId ? eq(practiceSessions.userId, o.userId) : undefined))
     .orderBy(desc(practiceSessions.createdAt))
     .limit(limit);
   if (!rows.length) return [];

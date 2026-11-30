@@ -11,10 +11,24 @@ session spoken on a call, on the voice engine of real calls.
 
 ## Access
 
-Super admins only (`practiceAccess` in `lib/practice/access.ts`: `role === "super_admin"`, also when acting as an
-account). The page calls `requireAccount` and then `notFound()` for anyone else; every server action checks again.
-The menu item (Training › Simulation room) is `superAdminOnly` in `SELLER_NAV`; the layout passes `superAdmin` from
-the user row. Hiding the item is not the control.
+Owner decision (30 Nov 2026): a per-account switch, **on by default**. A company admin turns it on or off in
+Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out like `voice_buyer_calls_off`; saved by
+`savePracticeRoomAction` with the page's usual check, `requireAccount`, and audited as `practice.room_changed`).
+
+- **On**: every member of the account (`requireAccount`: a member, or a super admin acting as it) sees and uses the
+  room, chat and voice (voice while `VOICE_REALTIME` is not `off`). `practiceAccess(account)` in
+  `lib/practice/access.ts`.
+- **Off**: the page is `notFound()` and every action (start, send, score, practise again, start call, end call)
+  refuses, for everyone including super admins: the switch is the control.
+- **Whose sessions**: a person sees and opens only their own (`practice_sessions.user_id`): the history list, the
+  session view, send, score, practise again and start call all check it on the server (`maySeePracticeSession`);
+  another person's session id shows the start view and the actions go back to it. A super admin sees all of the
+  account's sessions. One practice call per account at a time; "end my call" ends only the caller's own.
+- **Menu**: Training › Simulation room is a feature item (`feature: "practice"` in `SELLER_NAV`); the layout passes
+  the account's enabled features (`features={["practice"]}` while the room is on), for every viewer. Hiding the item
+  is not the control.
+- Spend: nothing new. The account's spend cap, the platform budget, the practice rate limit and the voice rate limit
+  apply to every member. The test lab's own voice access (`voiceLabAccess`) stays super-admin only.
 
 ## Data model
 
@@ -27,7 +41,8 @@ the user row. Hiding the item is not the control.
 - `practice_sessions` (one row per session, account-scoped): `persona_id`, `persona` (the built persona sheet as used:
   a snapshot), `mode` (`chat`; `voice` in phase 2), `language`, `status` (`open` → `ended` → `scored` |
   `score_failed`; `scoring` while the judge runs), `ended_at` (the last end or scoring attempt, so also the scoring
-  claim's time), `scorecard`, `scored_at`. Migration `drizzle/0022_practice_sessions.sql`.
+  claim's time), `scorecard`, `scored_at`. Migrations `drizzle/0022_practice_sessions.sql` (the table) and
+  `drizzle/0023_practice_room_switch.sql` (`seller_accounts.practice_room_off`, default false).
 
 ## Personas (`lib/practice/personas.ts`, no model call)
 
@@ -87,7 +102,7 @@ runs the practice profile (the AI buyer), never the selling agent (see "Voice pr
 No test calls a real API. `tests/unit/practice.test.tsx` (personas, prompts, the tool and its validation, the
 overall score, access, the menu item) and `tests/integration/practice.test.tsx` (a whole session on PGlite with the
 scripted model `ScriptedLlm`, usage counted, refusals, account isolation, the agent kept off, the page and actions
-for a seller and a super admin). The actions get their model from `lib/practice/model.ts`, which the integration
+for a member and a super admin, the switch on and off). The actions get their model from `lib/practice/model.ts`, which the integration
 test replaces with `ScriptedLlm`.
 
 ## Voice practice (phase 2)
@@ -102,7 +117,7 @@ an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the sessi
   transcript, mute, end, time and cost; no typing, no tool chips) above the conversation, and "End and get scorecard".
   No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice sessions).
 - **Actions** (`app/app/[account]/practice/voice-actions.ts`): `startPracticeCallAction` checks the account, the
-  Simulation room's access (super admins), voice on, the session open and of mode voice, the account not paused, the
+  Simulation room's switch and the session's owner (a super admin: any session), voice on, the session open and of mode voice, the account not paused, the
   spend cap and the platform budget when live, one practice call per account (`lib/practice/calls.ts`), then
   `createVoiceSession` and returns the ticket, socket URL, mode, max seconds, model label and currency.
   `endMyPracticeCallAction` ends the person's own practice calls. A finished call leaves the session `open` (call

@@ -49,7 +49,7 @@ describe("design system components", () => {
       <SideNav mode="seller" basePath="/app/acme" active="leads" accountName="Acme" user={{ name: "D L", initials: "DL" }} />,
     );
     expect(out).toContain('href="/app/acme/leads" aria-current="page"');
-    // Super-admin-only items (Simulation room) are not listed for a seller.
+    // Feature items (Simulation room) are not listed without the account's feature on.
     const itemCount = visibleNavItems(SELLER_NAV).length;
     expect(out.match(/class="sas-nav__item"/g)).toHaveLength(itemCount);
     // Meetings and Reports are hidden until they are built (live review Package 5.9); their routes stay.

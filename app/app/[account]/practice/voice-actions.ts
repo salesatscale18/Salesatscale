@@ -1,8 +1,9 @@
 "use server";
 
 /**
- * Simulation room voice calls (phase 2). Every action checks on the server: the account (requireAccount), the
- * Simulation room's role (super admins only, lib/practice/access.ts) and the voice mode. A practice call is a test
+ * Simulation room voice calls (phase 2). Every action checks on the server: the account (requireAccount: a member,
+ * or a super admin acting as it), the Simulation room's switch (lib/practice/access.ts), the session's owner (a super
+ * admin: any session of the account) and the voice mode. A practice call is a test
  * voice session on the session's conversation (lib/voice/service.ts createVoiceSession, with the test lab's model and
  * settings from the conversation's agent version); the relay runs it with the practice profile (the AI buyer).
  */
@@ -13,7 +14,7 @@ import { appDb, requireAccount } from "@/lib/auth/account";
 import { isUuid } from "@/lib/security/ids";
 import { platformBudget, spendCapped } from "@/lib/ai/usage";
 import { usdRate } from "@/lib/ai/models";
-import { practiceAccess } from "@/lib/practice/access";
+import { maySeePracticeSession, practiceAccess } from "@/lib/practice/access";
 import { loadPracticeSession } from "@/lib/practice/service";
 import { endUserPracticeCalls, runningPracticeCall } from "@/lib/practice/calls";
 import { createVoiceSession } from "@/lib/voice/service";
@@ -37,12 +38,12 @@ export type StartPracticeCallResult =
 /** Calls the AI buyer of an open voice practice session: its one-time socket ticket. */
 export async function startPracticeCallAction(input: { slug: string; sessionId: string }): Promise<StartPracticeCallResult> {
   const a = await requireAccount(String(input?.slug ?? ""));
-  if (practiceAccess(a.user) !== "ok") return { ok: false, reason: "not_allowed" };
+  if (practiceAccess(a.account) !== "ok") return { ok: false, reason: "not_allowed" };
   const mode = voiceMode();
   if (mode === "off") return { ok: false, reason: "voice_off" };
   const sessionId = String(input?.sessionId ?? "");
   const found = isUuid(sessionId) ? await loadPracticeSession(appDb, a.account.id, sessionId) : null;
-  if (!found || found.session.mode !== "voice" || found.session.status !== "open") return { ok: false, reason: "error" };
+  if (!found || !maySeePracticeSession(a.user, found.session) || found.session.mode !== "voice" || found.session.status !== "open") return { ok: false, reason: "error" };
   if (a.account.status === "paused") return { ok: false, reason: "account_paused" };
   // A live call is refused at the caps before anything is created (scripted calls cost nothing).
   if (mode === "live") {
@@ -73,7 +74,7 @@ export async function startPracticeCallAction(input: { slug: string; sessionId: 
 /** "End that call": ends this user's running practice calls on the account (the relay notices within a few seconds). */
 export async function endMyPracticeCallAction(input: { slug: string }): Promise<{ ok: boolean }> {
   const a = await requireAccount(String(input?.slug ?? ""));
-  if (practiceAccess(a.user) !== "ok") return { ok: false };
+  if (practiceAccess(a.account) !== "ok") return { ok: false };
   await endUserPracticeCalls(appDb, a.account.id, a.user.id);
   revalidatePath(path(a.account.slug));
   return { ok: true };

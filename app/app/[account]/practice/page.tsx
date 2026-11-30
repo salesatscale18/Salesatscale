@@ -12,7 +12,7 @@ import { formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
-import { practiceAccess } from "@/lib/practice/access";
+import { maySeePracticeSession, practiceAccess, seesAllPracticeSessions } from "@/lib/practice/access";
 import { personaTemplates } from "@/lib/practice/personas";
 import { listPracticeSessions, loadPracticeSession, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { CRITERION_IDS, type PracticeScorecard } from "@/lib/practice/types";
@@ -48,22 +48,27 @@ const statusTone: Record<PracticeSession["status"], string> = { open: "sas-pill-
 
 /**
  * Simulation room (lib/practice): a person practises selling to an AI buyer built from this account's playbook,
- * then gets a scorecard. Super admins only (phase 1): checked here on the server (notFound otherwise) and again in
- * every action. Start view: intro, the start form and past sessions. Session view (?s=): the thread, the composer
+ * then gets a scorecard. Every member of the account while the company has the room on (Settings › Simulation
+ * room; lib/practice/access.ts): checked here on the server (notFound otherwise) and again in every action. Each person
+ * sees only their own sessions; a super admin sees all of the account's.
+ * Start view: intro, the start form and past sessions. Session view (?s=): the thread, the composer
  * while open, End and get scorecard, then the scorecard. No model call happens without a click.
  */
 export default async function PracticePage({ params, searchParams }: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug } = await params;
   const sp = await searchParams;
   const { account, user } = await requireAccount(slug);
-  if (practiceAccess(user) !== "ok") notFound();
+  // The company's switch (Settings › Simulation room): off, nobody may use the room (super admins too).
+  if (practiceAccess(account) !== "ok") notFound();
   const tz = (await readViewerZone()) ?? account.timezone;
   const base = `/app/${account.slug}/practice`;
   const sessionId = one(sp.s);
-  const [versions, found] = await Promise.all([
+  const [versions, loaded] = await Promise.all([
     listVersions(appDb, account.id),
     isUuid(sessionId) ? loadPracticeSession(appDb, account.id, sessionId) : Promise.resolve(null),
   ]);
+  // Only the person's own session (a super admin: any of the account's); anyone else's is not shown.
+  const found = loaded && maySeePracticeSession(user, loaded.session) ? loaded : null;
   const err = ERRORS[one(sp.error)];
   // Voice practice (phase 2): calls on (VOICE_REALTIME), and whether this account records calls (no spoken notice on a
   // practice call: the page says it).
@@ -78,13 +83,12 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const head = (
     <header className="sas-page-head">
       <h1 className="sas-title">{t("practice.title")}</h1>
-      <span className="sas-pill" data-practice-badge=""><Icon name="lock" />{t("practice.badge")}</span>
       {found ? <div className="sas-page-head__actions"><a className={buttonClass("secondary")} href={base}><Icon name="chevron-left" />{t("practice.back")}</a></div> : null}
     </header>
   );
 
   if (!found) {
-    const sessions = await listPracticeSessions(appDb, account.id);
+    const sessions = await listPracticeSessions(appDb, account.id, 50, seesAllPracticeSessions(user) ? {} : { userId: user.id });
     const draft = versions.find((v) => v.status === "draft");
     const now = new Date();
     return (

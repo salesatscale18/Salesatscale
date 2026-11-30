@@ -1,12 +1,26 @@
 /**
- * Who may use the Simulation room (owner decision, phase 1): platform admins only (role super_admin, also when
- * acting as an account; lib/auth/account.ts requireAccount). The page calls notFound() otherwise and every server
- * action checks again; hiding the menu item is not the control.
+ * Who may use the Simulation room (owner decision, 30 Nov 2026): every member of an account whose room is on (a
+ * super admin acting as the account too; membership is requireAccount's, lib/auth/account.ts). The room is on unless
+ * the company turned it off in Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out). Off: the
+ * page is notFound() and every action refuses, for everyone including super admins (the switch is the control).
+ * Hiding the menu item is not the control.
+ *
+ * Whose sessions: a person sees and opens only their own (`practice_sessions.user_id`); a super admin sees all of
+ * the account's. Checked on the server by the page and every action.
  */
-export type PracticeAccess = "ok" | "not_admin";
+export type PracticeAccess = "ok" | "off";
 
-export function practiceAccess(user: { role: string } | null | undefined): PracticeAccess {
-  return user?.role === "super_admin" ? "ok" : "not_admin";
+export function practiceAccess(account: { practiceRoomOff: boolean } | null | undefined): PracticeAccess {
+  return account && !account.practiceRoomOff ? "ok" : "off";
 }
 
-export const mayPractise = (user: { role: string } | null | undefined): boolean => practiceAccess(user) === "ok";
+/** The room is on for this account. */
+export const practiceRoomOn = (account: { practiceRoomOff: boolean } | null | undefined): boolean => practiceAccess(account) === "ok";
+
+/** A super admin (also when acting as the account) sees every session of the account; anyone else only their own. */
+export const seesAllPracticeSessions = (user: { role: string }): boolean => user.role === "super_admin";
+
+/** Whether this person may open (and act on) this session. */
+export function maySeePracticeSession(user: { id: string; role: string }, session: { userId: string | null }): boolean {
+  return seesAllPracticeSessions(user) || (!!session.userId && session.userId === user.id);
+}

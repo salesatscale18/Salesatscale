@@ -1,7 +1,8 @@
 /**
  * Simulation room (lib/practice) on PGlite with the scripted model (ScriptedLlm): a whole chat session (start,
  * turns, end, scorecard), what is stored and counted, the refusals, account isolation, the seller agent kept off
- * practice conversations, and the page and actions refusing everyone but a super admin. No real API is called:
+ * practice conversations, the page and actions behind the company's switch (each person their own sessions, a super
+ * admin all), and the switch in Settings. No real API is called:
  * the actions' model comes from lib/practice/model.ts, replaced here by the scripted one.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,11 +18,17 @@ const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown,
 vi.mock("@anthropic-ai/sdk", () => ({ default: vi.fn() }));
 vi.mock("@/lib/auth/account", () => ({
   get appDb() { return holder.db; },
-  requireAccount: async () => holder.access,
+  requireAccount: async () => {
+    // A non-member: requireAccount's own 404.
+    if (holder.access instanceof Error) throw holder.access;
+    return holder.access;
+  },
   actorOf: (a: { user: { id: string }; actingAs: boolean }) => ({ userId: a.user.id, actingAs: a.actingAs }),
 }));
 vi.mock("@/lib/practice/model", () => ({ practiceModel: () => holder.llm }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// The account layout (the menu) loads the fonts: stand-ins.
+vi.mock("next/font/google", () => ({ JetBrains_Mono: () => ({ variable: "", className: "" }), Noto_Sans_Hebrew: () => ({ variable: "", className: "" }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.example.com" }), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw Object.assign(new Error("NEXT_REDIRECT"), { url }); },
@@ -46,6 +53,9 @@ const { runPracticeTurn } = await import("@/lib/practice/buyer");
 const { scorePracticeSession } = await import("@/lib/practice/judge");
 const actions = await import("@/app/app/[account]/practice/actions");
 const { default: PracticePage } = await import("@/app/app/[account]/practice/page");
+const { savePracticeRoomAction } = await import("@/app/app/[account]/settings/practice-actions");
+const { default: AccountLayout } = await import("@/app/app/[account]/layout");
+const { auditLog } = await import("@/db/schema");
 
 let tdb: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;
@@ -308,22 +318,102 @@ describe("the seller agent stays off practice conversations", () => {
   });
 });
 
-describe("the page and actions: super admins only", () => {
-  it("a seller gets 404 on the page and on every action, with nothing written", async () => {
-    as(seller);
-    await expect(render()).rejects.toThrow("NEXT_NOT_FOUND");
-    const count = async () => (await db.select().from(practiceSessions).where(eq(practiceSessions.accountId, account.id))).length;
-    const n = await count();
-    holder.llm = never;
-    await expect(actions.startPracticeAction(form({ persona: "ready", language: "en" }))).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(actions.sendPracticeMessageAction(form({ sessionId: "00000000-0000-4000-8000-000000000000", text: "Hi" }))).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(actions.scorePracticeAction(form({ sessionId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(actions.practiseAgainAction(form({ sessionId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(await count()).toBe(n);
+describe("the page and actions: every member while the room is on", () => {
+  /** The account with the room on or off (the row and the object requireAccount hands the page). */
+  const room = async (on: boolean) => {
+    await db.update(sellerAccounts).set({ practiceRoomOff: !on }).where(eq(sellerAccounts.id, account.id));
+    account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+  };
+
+  it("the room is on for a new account", async () => {
+    expect(account.practiceRoomOff).toBe(false);
+    expect(other.practiceRoomOff).toBe(false);
   });
 
-  it("a super admin starts a session, chats, scores it and sees the scorecard; Practise again starts a new one", async () => {
+  it("with the room off: 404 on the page and every action, for a member and for a super admin, nothing written", async () => {
+    const s = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
+    if (!s.ok) throw new Error();
+    await room(false);
+    try {
+      const count = async () => (await db.select().from(practiceSessions).where(eq(practiceSessions.accountId, account.id))).length;
+      const n = await count();
+      holder.llm = never;
+      for (const who of [seller, admin]) {
+        as(who);
+        await expect(render(), who.role).rejects.toThrow("NEXT_NOT_FOUND");
+        await expect(render({ s: s.sessionId })).rejects.toThrow("NEXT_NOT_FOUND");
+        await expect(actions.startPracticeAction(form({ persona: "ready", language: "en" }))).rejects.toThrow("NEXT_NOT_FOUND");
+        await expect(actions.sendPracticeMessageAction(form({ sessionId: s.sessionId, text: "Hi" }))).rejects.toThrow("NEXT_NOT_FOUND");
+        await expect(actions.scorePracticeAction(form({ sessionId: s.sessionId }))).rejects.toThrow("NEXT_NOT_FOUND");
+        await expect(actions.practiseAgainAction(form({ sessionId: s.sessionId }))).rejects.toThrow("NEXT_NOT_FOUND");
+      }
+      expect(await count()).toBe(n);
+      expect(await db.select().from(messages).where(eq(messages.conversationId, s.conversationId))).toEqual([]);
+    } finally {
+      await room(true);
+    }
+  });
+
+  it("a member cannot open, send to, score or redo another member's session; a super admin can open it", async () => {
+    const theirs = await startPracticeSession(db, account.id, admin.id, { personaId: "price", language: "en" });
+    if (!theirs.ok) throw new Error();
+    as(seller);
+    holder.llm = never;
+    const base = `/app/${account.slug}/practice`;
+    const view = await render({ s: theirs.sessionId });
+    expect(view).toContain('data-practice-view="start"');
+    expect(view).not.toContain(`data-practice-row="${theirs.sessionId}"`);
+    expect(await redirected(actions.sendPracticeMessageAction(form({ sessionId: theirs.sessionId, text: "Hi" })))).toBe(base);
+    expect(await redirected(actions.scorePracticeAction(form({ sessionId: theirs.sessionId })))).toBe(base);
+    expect(await redirected(actions.practiseAgainAction(form({ sessionId: theirs.sessionId })))).toBe(base);
+    expect(await db.select().from(messages).where(eq(messages.conversationId, theirs.conversationId))).toEqual([]);
+    // A super admin sees every session of the account (the list and the session).
+    const mineS = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
+    if (!mineS.ok) throw new Error();
     as(admin);
+    expect(await render({ s: mineS.sessionId })).toContain('data-practice-view="session"');
+    const list = await render();
+    expect(list).toContain(`data-practice-row="${mineS.sessionId}"`);
+    expect(list).toContain(`data-practice-row="${theirs.sessionId}"`);
+    // The member's own list has only their own.
+    as(seller);
+    const own = await render();
+    expect(own).toContain(`data-practice-row="${mineS.sessionId}"`);
+    expect(own).not.toContain(`data-practice-row="${theirs.sessionId}"`);
+  });
+
+  it("Settings › Simulation room flips the switch, audits it and updates the menu; a non-member is refused", async () => {
+    as(seller);
+    const layout = async () => {
+      type Layout = (p: { children: ReactElement; params: Promise<{ account: string }> }) => Promise<ReactElement>;
+      return renderToStaticMarkup(await (AccountLayout as unknown as Layout)({ children: <main />, params: Promise.resolve({ account: account.slug }) }));
+    };
+    for (const who of [seller, admin]) {
+      as(who);
+      expect(await layout(), who.role).toContain(`href="/app/${account.slug}/practice"`);
+    }
+    as(seller);
+    expect(await redirected(savePracticeRoomAction(form({})))).toBe(`/app/${account.slug}/settings?section=practice&saved=practice`);
+    account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+    expect(account.practiceRoomOff).toBe(true);
+    const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.accountId, account.id), eq(auditLog.action, "practice.room_changed")));
+    expect(audit).toMatchObject({ actorUserId: seller.id, details: { practiceRoom: false, practiceRoomOff: true } });
+    for (const who of [seller, admin]) {
+      as(who);
+      expect(await layout(), who.role).not.toContain(`href="/app/${account.slug}/practice"`);
+    }
+    as(seller);
+    await redirected(savePracticeRoomAction(form({ practiceRoom: "on" })));
+    account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+    expect(account.practiceRoomOff).toBe(false);
+    // Not a member of the account: requireAccount's 404, nothing changes.
+    holder.access = new Error("NEXT_NOT_FOUND");
+    await expect(savePracticeRoomAction(form({}))).rejects.toThrow("NEXT_NOT_FOUND");
+    expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0].practiceRoomOff).toBe(false);
+  });
+
+  it("a member (not a super admin) starts a session, chats, scores it and sees the scorecard; Practise again starts a new one", async () => {
+    as(seller);
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
     for (const id of ["ready", "price", "competitor", "partner", "not_now"]) expect(start).toContain(`data-persona="${id}"`);
