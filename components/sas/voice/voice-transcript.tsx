@@ -26,6 +26,7 @@ export function VoiceTranscript({
   canType,
   onSendText,
   buyerLabel,
+  agentLabel,
   emptyText,
   hint,
 }: {
@@ -35,6 +36,8 @@ export function VoiceTranscript({
   onSendText?: (text: string) => boolean;
   /** "You, as the buyer" in the test lab; "You" on the buyer page. */
   buyerLabel?: string;
+  /** The model side's label (default "Agent"); the Simulation room names the AI buyer. */
+  agentLabel?: string;
   emptyText?: string;
   /** The footer line ("The transcript is written as you talk…"). */
   hint?: ReactNode;
@@ -95,7 +98,7 @@ export function VoiceTranscript({
             <div key={it.key} className={`sas-vt__item sas-vt__item--${it.role}`} data-voice-line={it.role} data-final={it.final ? "" : undefined}>
               {showWho ? (
                 <span className="sas-vt__who">
-                  <span className="sas-vt__name">{it.role === "agent" ? t("voice.who.agent") : buyerLabel ?? t("voice.who.buyer")}</span>
+                  <span className="sas-vt__name">{it.role === "agent" ? agentLabel ?? t("voice.who.agent") : buyerLabel ?? t("voice.who.buyer")}</span>
                   <span className="sas-num">{callClock(it.atMs / 1000)}</span>
                   {it.typed ? <Icon name="keyboard" label={t("voice.typed")} /> : <Icon name="mic" label={t("voice.spoken")} />}
                 </span>

@@ -1,5 +1,6 @@
 "use server";
 
+import { isPracticeChannel } from "@/lib/practice/channel";
 import { redirect } from "next/navigation";
 import { startWhatsAppConversation, publicBaseUrl, statusCallbackUrl } from "@/lib/channels/whatsapp";
 import { defaultTransport } from "@/lib/channels/twilio";
@@ -144,7 +145,9 @@ function revalidateConversation(slug: string, from: string, conv: { leadId: stri
 async function conversationForm(form: FormData) {
   const access = await requireAccount(String(form.get("slug") ?? ""));
   const conversationId = String(form.get("conversationId") ?? "");
-  const conv = UUID.test(conversationId) ? await getConversation(appDb, access.account.id, conversationId) : null;
+  const found = UUID.test(conversationId) ? await getConversation(appDb, access.account.id, conversationId) : null;
+  // A Simulation room conversation (lib/practice) has no take-over or hand-back: the agent never holds it.
+  const conv = found && !isPracticeChannel(found.channel) ? found : null;
   return { access, conv, from: String(form.get("from") ?? "") };
 }
 

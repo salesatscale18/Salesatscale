@@ -9,6 +9,8 @@ Every model call names a role. The role decides the model id (`lib/ai/models.ts`
 | `agent` | The sales agent in buyer chats (new agent versions) | `claude-sonnet-5-5` (user decision 2026-11-16; Opus 5.5 by setting `AGENT_MODEL`) | `AGENT_MODEL` |
 | `pipeline` | Turning knowledge into a playbook draft | `claude-sonnet-5-5` | `PIPELINE_MODEL` |
 | `pipeline_light` | Cheap bulk steps of the pipeline | `claude-haiku-5-5` | `PIPELINE_LIGHT_MODEL` |
+| `practice_buyer` | Simulation room: the AI buyer a person practises selling to (`lib/practice/buyer.ts`) | `claude-sonnet-5-5` | `PRACTICE_BUYER_MODEL` |
+| `practice_judge` | Simulation room: the scorecard after a practice session (`lib/practice/judge.ts`) | `claude-sonnet-5-5` | `PRACTICE_JUDGE_MODEL` |
 
 An agent version keeps the model it was created with; `AGENT_MODEL` only affects new versions.
 
@@ -31,6 +33,8 @@ after some calls stores its usage on the "could not reply" system message. The k
 stores usage per stage in `pipeline_runs.usage` (`input`, `output`, `cacheRead`, `cacheWrite`) with
 the run's model and `cost_estimate_micros`; both count toward the spend cap and the platform budget.
 Live voice calls store their priced cost on `voice_sessions` (see "Voice calls"), which counts too.
+Simulation room sessions (`docs/practice.md`) store each AI buyer reply's usage on its `buyer` message and the
+judge's on a `system` message of the session's conversation, so they count the same way.
 
 ## Knowledge pipeline (`lib/pipeline`)
 
@@ -157,6 +161,10 @@ lines replaced, `lib/agent/core/voice.ts`) and calls the same tools, which run o
   choice and route by the system. To check on real phones: speaker (not earpiece) on iOS Safari and
   Android Chrome, volume, echo on speaker and barge-in while the agent talks, a Bluetooth headset,
   the screen locked and back.
+- **Simulation room calls** (`docs/practice.md`, "Voice practice"): a practice call is a test voice session on a
+  practice conversation, run by `VoiceEngine` with `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`): the person at
+  the mic sells, the model plays the buyer persona, no tools. The engine's `profile.rolePlay` guards are listed there;
+  no other profile sets it, so other calls are unchanged.
 - **Buyer calls** (release 2, `lib/voice/buyer.ts`): "Switch to voice" at the edge of the buyer chat's
   composer, a channel switch from text to voice and back (End reads "Back to text"), with no notice
   in between. Offered only when every gate holds (voice on, buyer calls not turned off for the account (`voiceBuyerCallsOff`, an opt-out: on for every account unless a seller turns it off in Settings › Voice), account
@@ -173,7 +181,7 @@ lines replaced, `lib/agent/core/voice.ts`) and calls the same tools, which run o
 
 ## Tests
 
-Tests never call the real API: the agent uses `ScriptedLlm`, the availability check a fake
+Tests never call the real API: the agent and the Simulation room use `ScriptedLlm`, the availability check a fake
 `models.retrieve`, voice calls the free `ScriptedRealtime` with a hand-moved clock.
 
 ## Scored test rounds (`tests/e2e/demo/scored-round.spec.ts`)

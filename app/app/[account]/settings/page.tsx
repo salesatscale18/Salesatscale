@@ -23,6 +23,7 @@ import { WhatsAppSection } from "./whatsapp";
 import { ChannelsSection } from "./channels";
 import { consentLine } from "@/lib/leads/consent-line";
 import { SimulationSection } from "./simulation";
+import { PracticeRoomSection } from "./practice";
 import { VoiceSection } from "./voice";
 import { voiceMode } from "@/lib/voice/settings";
 import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
@@ -60,7 +61,7 @@ const EXAMPLE = `{
 const INTAKE_REQUIRED = ["full_name", "phone"] as const;
 const INTAKE_OPTIONAL = ["language", "business", "source_id", "email", "country", "source", "consent.given", "consent.source", "consent.text", "consent.at", "consent.page_url"] as const;
 
-const SECTIONS = ["channels", "whatsapp", "simulation", "voice", "payments", "users", "notifications", "hours", "intake"] as const;
+const SECTIONS = ["channels", "whatsapp", "simulation", "practice", "voice", "payments", "users", "notifications", "hours", "intake"] as const;
 type Section = (typeof SECTIONS)[number];
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -105,6 +106,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
           <div className="sas-split__main" style={{ flexBasis: 520 }}>
             {section === "whatsapp" ? await WhatsAppSection({ account, sp, baseUrl: await baseUrl() }) : null}
             {section === "simulation" ? <SimulationSection account={account} saved={one(sp.saved) === "simulation"} /> : null}
+            {section === "practice" ? <PracticeRoomSection account={account} saved={one(sp.saved) === "practice"} /> : null}
             {section === "voice" ? await VoiceSection({ account, saved: one(sp.saved) === "voice" }) : null}
             {section === "payments" ? await PaymentsSection({ account }) : null}
             {section === "users" ? await UsersSection({ access, sp }) : null}

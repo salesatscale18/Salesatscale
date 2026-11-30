@@ -1,0 +1,268 @@
+# Simulation room (practice)
+
+A person practises selling. They are the salesperson; an **AI plays the buyer**, built from the account's own
+playbook and catalog; at the end a **judge** model call writes a **scorecard** against that playbook. The UI says
+"Simulation room"; the code says `practice` everywhere (`lib/practice/**`, `/app/<slug>/practice`, table
+`practice_sessions`, conversation channel `"practice"`), because `lib/simulator` and channel `"simulator"` are the
+simulated buyer links.
+
+Phase 1: chat practice, the scorecard, the page and the menu item. Phase 2 (below, "Voice practice"): the same
+session spoken on a call, on the voice engine of real calls.
+
+## Access
+
+Owner decision (30 Nov 2026): a per-account switch, **on by default**. A company admin turns it on or off in
+Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out like `voice_buyer_calls_off`; saved by
+`savePracticeRoomAction` with the page's usual check, `requireAccount`, and audited as `practice.room_changed`).
+
+- **On**: every member of the account (`requireAccount`: a member, or a super admin acting as it) sees and uses the
+  room, chat and voice (voice while `VOICE_REALTIME` is not `off`). `practiceAccess(account)` in
+  `lib/practice/access.ts`.
+- **Off**: the page is `notFound()` and every action (start, send, score, practise again, start call, end call)
+  refuses, for everyone including super admins: the switch is the control.
+- **Whose sessions**: a person sees and opens only their own (`practice_sessions.user_id`): the history list, the
+  session view, send, score, practise again and start call all check it on the server (`maySeePracticeSession`);
+  another person's session id shows the start view and the actions go back to it. A super admin sees all of the
+  account's sessions. One practice call per account at a time; "end my call" ends only the caller's own.
+- **Menu**: Training › Simulation room is a feature item (`feature: "practice"` in `SELLER_NAV`); the layout passes
+  the account's enabled features (`features={["practice"]}` while the room is on), for every viewer. Hiding the item
+  is not the control.
+- Spend: nothing new. The account's spend cap, the platform budget, the practice rate limit and the voice rate limit
+  apply to every member. The test lab's own voice access (`voiceLabAccess`) stays super-admin only.
+
+## Data model
+
+- A session makes a hidden test lead (`is_test`, "Practice buyer · <persona>", source "Simulation room") and a
+  conversation with `channel = "practice"`, `is_test = true` and `agent_version_id` = the version whose playbook is the
+  standard (the draft by default, or the one picked).
+- Lines are `messages` of that conversation: the person's are `actor = "human"` with `actor_user_id`, the AI buyer's
+  `actor = "buyer"` with the reply's `usage` (the same shape `lib/agent/turn.ts` writes). Failures and the judge's
+  call are `system` lines; the judge's carries its usage.
+- `practice_sessions` (one row per session, account-scoped): `persona_id`, `persona` (the built persona sheet as used:
+  a snapshot), `mode` (`chat`; `voice` in phase 2), `language`, `status` (`open` → `ended` → `scored` |
+  `score_failed`; `scoring` while the judge runs), `ended_at` (the last end or scoring attempt, so also the scoring
+  claim's time), `scorecard`, `scored_at`. Migrations `drizzle/0022_practice_sessions.sql` (the table) and
+  `drizzle/0023_practice_room_switch.sql` (`seller_accounts.practice_room_off`, default false).
+
+## Personas (`lib/practice/personas.ts`, no model call)
+
+Five category-neutral templates: `ready` (easy), `price`, `competitor`, `partner` (medium), `not_now` (hard). Each
+names the sales plays it exercises (`lib/agent/core/plays.ts`). `buildPersona` fills a template with the seller's own
+material: the playbook's default opening topic, the playbook's chat questions ("What it asks") as the buyer's facts,
+and the published catalog's plain names and value sentences (never prices). The playbook stores an example
+*question* per question, not an example answer, so the buyer decides a plausible answer of its own and keeps to it
+(the prompt says so; no value is invented in code).
+
+### Names, faces and colours (owner, 30 Nov 2026)
+
+Each buyer has a first name, a drawn face and a colour:
+
+| id | name | colour (light tint / accent) | face |
+|---|---|---|---|
+| `ready` | Maya | green `#d8f0e0` / `#1d7a35` | long hair, smile |
+| `price` | Daniel | amber `#fdecc8` / `#a15c07` | short hair, one raised brow, flat mouth |
+| `competitor` | Priya | blue `#dbe7fb` / `#2357d0` | hair in a bun, slight smile |
+| `partner` | Tom | teal `#d3eeec` / `#0f6f6c` | curly hair, thoughtful |
+| `not_now` | Noa | coral `#fbdfd6` / `#b23a22` | bob, frown |
+
+- The name is on the template (`PersonaTemplate.name`) and in the session's snapshot (`PracticePersona.name`, set by
+  `buildPersona`). Snapshots stored before names have none: `personaName(persona)` falls back to the template's, so
+  an old session shows (and its buyer answers to) the same name. No migration: `persona` is jsonb.
+- The face and colour are platform data beside the templates, keyed by persona id (`lib/practice/buyer-look.ts`,
+  `BUYER_LOOKS`), never in the database: every session finds its face from its template id. `BuyerAvatar`
+  (`components/sas/practice/buyer-avatar.tsx`) draws it as an inline 64×64 SVG (server-renderable, sized by a prop;
+  `role="img"` named by the buyer's name, or `aria-hidden` next to a written name). The avatar keeps its own colours
+  in both themes, like a photo.
+- The page's surfaces read each buyer's pair from CSS variables (`.sas-buyer--<id>`: `--buyer-tint`,
+  `--buyer-accent`, `--buyer-text`) in `components/sas/practice/practice.css`, with dark values for the seller
+  workspace's dark theme. `--buyer-text` is the accent for words (a little darker than the accent for green and
+  amber in light, so it keeps at least 4.5:1 on the tint). A unit test keeps the CSS's light pairs equal to the data.
+- Where the page shows a buyer, the name comes first and the type second ("Daniel" / "Says it is too expensive"),
+  with the difficulty pill (Easy green, Medium amber, Hard red): the start view's buyer cards (64px face; the picked
+  card takes the buyer's tint and a 2px border in its accent; real radio inputs, so keyboard and focus work and the
+  form posts the persona id as before), the history list (28px face, the name before the type), the chat header
+  (48px face, "{name} · {type}"; the buyer's bubbles in the buyer's tint, labelled with the name; the person's stay
+  "You"), and the scorecard's header (the face and "{name}, {type}").
+
+## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`)
+
+The prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
+rest of the prompt is unchanged and still built from the snapshot only (stable per session). The judge's buyer sheet
+starts `Buyer: {name}, {title} ({difficulty}).`
+
+`runPracticeTurn` stores the person's line, sends one request (`practice_buyer` role, effort low, no tools, the
+persona's stable prompt cached, the person's lines as `user` turns and the buyer's as `assistant`) and stores the
+reply with its usage. The person writes first; the buyer never opens. A failed reply keeps the person's line and
+can be retried ("Ask the buyer to reply again").
+
+## The judge (`lib/practice/judge.ts`, `lib/practice/scorecard.ts`)
+
+"End and get scorecard" ends the session and makes one call (`practice_judge` role) with one strict tool,
+`submit_scorecard` (no union-typed parameters: a score is an integer 0-5, 0 = not applicable). The input is the
+standard rendered from the session's agent version playbook (questions, objection answers, the objection method,
+the persona's plays, active offers, limits, never-do rules), the persona's hidden sheet and the transcript with the
+salesperson's messages numbered. The tool input is checked in code; anything invalid → `score_failed` (retry with
+the same button). The overall 0-100 is computed in code from the applicable criteria (mean of 1-5 mapped to
+0-100). Fewer than 2 messages from the person: refused with no model call and the session stays open.
+
+Scoring is a **claim** (a double click or two tabs never run two judge calls): after the checks that need no model
+call (not found, already scored, too short, rate limit, spend cap), one conditional update moves the session to
+`scoring` and sets `ended_at` to now, from `open`, `ended` or `score_failed`, or from a `scoring` claim older than 3
+minutes (`SCORING_STALE_MS`: the function running the judge died). Only the caller whose update returned the row calls
+the judge; any other gets `already_scoring` (the action redirects back to the session, which shows "The scorecard is
+being prepared"). The result is written only while that claim still holds (`status = scoring` and `ended_at` = the
+claim's time), so a late judge call whose claim was taken over stores its usage line and nothing else. Success:
+`scored` (never scored again); failure or an invalid scorecard: `score_failed` (retry allowed). The button is
+disabled while its form is pending.
+
+## Gates and costs
+
+Every model call is one click by the person (Send, Ask the buyer to reply again, End and get scorecard). Each
+checks: an API key (`llmConfigured`), the account's spend cap, the platform budget (`budgetGuarded`), the rate limit
+`practice:<accountId>` (120 per hour, buyer turns and scorecards together), the session open (for turns) and of the
+account. Usage is counted by `lib/ai/usage.ts` with no change there. Rough cost on Sonnet 5.5 at the table prices:
+a buyer reply is about $0.005–0.02 (a ~2–4K-token prompt, cached after the first turn, and a short reply), a
+scorecard about $0.02–0.05. Development runs that call the real API need the owner's approval first (CLAUDE.md).
+
+## The seller agent stays off
+
+Nothing of the selling agent runs on or lists a practice conversation: `runBuyerTurn` refuses it, the test lab's
+list (`listTestConversations`) and page leave it out, the inbox's filters and `inboxConversation` leave it out,
+take-over / hand-back ignore it, go-live's test count leaves it out, the written opener refuses it. A call on it
+runs the practice profile (the AI buyer), never the selling agent (see "Voice practice"). Leads lists, overview, follow-ups and after-call replies already leave out test leads and test calls.
+`lib/practice/channel.ts` holds the channel constant (no imports) for these guards.
+
+## Tests
+
+No test calls a real API. `tests/unit/practice.test.tsx` (personas, prompts, the tool and its validation, the
+overall score, access, the menu item) and `tests/integration/practice.test.tsx` (a whole session on PGlite with the
+scripted model `ScriptedLlm`, usage counted, refusals, account isolation, the agent kept off, the page and actions
+for a member and a super admin, the switch on and off). The actions get their model from `lib/practice/model.ts`, which the integration
+test replaces with `ScriptedLlm`.
+
+## Voice practice (phase 2)
+
+The person talks into the browser as the salesperson; the realtime voice model plays the persona. Owner requirement:
+reuse the call wiring and configuration of real calls, so improvements to calls benefit both. So a practice call is
+an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the session's conversation, run by today's
+`VoiceEngine` (`lib/voice/engine.ts`) with its own profile, `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`).
+
+- **Start**: the start form's Mode offers "Voice call" when `VOICE_REALTIME` is not `off` (else disabled, and the
+  action refuses `voice_off`). A voice session's page shows the voice room (below) above the conversation, and "End
+  and get scorecard". No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice
+  sessions).
+- **Actions** (`app/app/[account]/practice/voice-actions.ts`): `startPracticeCallAction` checks the account, the
+  Simulation room's switch and the session's owner (a super admin: any session), voice on, the session open and of mode voice, the account not paused, the
+  spend cap and the platform budget when live, one practice call per account (`lib/practice/calls.ts`), then
+  `createVoiceSession` and returns the ticket, socket URL, mode, max seconds, model label and currency.
+  `endMyPracticeCallAction` ends the person's own practice calls. A finished call leaves the session `open` (call
+  again, or get the scorecard). "End and get scorecard" waits while a call on the session is pending or live
+  (`error=in_call`); fewer than 2 spoken lines by the person: the existing "too short" refusal.
+- **Configuration from the test lab**: `createVoiceSession` takes the voice model and settings from the
+  conversation's agent version (the version picked at start), exactly as a test-lab call: model, voice, pace,
+  turn-taking, "Voice from" (ElevenLabs speech), the call limit. The relay (`lib/voice/socket.ts`) reads the
+  conversation's channel for a test session; a practice one always runs `VoiceEngine` with `PRACTICE_PROFILE` and the
+  language lock off, never Classic or a pipeline engine, whatever `settings.engine` says.
+- **The instructions**: `buyerSystemPrompt(persona, "call")` (the chat sheet; "sales practice call"; "How you speak"
+  instead of "How you write"), then a short "On this call" block and, when the session already has lines (an earlier
+  call, a reconnect or a wake), "What was said so far" from the stored rows, relabelled (the person "Salesperson",
+  the persona "You"). The pick-up: `Say only: "Hello?"` (Hebrew: "הלו?"). No tools.
+- **On the wire** the protocol roles stay "buyer" (the mic) and "agent" (the model); the page labels them "You" and
+  the persona (`VoiceTranscript`/`VoiceCall` `agentLabel`, the bar's `audience: "practice"` words, `PRACTICE_WORDS`
+  in `lib/voice/client/view.ts`). Stored rows: the person's lines `actor "human"` with `actor_user_id` = who started
+  the call, the persona's `actor "buyer"` with no agent version, both with `voice_session_id`. The thread and the
+  scorecard read them as chat lines.
+
+### The voice room (the main practice experience)
+
+`components/sas/practice/voice-stage.tsx` (`PracticeVoiceStage`, presentation only) on the test lab's call wiring
+(`app/app/[account]/practice/call.tsx`: the same `VoiceClient`, server actions, protocol, readiness handshake, mute,
+end, errors, "already in a call", time-limit notice). The shared `VoiceCall`, call bar and `VoiceClient` are
+unchanged; the room reuses `VoiceTranscript` and the bar's state→words mapping (`barView`).
+
+- **The stage**, a large rounded panel in the buyer's tint: a "Live" pill while the call is live and the time as
+  "mm:ss of mm:ss" (before the call: "Up to mm:ss"); the face large (184px) on a disc inside two rings in the buyer's
+  accent, which pulse only while the buyer speaks (static otherwise, none with `prefers-reduced-motion`); the name as
+  the heading (`sas-display`), the type and the difficulty pill.
+- **The status line** (`role="status"`): `barView` with `audience: "practice"` and the buyer's name
+  (`agentName`), which reads the named practice copy of `PRACTICE_NAMED_WORDS` (`practice.voice.….named`, `{name}`):
+  "Ready when you are" with Start call, "Calling {name}…", "{name} is speaking" (with a small animated sound bar),
+  "{name} is listening" / "Your turn", "You are muted" / "{name} can't hear you", standby ("Wake {name}"),
+  reconnecting, ending, and the ended state ("Call ended · m:ss", the cost exactly as the call bar shows it, then
+  Call again and End and get scorecard). Without a name the practice bar reads `PRACTICE_WORDS` as before.
+- **The caption**: the buyer's current or last spoken line (the model's lines only) in large text under the status;
+  hidden until the buyer has said something. The person's lines are not captioned.
+- **Controls**: round buttons with visible labels: Mute / Unmute (56px), End call (72px, danger; "Cancel call" while
+  connecting), and a "You · Mic on / Muted" indicator in the person colour.
+- **Side column** (under the stage on narrow screens): "Your brief" ("{name} left their details about {topic}. You
+  are calling them back.", or without a topic "{name} left their details. You are calling them back.", then the
+  buyer's one-line description), the running transcript (compact: name, time offset, line; the person's lines "You";
+  follows new lines), and the recording note when the account records calls.
+
+After a call the page refreshes as before and the stored lines show in the conversation below.
+
+### The engine's guarded spots (`rolePlay`)
+
+`VoiceProfile.rolePlay?: { micActor: "human"; modelActor: "buyer"; limitPrompt }`, read through one getter. No
+other profile sets it, so every other call's path is unchanged (pinned by `tests/unit/voice-current-unchanged.test.ts`
+and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
+
+1. `waitForTextTurn`: no wait (no chat agent answers a practice conversation).
+2. `startRecording`: no spoken recording notice (`recordingNoticeSaid` stays false; the notice checks stay inert).
+3. `sessionConfig`: no tools at all (`tools: [], withoutTools: true`, as the ElevenLabs retry without tools).
+4. `trackSpokenLanguage`: no "the buyer now speaks …" note.
+5. `limitPrompt()`: the practice time-limit prompt instead of "offer to continue in the chat".
+6. `tool-call`: answered `{ ok: false, error: "No tools on this call." }`, one log line, nothing runs.
+7. The ElevenLabs barge-in note says "the caller".
+8. `handleBuyerFinal`: the mic line stored as `human` with `actorUserId`.
+9. `handleBuyerFinal`: no spoken opt-out (`record_opt_out`) and no card-number canned reply (masking stays).
+10. `reviseBuyerLine`: no opt-out.
+11. `moveAgentLinesAfterBuyer`: moves the `buyer` rows (the model's).
+12. `finalizeAgentTurn`: the model line stored as `buyer`, `agent_version_id` null, no lead status update.
+
+Socket: the channel read, then `practice` excludes Classic, the pipeline and the retired rt engines and picks
+`PRACTICE_PROFILE` first. Service: `createVoiceSession` no longer refuses practice conversations;
+`runningTestVoiceSession` / `endUserTestVoiceSessions` join the conversation and leave practice calls out (their
+`scope: "practice"` is the Simulation room's own check, `lib/practice/calls.ts`), so a practice call neither blocks a
+test-lab call nor is ended by "End that call", and the reverse. Scripted model: `PRACTICE_SCRIPT` (no tool steps),
+picked when the session has no tools and the instructions start with `PRACTICE_CALL_MARKER` (the ElevenLabs retry
+without tools keeps `DEFAULT_SCRIPT`), its own after-script answer, and the practice time-limit prompt said in
+character.
+
+Checked and left as they are (they already do the right thing on a test call): the "Voice call ended" line, the
+written opener and the after-call chat reply (both skipped for test calls), the one-agent hold (a practice chat turn
+never runs on a voice session), the test lab's lists and call summaries (practice conversations are not listed there),
+usage and spend (`voice_sessions.cost_micros` of a live call counts as any call).
+
+### Shared with real calls, and switched off
+
+Shared: the relay, the model connection and its retries, standby and wake, the opener's wait for the browser and its
+protection, the output queue, ElevenLabs speech when the version uses it, recording (the account's switch; the page
+says in one line that practice calls are recorded, since the spoken notice is off), heartbeat and stale close, the
+time limit, cost and the session row. Off: tools, the stage, quotes, order form, opt-out, card reply, language lock
+and notes, the lead's status, the written opener, the after-call reply.
+
+### Costs
+
+Scripted mode (`VOICE_REALTIME=scripted`): free, the scripted model plays `PRACTICE_SCRIPT`. Live: priced like a
+test-lab call on the version's voice model (by its usage, or its length), stored on `voice_sessions.cost_micros` and
+counted in the account's spend and the platform budget; the scorecard is one more `practice_judge` call. A live call
+in development needs the owner's approval with an estimate first (CLAUDE.md).
+
+### Open live check
+
+A realtime session with **no tools** has only run on real models in the ElevenLabs fallback path. One short live
+practice call per model family (Gemini Live, GPT-Realtime, ElevenLabs Realtime) is needed, with the owner's approval,
+to confirm the provider accepts a session without a tools field and that the persona speaks first on the pick-up.
+
+## Tests (voice)
+
+`tests/integration/practice-voice.test.ts` (free fakes only: the scripted model and a hand-driven fake; `ScriptedLlm`
+for the scorecard) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
+
+Names and the voice room: `tests/unit/practice-buyers.test.tsx` (names and faces for all five, the CSS colour pairs,
+the avatar, the prompt's name sentence exactly once with the rest byte for byte as before (snapshots recorded from the
+prompts before the change), the judge's sheet, an old snapshot's fallback name) and
+`tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
+snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the buyer cards, the
+history row, the chat and scorecard headers and an old snapshot's name.

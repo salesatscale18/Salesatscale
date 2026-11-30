@@ -211,16 +211,18 @@ describe("AI usage, spend cap and platform budget", () => {
       { role: "agent", model: "claude-sonnet-5-5", available: true, displayName: "Name of claude-sonnet-5-5", contextWindow: 1_000_000, maxOutput: 128_000, error: null },
       expect.objectContaining({ role: "pipeline", model: "claude-sonnet-5-5", available: true }),
       { role: "pipeline_light", model: "claude-haiku-5-5", available: false, displayName: null, contextWindow: null, maxOutput: null, error: "Model not found for this API key" },
+      expect.objectContaining({ role: "practice_buyer", model: "claude-sonnet-5-5", available: true }),
+      expect.objectContaining({ role: "practice_judge", model: "claude-sonnet-5-5", available: true }),
     ]);
 
     calls.length = 0;
     expect(await lastModelsCheck(db)).toBeNull();
     const first = await runModelsCheck(db, fake, me.id);
     expect(first.cached).toBe(false);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
     const second = await runModelsCheck(db, fake, me.id);
     expect(second).toMatchObject({ cached: true, results: first.results });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
     const audits = await db.select().from(auditLog).where(eq(auditLog.action, CHECK_ACTION));
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ accountId: null, actorUserId: me.id });
@@ -229,6 +231,6 @@ describe("AI usage, spend cap and platform budget", () => {
     // Older than 10 minutes: checked again.
     await db.update(auditLog).set({ createdAt: new Date(Date.now() - 11 * 60 * 1000) }).where(eq(auditLog.action, CHECK_ACTION));
     expect((await runModelsCheck(db, fake, me.id)).cached).toBe(false);
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(10);
   });
 });
