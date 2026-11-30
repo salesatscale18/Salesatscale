@@ -146,7 +146,8 @@ describe("a whole chat session with the scripted model", () => {
     expect(req).toMatchObject({ model: "claude-sonnet-5-5", effort: "low", tools: [] });
     expect(req.system[0]).toContain("You are playing a buyer in a sales practice conversation");
     expect(req.system[0]).toContain("Your name is Daniel.");
-    expect(req.system[0]).toContain('You raise "you say the price is too high" at a natural moment');
+    expect(req.system[0]).toContain("- You say the price is too high. What is really behind it: ");
+    expect(req.system[0]).toContain("You raise this at a natural moment: once a price or a recommendation has been mentioned.");
     expect(req.system[1]).toBe("");
     expect(req.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
 

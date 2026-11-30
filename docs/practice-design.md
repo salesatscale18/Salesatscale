@@ -385,24 +385,32 @@ the dropped table), which section 12 replaces with `propose_practice_set`, so ke
 them now. They stay in git history (commits 38d190d, 00be0fd) for P3.
 
 **Prompt (section 8).**
-1. Company objections: `settles` is the fixed line "…along the lines of the company's approved answer", as written; the
-   buyer prompt does not contain that answer (the judge's standard does). Implemented literally. Open point for the
-   owner: the buyer cannot know what the approved answer is; adding it to the line (for example after a colon) would
-   need the owner's approval of the wording.
+1. **Design change (designer, 1 Dec 2026).** A company objection's `settles` tells the buyer what actually settles it:
+   "the salesperson deals with what is behind it and answers along these lines: {the company's approved answer, as
+   written}" (the answer in one line, at most 400 characters cut at a sentence end, else at a word end with "…"; an
+   objection with no answer: "the salesperson deals with what is behind it"). The judge's sheet has the same text.
+   Before: "…along the lines of the company's approved answer", which the buyer had never seen.
 2. The default situation line has a variant for a playbook with no opening topic: "You left your details with
    {company}, and they are now contacting you." (the template has only the topic form). On calls it says "contacting
    you" as the template does (version 1 said "calling you").
 3. "You may also raise the others… never more than {max} concerns…" is left out when the cap is 1 (focus, or an easy
    session): with a cap of one the line would read "1 concerns" and contradict the must-raise line.
-4. `{says}` starts its bullet with a capital letter (the platform sheets are written as clauses, "you say…"); a text
-   that already ends in a full stop, question or exclamation mark gets no extra full stop. The must-raise line quotes
-   `says` as stored ("You raise "you say the price is too high" at a natural moment…").
+4. **Design change (designer, 1 Dec 2026).** The must-raise line no longer quotes `says`: the must-raise entry is listed
+   first in "What holds you back" (and stored first in the pool, so the judge's numbering matches) and the line is "You
+   raise the first of these at a natural moment: {when}." ("You raise this at a natural moment: {when}." with a single
+   entry). A platform sheet's `says` starts its bullet with a capital letter ("You say the price is too high"); a
+   company objection's bullet reads "You say, in your own words: {objection as written, without a trailing full stop}"
+   (the snapshot keeps the text as written, so the page shows it plainly; the prefix is added where the prompt and the
+   judge's sheet render it). A text that already ends in a question or exclamation mark gets no extra full stop.
 5. "What is true for you" is left out when the playbook has no chat questions ("sections without content are left
    out"); "What you know about {company}" keeps version 1's line "You have not looked at their products in detail."
    when the catalog is empty, because the section's fixed paragraph about prices still applies.
-6. Open point (not changed, since the design keeps them "unchanged"): the chat's "Short, like a busy person in a chat:
-   one to three sentences" and "do not volunteer information" pull against Tom's long, drifting answers. Only the paid
-   dynamics test (section 13) shows which wins.
+6. **Design change (designer, 1 Dec 2026), version 2 prompts only** (version 1 prompts are unchanged): the channel
+   lines defer to a talkative character. "How you write": "Short, like a busy person in a chat: one to three sentences,
+   unless "How you behave" above says you talk more. Plain text only." "How you speak": "…one or two sentences, then
+   let the salesperson talk, unless "How you behave" above says you talk more." Both: "Do not make it easy: do not
+   volunteer your facts or your concerns, do not summarise, do not praise the salesperson." (A talkative buyer drifts
+   to side topics but still does not hand over the facts that matter.) Only the paid dynamics test shows how it plays.
 
 **Objections (section 5).**
 7. A company objection's `behind` "from the matching platform play" needs a match: a small word matcher (English and a

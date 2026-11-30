@@ -92,6 +92,9 @@ export type RecipeInput = PersonaInput & {
   history: readonly HistoryItem[];
 };
 
+/** The must-raise entry first, the others in catalogue order (the prompt says "You raise the first of these"). */
+const mustFirst = (pool: PracticeObjectionEntry[]) => [...pool.filter((e) => e.must), ...pool.filter((e) => !e.must)];
+
 /**
  * The objections part: the mode, the pool (one `behind` each, from the session's second generator) and the must-raise
  * entry. Ticked keys unknown to this version's catalogue are dropped; none left: Autopilot.
@@ -109,13 +112,13 @@ function resolveObjections(
     if (picked.length === 1) return { mode: "focus", max: 1, pool: [resolveEntry(picked[0], behindRnd, true)] };
     if (picked.length > 1) {
       const must = pickObjection(picked.map((e) => e.key), history, rnd);
-      return { mode: "several", max: Math.min(cap, picked.length), pool: picked.map((e) => resolveEntry(e, behindRnd, e.key === must)) };
+      return { mode: "several", max: Math.min(cap, picked.length), pool: mustFirst(picked.map((e) => resolveEntry(e, behindRnd, e.key === must))) };
     }
   }
   // Autopilot: an easy session with a buyer who is ready to buy has no objection.
   if (difficulty === "easy" && ready) return none;
   const must = pickObjection(catalogue.map((e) => e.key), history, rnd);
-  const pool: PracticeObjectionEntry[] = catalogue.map((e) => resolveEntry(e, behindRnd, e.key === must));
+  const pool: PracticeObjectionEntry[] = mustFirst(catalogue.map((e) => resolveEntry(e, behindRnd, e.key === must)));
   return { mode: "autopilot", max: Math.min(cap, pool.length), pool };
 }
 

@@ -117,8 +117,37 @@ export const OBJECTION_SHEETS: Record<PlatformObjectionKey, ObjectionSheet> = {
   },
 };
 
-/** A company objection's `settles` (prompt wording). */
-export const COMPANY_SETTLES = "the salesperson deals with what is behind it and answers along the lines of the company's approved answer";
+/** A company objection's `settles` (prompt wording, designer decision 1 Dec 2026): what settles it, with the company's approved answer. */
+export const COMPANY_SETTLES_PREFIX = "the salesperson deals with what is behind it and answers along these lines: ";
+/** A company objection with no approved answer: what settles it (the prefix's first part). */
+export const COMPANY_SETTLES_NO_ANSWER = "the salesperson deals with what is behind it";
+/** Most characters of an approved answer the buyer and the judge get. */
+export const ANSWER_MAX = 400;
+
+/** An approved answer for the prompt: one line; at most ANSWER_MAX characters, cut at a sentence end (else a word end). */
+export function promptAnswer(answer: string): string {
+  const one = answer.replace(/\s+/g, " ").trim();
+  if (one.length <= ANSWER_MAX) return one;
+  const head = one.slice(0, ANSWER_MAX);
+  const sentence = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
+  if (sentence > 0) return head.slice(0, sentence + 1);
+  const word = head.lastIndexOf(" ");
+  return `${(word > 0 ? head.slice(0, word) : head).replace(/[\s,;:]+$/u, "")}…`;
+}
+
+/** A company objection's `settles`: with its approved answer, as written (trimmed), or without one. */
+export const companySettles = (answer: string | null | undefined): string =>
+  answer && answer.trim() ? `${COMPANY_SETTLES_PREFIX}${promptAnswer(answer)}` : COMPANY_SETTLES_NO_ANSWER;
+
+/**
+ * How a pool entry's `says` opens its line in the buyer prompt and the judge's sheet: a platform sheet's described
+ * clause with a capital ("You say the price is too high"); a company objection as the buyer's own words ("You say, in
+ * your own words: …", the text as written without a trailing full stop).
+ */
+export function saysLine(key: string, says: string): string {
+  if (isCompanyKey(key)) return `You say, in your own words: ${says.trim().replace(/\.+$/u, "")}`;
+  return says.charAt(0).toLocaleUpperCase("en") + says.slice(1);
+}
 /** A company objection's `behind` when no platform sheet matches it (prompt wording). */
 export const COMPANY_BEHIND_FALLBACK = "you are not yet convinced this is worth it for your own situation";
 
@@ -247,7 +276,7 @@ export function objectionCatalogue(playbook: Pick<Playbook, "objections"> | null
     seen.add(key);
     const match = matchPlatformSheet(says);
     company.push({
-      key, source: "company", says, behind: match ? OBJECTION_SHEETS[match].behind : [COMPANY_BEHIND_FALLBACK], settles: COMPANY_SETTLES,
+      key, source: "company", says, behind: match ? OBJECTION_SHEETS[match].behind : [COMPANY_BEHIND_FALLBACK], settles: companySettles(o.answer),
       when: WHEN_LINES.decide, ...(clean(o.answer) ? { answer: clean(o.answer) } : {}),
     });
   }

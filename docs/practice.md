@@ -59,8 +59,11 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   and every face can show `NEUTRAL_FACE` while the character is hidden (`BuyerAvatar neutral`).
 - **Objection catalogue** (`lib/practice/objections.ts`): the eleven platform practice sheets (`play:<key>`: `says`,
   two or three `behind` reasons, `settles`, the must-raise timing line) and every objection of the session version's
-  playbook (`pb:<16 hex of two FNV-1a hashes of the normalised text>`: `says` as written, the fixed company `settles`,
-  `behind` from the platform sheet its words match, else the fixed fallback; timing: the "all others" line). One
+  playbook (`pb:<16 hex of two FNV-1a hashes of the normalised text>`: `says` as written (the prompt and the judge's
+  sheet render it "You say, in your own words: …"), `settles` "the salesperson deals with what is behind it and answers
+  along these lines: {the approved answer, one line, at most 400 characters}", `behind` from the platform sheet its
+  words match, else the fixed fallback; timing: the "all others" line). The must-raise entry is first in the pool and
+  the prompt says "You raise the first of these at a natural moment: {when}" ("You raise this…" with one entry). One
   `behind` per pool entry is drawn at start with a generator seeded by `<session id>:behind` and stored.
 - **Customer profile**: P1 has the generic profile only (`lib/practice/recipe.ts genericProfile`): title "A small
   business, the owner decides", the design's `who`, no situation (the prompt's default line with the opening topic),
@@ -89,7 +92,9 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   never changes the call or the prompt.
 - **The buyer prompt** (`lib/practice/recipe-prompts.ts recipePrompt`, chat and call): the design's template, built
   from the snapshot only (byte-stable per session), with the fixed-language lines and channel lines exactly as in
-  version 1 (`howYouTalk`, shared). `sessionBuyerPrompt` picks by the snapshot's version.
+  version 1 (`howYouTalk`, shared), except three channel bullets (version 2 only, designer 1 Dec 2026): the length
+  bullet defers to "How you behave" ("unless "How you behave" above says you talk more") and "do not volunteer your
+  facts or your concerns". `sessionBuyerPrompt` picks by the snapshot's version.
 - **The judge** (`JUDGE_SYSTEM_V2`, `SCORECARD_TOOL_DEF_V2`, `recipeJudgeInput`): version 1's instructions plus the three
   approved additions; the input is the standard (with the plays of need, fit, value and the pool's platform plays) and
   the recipe sheet (character, level, start, earns, loses, the customer, the goal and the numbered pool, must-raise or

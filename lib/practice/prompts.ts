@@ -38,27 +38,29 @@ export function languageLine(language: string, channel: PracticeChannel = "chat"
 /** Where the practice happens: a chat (phase 1) or a voice call (phase 2, lib/practice/voice-profile.ts). */
 export type PracticeChannel = "chat" | "call";
 
-/** How the buyer talks on a call (replaces the chat's "How you write"). */
-function howYouSpeak(language: string): string {
-  return `How you speak
-- ${languageLine(language, "call")}
-- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk.
-- React to what the salesperson actually said. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
-- If you did not catch something, ask them to say it again, as a person on a call would.
-- When you have decided (yes, no, or you need time), say so plainly and say goodbye.`;
-}
-
 /**
  * The buyer prompt's last section, "How you write" (chat) or "How you speak" (call): the fixed-language line and the
- * channel's lines. Shared by the version 1 and version 2 prompts, unchanged.
+ * channel's lines, shared by both versions. Version 2 (`recipe`, designer decision 1 Dec 2026): the length bullet
+ * defers to "How you behave" (a talkative character), and "do not volunteer information" becomes "your facts or your
+ * concerns". Version 1 is unchanged.
  */
-export function howYouTalk(language: string, channel: PracticeChannel): string {
-  return channel === "call" ? howYouSpeak(language) : `How you write
+export function howYouTalk(language: string, channel: PracticeChannel, o: { recipe?: boolean } = {}): string {
+  const v2 = !!o.recipe;
+  const easy = `- Do not make it easy: do not volunteer ${v2 ? "your facts or your concerns" : "information"}, do not summarise, do not praise the salesperson.`;
+  if (channel === "call") {
+    return `How you speak
+- ${languageLine(language, "call")}
+- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk${v2 ? ', unless "How you behave" above says you talk more' : ""}.
+- React to what the salesperson actually said. If they did not answer your question, notice it.
+${easy}
+- If you did not catch something, ask them to say it again, as a person on a call would.
+- When you have decided (yes, no, or you need time), say so plainly and say goodbye.`;
+  }
+  return `How you write
 - ${languageLine(language)}
-- Short, like a busy person in a chat: one to three sentences. Plain text only.
+- Short, like a busy person in a chat: one to three sentences${v2 ? ', unless "How you behave" above says you talk more' : ""}. Plain text only.
 - React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
+${easy}
 - If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
 }
 

@@ -11,7 +11,7 @@ import { languageName } from "@/lib/agent/core/names";
 import type { PracticeChannel, PracticeLine } from "./prompts";
 import { buyerSystemPrompt, howYouTalk, judgeInput, JUDGE_SYSTEM, numberedTranscript, SCORECARD_TOOL, SCORECARD_TOOL_DEF, standardText } from "./prompts";
 import { CHARACTERS, LEVEL_LINES } from "./characters";
-import { platformKeyOf } from "./objections";
+import { platformKeyOf, saysLine } from "./objections";
 import { recipeStart } from "./recipe";
 import {
   CRITERION_IDS_V2, isRecipe, OUTCOMES, STANCES,
@@ -38,8 +38,6 @@ export function goalLine(goal: PracticeGoodOutcome, channel: PracticeChannel): s
 
 /** A text the template follows with ". ": its own end kept when it has one, a full stop otherwise. */
 const sentenceEnd = (s: string) => (/[.?!…]$/u.test(s.trim()) ? s.trim() : `${s.trim()}.`);
-/** A sheet's text as it starts a line: the first letter in upper case (the platform sheets are written as described clauses). */
-const capital = (s: string) => s.charAt(0).toLocaleUpperCase("en") + s.slice(1);
 
 /** "What holds you back": one block per pool entry, the must-raise line, the cap, the rule on what is behind; or none. */
 function holdsBack(r: PracticeRecipe, channel: PracticeChannel): string {
@@ -48,9 +46,11 @@ function holdsBack(r: PracticeRecipe, channel: PracticeChannel): string {
     return "You have no objection. Before you agree, ask one practical question about timing or how it works in practice, once, and expect a clear answer.";
   }
   const pool = r.objections.pool;
-  const lines = pool.map((e) => `- ${sentenceEnd(capital(e.says))} What is really behind it: ${sentenceEnd(e.behind)} What would settle it: ${sentenceEnd(e.settles)}`);
-  const must = pool.find((e) => e.must);
-  if (must) lines.push(`You raise "${must.says}" at a natural moment: ${sentenceEnd(must.when)}`);
+  // The must-raise entry first (snapshots stored that way since the designer's change; older v2 snapshots are ordered here).
+  const ordered = [...pool.filter((e) => e.must), ...pool.filter((e) => !e.must)];
+  const lines = ordered.map((e) => `- ${sentenceEnd(saysLine(e.key, e.says))} What is really behind it: ${sentenceEnd(e.behind)} What would settle it: ${sentenceEnd(e.settles)}`);
+  const must = ordered.find((e) => e.must);
+  if (must) lines.push(ordered.length === 1 ? `You raise this at a natural moment: ${sentenceEnd(must.when)}` : `You raise the first of these at a natural moment: ${sentenceEnd(must.when)}`);
   // P1 as built: with a cap of one concern the buyer raises only the must-raise one, so the line is left out.
   if (pool.length > 1 && r.objections.max > 1) {
     lines.push(`You may also raise the others, but only where they fit what the salesperson says, and never more than ${r.objections.max} concerns in the whole ${what}.`);
@@ -105,7 +105,7 @@ Your manner stays yours for the whole ${what}, but your stance toward this sales
 - Your manner never changes what is true for you, what holds you back, or what would settle it. Stay within ordinary business behaviour: never insulting, never abusive.`,
     `How it can end
 Decide like a real buyer. Agree to the next step only when your need was understood, what holds you back was settled and you were offered a clear next step. When you have decided (yes, no, or you need time), say so plainly${call ? " and say goodbye" : ""}.`,
-    howYouTalk(r.language, channel),
+    howYouTalk(r.language, channel, { recipe: true }),
   ];
   return sections.filter((x): x is string => x !== null).join("\n\n");
 }
@@ -245,7 +245,7 @@ export function recipeSheetText(r: PracticeRecipe): string {
   const c = CHARACTERS[r.character.id];
   const facts = r.profile.facts.filter((f) => f.value).map((f) => `${f.label}: ${f.value}`);
   const pool = r.objections.pool.map((e, i) =>
-    `[${i + 1}] (${e.must ? "must raise" : "optional"}) ${sentenceEnd(capital(e.says))} Really behind it: ${sentenceEnd(e.behind)} What would settle it: ${sentenceEnd(e.settles)}`);
+    `[${i + 1}] (${e.must ? "must raise" : "optional"}) ${sentenceEnd(saysLine(e.key, e.says))} Really behind it: ${sentenceEnd(e.behind)} What would settle it: ${sentenceEnd(e.settles)}`);
   return [
     `Buyer: ${c.name} (${r.difficulty}).`,
     `Character: ${c.behaviour} ${LEVEL_LINES[r.character.level]} Starts ${recipeStart(r)}. Opens up for: ${c.earns}. Closes up on: ${c.loses}.`,

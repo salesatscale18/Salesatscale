@@ -12,7 +12,7 @@ import { defaultPlaybook } from "@/lib/agent/playbook";
 import { unionTypedParams } from "@/lib/agent/schema-limits";
 import { CHARACTERS, characters, LEVEL_LINES, levelFor, startStance, V1_CHARACTER } from "@/lib/practice/characters";
 import {
-  COMPANY_BEHIND_FALLBACK, COMPANY_SETTLES, companyKey, matchPlatformSheet, objectionCatalogue, OBJECTION_SHEETS, PLATFORM_OBJECTION_KEYS, platformKeyOf, seededRandom, WHEN_LINES,
+  ANSWER_MAX, COMPANY_BEHIND_FALLBACK, COMPANY_SETTLES_NO_ANSWER, companyKey, companySettles, promptAnswer, saysLine, matchPlatformSheet, objectionCatalogue, OBJECTION_SHEETS, PLATFORM_OBJECTION_KEYS, platformKeyOf, seededRandom, WHEN_LINES,
 } from "@/lib/practice/objections";
 import { buildRecipe, genericProfile, goalFor, GENERIC_PROFILE_TITLE, parseRecipeChoice, playbookOutcome, recipeStart, type RecipeChoice } from "@/lib/practice/recipe";
 import {
@@ -82,12 +82,33 @@ describe("the objection catalogue", () => {
     expect(OBJECTION_SHEETS.too_expensive.settles).toBe("the value is tied to what you said about your situation, or a smaller first step is offered. A discount alone, offered without asking why, does not settle it");
     const company = cat.slice(11);
     expect(company.map((e) => e.says)).toEqual(["It is too expensive for a team our size.", "We already use a spreadsheet", "We are fine as we are"]);
-    expect(company.every((e) => e.settles === COMPANY_SETTLES && e.when === WHEN_LINES.decide && /^pb:[0-9a-f]{16}$/.test(e.key))).toBe(true);
+    expect(company.every((e) => e.when === WHEN_LINES.decide && /^pb:[0-9a-f]{16}$/.test(e.key))).toBe(true);
+    // settles: what actually settles it, with the company's approved answer as written.
+    expect(company.map((e) => e.settles)).toEqual([
+      "the salesperson deals with what is behind it and answers along these lines: Tie the price to the time it saves.",
+      "the salesperson deals with what is behind it and answers along these lines: Ask what the spreadsheet misses.",
+      "the salesperson deals with what is behind it and answers along these lines: Ask what would make it better.",
+    ]);
     // behind: from the matching platform sheet, else the fallback.
     expect(company[0].behind).toEqual(OBJECTION_SHEETS.too_expensive.behind);
     expect(company[1].behind).toEqual(OBJECTION_SHEETS.existing_solution.behind);
     expect(company[2].behind).toEqual([COMPANY_BEHIND_FALLBACK]);
     expect(objectionCatalogue(null)).toHaveLength(11);
+  });
+
+  it("the approved answer in one line, cut at a sentence end; the says line of each source", () => {
+    expect(companySettles("  ")).toBe(COMPANY_SETTLES_NO_ANSWER);
+    expect(promptAnswer("First line.\nSecond   line.")).toBe("First line. Second line.");
+    const long = `${"A sentence that is long enough. ".repeat(20)}`;
+    const cut = promptAnswer(long);
+    expect(cut.length).toBeLessThanOrEqual(ANSWER_MAX);
+    expect(cut.endsWith("enough.")).toBe(true);
+    const words = promptAnswer("word ".repeat(150));
+    expect(words.length).toBeLessThanOrEqual(ANSWER_MAX + 1);
+    expect(words.endsWith("word…")).toBe(true);
+    expect(saysLine("play:too_expensive", "you say the price is too high")).toBe("You say the price is too high");
+    expect(saysLine("pb:0000000000000000", "We already use a spreadsheet.")).toBe("You say, in your own words: We already use a spreadsheet");
+    expect(saysLine("pb:0000000000000000", "Is it worth it?")).toBe("You say, in your own words: Is it worth it?");
   });
 
   it("keys: stable for the same text whatever its case, spacing or end; the timing lines", () => {
@@ -142,8 +163,10 @@ describe("the snapshot (version 2) for every mode", () => {
     const several = recipe({ difficulty: "medium", objections: { mode: "pick", keys: ["play:proof", companyKeys[1], "play:nope"] } });
     expect(several.objections.mode).toBe("several");
     expect(several.objections.max).toBe(2);
-    expect(several.objections.pool.map((e) => e.key)).toEqual(["play:proof", companyKeys[1]]);
-    expect(several.objections.pool.filter((e) => e.must)).toHaveLength(1);
+    // The must-raise entry first, then the others in catalogue order.
+    expect([...several.objections.pool.map((e) => e.key)].sort()).toEqual(["play:proof", companyKeys[1]].sort());
+    expect(several.objections.pool.map((e) => e.must)).toEqual([true, false]);
+    expect(recipe({}).objections.pool[0].must).toBe(true);
     expect(several.hidden).toEqual({ character: true, objections: false });
     const none = recipe({ objections: { mode: "none" }, character: "maya" });
     expect(none.objections).toEqual({ mode: "none", max: 0, pool: [] });
@@ -255,6 +278,11 @@ const sample = (c: CharacterId, readiness: Readiness, objections: RecipeChoice["
   return { ...r, profile: { ...r.profile, readiness } };
 };
 const companyKeys = objectionCatalogue(playbook).slice(11).map((e) => e.key);
+/** The same recipe with its company objection as the must-raise entry (first), whatever the seed picked. */
+const companyMust = (r: PracticeRecipe): PracticeRecipe => {
+  const pool = r.objections.pool.map((e) => ({ ...e, must: e.key.startsWith("pb:") }));
+  return { ...r, objections: { ...r.objections, pool: [...pool.filter((e) => e.must), ...pool.filter((e) => !e.must)] } };
+};
 const SAMPLES: [string, PracticeRecipe][] = [
   ["maya considering focus en", sample("maya", "considering", { mode: "pick", keys: ["play:too_expensive"] })],
   ["tom ready none en", sample("tom", "ready", { mode: "none" }, "en", "easy")],
@@ -262,6 +290,7 @@ const SAMPLES: [string, PracticeRecipe][] = [
   ["priya considering autopilot en", sample("priya", "considering", { mode: "autopilot" })],
   ["noa cold focus he", sample("noa", "cold", { mode: "pick", keys: ["play:not_now"] }, "he", "hard")],
   ["omar ready several he", sample("omar", "ready", { mode: "pick", keys: [companyKeys[1], "play:competitor"] }, "he")],
+  ["tom considering company-must en", companyMust(sample("tom", "considering", { mode: "pick", keys: [companyKeys[1], "play:need_to_think"] }))],
 ];
 
 describe("the buyer prompt (version 2)", () => {
@@ -285,16 +314,25 @@ describe("the buyer prompt (version 2)", () => {
     expect(chat).toContain("- Team size: not written down; decide on a plausible answer for your business the first time it comes up (Whole number), and keep to it");
     expect(chat).toContain("\nWhere you stand on buying\nYou are interested but have not decided that you need this.\nThe best realistic result of this conversation: you agree to go ahead.\n");
     expect(chat).toContain("- You say the price is too high. What is really behind it: ");
-    expect(chat).toContain('You raise "you say the price is too high" at a natural moment: once a price or a recommendation has been mentioned.');
+    expect(chat).toContain("You raise this at a natural moment: once a price or a recommendation has been mentioned.");
+    expect(chat).not.toContain('You raise "');
     expect(chat).not.toContain("You may also raise the others");
     expect(chat).toContain(`\nHow you behave\n${CHARACTERS.maya.behaviour} ${LEVEL_LINES.mild}\n`);
     expect(chat).toContain("- You start neutral.\n");
     expect(chat).toContain(`For you in particular: ${CHARACTERS.maya.earns}.`);
     expect(chat).toContain("When you have decided (yes, no, or you need time), say so plainly.\n\nHow you write");
+    // Version 2's channel lines defer to the character and keep facts and concerns back; version 1's stay as they were.
+    expect(chat).toContain('- Short, like a busy person in a chat: one to three sentences, unless "How you behave" above says you talk more. Plain text only.');
+    expect(chat).toContain("- Do not make it easy: do not volunteer your facts or your concerns, do not summarise, do not praise the salesperson.");
     const call = recipePrompt(r, "call");
     expect(call.startsWith("You are playing a buyer in a sales practice call. The call is in English.")).toBe(true);
     expect(call).toContain("- Speak only in English, for the whole call, whatever language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say in English that you did not catch it and ask them to repeat.");
     expect(call).toContain("say so plainly and say goodbye.\n\nHow you speak");
+    expect(call).toContain('- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk, unless "How you behave" above says you talk more.');
+    expect(call).toContain("- Do not make it easy: do not volunteer your facts or your concerns, do not summarise, do not praise the salesperson.");
+    const v1 = buyerSystemPrompt(buildPersona(PERSONA_TEMPLATES.price, { account, playbook, catalog, language: "en" }), "call");
+    expect(v1).toContain("- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk.\n");
+    expect(v1).toContain("- Do not make it easy: do not volunteer information, do not summarise");
     expect(call).not.toContain("Write only in");
     for (const p of [chat, call]) expect(p).not.toMatch(/follow them|\{|\}/);
     expect(recipePrompt(r)).toBe(chat);
@@ -303,7 +341,12 @@ describe("the buyer prompt (version 2)", () => {
   it("several: the cap line; none: the practical question; follow-up goal and Hebrew", () => {
     const several = recipePrompt(SAMPLES[2][1]);
     expect(several).toContain("You may also raise the others, but only where they fit what the salesperson says, and never more than 3 concerns in the whole conversation.");
-    expect(several).toContain("- It is too expensive for a team our size. What is really behind it: ");
+    expect(several).toContain("- You say, in your own words: It is too expensive for a team our size. What is really behind it: ");
+    expect(several).toContain("What would settle it: the salesperson deals with what is behind it and answers along these lines: Tie the price to the time it saves.");
+    expect(several).toMatch(/\nWhat holds you back\n- [^\n]+\n- [^\n]+\n- [^\n]+\nYou raise the first of these at a natural moment: /);
+    // The must-raise entry is listed first.
+    const must = SAMPLES[2][1].objections.pool.find((e) => e.must)!;
+    expect(several.split("What holds you back\n- ")[1].startsWith(saysLine(must.key, must.says))).toBe(true);
     expect(several).toContain("Say what is behind a concern only if the salesperson asks about it");
     expect(several).toContain(`${LEVEL_LINES.strong}`);
     expect(several).toContain("You left your details a while ago and it is not on your mind now.");
@@ -356,6 +399,9 @@ describe("the judge (version 2)", () => {
     expect(sheet).toContain("Customer: A small business, the owner decides.");
     expect(sheet).toMatch(/\[1\] \((must raise|optional)\) You doubt it really works\. Really behind it: /);
     expect(sheet).toContain("Concerns the buyer could raise (at most 3 in the conversation):");
+    // The judge sees the same company line as the buyer: its own words and the approved answer.
+    expect(sheet).toContain("You say, in your own words: It is too expensive for a team our size. Really behind it: ");
+    expect(sheet).toContain("What would settle it: the salesperson deals with what is behind it and answers along these lines: Tie the price to the time it saves.");
     expect(input).toContain('<transcript salesperson_messages="2">');
     expect(input).toContain("Write the scorecard in Hebrew.");
     expect(recipeSheetText(SAMPLES[1][1])).toContain("No objection.");
