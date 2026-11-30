@@ -4,7 +4,7 @@
  * "practice" (as lib/agent/service.ts startTestConversation makes a test-lab chat), with one practice_sessions row.
  * The person's lines are messages with actor "human" (and actorUserId), the AI buyer's with actor "buyer"; model
  * usage goes on `messages.usage`, so lib/ai/usage.ts counts it with no change there.
- * Shared by chat (phase 1) and voice (phase 2: lines carry voiceSessionId / spokenAtMs).
+ * Shared by chat (phase 1) and voice (phase 2: the voice engine stores a call's lines itself, with voiceSessionId).
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
@@ -39,8 +39,8 @@ export async function startPracticeSession(
   const template = personaTemplate(opts.personaId);
   if (!template) return { ok: false, reason: "unknown_persona" };
   const mode = opts.mode ?? "chat";
-  // Phase 1: chat only (voice comes with the voice relay).
-  if (mode !== "chat") return { ok: false, reason: "bad_mode" };
+  // Chat (phase 1) or voice (phase 2: a call on the voice relay, lib/practice/voice-profile.ts).
+  if (mode !== "chat" && mode !== "voice") return { ok: false, reason: "bad_mode" };
   const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
   if (!account) return { ok: false, reason: "no_version" };
   if (!account.languages.includes(opts.language)) return { ok: false, reason: "bad_language" };

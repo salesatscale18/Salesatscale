@@ -35,6 +35,8 @@ import type { Speaker } from "@/lib/voice-pipeline/speaker";
 import { rtElevenProfile, rtElevenSpeakerFor } from "@/lib/voice-rt-eleven";
 import { speechFor, speechIgnoredLine } from "@/lib/voice-rt-eleven/rule";
 import { elevenAppliedOf } from "@/lib/voice-rt-eleven/speaker";
+import { isPracticeChannel } from "@/lib/practice/channel";
+import { PRACTICE_PROFILE } from "@/lib/practice/voice-profile";
 import { storeElevenApplied } from "@/lib/voice-rt-eleven/applied-store";
 import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFor, type ElevenChoice } from "@/lib/voice-rt-eleven/catalog";
 
@@ -357,10 +359,14 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // The engine this call runs on (callEngineOf): a buyer call always BUYER_VOICE_ENGINE (the New engine); a test call
     // the one its start stored on the session (BUYER_VOICE_ENGINE too while the lab select is off).
     const stored = callEngineOf(session);
+    // Simulation room (lib/practice): a test call on a practice conversation runs VoiceEngine with PRACTICE_PROFILE,
+    // whatever engine is stored (never Classic, a pipeline or a retired rt engine). Read for test calls only.
+    const practice = session.isTest && isPracticeChannel((await opts.db.select({ channel: conversations.channel }).from(conversations)
+      .where(and(eq(conversations.id, session.conversationId), eq(conversations.accountId, session.accountId))))[0]?.channel);
     // The pipeline engines (lib/voice-pipeline): no realtime model; a listener, the chat turn and a speaker. Retired
     // from the selector and test calls only: they have no held greeting, so a page that asks for one is refused
     // (never a greeting the page did not release).
-    if (isPipelineEngine(stored)) {
+    if (!practice && isPipelineEngine(stored)) {
       if (auth.holdGreeting) {
         log.warn(voiceLine(session.id, `holdGreeting refused: engine=${stored} cannot hold the greeting`));
         await endUnstartedVoiceSession(opts.db, session.id, "model_unavailable", new Date(clock.now()), { log, writtenOpener: opts.writtenOpener });
@@ -368,9 +374,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       }
       return startPipeline(session, mode, auth.waitAudio === true, stored);
     }
-    const classic = stored === "classic";
+    const classic = !practice && stored === "classic";
     // The realtime + ElevenLabs engines (lib/voice-rt-eleven): the guarded profile, text output, our speaker.
-    const rtEngine = isRtElevenEngine(stored) ? stored : null;
+    const rtEngine = !practice && isRtElevenEngine(stored) ? stored : null;
     const rtEleven = rtEngine !== null;
     const guarded = isGuardedEngine(stored) || rtEleven;
     const modelFor = classic ? classicRealtimeModelFor : realtimeModelFor;
@@ -463,7 +469,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // The wiring (the engine select) × who speaks (the version): Classic is model-voice only; Current and New run
     // with the model's own voice, or with text output + the ElevenLabs player (`speaker`).
     const withSpeaker = speaker ? { speaker } : {};
-    engine = classic ? new ClassicVoiceEngine(deps)
+    // Simulation room: ahead of the other choices, with no language lock (it would add a tool and notes).
+    engine = practice ? new VoiceEngine({ ...deps, limits: { ...deps.limits, languageLock: false }, profile: PRACTICE_PROFILE, ...withSpeaker })
+      : classic ? new ClassicVoiceEngine(deps)
       : rtEngine && speaker ? new VoiceEngine({ ...deps, profile: rtElevenProfile(rtEngine), speaker })
         : guarded ? new VoiceEngine({ ...deps, profile: stored === GUARDED_SILENT_ENGINE ? GUARDED_SILENT_PROFILE : GUARDED_PROFILE, ...withSpeaker })
           : new VoiceEngine({ ...deps, ...withSpeaker });

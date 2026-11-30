@@ -254,6 +254,8 @@ export type VoiceProfile = {
    * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
    */
   objectionCard?(db: Db, a: { accountId: string; leadId: string; playbook: AgentVersion["playbook"]; result: Record<string, unknown>; args: unknown; forModel: Record<string, unknown> }): Promise<Record<string, unknown>>;
+  /** The Simulation room: the person at the mic sells, the model plays a buyer. Absent: a selling call, unchanged. */
+  rolePlay?: { micActor: "human"; modelActor: "buyer"; /** asked for when the time limit is near */ limitPrompt: string };
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -745,6 +747,8 @@ export class VoiceEngine {
   private readonly recordingChoice: VoiceEngineDeps["recording"];
   /** Another engine's model side ("Classic + guards"); null: Current. */
   private readonly profile: VoiceProfile | null;
+  /** Simulation room: the profile's role play (lib/practice/voice-profile.ts), null on every selling call. */
+  private get rolePlay() { return this.profile?.rolePlay ?? null; }
   /** Text output and our speaker (the realtime + ElevenLabs engines); null: the model speaks (every other engine). */
   private readonly speaker: Speaker | null;
   private readonly player: SpeechPlayer | null;
@@ -1646,6 +1650,8 @@ export class VoiceEngine {
    * TEXT_TURN_WAIT_MS), so the two agents never answer the same message. Returns whether it waited.
    */
   private async waitForTextTurn(accountId: string, conversationId: string, sessionCreatedAt: Date): Promise<boolean> {
+    // Simulation room: no chat agent answers on a practice conversation; nothing to wait for.
+    if (this.rolePlay) return false;
     const t0 = this.clock.now();
     let waited = false;
     for (;;) {
@@ -1803,7 +1809,8 @@ export class VoiceEngine {
         .where(and(eq(voiceSessions.accountId, account.id), eq(voiceSessions.conversationId, this.loaded.conv.id), eq(voiceSessions.recordingNoticeSaid, true), ne(voiceSessions.id, this.sessionId)))
         .limit(1)).length > 0
       : false;
-    const notice = settings.recordingNotice && !saidBefore;
+    // Simulation room: no spoken recording notice on a practice call (the page says it instead).
+    const notice = settings.recordingNotice && !saidBefore && !this.rolePlay;
     this.recorder = new CallRecorder({
       store: choice.store, prefix, ttlDays: settings.keepDays,
       onError: (e) => (this.log.error ?? this.log.warn).call(this.log, voiceLine(this.sessionId, `recording chunk write failed: ${errorSummary(e)}`)),
@@ -1881,7 +1888,8 @@ export class VoiceEngine {
     // After an early close: only the session fields proven on this model family (lib/voice/gateway-realtime.ts).
     // ElevenLabs Realtime's last retry: no tools either.
     const safe = this.safeConfig ? { ...cfg, safe: true } : cfg;
-    return this.toolsDropped ? { ...safe, tools: [], withoutTools: true } : safe;
+    // Simulation room: a practice call sends no tools at all (as the retry without tools).
+    return this.toolsDropped || this.rolePlay ? { ...safe, tools: [], withoutTools: true } : safe;
   }
 
   private fullSessionConfig(instructions: string, languages?: { language: string; expectedLanguages: string[] }): RealtimeSessionConfig {
@@ -1960,7 +1968,8 @@ export class VoiceEngine {
     }
     this.spokenLanguage = next;
     // Every engine (a profile too since 26 Nov 2026); on Gemini the next connection's instructions carry the language.
-    if (this.notesMidCall() && this.conn && !this.reconnecting && !this.waking && this.standbySince === null) {
+    // Simulation room: no language note on a practice call (the persona follows the salesperson by its instructions).
+    if (!this.rolePlay && this.notesMidCall() && this.conn && !this.reconnecting && !this.waking && this.standbySince === null) {
       this.noteSent("language");
       this.conn.sendNote?.(`(Note from the system, not from the buyer: the buyer now speaks ${languageNameEn(next)}. Speak ${languageNameEn(next)} from now on, also after an interruption or a pause, until the buyer speaks another language. Do not answer this note.)`);
     }
@@ -2017,6 +2026,11 @@ export class VoiceEngine {
   /** The time-limit announcement waits for the agent's response to end (it never cuts the agent mid-sentence). */
   private warnHeld = false;
 
+  /** Simulation room: the practice profile's own time-limit prompt; every other call today's. */
+  private limitPrompt(): string {
+    return this.rolePlay?.limitPrompt ?? `The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`;
+  }
+
   private warnLimit() {
     // On standby (or waking) nobody is listening: the limit just ends the call.
     if (!this.conn || this.reconnecting) return;
@@ -2027,7 +2041,7 @@ export class VoiceEngine {
         if (!this.conn || this.reconnecting || this.ended) return;
         this.send({ t: "notice", kind: "limit_soon" });
         this.noteSent("time limit", true);
-        this.conn.requestResponse(`The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`);
+        this.conn.requestResponse(this.limitPrompt());
       });
       return;
     }
@@ -2039,7 +2053,7 @@ export class VoiceEngine {
     this.warnHeld = false;
     this.send({ t: "notice", kind: "limit_soon" });
     this.noteSent("time limit", true);
-    this.conn?.requestResponse(`The call is close to its time limit. Tell the buyer the call is about to end and offer to continue in the chat. ${this.sayIn()}`);
+    this.conn?.requestResponse(this.limitPrompt());
   }
 
   // -------------------------------------------------------------------------
@@ -2183,6 +2197,12 @@ export class VoiceEngine {
         }
         return;
       case "tool-call": {
+        // Simulation room: a practice call has no tools; a call from the model is refused and nothing runs.
+        if (this.rolePlay) {
+          this.log.info(voiceLine(this.sessionId, `tool ${clip(e.name, 40)} refused: no tools on a practice call`));
+          void this.enqueue(async () => this.conn?.sendToolResult(e.callId, e.name, { ok: false, error: "No tools on this call." }));
+          return;
+        }
         // Whether the agent's audio of the current response had already gone out when the model called the tool.
         const r = this.traceResp && !this.traceResp.closedBy ? this.traceResp : null;
         this.traceCallAt.set(e.callId, this.clock.now());
@@ -2703,7 +2723,9 @@ export class VoiceEngine {
     if (heard.length >= job.text.length) return;
     if (this.conn?.sendNote && this.notesMidCall() && !this.reconnecting && !this.waking && this.standbySince === null) {
       this.noteSent("barge-in");
-      this.conn.sendNote(`(Note from the system, not from the buyer: the buyer interrupted you, so they did not hear all of your last reply. ${heard ? `They heard only: "${heard}"` : "They heard none of it."} Do not answer this note.)`);
+      // Simulation room: on a practice call the person at the mic is "the caller".
+      const who = this.rolePlay ? "the caller" : "the buyer";
+      this.conn.sendNote(`(Note from the system, not from ${who}: ${who} interrupted you, so they did not hear all of your last reply. ${heard ? `They heard only: "${heard}"` : "They heard none of it."} Do not answer this note.)`);
     }
     const r = this.rtReplies.get(job.id);
     if (!r) return;
@@ -3082,7 +3104,9 @@ export class VoiceEngine {
     const buyerMessageId = randomUUID();
     this.buyerLinesStored++;
     await this.db.insert(messages).values({
-      id: buyerMessageId, accountId: account.id, conversationId: conv.id, actor: "buyer", body: masked.text, language: lineLanguage(masked.text, conv.language),
+      // Simulation room: the mic line is the person's ("human", with who started the call).
+      id: buyerMessageId, accountId: account.id, conversationId: conv.id, actor: this.rolePlay?.micActor ?? "buyer", body: masked.text, language: lineLanguage(masked.text, conv.language),
+      ...(this.rolePlay ? { actorUserId: this.loaded!.session.startedByUserId } : {}),
       voiceSessionId: this.sessionId, spokenAtMs: turn.startMs, typedInCall: typed, createdAt: await this.stamp(),
     });
     // A spoken line may still be revised (a later transcript of it); a typed one never is, and closes the last one.
@@ -3116,11 +3140,12 @@ export class VoiceEngine {
     // injected only for a typed line, which the model never hears; on a spoken one the model answers by its rules
     // (the voice block's card and opt-out lines; the record_opt_out result gives the exact reply). Every engine (a
     // profile too since 26 Nov 2026: Classic asked for the English reply on any line, a second answer on a spoken one).
-    if (isSpokenOptOut(masked.text)) {
+    // Simulation room: the seller's opt-out and card replies never run on a practice call (masking stays).
+    if (!this.rolePlay && isSpokenOptOut(masked.text)) {
       await this.codeOptOut(masked.text, typed);
     } else if (masked.found && !typed) {
       this.log.info(voiceLine(this.sessionId, "note skipped: card number on a spoken turn (the model answers it)"));
-    } else if (masked.found) {
+    } else if (masked.found && !this.rolePlay) {
       // Card details never belong in a call: the fixed security reply, as in chat.
       this.noteSent("card number", true);
       // (Call wiring v2, B3: the same fixed reply, worded for a call.)
@@ -3153,7 +3178,8 @@ export class VoiceEngine {
     this.trackSpokenLanguage(text);
     this.send({ t: "transcript", id: prev.turnId, role: "buyer", text, final: true, atMs: prev.startMs });
     // An opt-out said in the rest of the line counts as if it came whole (spoken: the model answers it).
-    if (isSpokenOptOut(text)) await this.codeOptOut(text, false);
+    // Simulation room: not on a practice call.
+    if (!this.rolePlay && isSpokenOptOut(text)) await this.codeOptOut(text, false);
   }
 
   /**
@@ -3163,7 +3189,8 @@ export class VoiceEngine {
   private async moveAgentLinesAfterBuyer(buyerStartMs: number): Promise<number> {
     const { account, conv } = this.loaded!;
     const rows = await this.db.select({ id: messages.id, spokenAtMs: messages.spokenAtMs }).from(messages)
-      .where(and(eq(messages.accountId, account.id), eq(messages.conversationId, conv.id), eq(messages.voiceSessionId, this.sessionId), eq(messages.actor, "agent")))
+      // Simulation room: the model's lines are the AI buyer's on a practice call.
+      .where(and(eq(messages.accountId, account.id), eq(messages.conversationId, conv.id), eq(messages.voiceSessionId, this.sessionId), eq(messages.actor, this.rolePlay?.modelActor ?? "agent")))
       .orderBy(asc(messages.createdAt));
     // Only the trailing run: agent lines stored after the buyer's turn began, with no buyer line between.
     const after = rows.filter((r) => r.spokenAtMs !== null && r.spokenAtMs >= buyerStartMs);
@@ -4098,16 +4125,17 @@ export class VoiceEngine {
     const now = await this.stamp();
     await atomic(this.db, (q) => [
       q.insert(messages).values({
-        id: messageId, accountId: account.id, conversationId: conv.id, actor: "agent", body, language: lineLanguage(body, conv.language), agentVersionId: version.id,
+        // Simulation room: the AI buyer's line on a practice call (no agent version: not the agent's words).
+        id: messageId, accountId: account.id, conversationId: conv.id, actor: this.rolePlay?.modelActor ?? "agent", body, language: lineLanguage(body, conv.language), agentVersionId: this.rolePlay ? null : version.id,
         voiceSessionId: this.sessionId, spokenAtMs: turn.startMs, answerMs: turn.answerMs, createdAt: now,
       }),
       ...(turn.tools.length ? [q.insert(toolCalls).values(toolRows(messageId, 0))] : []),
       q.update(conversations).set({ updatedAt: now }).where(and(eq(conversations.id, conv.id), eq(conversations.accountId, account.id))),
-      // A new lead becomes agent-handled, only while the conversation is still open.
-      q.update(leads).set({ status: "agent_handling", lastActivityAt: now }).where(and(
+      // A new lead becomes agent-handled, only while the conversation is still open (Simulation room: never on practice).
+      ...(this.rolePlay ? [] : [q.update(leads).set({ status: "agent_handling", lastActivityAt: now }).where(and(
         eq(leads.id, lead.id), eq(leads.accountId, account.id), eq(leads.status, "new"),
         exists(q.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, conv.id), eq(conversations.status, "open")))),
-      )),
+      ))]),
     ]);
     this.agentMessages++;
     this.firstLineStored = true;

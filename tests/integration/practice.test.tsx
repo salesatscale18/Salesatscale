@@ -205,12 +205,13 @@ describe("a whole chat session with the scripted model", () => {
     }
   });
 
-  it("refuses unknown personas, languages the account does not sell in, another account's version, and voice for now", async () => {
+  it("refuses unknown personas, languages the account does not sell in, another account's version and unknown modes", async () => {
     expect(await startPracticeSession(db, account.id, admin.id, { personaId: "nope", language: "en" })).toEqual({ ok: false, reason: "unknown_persona" });
     expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "fr" })).toEqual({ ok: false, reason: "bad_language" });
     const theirs = await ensureDraftVersion(db, other.id);
     expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en", versionId: theirs.id })).toEqual({ ok: false, reason: "no_version" });
-    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en", mode: "voice" })).toEqual({ ok: false, reason: "bad_mode" });
+    // Phase 2: voice is a mode (tests/integration/practice-voice.test.ts); anything else is refused.
+    expect(await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en", mode: "video" as never })).toEqual({ ok: false, reason: "bad_mode" });
   });
 });
 
@@ -228,7 +229,7 @@ describe("account isolation", () => {
 });
 
 describe("the seller agent stays off practice conversations", () => {
-  it("not in the test lab's list, the inbox (any filter), go-live's test count; refused by runBuyerTurn, the opener and calls", async () => {
+  it("not in the test lab's list, the inbox (any filter), go-live's test count; refused by runBuyerTurn and the opener", async () => {
     const lab = await startTestConversation(db, account.id, admin.id, { language: "en" });
     const s = await startPracticeSession(db, account.id, admin.id, { personaId: "ready", language: "en" });
     if (!s.ok || !lab) throw new Error();
@@ -246,7 +247,9 @@ describe("the seller agent stays off practice conversations", () => {
     expect(await runBuyerTurn(db, never, { accountId: account.id, conversationId: s.conversationId, text: "Hi" })).toEqual({ status: "not_found" });
     expect(await db.select().from(messages).where(eq(messages.conversationId, s.conversationId))).toEqual([]);
     expect(await writtenOpenerText(db, account.id, s.conversationId, undefined, { versionId: s.version.id })).toBeNull();
-    expect(await createVoiceSession(db, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, isTest: true }, { env: { VOICE_REALTIME: "scripted" } })).toEqual({ ok: false, reason: "not_found" });
+    // Phase 2: a call on a practice conversation is allowed; the relay runs it with the practice profile (the AI buyer),
+    // never the selling agent (tests/integration/practice-voice.test.ts).
+    expect((await createVoiceSession(db, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, isTest: true }, { env: { VOICE_REALTIME: "scripted" } })).ok).toBe(true);
   });
 });
 

@@ -5,8 +5,8 @@
  * scoped by account id everywhere.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
-import { isPracticeChannel } from "@/lib/practice/channel";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import type { Db } from "@/db/types";
 import { agentVersions, conversations, messages, sellerAccounts, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
 import { ensureDraftVersion, startTestConversation } from "@/lib/agent/service";
@@ -73,8 +73,6 @@ export async function createVoiceSession(
     db.select().from(conversations).where(and(eq(conversations.id, a.conversationId), eq(conversations.accountId, a.accountId))),
   ]);
   if (!account || !conv) return { ok: false, reason: "not_found" };
-  // A Simulation room conversation (lib/practice) never gets an agent call (phase 2 voice practice has its own path).
-  if (isPracticeChannel(conv.channel)) return { ok: false, reason: "not_found" };
   if (a.isTest !== conv.isTest) return { ok: false, reason: "not_found" };
   if (account.status === "paused") return { ok: false, reason: "account_paused" };
   if (conv.status === "closed") return { ok: false, reason: "conversation_closed" };
@@ -324,16 +322,24 @@ export async function conversationVoiceModes(db: Db, accountId: string, conversa
   return out;
 }
 
+/** Simulation room: practice calls (a test call on a "practice" conversation) are their own scope, never the test lab's. */
+const practiceScope = (scope: "lab" | "practice") => (scope === "practice" ? eq(conversations.channel, PRACTICE_CHANNEL) : ne(conversations.channel, PRACTICE_CHANNEL));
+
 /**
  * A test call already running on this account (live, or pending within the
  * ticket's lifetime), after closing stale ones: who started it. Release 1
  * runs one test call per account at a time.
  */
-export async function runningTestVoiceSession(db: Db, accountId: string, now = new Date()): Promise<{ id: string; startedByUserId: string | null } | null> {
+export async function runningTestVoiceSession(
+  db: Db, accountId: string, now = new Date(),
+  /** Simulation room: "practice" counts only practice calls (lib/practice/calls.ts); the default, the test lab's, leaves them out. */
+  scope: "lab" | "practice" = "lab",
+): Promise<{ id: string; startedByUserId: string | null } | null> {
   await closeStaleVoiceSessions(db, accountId, now);
   const rows = await db.select({ id: voiceSessions.id, status: voiceSessions.status, createdAt: voiceSessions.createdAt, startedByUserId: voiceSessions.startedByUserId })
     .from(voiceSessions)
-    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), inArray(voiceSessions.status, ["pending", "live"])))
+    .innerJoin(conversations, and(eq(conversations.id, voiceSessions.conversationId), eq(conversations.accountId, accountId)))
+    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), inArray(voiceSessions.status, ["pending", "live"]), practiceScope(scope)))
     .orderBy(desc(voiceSessions.createdAt));
   const fresh = rows.find((r) => r.status === "live" || r.createdAt.getTime() > now.getTime() - TICKET_TTL_SEC * 1000);
   return fresh ? { id: fresh.id, startedByUserId: fresh.startedByUserId } : null;
@@ -344,9 +350,15 @@ export async function runningTestVoiceSession(db: Db, accountId: string, now = n
  * rows are marked ended (user_hangup); a relay still running one notices on
  * its next stats tick, stops the model and stores the call's figures.
  */
-export async function endUserTestVoiceSessions(db: Db, accountId: string, userId: string, now = new Date()): Promise<number> {
-  const rows = await db.select().from(voiceSessions)
-    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), eq(voiceSessions.startedByUserId, userId), inArray(voiceSessions.status, ["pending", "live"])));
+export async function endUserTestVoiceSessions(
+  db: Db, accountId: string, userId: string, now = new Date(),
+  /** Simulation room: "practice" ends only this user's practice calls; the default, the test lab's, leaves them alone. */
+  scope: "lab" | "practice" = "lab",
+): Promise<number> {
+  const rows = (await db.select({ s: voiceSessions }).from(voiceSessions)
+    .innerJoin(conversations, and(eq(conversations.id, voiceSessions.conversationId), eq(conversations.accountId, accountId)))
+    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), eq(voiceSessions.startedByUserId, userId), inArray(voiceSessions.status, ["pending", "live"]), practiceScope(scope))))
+    .map((r) => r.s);
   for (const s of rows) {
     const durationSec = s.connectedAt ? Math.min(PLATFORM_MAX_CALL_SEC, Math.max(0, Math.round((now.getTime() - s.connectedAt.getTime()) / 1000))) : 0;
     // Priced like a stale call, in case no relay is left to store its own figures (a running one overwrites these).

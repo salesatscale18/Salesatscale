@@ -45,6 +45,8 @@ export async function runPracticeTurn(
   const session = await practiceSessionByConversation(db, args.accountId, conv.id);
   if (!session) return { status: "not_found" };
   if (session.status !== "open") return { status: "not_open" };
+  // A voice session's buyer is the voice model on a call (lib/practice/voice-profile.ts): no chat turns on it.
+  if (session.mode === "voice") return { status: "not_open" };
   const text = (args.text ?? "").trim().slice(0, PRACTICE_TEXT_MAX);
   const lines = await practiceLines(db, args.accountId, conv.id);
   const lastPerson = [...lines].reverse().find((l) => l.actor === "human" || l.actor === "buyer");

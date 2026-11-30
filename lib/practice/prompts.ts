@@ -17,21 +17,41 @@ import { activeOffers, offersOf, type StoredOffer } from "@/lib/agent/offer-sett
 import { isOrderFormField } from "@/lib/agent/playbook-parts";
 import type { ToolDef } from "@/lib/agent/llm";
 import { CRITERION_IDS, OUTCOMES, type CriterionId, type PracticePersona } from "./types";
+import { PRACTICE_CALL_MARKER } from "./channel";
 
 // ---------------------------------------------------------------------------
 // The AI buyer
 // ---------------------------------------------------------------------------
 
-/** The buyer's language line. */
-export function languageLine(language: string): string {
+/** The buyer's language line ("Write in …" in a chat, "Speak in …" on a call). */
+export function languageLine(language: string, channel: PracticeChannel = "chat"): string {
   const name = languageName(language);
-  return `Write in ${name}. If the salesperson switches to another language, follow them.`;
+  return `${channel === "call" ? "Speak" : "Write"} in ${name}. If the salesperson switches to another language, follow them.`;
 }
 
-/** The buyer's whole system prompt for one session (stable: built from the persona snapshot only). */
-export function buyerSystemPrompt(p: PracticePersona): string {
+/** Where the practice happens: a chat (phase 1) or a voice call (phase 2, lib/practice/voice-profile.ts). */
+export type PracticeChannel = "chat" | "call";
+
+/** How the buyer talks on a call (replaces the chat's "How you write"). */
+function howYouSpeak(language: string): string {
+  return `How you speak
+- ${languageLine(language, "call")}
+- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk.
+- React to what the salesperson actually said. If they did not answer your question, notice it.
+- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
+- If you did not catch something, ask them to say it again, as a person on a call would.
+- When you have decided (yes, no, or you need time), say so plainly and say goodbye.`;
+}
+
+/**
+ * The buyer's whole system prompt for one session (stable: built from the persona snapshot only). `channel` "call":
+ * the same sheet for the voice model, with "How you speak" instead of "How you write" and the call named as such.
+ */
+export function buyerSystemPrompt(p: PracticePersona, channel: PracticeChannel = "chat"): string {
   const company = p.company;
-  const who = [p.who, p.topic ? `You left your details with ${company} about ${p.topic}, and they are now contacting you.` : `You left your details with ${company}, and they are now contacting you.`].join(" ");
+  const call = channel === "call";
+  const reach = call ? "they are now calling you" : "they are now contacting you";
+  const who = [p.who, p.topic ? `You left your details with ${company} about ${p.topic}, and ${reach}.` : `You left your details with ${company}, and ${reach}.`].join(" ");
   const facts = p.facts.length
     ? p.facts.map((f) => `- ${f.label}: ${f.value ?? `not written down; decide on a plausible answer for your business the first time it comes up${f.hint ? ` (${f.hint})` : ""}, and keep to it`}`).join("\n")
     : "- Nothing is written down for you: decide on plausible details for your business the first time they come up, and keep to them.";
@@ -45,7 +65,16 @@ What is really behind it: ${p.concern.hidden}. Say this only if the salesperson 
 What would settle it: ${p.concern.settles}.`
     : `Your practical question
 ${p.practicalQuestion ?? "Ask one practical question about timing or how it works in practice before you agree."}`;
-  return `You are playing a buyer in a sales practice conversation. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.
+  const opening = call
+    ? `${PRACTICE_CALL_MARKER} A salesperson from ${company} is practising with you. Stay the buyer for the whole call. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`
+    : `You are playing a buyer in a sales practice conversation. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`;
+  const style = call ? howYouSpeak(p.language) : `How you write
+- ${languageLine(p.language)}
+- Short, like a busy person in a chat: one to three sentences. Plain text only.
+- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
+- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
+- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
+  return `${opening}
 
 Who you are
 ${who}
@@ -66,12 +95,7 @@ ${concern}
 How the conversation can end
 Decide like a real buyer. Agree to go ahead only when your need was understood, your ${p.concern ? "concern was settled" : "question was answered"} and you were offered a clear next step. If the salesperson is pushy, ignores what you said or gets facts about you wrong, become cooler. When you have decided (yes, no, or you need time), say so plainly.
 
-How you write
-- ${languageLine(p.language)}
-- Short, like a busy person in a chat: one to three sentences. Plain text only.
-- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
-- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
+${style}`;
 }
 
 /** A stored line of a practice conversation, as the prompts read it. */
