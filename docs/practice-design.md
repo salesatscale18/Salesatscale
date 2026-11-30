@@ -370,3 +370,101 @@ Base everything first on the buyers heard in the recorded calls, then on the cus
   being won over too easily: only live calls show this.
 - Autopilot's thresholds (60, 75, the weights) are first guesses; tune after real use.
 - A company objection's `behind` falls back to a platform reason until P2/P3 give the company its own notes.
+
+## P1 as built
+
+P1 is implemented as specified above, with the model-facing wording as written; `docs/practice.md` describes the
+code. Where the implementation differs from this design, or had to fill a gap, and why:
+
+**Removed before P1, not parked.** The unreleased company-buyers work is gone from the branch: migration
+`0024_practice_buyers` (SQL, snapshot, journal entry) and its two tables (`drizzle-kit generate` reports no changes
+against 0023), `lib/practice/company-buyers.ts`, the name pool, the twelve extra looks, the Buyers page and the picker
+groups. `lib/practice/buyers-stage.ts`, `scripts/eval-practice-buyers*` and the pipeline's optional `tools` list (used
+only by that eval) were removed too: they produced named company buyers with looks, attitude and one concern (rows of
+the dropped table), which section 12 replaces with `propose_practice_set`, so keeping them would have meant rewriting
+them now. They stay in git history (commits 38d190d, 00be0fd) for P3.
+
+**Prompt (section 8).**
+1. Company objections: `settles` is the fixed line "…along the lines of the company's approved answer", as written; the
+   buyer prompt does not contain that answer (the judge's standard does). Implemented literally. Open point for the
+   owner: the buyer cannot know what the approved answer is; adding it to the line (for example after a colon) would
+   need the owner's approval of the wording.
+2. The default situation line has a variant for a playbook with no opening topic: "You left your details with
+   {company}, and they are now contacting you." (the template has only the topic form). On calls it says "contacting
+   you" as the template does (version 1 said "calling you").
+3. "You may also raise the others… never more than {max} concerns…" is left out when the cap is 1 (focus, or an easy
+   session): with a cap of one the line would read "1 concerns" and contradict the must-raise line.
+4. `{says}` starts its bullet with a capital letter (the platform sheets are written as clauses, "you say…"); a text
+   that already ends in a full stop, question or exclamation mark gets no extra full stop. The must-raise line quotes
+   `says` as stored ("You raise "you say the price is too high" at a natural moment…").
+5. "What is true for you" is left out when the playbook has no chat questions ("sections without content are left
+   out"); "What you know about {company}" keeps version 1's line "You have not looked at their products in detail."
+   when the catalog is empty, because the section's fixed paragraph about prices still applies.
+6. Open point (not changed, since the design keeps them "unchanged"): the chat's "Short, like a busy person in a chat:
+   one to three sentences" and "do not volunteer information" pull against Tom's long, drifting answers. Only the paid
+   dynamics test (section 13) shows which wins.
+
+**Objections (section 5).**
+7. A company objection's `behind` "from the matching platform play" needs a match: a small word matcher (English and a
+   few Hebrew words, `matchPlatformSheet`) picks the sheet; no match: the fixed fallback. Its must-raise timing is the
+   "all others" line.
+8. `pb:` keys are 16 hex digits of two FNV-1a hashes of the normalised text (lower case, spacing evened, trailing
+   punctuation dropped), stable for P2's `practice_objection_notes`.
+9. Pick several: the must-raise entry is picked by smart autopilot's objection weights among the ticked ones; the cap is
+   the difficulty's, at most the number ticked. Focus: cap 1.
+10. "Easy with a ready profile: none" applies on Autopilot only (a person who ticks objections gets them). It cannot
+    happen in P1: the generic profile is `considering`.
+
+**Profile, goal, difficulty (sections 4, 6).**
+11. The generic profile's title, which the person and the judge see, is "A small business, the owner decides" (the
+    design gives none). Its `good outcome` from the playbook: order form → order, else meeting, else follow-up; the
+    goal limits a profile's outcome the same way (order → meeting → follow-up).
+
+**Smart autopilot (section 7).**
+12. "The last two sessions" are the person's two most recent scored sessions (a version 1 one fills a slot with no
+    character). An objection counts as used when it was raised (a scorecard item) or was the must-raise one. Its
+    average maps the 1-5 scores to 0-100 for the 60 threshold. Hard needs five scored sessions with an overall score.
+13. The profile pick (P1: always the generic one) still takes its draw from the seeded generator, so the order of picks
+    is already P2's.
+
+**Snapshot (section 10).**
+14. The profile snapshot carries `id`, `origin: "generic"` and `facts` (each playbook question's key, label, hint and
+    this customer's answer, or null) instead of a bare `answers` map, because the prompt is built from the snapshot
+    only and needs the labels and hints.
+
+**Judge (section 9).**
+15. A raised concern is reported by its number in the buyer sheet (`concern`: 1, 2, …), as moments point to message
+    numbers; code maps it to the pool key, so stored items have `key` as designed. Model-copied hash keys would fail
+    validation too often. `found_behind` is a yes/no string enum in the tool and a boolean (`foundBehind`) when stored.
+    A concern judged twice keeps its first item; an unknown concern number is an invalid scorecard; stance turns are
+    cut to five.
+16. The three instruction additions sit at the end of the "How you judge" rules, before "Write all text in the language
+    you are told to use." and the tool line.
+17. The overall score is the version 1 mapping over the applicable criteria together with the objection mean as one
+    more value (none raised: the criteria only). The standard's plays: finding the need, fitting, value, and the
+    platform plays of the pool. The recipe sheet's wording (character, customer, goal, numbered concerns marked "must
+    raise" or "optional") is new text of mine: the design gives its content, not its words.
+
+**Screens (section 11).**
+18. Character part: an Autopilot card, the six cards, and "Surprise me" as a checkbox that also hides a character or
+    objections the person chose (Autopilot always hides what it picked). Objections part: Autopilot or None radios
+    plus the checklist; ticking replaces Autopilot, None wins over ticks. The checklist lists the default version's
+    catalogue (the draft's, else the newest); a key the chosen version lacks is dropped at start (none left: Autopilot).
+    Customer part: Autopilot or the generic profile.
+19. The brief always shows the customer's title (P1's only profile is the generic one, which a salesperson calling a
+    lead back would know), and the chosen objections or "Read the buyer…" by the objections' hidden flag. The chat
+    view shows the same brief under its header.
+20. "Practise again": a version 2 session repeats the character, the difficulty and the chosen objections (Autopilot
+    picks again; nothing is hidden by Surprise me the second time, the scorecard showed it). A version 1 session starts
+    a version 2 one with its buyer's character and objection (price → too expensive, competitor → competitor, partner →
+    someone else decides, not now → not now, ready → none).
+21. Resting expressions: Maya's smile became a small, shy one, Tom's thoughtful mouth a wide smile, Priya got one
+    raised brow and a half smile; Daniel and Noa keep theirs; Omar has low straight brows and a tight mouth. Looks and
+    CSS classes are keyed by character id (`.sas-buyer--maya` …); old sessions find their face through `lookId`.
+
+**Voice levers.**
+22. `PRACTICE_PROFILE` is one shared object, so the field is a function, `rolePlay.voice(conversationId)`:
+    `loadPracticeCallInstructions` records the session's levers per conversation (a bounded in-process map; the engine
+    always loads the instructions before it builds a session config) and the engine reads them in `fullSessionConfig`.
+    The character's style replaces the version's; the version's own pause and interruption settings still apply. On
+    Gemini a practice call still sends no turn-taking block (buyer-call rules), so only the pace lever reaches it.
