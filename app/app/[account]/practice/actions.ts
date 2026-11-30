@@ -10,6 +10,8 @@ import { practiceModel } from "@/lib/practice/model";
 import { loadPracticeSession, startPracticeSession } from "@/lib/practice/service";
 import { runPracticeTurn } from "@/lib/practice/buyer";
 import { scorePracticeSession } from "@/lib/practice/judge";
+import { activeCallOn } from "@/lib/voice/one-agent";
+import { voiceMode } from "@/lib/voice/settings";
 
 const path = (slug: string) => `/app/${slug}/practice`;
 
@@ -26,11 +28,14 @@ export async function startPracticeAction(form: FormData) {
   const base = path(a.account.slug);
   if (await spendCapped(appDb, a.account.id)) redirect(`${base}?error=spend_cap`);
   const versionId = String(form.get("versionId") ?? "");
+  const mode = String(form.get("mode") ?? "chat") === "chat" ? "chat" : "voice";
+  // A voice session needs calls on (VOICE_REALTIME): no session that could never call.
+  if (mode === "voice" && voiceMode() === "off") redirect(`${base}?error=voice_off`);
   const r = await startPracticeSession(appDb, a.account.id, a.user.id, {
     personaId: String(form.get("persona") ?? ""),
     language: String(form.get("language") ?? ""),
     versionId: isUuid(versionId) ? versionId : undefined,
-    mode: String(form.get("mode") ?? "chat") === "chat" ? "chat" : "voice",
+    mode,
   });
   revalidatePath(base);
   redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);
@@ -88,6 +93,9 @@ export async function scorePracticeAction(form: FormData) {
   const sessionId = String(form.get("sessionId") ?? "");
   if (!isUuid(sessionId)) redirect(base);
   const back = `${base}?s=${sessionId}`;
+  // A voice session: not while a call on it is still running (its last lines are not stored yet).
+  const found = await loadPracticeSession(appDb, a.account.id, sessionId);
+  if (found && (await activeCallOn(appDb, a.account.id, found.conversation.id))) redirect(`${back}&error=in_call`);
   const llm = practiceModel();
   if (!llm) redirect(`${back}&error=no_key`);
   const r = await scorePracticeSession(appDb, llm, { accountId: a.account.id, sessionId });

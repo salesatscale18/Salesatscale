@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { and, eq } from "drizzle-orm";
 import { Fragment } from "react";
 import { Button, buttonClass } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
@@ -16,8 +17,13 @@ import { personaTemplates } from "@/lib/practice/personas";
 import { listPracticeSessions, loadPracticeSession, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { CRITERION_IDS, type PracticeScorecard } from "@/lib/practice/types";
 import type { PracticeSession } from "@/db/schema";
+import { maxCallSeconds, voiceMode } from "@/lib/voice/settings";
+import { resolveRecordingSettings } from "@/lib/voice/recording-settings";
+import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
+import { agentVersions } from "@/db/schema";
 import { practiseAgainAction, startPracticeAction } from "./actions";
 import { PracticeComposer, PracticeRetry, PracticeScoreButton } from "./composer";
+import { PracticeCall } from "./call";
 
 // The judge's call can take a while.
 export const maxDuration = 300;
@@ -34,6 +40,8 @@ const ERRORS: Record<string, { key: MessageKey; tone: "danger" | "warning" }> = 
   score_failed: { key: "practice.err.score_failed", tone: "danger" },
   not_open: { key: "practice.err.not_open", tone: "warning" },
   start: { key: "practice.err.start", tone: "danger" },
+  in_call: { key: "practice.err.in_call", tone: "warning" },
+  voice_off: { key: "practice.voice.off", tone: "warning" },
 };
 
 const statusTone: Record<PracticeSession["status"], string> = { open: "sas-pill--agent", ended: "", scored: "sas-pill--success", score_failed: "sas-pill--danger" };
@@ -57,6 +65,10 @@ export default async function PracticePage({ params, searchParams }: { params: P
     isUuid(sessionId) ? loadPracticeSession(appDb, account.id, sessionId) : Promise.resolve(null),
   ]);
   const err = ERRORS[one(sp.error)];
+  // Voice practice (phase 2): calls on (VOICE_REALTIME), and whether this account records calls (no spoken notice on a
+  // practice call: the page says it).
+  const voiceOn = voiceMode() !== "off";
+  const recorded = resolveRecordingSettings(account.voiceSettings).recordCalls;
   const banners = (
     <>
       {!llmConfigured() && one(sp.error) !== "no_key" ? <div className="sas-alert sas-alert--warning" role="alert"><Icon name="alert-triangle" /><span>{t("practice.err.no_key")}</span></div> : null}
@@ -83,6 +95,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
           <form action={startPracticeAction} className="sas-panel__body sas-stack-4" data-practice-start="">
             <h2 id="practice-new-h" className="sas-heading">{t("practice.new")}</h2>
             <p className="sas-small" style={{ margin: 0 }}>{t("practice.intro")} {t("practice.cost_note")}</p>
+            {voiceOn ? <p className="sas-small" style={{ margin: 0 }} data-practice-voice-intro="">{t("practice.voice_intro")} {t("practice.cost_note_voice")}{recorded ? ` ${t("practice.recorded")}` : ""}</p> : null}
             <input type="hidden" name="slug" value={account.slug} />
             <fieldset className="sas-stack-2" style={{ border: 0, margin: 0, padding: 0 }}>
               <legend className="sas-input-label">{t("practice.persona")}</legend>
@@ -115,10 +128,10 @@ export default async function PracticePage({ params, searchParams }: { params: P
               </div>
               <div className="sas-input-group">
                 <label className="sas-input-label" htmlFor="practice-mode">{t("practice.mode")}</label>
-                {/* Phase 2 adds voice practice on the voice relay. */}
+                {/* Voice (phase 2): a call on the voice relay; off when calls are off on this deployment. */}
                 <select className="sas-select" id="practice-mode" name="mode" defaultValue="chat">
                   <option value="chat">{t("practice.mode.chat")}</option>
-                  <option value="voice" disabled>{t("practice.mode.voice_soon")}</option>
+                  <option value="voice" disabled={!voiceOn}>{t(voiceOn ? "practice.mode.voice" : "practice.mode.voice_off")}</option>
                 </select>
               </div>
               <Button type="submit" variant="primary"><Icon name="plus" />{t("practice.start")}</Button>
@@ -137,7 +150,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
                     <span className="sas-list__main">
                       <strong>{s.persona.title}</strong>
                       <span className="sas-small">
-                        {t("practice.history.row", { mode: t(`practice.mode.${s.mode === "voice" ? "voice_soon" : "chat"}`), status: t(`practice.status.${s.status}`), messages: s.messages })} · {languageName(s.language)}
+                        {t("practice.history.row", { mode: t(`practice.mode.${s.mode === "voice" ? "voice" : "chat"}`), status: t(`practice.status.${s.status}`), messages: s.messages })} · {languageName(s.language)}
                       </span>
                     </span>
                     {s.scorecard?.overall !== undefined && s.scorecard?.overall !== null ? <span className="sas-pill sas-pill--success sas-num" data-practice-score="">{t("practice.history.score", { score: s.scorecard.overall })}</span> : null}
@@ -162,10 +175,28 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const talk = lines.filter((l) => l.actor === "human" || l.actor === "buyer");
   const unanswered = session.status === "open" && talk.at(-1)?.actor === "human" && lines.at(-1)?.actor === "system";
   const open = session.status === "open";
+  const voice = session.mode === "voice";
+  // The call's limit as the relay will report it (the session's version's voice settings).
+  const maxSec = voice && open && voiceOn
+    ? maxCallSeconds({ settings: (await appDb.select({ v: agentVersions.voiceSettings }).from(agentVersions).where(and(eq(agentVersions.id, conversation.agentVersionId), eq(agentVersions.accountId, account.id))))[0]?.v ?? null, deadlineSec: deploymentCallLimitSec() })
+    : null;
   return (
     <main className="sas-shell__content" data-practice-view="session" data-practice-status={session.status}>
       {head}
       {banners}
+      {voice && open ? (
+        <section className="sas-panel" aria-labelledby="practice-call-h" data-practice-voice="">
+          <div className="sas-panel__body sas-stack-2">
+            <h2 id="practice-call-h" className="sas-heading">{t("practice.voice.heading")}</h2>
+            {voiceOn ? (
+              <>
+                <PracticeCall slug={account.slug} sessionId={session.id} persona={session.persona.title} usageHref={`/app/${account.slug}/settings`} maxSec={maxSec} />
+                <span className="sas-small">{t("practice.voice.lines_hint")}{recorded ? ` ${t("practice.recorded")}` : ""}</span>
+              </>
+            ) : <span className="sas-small" role="status" data-practice-voice-off="">{t("practice.voice.off")}</span>}
+          </div>
+        </section>
+      ) : null}
       <section className="sas-panel" aria-labelledby="practice-chat-h" style={{ overflow: "clip" }}>
         <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <h2 id="practice-chat-h" className="sas-heading">{session.persona.title}</h2>
@@ -176,7 +207,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
           </span>
         </div>
         <ChatThread label={t("practice.thread", { persona: session.persona.title })}>
-          {talk.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t("practice.empty")}</p> : null}
+          {talk.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t(voice ? "practice.voice.empty" : "practice.empty")}</p> : null}
           {numbered.map(({ line: m, n: k }) => {
             const actor = m.actor === "human" ? "human" : m.actor === "buyer" ? "buyer" : "system";
             const who = actor === "human" ? t("practice.who.you_n", { n: k ?? 0 }) : actor === "buyer" ? session.persona.title : t("practice.who.system");
@@ -193,11 +224,12 @@ export default async function PracticePage({ params, searchParams }: { params: P
         </ChatThread>
         {open ? (
           <>
-            {unanswered ? <div style={{ padding: "0 16px 16px" }}><PracticeRetry slug={account.slug} sessionId={session.id} /></div> : null}
-            <PracticeComposer slug={account.slug} sessionId={session.id} dir={dir(locale)} />
+            {/* A voice session is spoken only: no composer (the AI buyer answers on the call). */}
+            {unanswered && !voice ? <div style={{ padding: "0 16px 16px" }}><PracticeRetry slug={account.slug} sessionId={session.id} /></div> : null}
+            {voice ? null : <PracticeComposer slug={account.slug} sessionId={session.id} dir={dir(locale)} />}
             <div className="sas-stack-2" style={{ padding: 16, borderBlockStart: "1px solid var(--line)" }}>
               <PracticeScoreButton slug={account.slug} sessionId={session.id} retry={false} />
-              <span className="sas-small">{t("practice.end_hint")}</span>
+              <span className="sas-small">{t(voice ? "practice.end_hint_voice" : "practice.end_hint")}</span>
             </div>
           </>
         ) : (

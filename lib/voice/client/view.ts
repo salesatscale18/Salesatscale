@@ -70,10 +70,18 @@ type Tr = (key: MessageKey, vars?: Record<string, string | number>) => string;
  * agent speaks by name ("Maya is speaking"); the test lab reads voice.… in English.
  */
 function words(ctx: BarContext): Tr {
+  // Simulation room: the practice copy (practice.voice.…) of the keys that name the agent; the rest as the test lab.
+  if (ctx.audience === "practice") return (key, vars) => t((PRACTICE_WORDS.has(key) ? `practice.${key}` : key) as MessageKey, vars);
   if (ctx.audience !== "buyer") return t;
   const tr: Tr = ctx.tr ?? t;
   return (key, vars) => tr(`buyer.${key}` as MessageKey, vars);
 }
+
+/** Simulation room: the bar's keys read from their practice copy (practice.voice.…): the ones that name the agent or the lab. */
+export const PRACTICE_WORDS: ReadonlySet<string> = new Set([
+  "voice.ready.title", "voice.speaking.title", "voice.standby.sub", "voice.wake", "voice.checking.sub", "voice.muted.sub", "voice.short.muted",
+  "voice.notice.silence_check", "voice.unavailable.not_allowed", "voice.unavailable.already_in_call", "voice.unavailable.already_in_call_other",
+]);
 
 export type BarContext = {
   /** The Ready line: "English · v2 Draft · up to 10 minutes". */
@@ -83,8 +91,11 @@ export type BarContext = {
   /** Where "Open AI usage" goes when calls are paused (seller pages only; hidden for buyers). */
   usageHref?: string | null;
   fx?: CostFormat | null;
-  /** The buyer page: the buyer's words, no cost, no Call again (the composer's button starts the next call). */
-  audience?: "lab" | "buyer";
+  /**
+   * The buyer page: the buyer's words, no cost, no Call again (the composer's button starts the next call). "practice":
+   * the Simulation room, the test lab's bar with the AI buyer named instead of the agent (PRACTICE_WORDS).
+   */
+  audience?: "lab" | "buyer" | "practice";
   /** Translator for the buyer page (the lead's language). */
   tr?: Tr;
   /** The agent's name, for "Maya is speaking" on the buyer page. */

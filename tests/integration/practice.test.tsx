@@ -272,7 +272,7 @@ describe("the page and actions: super admins only", () => {
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
     for (const id of ["ready", "price", "competitor", "partner", "not_now"]) expect(start).toContain(`data-persona="${id}"`);
-    expect(start).toContain("Voice (coming later)");
+    expect(start).toContain("Voice (calls are off)");
     const url = await redirected(actions.startPracticeAction(form({ persona: "partner", language: "en" })));
     const sessionId = new URL(url, "http://x").searchParams.get("s")!;
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
