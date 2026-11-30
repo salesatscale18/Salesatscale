@@ -32,11 +32,6 @@ export type PipelineRequest = {
   maxTokens: number;
   /** Server-side refusal fallback ("default" routing). Not offered on Haiku. */
   fallbacks: boolean;
-  /**
-   * The tool list; PIPELINE_TOOLS when left out (stages 1 and 2 always leave it out). The practice buyers eval
-   * (scripts/eval-practice-buyers.ts) sends PIPELINE_TOOLS plus its own tool, as a wired stage would.
-   */
-  tools?: Anthropic.Beta.BetaTool[];
 };
 
 /** One source's original PDF. */
@@ -74,7 +69,7 @@ export function buildPipelineParams(req: PipelineRequest): Anthropic.Beta.Messag
     max_tokens: req.maxTokens,
     ...(req.fallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
     output_config: { effort: req.effort },
-    tools: req.tools ?? PIPELINE_TOOLS,
+    tools: PIPELINE_TOOLS,
     tool_choice: { type: "auto" },
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     messages: [{

@@ -49,7 +49,7 @@ export async function startPracticeAction(form: FormData) {
     mode,
   });
   revalidatePath(base);
-  redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=${r.reason === "buyer_language" ? "buyer_language" : "start"}`);
+  redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);
 }
 
 /** "Practise again": a new session with the same buyer, language and playbook version as the one shown. */

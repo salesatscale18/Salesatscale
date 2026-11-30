@@ -17,8 +17,7 @@ import {
 import { ensureDraftVersion } from "@/lib/agent/service";
 import { publishedCatalog } from "@/lib/catalog/service";
 import { PRACTICE_CHANNEL } from "./channel";
-import { buildBuyerPersona } from "./personas";
-import { companyPersonaId, resolveSessionBuyer } from "./company-buyers";
+import { buildPersona, personaTemplate } from "./personas";
 import type { PracticeMode } from "./types";
 
 /** Model usage stored on a line, the shape lib/agent/turn.ts writes (lib/ai/usage.ts sums it). */
@@ -26,23 +25,19 @@ export type LineUsage = { inputTokens: number; outputTokens: number; cacheReadTo
 
 export type StartPracticeResult =
   | { ok: true; sessionId: string; conversationId: string; version: AgentVersion }
-  | { ok: false; reason: "unknown_persona" | "bad_language" | "no_version" | "bad_mode" | "buyer_language" };
+  | { ok: false; reason: "unknown_persona" | "bad_language" | "no_version" | "bad_mode" };
 
 /**
  * Starts a session: builds the persona from the tested version's playbook (the draft by default, else the chosen
  * version of this account) and the published catalog, then writes the test lead, the conversation and the session
- * row in one batch. No model call: the person writes first. The buyer is a platform buyer the company has on
- * (`persona_id` = its template id) or one of its active company buyers (`persona_id` = "buyer:<id>";
- * lib/practice/company-buyers.ts); a company buyer written for one language starts only in that language.
+ * row in one batch. No model call: the person writes first.
  */
 export async function startPracticeSession(
   db: Db, accountId: string, userId: string | null,
   opts: { personaId: string; language: string; versionId?: string; mode?: PracticeMode },
 ): Promise<StartPracticeResult> {
-  const buyer = await resolveSessionBuyer(db, accountId, opts.personaId);
-  if (!buyer) return { ok: false, reason: "unknown_persona" };
-  if (buyer.kind === "company" && buyer.buyer.language && buyer.buyer.language !== opts.language) return { ok: false, reason: "buyer_language" };
-  const personaId = buyer.kind === "platform" ? buyer.template.id : companyPersonaId(buyer.buyer.id);
+  const template = personaTemplate(opts.personaId);
+  if (!template) return { ok: false, reason: "unknown_persona" };
   const mode = opts.mode ?? "chat";
   // Chat (phase 1) or voice (phase 2: a call on the voice relay, lib/practice/voice-profile.ts).
   if (mode !== "chat" && mode !== "voice") return { ok: false, reason: "bad_mode" };
@@ -54,7 +49,7 @@ export async function startPracticeSession(
     : await ensureDraftVersion(db, accountId);
   if (!version) return { ok: false, reason: "no_version" };
   const catalog = await publishedCatalog(db, accountId).catch(() => null);
-  const persona = buildBuyerPersona(buyer, { account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language });
+  const persona = buildPersona(template, { account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language });
   const leadId = randomUUID();
   const conversationId = randomUUID();
   const sessionId = randomUUID();
@@ -62,7 +57,7 @@ export async function startPracticeSession(
   const phone = `+999${BigInt(`0x${randomBytes(5).toString("hex")}`).toString().padStart(12, "0").slice(0, 11)}`;
   await atomic(db, (q) => [
     q.insert(leads).values({
-      id: leadId, accountId, fullName: `Practice buyer · ${persona.title}`, phone, language: opts.language,
+      id: leadId, accountId, fullName: `Practice buyer · ${template.title}`, phone, language: opts.language,
       origin: "manual", sourceLabel: "Simulation room", isTest: true, createdByUserId: userId,
     }),
     q.insert(conversations).values({
@@ -70,7 +65,7 @@ export async function startPracticeSession(
       agentVersionId: version.id, language: opts.language, scenario: null, createdByUserId: userId,
     }),
     q.insert(practiceSessions).values({
-      id: sessionId, accountId, conversationId, userId, personaId, persona, mode, language: opts.language, status: "open",
+      id: sessionId, accountId, conversationId, userId, personaId: template.id, persona, mode, language: opts.language, status: "open",
     }),
   ]);
   return { ok: true, sessionId, conversationId, version };

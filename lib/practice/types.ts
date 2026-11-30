@@ -19,55 +19,11 @@ export type PracticeStatus = (typeof PRACTICE_STATUSES)[number];
 export type PersonaFact = { label: string; value: string | null; hint?: string };
 
 /**
- * A company buyer's snapshot has this template id (it has no platform template); its name, face and picker line are
- * on the snapshot itself (`name`, `look`, `description`), and `buyerId` is its practice_buyers row.
- */
-export const COMPANY_TEMPLATE_ID = "company" as const;
-
-/** A company buyer's session stores `persona_id` = "buyer:<uuid>" (a platform buyer keeps its template id). */
-export const COMPANY_PERSONA_PREFIX = "buyer:";
-
-/** The best realistic result with a company buyer. */
-export const PRACTICE_GOOD_OUTCOMES = ["order", "meeting", "follow_up"] as const;
-export type PracticeGoodOutcome = (typeof PRACTICE_GOOD_OUTCOMES)[number];
-
-export type PracticeConcern = { surface: string; when: string; hidden: string; settles: string };
-
-/**
- * A company buyer's hidden sheet (practice_buyers.sheet): what the AI buyer is told. `answers`: playbook field key →
- * this buyer's true answer (a playbook question without one keeps the "decide a plausible answer" line).
- */
-export type PracticeBuyerSheet = {
-  who: string;
-  situation: string;
-  answers: Record<string, string>;
-  attitude: string;
-  concern: PracticeConcern | null;
-  practicalQuestion: string | null;
-  goodOutcome: PracticeGoodOutcome;
-  plays: string[];
-};
-
-export const PRACTICE_BUYER_ORIGINS = ["manual", "analysis"] as const;
-export type PracticeBuyerOrigin = (typeof PRACTICE_BUYER_ORIGINS)[number];
-export const PRACTICE_BUYER_STATUSES = ["active", "archived"] as const;
-export type PracticeBuyerStatus = (typeof PRACTICE_BUYER_STATUSES)[number];
-
-/**
  * The persona sheet as built for one session (lib/practice/personas.ts buildPersona), kept as a snapshot so a
  * scorecard can always be read against the buyer the person actually met, even after the playbook changes.
  */
 export type PracticePersona = {
-  /** The platform template, or COMPANY_TEMPLATE_ID for a company buyer. */
-  templateId: PracticePersonaId | typeof COMPANY_TEMPLATE_ID;
-  /** Company buyers only: the practice_buyers row it was built from. */
-  buyerId?: string;
-  /** Company buyers only: the face and colour (a key of lib/practice/buyer-look.ts LOOKS). Platform: by template id. */
-  look?: string;
-  /** Company buyers only: the picker's one line (platform buyers read the template's). */
-  description?: string;
-  /** Company buyers only: the best realistic result. */
-  goodOutcome?: PracticeGoodOutcome;
+  templateId: PracticePersonaId;
   /**
    * The buyer's first name (the template's). Absent in snapshots stored before buyers had names: read it with
    * personaName (lib/practice/personas.ts), which falls back to the template's.
@@ -87,7 +43,7 @@ export type PracticePersona = {
   products: { name: string; value: string | null }[];
   attitude: string;
   /** The objection (null for "ready"). */
-  concern: PracticeConcern | null;
+  concern: { surface: string; when: string; hidden: string; settles: string } | null;
   /** "ready" only: the one practical question the buyer asks. */
   practicalQuestion: string | null;
   /** The playbook's sales plays this persona exercises (lib/agent/core/plays.ts keys). */
