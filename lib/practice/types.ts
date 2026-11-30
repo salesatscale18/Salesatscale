@@ -24,6 +24,12 @@ export type PersonaFact = { label: string; value: string | null; hint?: string }
  */
 export type PracticePersona = {
   templateId: PracticePersonaId;
+  /**
+   * The buyer's first name (the template's). Absent in snapshots stored before buyers had names: read it with
+   * personaName (lib/practice/personas.ts), which falls back to the template's.
+   */
+  name?: string;
+  /** The buyer's type ("Says it is too expensive"). */
   title: string;
   difficulty: PracticeDifficulty;
   /** The seller's name as the buyer knows it. */

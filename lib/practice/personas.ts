@@ -18,6 +18,9 @@ import { PRACTICE_PERSONA_IDS } from "./types";
 
 export type PersonaTemplate = {
   id: PracticePersonaId;
+  /** The buyer's first name (the page and the prompts: "Your name is …"); the face is in ./buyer-look.ts. */
+  name: string;
+  /** The buyer's type: the page's secondary line under the name. */
   title: string;
   difficulty: PracticeDifficulty;
   /** One line for the picker. */
@@ -33,6 +36,7 @@ export type PersonaTemplate = {
 export const PERSONA_TEMPLATES: Record<PracticePersonaId, PersonaTemplate> = {
   ready: {
     id: "ready",
+    name: "Maya",
     title: "Ready to buy",
     difficulty: "easy",
     description: "Has a clear need and wants to move fast. Understand the need, make a clear offer, close.",
@@ -44,6 +48,7 @@ export const PERSONA_TEMPLATES: Record<PracticePersonaId, PersonaTemplate> = {
   },
   price: {
     id: "price",
+    name: "Daniel",
     title: "Says it is too expensive",
     difficulty: "medium",
     description: "Pushes back on the price. Find out what is behind it before offering anything.",
@@ -60,6 +65,7 @@ export const PERSONA_TEMPLATES: Record<PracticePersonaId, PersonaTemplate> = {
   },
   competitor: {
     id: "competitor",
+    name: "Priya",
     title: "Has another offer",
     difficulty: "medium",
     description: "Says another supplier is cheaper. Ask what matters to them and show a difference that does.",
@@ -76,6 +82,7 @@ export const PERSONA_TEMPLATES: Record<PracticePersonaId, PersonaTemplate> = {
   },
   partner: {
     id: "partner",
+    name: "Tom",
     title: "Needs to think it over with a partner",
     difficulty: "medium",
     description: "Wants to talk to a partner first. Find the partner's concern and agree a concrete next step.",
@@ -92,6 +99,7 @@ export const PERSONA_TEMPLATES: Record<PracticePersonaId, PersonaTemplate> = {
   },
   not_now: {
     id: "not_now",
+    name: "Noa",
     title: "Short answers, not now",
     difficulty: "hard",
     description: "Busy, sceptical, answers in a few words. Good open questions; a realistic win is an agreed follow-up time.",
@@ -113,6 +121,13 @@ export const personaTemplate = (id: string): PersonaTemplate | null =>
 
 /** The persona templates in picker order. */
 export const personaTemplates = (): PersonaTemplate[] => PRACTICE_PERSONA_IDS.map((id) => PERSONA_TEMPLATES[id]);
+
+/**
+ * The buyer's name for a stored persona: the snapshot's (sessions started since buyers have names), else the
+ * template's (older snapshots have none; every snapshot has its template id).
+ */
+export const personaName = (p: Pick<PracticePersona, "templateId" | "name">): string =>
+  p.name?.trim() || (personaTemplate(p.templateId)?.name ?? PERSONA_TEMPLATES.ready.name);
 
 /** Most catalog items the buyer knows about. */
 export const MAX_PERSONA_PRODUCTS = 30;
@@ -148,6 +163,7 @@ export function buildPersona(
     .slice(0, MAX_PERSONA_PRODUCTS);
   return {
     templateId: template.id,
+    name: template.name,
     title: template.title,
     difficulty: template.difficulty,
     company,

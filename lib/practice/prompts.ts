@@ -18,6 +18,7 @@ import { isOrderFormField } from "@/lib/agent/playbook-parts";
 import type { ToolDef } from "@/lib/agent/llm";
 import { CRITERION_IDS, OUTCOMES, type CriterionId, type PracticePersona } from "./types";
 import { PRACTICE_CALL_MARKER } from "./channel";
+import { personaName } from "./personas";
 
 // ---------------------------------------------------------------------------
 // The AI buyer
@@ -51,7 +52,8 @@ export function buyerSystemPrompt(p: PracticePersona, channel: PracticeChannel =
   const company = p.company;
   const call = channel === "call";
   const reach = call ? "they are now calling you" : "they are now contacting you";
-  const who = [p.who, p.topic ? `You left your details with ${company} about ${p.topic}, and ${reach}.` : `You left your details with ${company}, and ${reach}.`].join(" ");
+  // The buyer answers to its name (owner, 30 Nov 2026): one sentence first; an older snapshot uses the template's.
+  const who = [`Your name is ${personaName(p)}.`, p.who, p.topic ? `You left your details with ${company} about ${p.topic}, and ${reach}.` : `You left your details with ${company}, and ${reach}.`].join(" ");
   const facts = p.facts.length
     ? p.facts.map((f) => `- ${f.label}: ${f.value ?? `not written down; decide on a plausible answer for your business the first time it comes up${f.hint ? ` (${f.hint})` : ""}, and keep to it`}`).join("\n")
     : "- Nothing is written down for you: decide on plausible details for your business the first time they come up, and keep to them.";
@@ -281,7 +283,7 @@ ${p.neverDo.filter((n) => n.trim()).map(neverLine).join("\n") || "- (none listed
 /** The persona's hidden sheet for the judge. */
 export function personaSheetText(p: PracticePersona): string {
   return [
-    `Buyer: ${p.title} (${p.difficulty}).`,
+    `Buyer: ${personaName(p)}, ${p.title} (${p.difficulty}).`,
     `Situation: ${p.who}${p.topic ? ` Enquired about: ${p.topic}.` : ""}`,
     `Attitude: ${p.attitude}`,
     p.concern
