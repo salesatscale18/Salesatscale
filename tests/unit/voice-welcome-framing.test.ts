@@ -8,7 +8,7 @@ import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, p
 import { FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, freeRecordingNoticeFor } from "@/lib/voice/settings";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
-import { RECORDING_NOTICE } from "@/lib/voice/recording-settings";
+import { RECORDING_ASKED_REPLY, RECORDING_NOTICE } from "@/lib/voice/recording-settings";
 import { CARD_REPLY } from "@/lib/agent/safety";
 
 const OPENER = "Hi Test, this is Maya, the automated assistant of Polar Demo. You asked about monitoring your fridge temperatures. How do you check them today?";
@@ -86,7 +86,11 @@ describe("free recording notice (test calls): in the agent's own words, checked 
       "Then pick up where the chat was: answer the buyer's last open message or re-ask your last open question, in one or two sentences, in English.",
     ].join("\n"));
     expect(pickUpPrompt({ notice: null, language: "en", free: true })).not.toMatch(/recorded/);
-    expect(noticeAfterPrompt("Say it in English.")).toBe("You did not say at the start of the call that calls may be recorded for quality review. Tell the buyer briefly, in your own words, in one short plain sentence, that calls may be recorded for quality review, then stop and wait for the buyer. Say it in English.");
+    // Only the notice, in its own words: never the stored answer for a buyer who asks (live, 30 Nov 2026).
+    const ask = noticeAfterPrompt("Say it in English.");
+    expect(ask).toBe("You did not say at the start of the call that calls may be recorded for quality review. Tell the buyer briefly, in your own words, in one short plain sentence, only that calls may be recorded for quality review. Do not use the answer for when a buyer asks about the recording. Then stop and wait for the buyer. Say it in English.");
+    expect(ask).not.toContain(RECORDING_ASKED_REPLY.en);
+    expect(ask).not.toMatch(/"/);
   });
 
   it("English: said when the line mentions recording (record, recorded, recording); not otherwise", () => {

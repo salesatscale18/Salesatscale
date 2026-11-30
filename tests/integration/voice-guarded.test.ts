@@ -32,7 +32,7 @@ import { createVoiceSession, startVoiceTestConversation, voiceSessionSummary } f
 import { textTurnBlocked } from "@/lib/voice/one-agent";
 import { handleVoiceSocket, type VoiceSocket } from "@/lib/voice/socket";
 import { MemoryRecordingStore } from "@/lib/voice/recording";
-import { RECORDING_NOTICE, recordedCallRule } from "@/lib/voice/recording-settings";
+import { RECORDING_ASKED_ONLY, RECORDING_NOTICE, recordedCallRule } from "@/lib/voice/recording-settings";
 import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
 import type { VoiceLog } from "@/lib/voice/log";
 import { createTestDb, type TestDb } from "../helpers/db";
@@ -723,7 +723,9 @@ describe("Classic + guards", () => {
     const store = new MemoryRecordingStore();
     const c = await scriptedCall("guarded", { store });
     const cfg = c.model.connections[0].cfg;
-    expect(cfg.instructions).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
+    // A test call that may get the free notice's ask: the answer marked "only if the buyer asks about the recording".
+    expect(cfg.instructions).toContain(`\n${recordedCallRule({ askedOnly: true })}\n\n### Deal-state fields\n`);
+    expect(cfg.instructions).toContain(RECORDING_ASKED_ONLY);
     const opener = c.model.connections[0].sent.responses[0]!;
     // Free recording notice (test calls): asked for in the agent's own words, once.
     expect(opener.split("that calls may be recorded for quality review, in your own words")).toHaveLength(2);

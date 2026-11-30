@@ -11,6 +11,7 @@ import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, markVoicePromptV2, startVoiceTestConversation } from "@/lib/voice/service";
 import { MemoryRecordingStore } from "@/lib/voice/recording";
+import { RECORDING_ASKED_ONLY, recordedCallRule } from "@/lib/voice/recording-settings";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { loadGuardedInstructions } from "@/lib/voice-guarded/instructions";
 import { LEAN_KEPT_LINES, LEAN_MUST_HOLD, LEAN_V2_SWAPS, LEAN_VOICE_HEAD, loadCallInstructions } from "@/lib/voice-guarded/lean";
@@ -145,6 +146,8 @@ describe("lean test call", () => {
     expect(ctx.instructions.startsWith("## Tool rules (read these first)\n")).toBe(true);
     for (const start of LEAN_KEPT_LINES) expect(ctx.instructions, start).toContain(`\n${start}`);
     expect(LEAN_V2_SWAPS.length).toBeGreaterThan(0);
+    // The recording answer, marked as the reply to a buyer's question only (the free notice's ask, test calls).
+    expect(ctx.instructions).toContain(`\n${recordedCallRule({ askedOnly: true })}\n`);
   });
 
   it("an unrecorded call has no recording rule; the rest holds", async () => {
@@ -172,7 +175,11 @@ describe("other calls keep today's instructions", () => {
     expect(buyer.instructions).toContain("## How the conversation runs");
     const a = await inputs(lean.conversationId);
     const opts = { isTest: false, recorded: true, modelId: "google/gemini-3.8-live" };
-    expect(await loadCallInstructions(db, a, opts)).toEqual(await loadGuardedInstructions(db, a, opts));
+    const buyerCtx = await loadCallInstructions(db, a, opts);
+    expect(buyerCtx).toEqual(await loadGuardedInstructions(db, a, opts));
+    // A buyer call's recording rule: unchanged (no "only if the buyer asks" mark).
+    expect(buyerCtx.instructions).toContain(`\n${recordedCallRule()}\n`);
+    expect(buyerCtx.instructions).not.toContain(RECORDING_ASKED_ONLY);
   });
 
   it("a non-super-admin's promptV2 request runs today's instructions", async () => {

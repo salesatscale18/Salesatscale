@@ -116,6 +116,14 @@ export const RECORDING_WRITING_OFFER: Record<"en" | "he", string> = {
  * One short line in the middle of the playbook, never a section of its own at the end of the instructions (the
  * 22 Nov 2026 calls: a section there was the model's most recent context, and it brought the recording up unasked).
  */
-export function recordedCallRule(): string {
-  return `- If the buyer asks whether this call is recorded, say: "${RECORDING_ASKED_REPLY.en}" (in Hebrew: "${RECORDING_ASKED_REPLY.he}"). If they object, offer once: "${RECORDING_WRITING_OFFER.en}" (in Hebrew: "${RECORDING_WRITING_OFFER.he}"). Otherwise never mention recording.`;
+export function recordedCallRule(o: { askedOnly?: boolean } = {}): string {
+  const only = o.askedOnly ? ` ${RECORDING_ASKED_ONLY}` : "";
+  return `- If the buyer asks whether this call is recorded, say: "${RECORDING_ASKED_REPLY.en}" (in Hebrew: "${RECORDING_ASKED_REPLY.he}").${only} If they object, offer once: "${RECORDING_WRITING_OFFER.en}" (in Hebrew: "${RECORDING_WRITING_OFFER.he}"). Otherwise never mention recording.`;
 }
+
+/**
+ * The free recording notice's test calls (`askedOnly`; lib/voice/settings.ts freeRecordingNoticeFor): the answer above
+ * marked as the reply to a buyer's question only. Live, 30 Nov 2026: asked to give the notice it had skipped, the agent
+ * said this stored answer instead. Buyer calls keep the rule without it.
+ */
+export const RECORDING_ASKED_ONLY = "Only if the buyer asks about the recording: this answer is never the recording notice you say yourself.";

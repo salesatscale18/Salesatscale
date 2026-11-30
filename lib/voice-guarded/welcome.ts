@@ -112,7 +112,11 @@ export function mentionsRecording(line: string, language: string): boolean | nul
   return null;
 }
 
-/** The ask after a first line that did not say the notice (free recording notice; a "must" response request). */
+/**
+ * The ask after a first line that did not say the notice (free recording notice; a "must" response request): only that
+ * calls may be recorded, in the agent's own words, and not the answer for a buyer who asks about the recording (live,
+ * 30 Nov 2026: the ask made the agent say that stored answer).
+ */
 export function noticeAfterPrompt(sayIn: string): string {
-  return `You did not say at the start of the call ${FREE_NOTICE}. Tell the buyer briefly, in your own words, in one short plain sentence, ${FREE_NOTICE}, then stop and wait for the buyer. ${sayIn}`;
+  return `You did not say at the start of the call ${FREE_NOTICE}. Tell the buyer briefly, in your own words, in one short plain sentence, only ${FREE_NOTICE}. Do not use the answer for when a buyer asks about the recording. Then stop and wait for the buyer. ${sayIn}`;
 }
