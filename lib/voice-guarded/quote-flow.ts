@@ -45,7 +45,7 @@ export const PRICES_FROM_QUOTE_LINE = "Prices: only from create_quote. State no 
  * The prices line once a quote exists (5 Order form), C2 (owner's live call, 28 Nov 2026: asked "how much is each
  * sensor?", the agent said it could not break down per unit costs, since search_catalog gives no prices on a call).
  */
-export const PRICES_AFTER_QUOTE_LINE = "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_exactly gives them, or an offer from check_offer. Never work a price out yourself.";
+export const PRICES_AFTER_QUOTE_LINE = "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_in_order gives them, or an offer from check_offer. Never work a price out yourself.";
 
 /** The 5 Order form block's prices line, swapped (pure; any other block as it is). */
 export function orderFormPrices(block: string): string {

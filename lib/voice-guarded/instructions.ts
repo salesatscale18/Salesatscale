@@ -81,7 +81,7 @@ export const TOOLS_FIRST_LINE = "- Tools before words: when a buyer's line needs
  * Right after TOOLS_FIRST_LINE (the lean call keeps it word for word: lib/voice-guarded/lean.ts). The last sentence
  * keeps the prepared words (READ_AS_GIVEN_LINE, the opt-out reply) said as written. Buyer calls: not added.
  */
-export const TOOL_RESULTS_LINE = "- Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say_this, say_exactly, an exact reply) are said as written.";
+export const TOOL_RESULTS_LINE = "- Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say_in_order, say_exactly, say_this) are said as written.";
 
 /** The instructions with TOOL_RESULTS_LINE right after the tools-before-words line (or at the end when that line is not there). */
 export function withToolResultsLine(text: string): string {

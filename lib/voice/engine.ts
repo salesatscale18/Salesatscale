@@ -69,10 +69,10 @@ import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
 import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
-import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import { quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteForModel, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
@@ -411,7 +411,7 @@ export const BOOKKEEPING_TOOLS: readonly string[] = ["update_deal_state"];
  */
 export const AFTER_QUESTION_CONTINUATION_MS = 5_000;
 /** Result fields that ask the model to say something (a guard's message, a kept number, a line to say). */
-export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "instruction", "instructions"] as const;
+export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "say_exactly", "say_in_order", "instruction", "instructions"] as const;
 /**
  * A bookkeeping call counts for the after-question guard only as a plain successful save: an ok outcome, and nothing
  * in its result (as sent to the model, or the tool's own) that asks the model to speak (SPEAK_FIELDS). A refusal, a
@@ -546,14 +546,11 @@ export const HELD_QUOTE_SAY: Readonly<Record<"en" | "he", string>> = {
   he: "ביקשתי מהצוות לאשר את המחיר הזה. התשובה שלהם תופיע כאן בצ'אט, ואני נשאר כאן על הקו.",
 };
 
-/** C2 (call wiring v2, test calls): the create_quote message's line on per-item prices. */
 /**
  * W1 (call wiring v2, audio output): how long the check of a quote's reply waits for Gemini's late transcript (it
  * comes after the turn ends, in no guaranteed order).
  */
 export const AUDIO_FRAMING_SETTLE_MS = 1_500;
-
-export const LINES_SPOKEN_LINE = "If the buyer later asks what one item costs, answer from lines_spoken, every amount as written there.";
 
 export const HELD_QUOTE_MESSAGE = "The quote is NOT final and was NOT sent: the team must approve it first. Say say_this now, as written. Do not say any total or price for it (not from check_fit either), do not say the quote is in the chat, and do not offer the order form until the app says it was approved.";
 
@@ -2966,8 +2963,9 @@ export class VoiceEngine {
       this.afterQResult(!plainSave("ok", first.result));
       return;
     }
-    const { say_this: _say, say_exactly: _exact, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    const { say_this: _say, say_exactly: _exact, say_in_order: _order, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
     void _exact;
+    void _order;
     void _say;
     void _msg;
     void _sch;
@@ -3953,15 +3951,10 @@ export class VoiceEngine {
           // reply is checked before it is spoken (onResponseText) and the fixed sentence, kept engine-side only
           // (quoteFraming.sayThis, never in the model's result), is spoken instead when it fails. Audio output (it
           // cannot be checked before it plays): the transcript is checked after the reply (judgeAudioFraming).
+          // Results as data (owner, 1 Dec 2026): one ordered list of what to say in the seller's order (say_in_order),
+          // short labels, no sentence to repeat and no up-front totals competing with that order.
           const audio = !this.speaker;
-          const { say_this: _script, ...withoutScript } = forModel;
-          void _script;
-          forModel = {
-            ...withoutScript, lines_spoken: spoken.linesSpoken, ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
-            say_exactly: spoken.sayExactly,
-            message: [framedQuoteMessage(String(r.result.quote ?? ""), presentation.order), LINES_SPOKEN_LINE, presentationNoteLine(presentation) ?? ""]
-              .filter(Boolean).join(" ").trim(),
-          };
+          forModel = framedQuoteForModel(forModel, spoken, { note: presentation.note ?? null });
           this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
           this.audioFraming = audio
             ? {

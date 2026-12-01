@@ -54,6 +54,10 @@ describe("the stage on a call's tool result (A2)", () => {
     // W1: a quote the model frames (say_exactly, no say_this on audio output) is cut the same way.
     expect(callStageResult({ forModel: { say_exactly: ["six shekels"], message: "m" }, block: HELD, title: null, own: false, last: null }).forModel.stage)
       .toBe("## Stage now: 4 Quote and close\nMoves on when: the team decides.");
+    // Results as data (1 Dec 2026): the framed quote's say_in_order and a held line as say_exactly are cut the same way.
+    for (const forModel of [{ say_in_order: ["six shekels"] }, { say_exactly: "I've asked the team." }]) {
+      expect(callStageResult({ forModel, block: HELD, title: null, own: false, last: null }).forModel.stage).toBe("## Stage now: 4 Quote and close\nMoves on when: the team decides.");
+    }
     // No say_this: the whole block.
     expect(callStageResult({ forModel: { ok: true }, block: HELD, title: null, own: false, last: null }).forModel.stage).toBe(HELD);
   });

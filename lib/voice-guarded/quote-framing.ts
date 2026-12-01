@@ -1,6 +1,6 @@
 /**
  * Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS, lib/voice/settings.ts), B3 (b) (owner-approved, 28 Nov
- * 2026): the model frames a new quote in its own words around fixed amount phrases (`say_exactly`, lib/voice-guarded/
+ * 2026): the model frames a new quote in its own words around fixed amount phrases (`say_in_order`, lib/voice-guarded/
  * quote-spoken.ts); checkQuoteFraming checks a reply: every amount in it must be one of the result's amount phrases,
  * word for word, each totals phrase must be there, and no other money figure (a currency word or sign with any other
  * number, digits included).
@@ -32,15 +32,41 @@ export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_fi
 export const QUOTE_ITEMS_REMINDER: boolean = false;
 
 /**
- * create_quote's message when the model frames the quote (test calls). No sample sentence on either output (W1 audio,
- * W3 text): the text path's fixed sentence stays in the engine and is spoken only on a fallback.
+ * The tool result's fields a framed quote does not pass on (results as data, owner, 1 Dec 2026): the up-front totals
+ * and price basis (they competed with the seller's order: a live Gemini call said the totals first because the data
+ * put them first), the delivery as the chat words it (the call's own phrase replaces it), and every sentence (the
+ * tool's chat message, the summary script, the cannot-remove sentence).
  */
-export function framedQuoteMessage(quote: string, order: QuoteOrder = "items_then_totals"): string {
-  // Q: the seller's order (lib/voice-guarded/quote-spoken.ts quotePresentationForCall).
-  const how = order === "totals_then_items" ? "the totals first, then each item with its price"
-    : order === "monthly_first" ? "the monthly total first, then each item with its price, then what is paid today"
-      : "each item with its price first, then the totals last";
-  return `The quote${quote ? ` ${quote}` : ""} is in the chat. Tell the buyer, in your own words: ${how}, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.`;
+const FRAMED_QUOTE_DROP = ["totals", "price_basis", "delivery", "delivery_by", "approval_reasons", "message", "say_this", "say_exactly", "cannot_remove_message"] as const;
+
+/**
+ * create_quote's result for the model when it frames the quote itself (test calls, call wiring v2): facts and short
+ * labels, never a sentence the model could repeat. `say_in_order`: what to say, in the seller's order (`order`), every
+ * amount as its fixed phrase; `lines_spoken`: each item's price for a later question; the seller's own note as data
+ * that is not read aloud. No sample sentence on either output (W1 audio, W3 text): the text path's fixed sentence
+ * stays in the engine and is spoken only on a fallback.
+ */
+export function framedQuoteForModel(
+  result: Record<string, unknown>,
+  spoken: { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; deliveryBy: string | null },
+  o: { note?: string | null } = {},
+): Record<string, unknown> {
+  const rest: Record<string, unknown> = Object.fromEntries(Object.entries(result).filter(([k]) => !(FRAMED_QUOTE_DROP as readonly string[]).includes(k)));
+  return {
+    ...rest,
+    ...(Array.isArray(result.cannot_remove) && result.cannot_remove.length ? { cannot_remove_why: "required" } : {}),
+    quote_in_chat: true,
+    order: spoken.orderLabel,
+    say_in_order: [...spoken.sayInOrder],
+    amounts: "say as written",
+    delivery: spoken.deliveryBy ?? "not set",
+    exact_figures: "in the chat",
+    after_quote: "one closing question",
+    lines_spoken: [...spoken.linesSpoken],
+    ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+    item_price_asked_later: "from lines_spoken, as written",
+    ...(o.note ? { seller_note: { text: o.note, read_aloud: false } } : {}),
+  };
 }
 
 /**

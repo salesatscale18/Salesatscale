@@ -14,6 +14,7 @@ import { flushAsync, ManualClock } from "@/lib/voice/realtime";
 import { expectBuyer, say, ScriptedRealtime, tool } from "@/lib/voice/scripted-realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
+import { quoteTotals } from "../helpers/quote-say";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
@@ -26,7 +27,7 @@ const ASKS_PRICE = "Paper. We have two sites and twelve fridges. How much?";
 const ANSWER = "Yes, send it.";
 const AGENT_ANSWER = "Great, I'll send it now. Anything else I can help with?";
 /** The quote's reply: the one-time total right, the monthly amount wrong, then the closing question. */
-const quoteReply = (s: string[]) => `All in, ${s[4]} today and two hundred shekels a month. Shall I send the order form?`;
+const quoteReply = (s: ReturnType<typeof quoteTotals>) => `All in, ${s.today} today and two hundred shekels a month. Shall I send the order form?`;
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;
@@ -51,7 +52,7 @@ describe("scripted test call: the buyer answers the quote's closing question at 
       expectBuyer(ASKS_PRICE),
       tool("update_deal_state", facts),
       tool("create_quote", quoteArgs),
-      say((ctx) => quoteReply((ctx.last("create_quote")?.say_exactly ?? []) as string[])),
+      say((ctx) => quoteReply(quoteTotals(ctx.last("create_quote")))),
       expectBuyer(ANSWER),
       say(AGENT_ANSWER),
       expectBuyer("No, that's all."),
@@ -84,7 +85,7 @@ describe("scripted test call: the buyer answers the quote's closing question at 
     await run(30_000);
     const quote = conn().sent.toolResults.find((r) => r.name === "create_quote")!.result as Record<string, unknown>;
     expect(quote).toMatchObject({ ok: true, status: "ready" });
-    const reply = quoteReply(quote.say_exactly as string[]);
+    const reply = quoteReply(quoteTotals(quote));
     expect((await thread()).at(-1)).toEqual({ actor: "agent", body: reply });
     expect(has("quote framing: mismatch (audio)")).toBe(true);
     expect(has("quote correction: held until after the buyer's turn")).toBe(true);

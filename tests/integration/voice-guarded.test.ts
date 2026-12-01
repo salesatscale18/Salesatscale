@@ -18,13 +18,13 @@ import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, readDealState, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { ClassicVoiceEngine } from "@/lib/voice-classic/engine";
-import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, LINES_SPOKEN_LINE, refusedQuoteMessage, removalKeepLine, searchForCall, smallerQuoteHold, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, refusedQuoteMessage, removalKeepLine, searchForCall, smallerQuoteHold, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
 import { guardedInstructions, withNaturalVoice } from "@/lib/voice-guarded/instructions";
 import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
-import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { framedQuoteForModel } from "@/lib/voice-guarded/quote-framing";
 import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { micPcm, SCRIPTED_MARKER, ScriptedRealtime, type ScriptedConnection } from "@/lib/voice/scripted-realtime";
@@ -190,12 +190,13 @@ describe("Classic + guards", () => {
       for (const r of conn.toolResults) {
         // 3. create_quote, a ready quote: the spoken summary (say_this) and the message asking to say it (K5/K6).
         // (A test call, C1/C2: say_this item by item, totals last; lines_spoken and its line in the message.)
-        // (W1, an audio-out model on a test call: no say_this; the amount phrases and the framing message.)
+        // (W1, an audio-out model on a test call: no say_this. Results as data, 1 Dec 2026: no message and no up-front
+        // totals; say_in_order in the seller's order, short labels, lines_spoken.)
         if (r.name === "create_quote") {
-          r.result = {
-            ...r.result, say_exactly: gq.say_exactly, message: `${framedQuoteMessage(String(r.result.quote))} ${LINES_SPOKEN_LINE}`, lines_spoken: gq.lines_spoken,
-            ...(gq.lines_basis ? { lines_basis: gq.lines_basis } : {}),
-          };
+          r.result = framedQuoteForModel(r.result, {
+            sayInOrder: gq.say_in_order as string[], orderLabel: String(gq.order), linesSpoken: gq.lines_spoken as unknown[],
+            linesBasis: typeof gq.lines_basis === "string" ? gq.lines_basis : null, deliveryBy: String(gq.delivery),
+          });
         }
         // 4. Every result (since 27 Nov 2026, every call): no internal id (create_quote's quote_id, quote_message_id).
         if (r.name === "create_quote") {
@@ -229,7 +230,7 @@ describe("Classic + guards", () => {
     // A test call (call wiring v2, C1; W1 on an audio-out model): no say_this, the amount phrases, the totals last; the
     // scripted model said them as given, so the check after its reply passed and no correction went out.
     expect(gq.say_this).toBeUndefined();
-    expect((gq.say_exactly as string[]).at(-1)).toBe("one hundred shekels");
+    expect((gq.say_in_order as string[]).at(-1)).toBe("the total today: one hundred shekels, including VAT");
     expect(guarded.lines.some((l) => l.endsWith("quote framing: ok (audio)"))).toBe(true);
     // The stored threads have the same shape.
     const shape = async (id: string) => (await thread(id)).map((m) => `${m.actor}${m.voiceSessionId ? ":call" : ""}`);
@@ -541,12 +542,20 @@ describe("Classic + guards", () => {
         expect(q).toMatchObject({ ok: true, status: "ready" });
         // W1 (an audio-out model, Gemini): no say_this script; the amount phrases, item prices first, the totals last.
         expect(q.say_this).toBeUndefined();
-        const phrases = q.say_exactly as string[];
+        // Results as data (1 Dec 2026): ONE ordered list, items first, the totals last, every amount as its fixed phrase.
+        const phrases = q.say_in_order as string[];
+        expect(q.say_exactly).toBeUndefined();
+        expect(q.message).toBeUndefined();
+        expect(q.order).toBe("items, then totals");
         if (!he) {
-          expect(phrases).toEqual(["four hundred and fifty shekels", "eighteen shekels", "nine hundred shekels", "four thousand five hundred shekels", "one hundred and six shekels"]);
+          expect(phrases).toEqual([
+            "six Temperature sensors at four hundred and fifty shekels each, one time, plus eighteen shekels a month each",
+            "two kitchen hubs at nine hundred shekels each, one time",
+            "the total today: four thousand five hundred shekels, including VAT",
+            "the monthly total: one hundred and six shekels a month, including VAT",
+          ]);
         } else {
-          expect(phrases).toEqual(["ארבע מאות וחמישים שקלים", "שמונה עשר שקלים", "תשע מאות שקלים", "ארבעת אלפים וחמש מאות שקלים", "מאה ושישה שקלים"]);
-          expect(String(q.message)).toContain("Tell the buyer, in your own words: each item with its price first, then the totals last");
+          expect(phrases.slice(-2)).toEqual(["סך הכול היום: ארבעת אלפים וחמש מאות שקלים, כולל מע״מ", "סך הכול לחודש: מאה ושישה שקלים לחודש, כולל מע״מ"]);
         }
         expect(phrases.join(" ")).not.toMatch(/\d/);
         // C2: each line's price as fixed phrases, and the message says to answer per-item prices from them.
@@ -555,7 +564,7 @@ describe("Classic + guards", () => {
             { item: "Temperature sensor", qty: 6, unit_price_say: "four hundred and fifty shekels each, one time, plus eighteen shekels a month each", total_say: "two thousand seven hundred shekels one time, plus one hundred and six shekels a month" },
             { item: "kitchen hub", qty: 2, unit_price_say: "nine hundred shekels each, one time", total_say: "one thousand eight hundred shekels, one time" },
           ]);
-          expect(q.message).toBe(`${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}`);
+          expect(q.item_price_asked_later).toBe("from lines_spoken, as written");
         } else {
           expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
         }
@@ -617,7 +626,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results).toHaveLength(2);
-      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(1);
+      expect(results.filter((r) => Array.isArray(r.say_in_order))).toHaveLength(1);
       expect(results[0]).toMatchObject({ ok: true, status: "ready", scheduling: "WHEN_IDLE" });
       expect(results[1]).toMatchObject({ ok: true, status: "ready", duplicate_of: "q1", scheduling: "SILENT", quote: results[0].quote });
       expect(results[1]).not.toHaveProperty("message");
@@ -646,7 +655,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results.map((r) => r.duplicate_of)).toEqual([undefined, undefined, undefined]);
-      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(3);
+      expect(results.filter((r) => Array.isArray(r.say_in_order))).toHaveLength(3);
       expect(c.logs.some((l) => /duplicate of/.test(l))).toBe(false);
       await c.end();
       const g = await fakeCall();
