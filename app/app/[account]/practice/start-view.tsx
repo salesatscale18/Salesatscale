@@ -1,14 +1,17 @@
 /**
- * The Simulation room's start view (docs/practice-design.md, section 11): the six characters as a row of faces
- * (decoration), one primary button "Start a call" (voice is the default; "Chat instead" is the secondary action),
- * the language and the playbook version as before, and the "Customise" panel with four parts, each on Autopilot by
- * default: Character (the six cards, and Surprise me), Customer, Objections (Autopilot, None, or a checklist of the
- * catalogue: one ticked is a focus, several a pool) and Difficulty. Then "Your practice": the coverage strip. A plain
- * server-rendered form (native radios and checkboxes, no client code); the action checks everything again.
+ * The Simulation room's start view (docs/practice-design.md, section 11): the character cards first (an Autopilot card
+ * and the six characters with their temperament, one radio group; a scroll row on a phone) with "Surprise me" under
+ * them, then the language and the playbook version, then the folded "Customise" panel with three parts, each on
+ * Autopilot by default: Customer, Objections (Autopilot, None, or a checklist of the catalogue: one ticked is a focus,
+ * several a pool) and Difficulty; then one primary button "Start a call" (voice is the default; "Chat instead" is the
+ * secondary action). Then "Your practice": the coverage strip. A plain server-rendered form (native radios and
+ * checkboxes; the only client code brings the selected card into view in the phone row); the action checks everything
+ * again.
  */
 import { Button } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
 import { BuyerAvatar } from "@/components/sas/practice/buyer-avatar";
+import { CharacterRow } from "@/components/sas/practice/character-row";
 import { languageName } from "@/lib/agent/core/names";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { AgentVersion } from "@/db/schema";
@@ -56,18 +59,32 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
         ? <p className="sas-small" style={{ margin: 0 }} data-practice-voice-intro="">{t("practice.voice_intro")} {t("practice.cost_note_voice")}{recorded ? ` ${t("practice.recorded")}` : ""}</p>
         : <p className="sas-small" style={{ margin: 0 }} data-practice-voice-off="">{t("practice.voice_off_note")}</p>}
       <input type="hidden" name="slug" value={slug} />
-      {/* Decoration: the six characters (on Autopilot the person does not pick; the Customise panel has the real choice). */}
-      <div className="sas-stack-2">
-        <span className="sas-small">{t("practice.faces")}</span>
-        <ul className="sas-pfaces" aria-hidden="true" data-practice-faces="">
-          {characters().map((c) => (
-            <li key={c.id} className={`sas-pfaces__item sas-buyer--${c.id}`}>
-              <BuyerAvatar personaId={c.id} size={48} />
-              <span className="sas-pfaces__name">{c.name}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {/* The character: Autopilot first, then the six; one radio group, outside the Customise panel. */}
+      <fieldset className="sas-ppart sas-ppart--lead" data-practice-part="character">
+        <legend className="sas-input-label">{t("practice.part.character")}</legend>
+        <div className="sas-pcards-box">
+          <CharacterRow>
+            <label className="sas-pcard sas-pcard--auto" data-character="auto">
+              <input type="radio" className="sas-sr" name="character" value="auto" defaultChecked />
+              <span className="sas-pcard__top"><span className="sas-pcard__auto-icon" aria-hidden="true"><Icon name="sparkles" /></span></span>
+              <span className="sas-pcard__names"><span className="sas-pcard__name">{t("practice.autopilot")}</span></span>
+              <span className="sas-pcard__text">{t("practice.part.character.auto")}</span>
+            </label>
+            {characters().map((c) => (
+              <label key={c.id} className={`sas-pcard sas-buyer--${c.id}`} data-character={c.id}>
+                <input type="radio" className="sas-sr" name="character" value={c.id} />
+                <span className="sas-pcard__top"><BuyerAvatar personaId={c.id} size={48} /></span>
+                <span className="sas-pcard__names"><span className="sas-pcard__name">{c.name}</span></span>
+                <span className="sas-pcard__text">{c.temperament}</span>
+              </label>
+            ))}
+          </CharacterRow>
+        </div>
+        <label className="sas-pchoice sas-pchoice--check">
+          <input type="checkbox" name="surprise" value="on" />
+          <span className="sas-pchoice__text">{t("practice.surprise")}</span>
+        </label>
+      </fieldset>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
         <div className="sas-input-group">
           <label className="sas-input-label" htmlFor="practice-lang">{t("practice.language")}</label>
@@ -88,29 +105,6 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
         <summary className="sas-pcustom__summary"><Icon name="sliders" />{t("practice.customise")}<Icon name="chevron-down" className="sas-pcustom__chev" /></summary>
         <div className="sas-pcustom__body sas-stack-4">
           <p className="sas-small" style={{ margin: 0 }}>{t("practice.customise.hint")}</p>
-
-          <fieldset className="sas-ppart" data-practice-part="character">
-            <legend className="sas-input-label">{t("practice.part.character")}</legend>
-            <div className="sas-pcards">
-              <label className="sas-pcard sas-pcard--auto" data-character="auto">
-                <input type="radio" className="sas-sr" name="character" value="auto" defaultChecked />
-                <span className="sas-pcard__names"><span className="sas-pcard__name">{t("practice.autopilot")}</span></span>
-                <span className="sas-pcard__text">{t("practice.part.character.auto")}</span>
-              </label>
-              {characters().map((c) => (
-                <label key={c.id} className={`sas-pcard sas-buyer--${c.id}`} data-character={c.id}>
-                  <input type="radio" className="sas-sr" name="character" value={c.id} />
-                  <span className="sas-pcard__top"><BuyerAvatar personaId={c.id} size={48} /></span>
-                  <span className="sas-pcard__names"><span className="sas-pcard__name">{c.name}</span></span>
-                  <span className="sas-pcard__text">{c.temperament}</span>
-                </label>
-              ))}
-            </div>
-            <label className="sas-pchoice sas-pchoice--check">
-              <input type="checkbox" name="surprise" value="on" />
-              <span className="sas-pchoice__text">{t("practice.surprise")}</span>
-            </label>
-          </fieldset>
 
           <fieldset className="sas-ppart" data-practice-part="customer">
             <legend className="sas-input-label">{t("practice.part.customer")}</legend>

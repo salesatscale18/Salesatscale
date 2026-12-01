@@ -3,9 +3,11 @@
  * the real CSS (components/sas/sas.css + components/sas/practice/practice.css) and neutral sample data; the app itself
  * needs Clerk and a database. No model, no network. Not part of `npm test` (outside its include); run with:
  *
- *   SHOTS_DIR=/some/dir npx vitest run --config tests/e2e/practice/vitest.shots.config.ts
+ *   SHOTS_DIR=/some/dir [SHOTS_ONLY=start-auto,start-custom] npx vitest run --config tests/e2e/practice/vitest.shots.config.ts
  *
- * Shots: start-auto, start-custom, coverage, scorecard, room-hidden; each at 1100px light, 1100px dark, 390px light.
+ * Shots: start-auto, start-custom (Omar chosen, Customise open), coverage, scorecard, room-hidden; each at 1440px light
+ * and dark (the content as wide as beside the 232px side navigation), 1100px light and dark, 390px light. Each line
+ * logs the page's scrollWidth (it must equal the width: the page never scrolls sideways) and the card row's.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -49,8 +51,8 @@ const account = { tradeName: "Northwind Studio" };
 const catalogue = objectionCatalogue(playbook);
 const companyKeys = catalogue.filter((e) => e.source === "company").map((e) => e.key);
 
-const page = (body: ReactElement, theme: "light" | "dark") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${CSS}\nbody{margin:0}</style></head><body><div class="sas-app" data-theme="${theme}" dir="ltr"><main class="sas-shell__content" style="padding:24px 16px;max-width:1100px;margin:0 auto">${renderToStaticMarkup(body)}</main></div></body></html>`;
+const page = (body: ReactElement, theme: "light" | "dark", maxWidth = 1100) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>${CSS}\nbody{margin:0}</style></head><body><div class="sas-app" data-theme="${theme}" dir="ltr"><main class="sas-shell__content" style="padding:24px 16px;max-width:${maxWidth}px;margin:0 auto">${renderToStaticMarkup(body)}</main></div></body></html>`;
 
 const startForm = (
   <section className="sas-panel" aria-labelledby="practice-new-h">
@@ -109,21 +111,24 @@ const SCREENS: Record<string, ReactElement> = {
 
 it("takes the shots", async () => {
   const browser = await chromium.launch();
+  const only = process.env.SHOTS_ONLY?.split(",");
   try {
     for (const [name, el] of Object.entries(SCREENS)) {
-      for (const [theme, width] of [["light", 1100], ["dark", 1100], ["light", 390]] as const) {
+      if (only && !only.includes(name)) continue;
+      for (const [theme, width] of [["light", 1440], ["dark", 1440], ["light", 1100], ["dark", 1100], ["light", 390]] as const) {
         const p = await browser.newPage({ viewport: { width, height: 900 } });
-        await p.setContent(page(el, theme));
+        await p.setContent(page(el, theme, width === 1440 ? 1440 - 232 : 1100));
         if (name === "start-custom") {
-          await p.click("[data-practice-customise] summary");
           await p.click('label[data-character="omar"]');
+          await p.click("[data-practice-customise] summary");
           await p.check(`input[name="objection"][value="${companyKeys[0]}"]`);
           await p.check('input[name="objection"][value="play:need_to_think"]');
           await p.focus('input[name="objection"][value="play:need_to_think"]');
         }
         const scroll = await p.evaluate("document.documentElement.scrollWidth");
+        const row = await p.evaluate(`(() => { const r = document.querySelector("[data-practice-cards]"); if (!r) return ""; const h = [...r.querySelectorAll(".sas-pcard")].map((c) => Math.round(c.getBoundingClientRect().height)); return " · cards " + r.clientWidth + "/" + r.scrollWidth + " scrollLeft " + Math.round(r.scrollLeft) + " heights " + [...new Set(h)].join(","); })()`);
         await p.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}.png`), fullPage: true });
-        console.log(`${name}-${width}-${theme}: scrollWidth ${scroll}`);
+        console.log(`${name}-${width}-${theme}: scrollWidth ${scroll}${row}`);
         await p.close();
       }
     }
