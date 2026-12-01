@@ -98,10 +98,12 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(ctx).toContain("Q-1001 v1. Status: sent to the buyer.");
   });
 
-  it("price objection: check_offer's offer is data (allowed now, how to accept, after a no), then the flag and the new quote", () => {
+  it("price objection: check_offer's offer is data (how to accept, after a no, beyond it), then the flag and the new quote", () => {
     const offer = lastResults(req("price-objection-offer", 4, 3)).find((r) => "offer" in r)!;
-    expect(offer).toMatchObject({ allowed_now: "this offer only, with its terms and figures", accept_with: expect.stringContaining("create_quote with this offer id"), after_a_no: expect.any(String) });
-    expect((offer.offer as { offer_id: string }).offer_id).toMatch(/^OF-/);
+    const id = (offer.offer as { offer_id: string }).offer_id;
+    expect(id).toMatch(/^OF-/);
+    expect(offer).toMatchObject({ tried: "next", fits: true, accept_with: { offer: id }, if_declined: "check_offer next", beyond_this: "create_quote offer null goes to the seller for approval" });
+    expect(offer).not.toHaveProperty("message");
     // Turn 5: "Price offer made" in the context; the new quote resets "order form offered" for it.
     expect(req("price-objection-offer", 5, 1).system[1]).toMatch(/- Price offer made: yes \(OF-[0-9a-f]+, offered\)/);
     const quote = lastResults(req("price-objection-offer", 5, 3)).find((r) => typeof r.quote === "string")!;

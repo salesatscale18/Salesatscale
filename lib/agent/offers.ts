@@ -11,6 +11,8 @@
  * - Only active offers count, in the seller's order. One at a time: the next is
  *   the first active, relevant offer not made yet. When the buyer names a trade
  *   that is active and relevant, that one comes next (again, if it was made).
+ *   A named trade that is off or does not fit gives no offer (owner, 1 Dec 2026:
+ *   no objection jumps to a concession): only "next" (no trade named) walks the order.
  * - Relevance:
  *   - smaller_start: needs the smaller set (lines, sites) from the caller; it
  *     must be a real subset of the quote (no new item, no quantity higher, and
@@ -126,6 +128,8 @@ export type NextOffer = {
   namedSkip: { type: OfferType; reason: "off" | "made" | OfferSkip } | null;
   /** Why there is none: every active offer was made or does not fit. */
   none: "exhausted" | null;
+  /** Whether a call without a named trade ("next") would return an offer now. */
+  nextAvailable: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -263,23 +267,25 @@ export function evaluateOffers(ask: OfferAsk): OfferEval[] {
 /**
  * One at a time (the recommended mode): the first active, relevant offer not
  * made yet, in the seller's order. A trade the buyer named comes first when it
- * is active and relevant (again, with the same terms, when it was made).
+ * is active and relevant (again, with the same terms, when it was made); when it
+ * is off or does not fit there is no offer (no advance to the next in order).
  */
 export function nextOffer(ask: OfferAsk): NextOffer {
   const all = evaluateOffers(ask);
-  let namedSkip: NextOffer["namedSkip"] = null;
+  const i = all.findIndex((e) => e.option && !e.made);
+  const nextAvailable = i >= 0;
   if (ask.named) {
     const hit = all.find((e) => e.type === ask.named);
     if (hit?.option) {
       const before = all.filter((e) => e.place.n < hit.place.n && (e.made || e.skip));
-      return { next: { ...hit, option: hit.option, again: hit.made !== null }, before, namedSkip: null, none: null };
+      return { next: { ...hit, option: hit.option, again: hit.made !== null }, before, namedSkip: null, none: null, nextAvailable };
     }
-    namedSkip = { type: ask.named, reason: !hit ? "off" : hit.skip ?? "made" };
+    const namedSkip: NextOffer["namedSkip"] = { type: ask.named, reason: !hit ? "off" : hit.skip ?? "made" };
+    return { next: null, before: all.filter((e) => e.made || e.skip), namedSkip, none: null, nextAvailable };
   }
-  const i = all.findIndex((e) => e.option && !e.made);
-  if (i < 0) return { next: null, before: all.filter((e) => e.made || e.skip), namedSkip, none: "exhausted" };
+  if (i < 0) return { next: null, before: all.filter((e) => e.made || e.skip), namedSkip: null, none: "exhausted", nextAvailable };
   const hit = all[i];
-  return { next: { ...hit, option: hit.option!, again: false }, before: all.slice(0, i), namedSkip, none: null };
+  return { next: { ...hit, option: hit.option!, again: false }, before: all.slice(0, i), namedSkip: null, none: null, nextAvailable };
 }
 
 /** All at once, numbered (the alternative mode): every active, relevant offer not made yet, in order. */
