@@ -12,7 +12,7 @@ import type { PracticeChannel, PracticeLine } from "./prompts";
 import { buyerSystemPrompt, howYouTalk, judgeInput, JUDGE_SYSTEM, numberedTranscript, SCORECARD_TOOL, SCORECARD_TOOL_DEF, standardText } from "./prompts";
 import { CHARACTERS, LEVEL_LINES } from "./characters";
 import { platformKeyOf, saysLine } from "./objections";
-import { recipeStart } from "./recipe";
+import { recipeGender, recipeStart } from "./recipe";
 import {
   CRITERION_IDS_V2, isRecipe, OUTCOMES, STANCES,
   type CriterionIdV2, type PracticeGoodOutcome, type PracticeRecipe, type PracticeSnapshot, type Readiness,
@@ -69,6 +69,7 @@ export function recipePrompt(r: PracticeRecipe, channel: PracticeChannel = "chat
   const what = call ? "call" : "conversation";
   const company = r.company;
   const c = CHARACTERS[r.character.id];
+  const gender = recipeGender(r);
   const lang = languageName(r.language);
   const situation = r.profile.situation?.trim()
     || (r.topic ? `You left your details with ${company} about ${r.topic}, and they are now contacting you.` : `You left your details with ${company}, and they are now contacting you.`);
@@ -79,7 +80,7 @@ export function recipePrompt(r: PracticeRecipe, channel: PracticeChannel = "chat
   const sections = [
     `You are playing a buyer in a sales practice ${what}. The ${what} is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole ${what}. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`,
     `Who you are
-Your name is ${c.name}. ${r.profile.who.trim()} ${situation}`,
+Your name is ${c.name}. You are a ${gender}. ${r.profile.who.trim()} ${situation}`,
     facts.length ? `What is true for you
 ${facts.join("\n")}
 Give a fact only when the salesperson asks for it or it comes up naturally. Never list your facts unprompted. For anything not listed here, answer as this person plausibly would and stay consistent with it afterwards.` : null,
@@ -105,7 +106,7 @@ Your manner stays yours for the whole ${what}, but your stance toward this sales
 - Your manner never changes what is true for you, what holds you back, or what would settle it. Stay within ordinary business behaviour: never insulting, never abusive.`,
     `How it can end
 Decide like a real buyer. Agree to the next step only when your need was understood, what holds you back was settled and you were offered a clear next step. When you have decided (yes, no, or you need time), say so plainly${call ? " and say goodbye" : ""}.`,
-    howYouTalk(r.language, channel, { recipe: true }),
+    howYouTalk(r.language, channel, { recipe: true, gender }),
   ];
   return sections.filter((x): x is string => x !== null).join("\n\n");
 }
@@ -247,7 +248,7 @@ export function recipeSheetText(r: PracticeRecipe): string {
   const pool = r.objections.pool.map((e, i) =>
     `[${i + 1}] (${e.must ? "must raise" : "optional"}) ${sentenceEnd(saysLine(e.key, e.says))} Really behind it: ${sentenceEnd(e.behind)} What would settle it: ${sentenceEnd(e.settles)}`);
   return [
-    `Buyer: ${c.name} (${r.difficulty}).`,
+    `Buyer: ${c.name}, a ${recipeGender(r)} (${r.difficulty}).`,
     `Character: ${c.behaviour} ${LEVEL_LINES[r.character.level]} Starts ${recipeStart(r)}. Opens up for: ${c.earns}. Closes up on: ${c.loses}.`,
     `Customer: ${r.profile.title}. ${r.profile.who}${r.profile.situation ? ` ${r.profile.situation}` : ""}${r.topic ? ` Enquired about: ${r.topic}.` : ""}`,
     ...(facts.length ? [`Their answers: ${facts.join("; ")}.`] : []),

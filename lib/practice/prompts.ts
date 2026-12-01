@@ -42,14 +42,18 @@ export type PracticeChannel = "chat" | "call";
  * The buyer prompt's last section, "How you write" (chat) or "How you speak" (call): the fixed-language line and the
  * channel's lines, shared by both versions. Version 2 (`recipe`, designer decision 1 Dec 2026): the length bullet
  * defers to "How you behave" (a talkative character), and "do not volunteer information" becomes "your facts or your
- * concerns". Version 1 is unchanged.
+ * concerns". Version 1 is unchanged. Version 2 with `gender` (owner, 1 Dec 2026): in a language other than English, a
+ * bullet right after the language line says which grammatical form the buyer uses for itself.
  */
-export function howYouTalk(language: string, channel: PracticeChannel, o: { recipe?: boolean } = {}): string {
+export function howYouTalk(language: string, channel: PracticeChannel, o: { recipe?: boolean; gender?: "woman" | "man" } = {}): string {
   const v2 = !!o.recipe;
   const easy = `- Do not make it easy: do not volunteer ${v2 ? "your facts or your concerns" : "information"}, do not summarise, do not praise the salesperson.`;
+  const form = v2 && o.gender && language.trim().toLowerCase().split(/[-_]/)[0] !== "en"
+    ? `\n- Refer to yourself in the ${o.gender === "woman" ? "feminine" : "masculine"} form.`
+    : "";
   if (channel === "call") {
     return `How you speak
-- ${languageLine(language, "call")}
+- ${languageLine(language, "call")}${form}
 - You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk${v2 ? ', unless "How you behave" above says you talk more' : ""}.
 - React to what the salesperson actually said. If they did not answer your question, notice it.
 ${easy}
@@ -57,7 +61,7 @@ ${easy}
 - When you have decided (yes, no, or you need time), say so plainly and say goodbye.`;
   }
   return `How you write
-- ${languageLine(language)}
+- ${languageLine(language)}${form}
 - Short, like a busy person in a chat: one to three sentences${v2 ? ', unless "How you behave" above says you talk more' : ""}. Plain text only.
 - React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
 ${easy}

@@ -258,7 +258,7 @@ describe("objection notes and switches", () => {
 });
 
 describe("sessions with company profiles and notes", () => {
-  it("the Customer row lists the active profiles (one written for a language shows only with it) and the generic one; coverage lists customers", async () => {
+  it("the Customer row lists the active profiles (one written for a language shows only with it) and the generic one; Your practice has By customer", async () => {
     as(seller);
     const html = await render(PracticePage);
     const part = html.slice(html.indexOf('data-practice-part="customer"'), html.indexOf('data-practice-part="objections"'));
@@ -266,16 +266,31 @@ describe("sessions with company profiles and notes", () => {
     expect(part).toContain(`data-practice-profile="${hebrewId}" data-profile-lang="he"`);
     expect(part).toContain("Hebrew only");
     expect(part).toContain('data-practice-profile="generic"');
+    // Each Customer radio names its title for the summary strip (not the "only" note).
+    expect(part).toContain(`data-summary="Small clinic, owner decides" name="profile" value="${clinicId}"`);
+    expect(part).toContain('data-summary="A small business, the owner decides" name="profile" value="generic"');
+    expect(part).toContain("data-practice-setup-link");
     expect(part).toContain("option[value=he]:checked) [data-profile-lang]:not([data-profile-lang=he]){display:none}");
     // The checklist leaves out the switched-off entry.
     expect(html).not.toContain('data-practice-objection="play:proof"');
     expect(html).toContain('data-practice-objection="play:not_now"');
-    expect(html).toContain("data-practice-coverage-customers");
-    expect(html).toContain(`data-coverage-profile="${clinicId}"`);
-    expect(html).toContain('data-coverage-profile="generic"');
-    // No customers group for an account without profiles of its own.
+    // The "Customers and objections" link is in the header on all three tabs.
+    expect(html).toContain("data-practice-setup-head");
+    const progress = await render(PracticePage, { tab: "progress" });
+    expect(progress).toContain("data-practice-setup-head");
+    expect(await render(PracticePage, { tab: "sessions" })).toContain("data-practice-setup-head");
+    // By customer: no scored session with a company profile yet, so only the generic one; the preview names a customer.
+    const by = progress.slice(progress.indexOf('data-practice-by="customer"'), progress.indexOf('data-practice-by="objection"'));
+    expect(by).toContain("By customer");
+    expect(by).toContain('data-practice-row="generic"');
+    expect(by).not.toContain(`data-practice-row="${clinicId}"`);
+    expect(progress).toMatch(/data-practice-next-profile="[^"]+"/);
+    // No customer block or line for an account without profiles of its own.
     as(seller, other);
-    expect(await render(PracticePage, {}, other)).not.toContain("data-practice-coverage-customers");
+    const plain = await render(PracticePage, { tab: "progress" }, other);
+    expect(plain).toContain("data-practice-progress");
+    expect(plain).not.toContain('data-practice-by="customer"');
+    expect(plain).not.toContain("data-practice-next-profile");
   });
 
   it("language: a Hebrew-only profile is offered only for Hebrew sessions; choosing it for English is refused with a clear error", async () => {
@@ -329,7 +344,7 @@ describe("sessions with company profiles and notes", () => {
     await runPracticeTurn(db, llm, { accountId: account.id, conversationId: row.conversationId, userId: seller.id, text: "Hi, it is Sol from Profileco." });
     await runPracticeTurn(db, llm, { accountId: account.id, conversationId: row.conversationId, userId: seller.id, text: "How many sites do you run?" });
     const system = (llm.requests[0] as { system: string[] }).system[0];
-    expect(system).toContain("Your name is Priya. You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
+    expect(system).toContain("Your name is Priya. You are a woman. You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
     expect(system).toContain("- Number of sites: 1\n");
     expect(system).toContain("- Business type: not written down; decide on a plausible answer");
     expect(system).toContain("You are interested but have not decided that you need this.");
@@ -338,8 +353,8 @@ describe("sessions with company profiles and notes", () => {
     expect(card).toContain(`data-practice-reveal-profile="${clinicId}"`);
     expect(card).toContain("Customer: Small clinic, owner decides");
     expect(card).toContain("You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
-    // The coverage strip counts it.
-    expect(await render(PracticePage)).toMatch(new RegExp(`data-coverage-profile="${clinicId}"><span class="sas-pcover__text"><strong>Small clinic, owner decides</strong><span class="sas-small">\\d+/100 · 1×`));
+    // Your practice's By customer counts it.
+    expect(await render(PracticePage, { tab: "progress" })).toMatch(new RegExp(`title="Small clinic, owner decides: average \\d+ of 100 over 1 sessions" data-practice-row="${clinicId}"`));
     // Practise again: the same customer; once archived, Autopilot picks instead.
     const again = new URL(await redirected(roomActions.practiseAgainAction(form({ sessionId }))), "http://x").searchParams.get("s")!;
     expect(((await db.select().from(practiceSessions).where(eq(practiceSessions.id, again)))[0].persona as PracticeRecipe).profile.id).toBe(clinicId);

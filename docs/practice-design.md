@@ -477,6 +477,22 @@ them now. They stay in git history (commits 38d190d, 00be0fd) for P3.
     The character's style replaces the version's; the version's own pause and interruption settings still apply. On
     Gemini a practice call still sends no turn-taking block (buyer-call rules), so only the pace lever reaches it.
 
+**Gender and the character's voice (owner request, 1 Dec 2026).**
+23. Each character is a woman (Maya, Priya, Noa) or a man (Tom, Daniel, Omar): `Character.gender`, stored in the
+    version 2 snapshot's character block for new sessions (`character.gender`); an older snapshot without it uses the
+    character's. Owner-approved prompt lines, version 2 only (version 1 prompts are byte for byte unchanged): "You are a
+    woman." / "You are a man." right after "Your name is {name}."; in a language other than English, one bullet right
+    after the language bullet of "How you write" / "How you speak": "Refer to yourself in the feminine form." /
+    "…masculine form.". The judge's buyer sheet reads "Buyer: {name}, a {woman|man} ({difficulty})."
+24. A practice call speaks with the character's voice: `rolePlay.voice(conversationId)` also carries `names` (Gemini
+    Live / GPT-Realtime, the designer's table in `lib/practice/voice-profile.ts`, not verified by listening), which the
+    engine's `voiceSent` puts in place of the version's chosen voice on every connection (start, reconnect, wake, safe
+    retry); the log says `voice sent: Leda (character)`. ElevenLabs speech uses the catalog's Rachel (female) or Roger
+    (male) by gender (the relay, through `rolePlay.elevenVoice`). ElevenLabs Realtime keeps the version's voice: its
+    accepted voice names are unknown, and the catalog lists the speech voices, not the realtime model's. The scripted
+    model has no voices.
+25. Screens: no layout change; the avatar's accessible name, where it has one, includes the gender ("Maya, a woman").
+
 ## P2 as built
 
 P2 is implemented as specified in sections 4, 5, 7, 10 and 11 with no change to any model-facing wording (only what
@@ -528,10 +544,15 @@ Differences from the design, and gaps it left, with the reasons:
     rather than start with no catalogue.
 11. A note is one line, at most 200 characters; "one sentence" is the hint, not a check (a sentence check would reject
     abbreviations). The note's placeholder shows the reasons that apply today joined with " / ".
-12. A switched-off entry is also left out of the start view's checklist and the coverage strip's objection list.
+12. A switched-off entry is also left out of the start view's checklist and of the "Your practice" tab's catalogue
+    (its "Not yet practised" list).
 
 **Screens (section 11).**
-13. The coverage strip's customer group lists the account's active company profiles by title, then the generic one,
-    and only when the account has company profiles (in any language); an archived profile is not listed.
+13. The coverage strip P2 first extended was replaced by the "Your practice" tab (1 Dec 2026); its customer group
+    became that tab's "By customer" breakdown: the account's active company profiles the person has scored sessions
+    with, by title, then the generic one, and only when the account has company profiles (in any language); an
+    archived profile is not listed. "What Autopilot picks next" names the customer too when the account has company
+    profiles (for the preview's language), and "Start this call" posts it. The summary strip under the cards reads the
+    chosen customer's title (`data-summary` on each Customer radio).
 14. Managing profiles and notes follows the room's access rule (any member while the room is on), as the room itself;
     every change is audited (`practice.profile_*`, `practice.objection_note_changed`).

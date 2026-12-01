@@ -2,8 +2,8 @@
  * Simulation room P2, pure parts (docs/practice-design.md, sections 4, 5 and 7): a session's profile snapshot built
  * from a company profile, the goal limited by the playbook, the objection notes (a note replaces what is behind an
  * entry, a switched-off entry leaves the catalogue, never every entry), smart autopilot over profiles (weights and
- * determinism), the start form's profile choice, "Practise again", the form validation, the coverage strip's
- * customers. No model call, no database.
+ * determinism), the start form's profile choice, "Practise again", the form validation, "Your
+ * practice"'s "By customer" rows. No model call, no database.
  */
 import { describe, expect, it } from "vitest";
 import type { Playbook } from "@/db/schema";
@@ -12,7 +12,8 @@ import { applyObjectionNotes, COMPANY_BEHIND_FALLBACK, companyKey, NOTE_BEHIND_M
 import {
   buildRecipe, catalogueKeys, companyProfileSnapshot, GENERIC_PROFILE_ID, parseRecipeChoice, type CompanyProfileInput, type RecipeChoice,
 } from "@/lib/practice/recipe";
-import { historyOf, practiceCoverage, profileWeights, type HistoryItem } from "@/lib/practice/autopilot";
+import { historyOf, profileWeights, type HistoryItem } from "@/lib/practice/autopilot";
+import { autopilotPreview, customerRows } from "@/lib/practice/progress";
 import { READINESS_LINES, recipePrompt, recipeSheetText } from "@/lib/practice/recipe-prompts";
 import { catalogueRows, parseObjectionNote, parseProfileInput, profileFitsLanguage, PROFILE_LIMITS } from "@/lib/practice/profiles";
 import { againChoice } from "@/lib/practice/service";
@@ -75,7 +76,7 @@ describe("a session's profile from a company profile", () => {
     // order, but the playbook has no order form: a meeting.
     expect(r.goal).toBe("meeting");
     const p = recipePrompt(r);
-    expect(p).toContain("Your name is Daniel. You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
+    expect(p).toContain("Your name is Daniel. You are a man. You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
     expect(p).toContain("- Team size: 4\n");
     expect(p).toContain("- How they do it today: not written down; decide on a plausible answer for your business the first time it comes up, and keep to it");
     expect(p).not.toContain("a question the playbook no longer asks");
@@ -86,6 +87,29 @@ describe("a session's profile from a company profile", () => {
     expect(cold).toContain("you agree to a specific time to talk again; you will not buy in this conversation");
     // The judge's sheet has the customer.
     expect(recipeSheetText(r)).toContain("Customer: Small clinic, owner decides. You run a two-room physiotherapy clinic. You decide alone. Bookings live in a paper diary.");
+  });
+
+  it("the gender comes from the character, whatever the customer: the same lines as with the generic profile, chat and call, English and Hebrew", () => {
+    for (const language of ["en", "he"] as const) {
+      for (const character of ["maya", "omar"] as const) {
+        const withProfile = buildRecipe({ account, playbook, catalog, language, sessionId: SID, choice: { character, profile: clinic.id }, history: [], profiles: [clinic] });
+        const generic = buildRecipe({ account, playbook, catalog, language, sessionId: SID, choice: { character, profile: GENERIC_PROFILE_ID }, history: [], profiles: [clinic] });
+        expect(withProfile.profile.id).toBe(clinic.id);
+        expect(withProfile.character).toEqual(generic.character);
+        const gender = character === "maya" ? "woman" : "man";
+        expect(withProfile.character.gender).toBe(gender);
+        for (const ch of ["chat", "call"] as const) {
+          const p = recipePrompt(withProfile, ch);
+          expect(p).toContain(`Your name is ${character === "maya" ? "Maya" : "Omar"}. You are a ${gender}. You run a two-room physiotherapy clinic.`);
+          const bullet = `- Refer to yourself in the ${gender === "woman" ? "feminine" : "masculine"} form.\n`;
+          if (language === "he") expect(p).toContain(bullet);
+          else expect(p).not.toContain("Refer to yourself");
+          // The gender lines are those of the generic profile's prompt.
+          expect(p.includes(bullet)).toBe(recipePrompt(generic, ch).includes(bullet));
+        }
+        expect(recipeSheetText(withProfile)).toContain(`Buyer: ${character === "maya" ? "Maya" : "Omar"}, a ${gender} (`);
+      }
+    }
   });
 
   it("easy with a ready company profile on Autopilot: no objection (now reachable)", () => {
@@ -138,19 +162,53 @@ describe("smart autopilot over profiles", () => {
     expect(p1.profile.id).toBe(GENERIC_PROFILE_ID);
   });
 
-  it("history and coverage count sessions per profile; the strip lists customers only when given", () => {
+  it("history counts sessions per profile; By customer lists the practised company profiles, then the generic one, only when there are company profiles", () => {
     const rows = [
       { status: "scored", persona: { ...recipe({ profile: clinic.id }), v: 2 }, scorecard: { overall: 80, objections: [], v: 2 } },
       { status: "scored", persona: recipe({ profile: GENERIC_PROFILE_ID }), scorecard: { overall: 40, objections: [], v: 2 } },
     ] as unknown as Parameters<typeof historyOf>[0];
     const history = historyOf(rows);
     expect(history.map((x) => x.profile)).toEqual([clinic.id, GENERIC_PROFILE_ID]);
-    expect(practiceCoverage(history, []).profiles).toEqual([]);
-    expect(practiceCoverage(history, [], [{ id: clinic.id, title: clinic.title }, { id: agency.id, title: agency.title }, { id: GENERIC_PROFILE_ID, title: "A small business, the owner decides" }]).profiles).toEqual([
-      { id: clinic.id, title: clinic.title, sessions: 1, average: 80 },
-      { id: agency.id, title: agency.title, sessions: 0, average: null },
-      { id: GENERIC_PROFILE_ID, title: "A small business, the owner decides", sessions: 1, average: 40 },
+    expect(customerRows(history, [])).toEqual([]);
+    // The agency has no scored session: left out; the generic one always closes the list.
+    expect(customerRows(history, [{ id: clinic.id, title: clinic.title }, { id: agency.id, title: agency.title }])).toEqual([
+      { id: clinic.id, title: clinic.title, generic: false, sessions: 1, average: 80 },
+      { id: GENERIC_PROFILE_ID, title: "A small business, the owner decides", generic: true, sessions: 1, average: 40 },
     ]);
+    expect(customerRows([], [{ id: agency.id, title: agency.title }])).toEqual([
+      { id: GENERIC_PROFILE_ID, title: "A small business, the owner decides", generic: true, sessions: 0, average: null },
+    ]);
+  });
+});
+
+describe("What Autopilot picks next names the customer (Your practice)", () => {
+  const input = { account, playbook, catalog: null, language: "en", profiles: [clinic, agency] };
+  const seeds = Array.from({ length: 40 }, (_, i) => `preview:u:${i}`);
+
+  it("the customer is the real picker's, with its reason; the generic one beside company profiles says so", () => {
+    const picked = new Set<string>();
+    for (const seed of seeds) {
+      const p = autopilotPreview([], input, seed);
+      const real = buildRecipe({ ...input, sessionId: seed, choice: {}, history: [] });
+      expect(p.profile.id, seed).toBe(real.profile.id);
+      expect(p.profile.title).toBe(real.profile.title);
+      expect(p.profile.why.key).toBe(p.profile.generic ? "generic" : "never");
+      picked.add(p.profile.id);
+    }
+    // Over these fixed seeds both company profiles and the generic one come up (weights 3, 3 and 1).
+    expect([...picked].sort()).toEqual([clinic.id, agency.id, GENERIC_PROFILE_ID].sort());
+    // Practised (not in the last two sessions) with an average under 60: weak; else again.
+    for (const [overall, why] of [[40, "weak"], [80, "again"]] as const) {
+      const history = [h({}), h({}), h({ profile: clinic.id, overall })];
+      const seed = seeds.find((x) => autopilotPreview(history, input, x).profile.id === clinic.id);
+      expect(seed, why).toBeDefined();
+      expect(autopilotPreview(history, input, seed!).profile.why).toEqual({ key: why, vars: { avg: overall, n: 1 } });
+    }
+  });
+
+  it("an account without company profiles: the generic profile, with the usual reasons", () => {
+    const p = autopilotPreview([], { ...input, profiles: [] }, seeds[0]);
+    expect(p.profile).toMatchObject({ id: GENERIC_PROFILE_ID, generic: true, why: { key: "never" } });
   });
 });
 

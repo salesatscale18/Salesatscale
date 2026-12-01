@@ -64,10 +64,10 @@ export default async function PracticeSetupPage({ params, searchParams }: { para
   const common = rows.filter((r) => r.entry.source === "platform");
 
   const profileRow = (p: PracticeProfile) => (
-    <li key={p.id} className={`sas-prow${saved === p.id ? " sas-prow--saved" : ""}`} data-profile-row={p.id} data-profile-status={p.status}>
-      <span className="sas-prow__text">
+    <li key={p.id} className={`sas-psrow${saved === p.id ? " sas-psrow--saved" : ""}`} data-profile-row={p.id} data-profile-status={p.status}>
+      <span className="sas-psrow__text">
         <strong>{p.title}</strong>
-        <span className="sas-prow__pills">
+        <span className="sas-psrow__pills">
           <span className="sas-pill" data-profile-readiness={p.readiness}>{t(`practice.setup.readiness.${p.readiness}`)}</span>
           <span className="sas-pill" data-profile-outcome={p.goodOutcome}>{t(`practice.setup.outcome.${p.goodOutcome}`)}</span>
           <span className="sas-pill" data-profile-language={p.language ?? ""}>{p.language ? t("practice.setup.only_language", { language: languageName(p.language) }) : t("practice.setup.any_language")}</span>
@@ -75,7 +75,7 @@ export default async function PracticeSetupPage({ params, searchParams }: { para
         </span>
         <span className="sas-small">{t(`practice.setup.origin.${p.origin}`)}</span>
       </span>
-      <span className="sas-prow__actions">
+      <span className="sas-psrow__actions">
         {p.status === "active" ? <a className={buttonClass("secondary", "sm")} href={`${base}?panel=edit&profile=${p.id}`} data-profile-edit={p.id}>{t("practice.setup.edit")}</a> : null}
         <form action={setProfileStatusAction}>
           <input type="hidden" name="slug" value={account.slug} />
@@ -94,8 +94,8 @@ export default async function PracticeSetupPage({ params, searchParams }: { para
     const anchor = objectionAnchor(r.entry.key);
     const mine = entry === r.entry.key;
     return (
-      <li key={r.entry.key} id={anchor} className={`sas-prow sas-prow--obj${r.enabled ? "" : " sas-prow--off"}`} data-objection-row={r.entry.key} data-objection-on={r.enabled ? "on" : "off"}>
-        <span className="sas-prow__text"><strong>{name}</strong></span>
+      <li key={r.entry.key} id={anchor} className={`sas-psrow sas-psrow--obj${r.enabled ? "" : " sas-psrow--off"}`} data-objection-row={r.entry.key} data-objection-on={r.enabled ? "on" : "off"}>
+        <span className="sas-psrow__text"><strong>{name}</strong></span>
         <ObjectionNoteForm
           slug={account.slug} entryKey={r.entry.key} name={name} on={r.enabled} behind={r.behind ?? ""}
           // The reason that applies today without a note: the reasons a session draws from.
@@ -123,11 +123,11 @@ export default async function PracticeSetupPage({ params, searchParams }: { para
       <section className="sas-panel" aria-labelledby="setup-profiles-h" data-setup-profiles="">
         <div className="sas-panel__head"><h2 id="setup-profiles-h" className="sas-heading">{t("practice.setup.profiles")}</h2></div>
         <p className="sas-panel__body sas-small" style={{ margin: 0, paddingBlockEnd: 0 }}>{t("practice.setup.profiles_intro")}</p>
-        {active.length === 0 ? <p className="sas-panel__body sas-small" style={{ margin: 0 }} data-profiles-empty="">{t("practice.setup.empty")}</p> : <ul className="sas-prows">{active.map(profileRow)}</ul>}
+        {active.length === 0 ? <p className="sas-panel__body sas-small" style={{ margin: 0 }} data-profiles-empty="">{t("practice.setup.empty")}</p> : <ul className="sas-psrows">{active.map(profileRow)}</ul>}
         {archived.length ? (
           <>
             <div className="sas-panel__head" style={{ borderBlockStart: "1px solid var(--line)" }}><h3 className="sas-heading">{t("practice.setup.archived_list")}</h3></div>
-            <ul className="sas-prows" data-profiles-archived="">{archived.map(profileRow)}</ul>
+            <ul className="sas-psrows" data-profiles-archived="">{archived.map(profileRow)}</ul>
           </>
         ) : null}
       </section>
@@ -141,11 +141,11 @@ export default async function PracticeSetupPage({ params, searchParams }: { para
         {yours.length ? (
           <>
             <div className="sas-panel__head"><h3 className="sas-group-label" style={{ margin: 0, padding: 0 }}>{t("practice.setup.objections.yours")}</h3></div>
-            <ul className="sas-prows" data-objections-yours="">{yours.map(objectionRow)}</ul>
+            <ul className="sas-psrows" data-objections-yours="">{yours.map(objectionRow)}</ul>
           </>
         ) : null}
         <div className="sas-panel__head" style={{ borderBlockStart: "1px solid var(--line)" }}><h3 className="sas-group-label" style={{ margin: 0, padding: 0 }}>{t("practice.setup.objections.common")}</h3></div>
-        <ul className="sas-prows" data-objections-common="">{common.map(objectionRow)}</ul>
+        <ul className="sas-psrows" data-objections-common="">{common.map(objectionRow)}</ul>
       </section>
 
       {formOpen ? (

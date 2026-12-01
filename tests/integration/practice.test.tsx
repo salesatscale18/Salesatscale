@@ -122,6 +122,8 @@ type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise
 const render = async (sp: Record<string, string> = {}) =>
   renderToStaticMarkup(await (PracticePage as unknown as Page)({ params: Promise.resolve({ account: account.slug }), searchParams: Promise.resolve(sp) }));
 
+/** The gender sign after a name (GENDER_MARK_PLACEMENT "name"), as a RegExp source. */
+const sign = (id: string, gender: "woman" | "man") => `<svg [^>]*role="img" aria-label="a ${gender}" class="sas-psign sas-buyer--${id} sas-psign--name" data-gender-mark="${gender}"><path d="[^"]+"></path></svg>`;
 describe("a whole chat session with the scripted model", () => {
   it("start, two turns, end and scorecard: actors, usage, status and the rollup", async () => {
     const before = (await aiUsageThisMonth(db, account.id)).byModel.find((m) => m.model === "claude-sonnet-5-5")?.calls ?? 0;
@@ -164,7 +166,7 @@ describe("a whole chat session with the scripted model", () => {
     // The version 2 judge: its instructions, tool and the recipe sheet.
     expect(judgeReq.system[0]).toContain("Judge how the salesperson adapted to this buyer's manner");
     expect(JSON.stringify(judgeReq.tools[0].input_schema)).toContain("found_behind");
-    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Daniel (easy).");
+    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Daniel, a man (easy).");
     const [scored] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
     expect(scored.status).toBe("scored");
     expect(scored.endedAt).not.toBeNull();
@@ -386,12 +388,12 @@ describe("the page and actions: every member while the room is on", () => {
     if (!mineS.ok) throw new Error();
     as(admin);
     expect(await render({ s: mineS.sessionId })).toContain('data-practice-view="session"');
-    const list = await render();
+    const list = await render({ tab: "sessions" });
     expect(list).toContain(`data-practice-row="${mineS.sessionId}"`);
     expect(list).toContain(`data-practice-row="${theirs.sessionId}"`);
     // The member's own list has only their own.
     as(seller);
-    const own = await render();
+    const own = await render({ tab: "sessions" });
     expect(own).toContain(`data-practice-row="${mineS.sessionId}"`);
     expect(own).not.toContain(`data-practice-row="${theirs.sessionId}"`);
   });
@@ -430,25 +432,48 @@ describe("the page and actions: every member while the room is on", () => {
     as(seller);
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
-    // No fused buyers to pick any more: the character cards first (Autopilot and the six, one radio group, outside the
-    // folded Customise panel; no faces strip), then the language and version, then Customise with three parts on Autopilot.
+    // No fused buyers to pick any more. The owner-approved card redesign (1 Dec 2026): "Who do you want to practise
+    // with?", the seven cards (one radio group), the quiet Surprise me line, the summary strip with the Customise control
+    // at its end (the folded panel under it), then the bottom row: the start buttons and the two selects.
     expect(start).not.toContain('name="persona"');
     expect(start).not.toContain("data-practice-faces");
     expect(start).not.toContain("The six buyers you may meet");
-    const [beforeFold, fold] = start.split('<details class="sas-pcustom" data-practice-customise="">');
+    const [beforeFold, fold] = start.split('<details class="sas-pcustom sas-pcustom--strip" data-practice-customise="">');
     expect(fold).toBeDefined();
     const characterPart = beforeFold.slice(beforeFold.indexOf('data-practice-part="character"'));
+    expect(characterPart).toContain('<legend class="sas-pcards-title"><h3 class="sas-heading" id="practice-cards-h">Who do you want to practise with?</h3></legend>');
+    expect(characterPart).not.toContain(">Character<");
     expect(characterPart.indexOf("data-practice-cards")).toBeGreaterThan(0);
     expect(characterPart.indexOf('name="surprise"')).toBeGreaterThan(characterPart.indexOf('data-character="omar"'));
-    expect(characterPart.indexOf('name="surprise"')).toBeLessThan(characterPart.indexOf('name="language"'));
-    expect(beforeFold.indexOf('data-practice-part="character"')).toBeLessThan(beforeFold.indexOf('name="language"'));
-    expect(beforeFold.indexOf('name="language"')).toBeLessThan(beforeFold.indexOf('name="versionId"'));
+    expect(characterPart).toContain('<label class="sas-psurprise"><input type="checkbox" name="surprise" value="on"/>');
     expect([...start.matchAll(/data-character="([a-z]+)"/g)].map((m) => m[1])).toEqual(["auto", "maya", "tom", "daniel", "priya", "noa", "omar"]);
     expect(start.match(/name="character"/g)).toHaveLength(7);
+    // The Autopilot card: the sparkles disc, the title and its line.
+    expect(beforeFold).toMatch(/<label class="sas-pcard sas-pcard--auto" data-character="auto"><input type="radio" class="sas-sr" name="character" checked="" value="auto"\/><span class="sas-pcard__auto-icon" aria-hidden="true"><svg[^>]*>[\s\S]*?<\/svg><\/span><span class="sas-pcard__name">Autopilot<\/span><span class="sas-pcard__text">Picks who you most need to practise.<\/span><\/label>/);
+    const SHORT = { maya: ["Polite, reserved", "Says little and avoids saying no."], tom: ["Friendly, talkative", "Long answers that drift off topic."], daniel: ["Careful, exact", "Wants specifics and will not be hurried."], priya: ["A negotiator", "Whatever is offered, asks for more."], noa: ["Busy, sceptical", "Brief answers; doubts what salespeople say."], omar: ["Blunt, impatient", "Says it straight and wants the point."] } as const;
     for (const id of ["maya", "tom", "daniel", "priya", "noa", "omar"] as const) {
-      expect(beforeFold).toContain(`<input type="radio" class="sas-sr" name="character" value="${id}"/>`);
-      expect(beforeFold).toContain(CHARACTERS[id].temperament);
+      const c = CHARACTERS[id];
+      // Face (84px, decoration), the name with the gender sign (named once: "a woman" / "a man"), the short label, the line.
+      const card = new RegExp(`<label class="sas-pcard sas-buyer--${id}" data-character="${id}"><input type="radio" class="sas-sr" name="character" value="${id}"/><span class="sas-pface" data-face-size="84"><svg width="84" height="84"[^>]*aria-hidden="true"[^>]*>[\\s\\S]*?</svg></span><span class="sas-pcard__name">${c.name}${sign(id, c.gender)}</span><span class="sas-pcard__kind">${SHORT[id][0]}</span><span class="sas-pcard__text">${SHORT[id][1].replace(".", "\\.")}</span></label>`);
+      expect(beforeFold, id).toMatch(card);
+      const one = beforeFold.slice(beforeFold.indexOf(`data-character="${id}"`), beforeFold.indexOf("</label>", beforeFold.indexOf(`data-character="${id}"`)));
+      expect(one.match(/aria-label="a (woman|man)"/g), id).toEqual([`aria-label="a ${c.gender}"`]);
+      expect(one, id).not.toContain(c.temperament);
     }
+    // The summary strip: the defaults server-rendered (all Autopilot), then the Customise control inside the strip.
+    const strip = beforeFold.slice(beforeFold.indexOf('data-practice-summary-strip=""'));
+    expect(strip).toContain('<p class="sas-psum__line" data-practice-summary-line=""><span class="sas-psum__part">Customer <strong data-practice-summary="customer">Autopilot</strong></span><span class="sas-psum__dot" aria-hidden="true">·</span><span class="sas-psum__part">Objections <strong data-practice-summary="objections">Autopilot</strong></span><span class="sas-psum__dot" aria-hidden="true">·</span><span class="sas-psum__part">Difficulty <strong data-practice-summary="difficulty">Autopilot</strong></span></p>');
+    expect(fold.startsWith('<summary class="sas-pcustom__summary"><svg')).toBe(true);
+    expect(fold).toMatch(/^<summary class="sas-pcustom__summary"><svg[^>]*>[\s\S]*?<\/svg>Customise<\/summary>/);
+    const afterFold = fold.slice(fold.indexOf("</details>"));
+    expect(afterFold.startsWith("</details></div>")).toBe(true);
+    // The bottom row: the buttons, then Language and Playbook version (same names), after the panel.
+    const row = afterFold.slice(afterFold.indexOf('data-practice-buttons=""'));
+    expect(row.indexOf('name="mode"')).toBeLessThan(row.indexOf('name="language"'));
+    expect(row.indexOf('name="language"')).toBeLessThan(row.indexOf('name="versionId"'));
+    expect(row).toContain('<span class="sas-pselect"><label for="practice-lang">Language</label><select class="sas-select" id="practice-lang" name="language">');
+    expect(row).toContain('<span class="sas-pselect"><label for="practice-ver">Playbook version</label><select class="sas-select" id="practice-ver" name="versionId">');
+    expect(beforeFold).not.toContain('name="language"');
     expect(beforeFold).toContain('<input type="radio" class="sas-sr" name="character" checked="" value="auto"/>');
     expect(fold).not.toContain('name="character"');
     expect(fold).not.toContain('name="surprise"');
@@ -460,10 +485,11 @@ describe("the page and actions: every member while the room is on", () => {
     expect(start).toContain("Start a chat");
     expect(start).not.toContain("Start a call");
     expect(start).toContain("Voice calls are off on this deployment, so practice is in chat.");
-    // The coverage strip, before any scored session of this person.
-    expect(start).toContain('data-practice-coverage=""');
-    expect(start).toContain("No scored sessions yet.");
-    expect(start.match(/Not yet practised/g)!.length).toBeGreaterThanOrEqual(17);
+    // Tab 1 holds only the new-practice card: no history list, no coverage strip (they moved to their own tabs).
+    expect(start).toContain('aria-current="page" data-practice-tab="room"');
+    expect(start).not.toContain("data-practice-history");
+    expect(start).not.toContain("data-practice-coverage");
+    expect(start).not.toContain("data-practice-sessions=");
 
     const url = await redirected(actions.startPracticeAction(form({ character: "tom", profile: "auto", objections: "auto", objection: "play:someone_else_decides", difficulty: "medium", mode: "chat", language: "en" })));
     const sessionId = new URL(url, "http://x").searchParams.get("s")!;
@@ -483,10 +509,10 @@ describe("the page and actions: every member while the room is on", () => {
     expect(open).toContain('data-practice-status="open"');
     expect(open).toContain("You · 2");
     // The header: the chosen character with the temperament, the level; the brief with the chosen objection.
-    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Friendly and talkative. Long answers that drift off topic.</h2>');
+    expect(open).toMatch(new RegExp(`<h2 id="practice-chat-h" class="sas-heading">Tom${sign("tom", "man")} · Friendly and talkative. Long answers that drift off topic.</h2>`));
     expect(open).toContain('data-practice-level="mild"');
     expect(open).toContain('class="sas-panel sas-pthread sas-buyer--tom"');
-    expect(open).toMatch(/data-practice-head=""><svg width="48" height="48"[^>]*data-buyer-avatar="tom"/);
+    expect(open).toMatch(/data-practice-head=""><span class="sas-pface" data-face-size="48"><svg width="48" height="48"[^>]*data-buyer-avatar="tom"/);
     expect(open).not.toContain("data-buyer-neutral");
     expect(open).toMatch(/sas-msg--buyer"><div class="sas-msg__meta"><span class="sas-msg__who">Tom<\/span>/);
     expect(open).toContain("Customer: A small business, the owner decides");
@@ -498,7 +524,8 @@ describe("the page and actions: every member while the room is on", () => {
     expect(scored).toContain('data-practice-scorecard="" data-practice-card-version="2"');
     // Criteria 4 × 7 and adapting 4, the objection 3: mean 3.875 → 72.
     expect(scored).toContain('data-practice-overall="72"');
-    expect(scored).toMatch(/data-practice-card-buyer=""><svg width="32" height="32"[^>]*data-buyer-avatar="tom"[\s\S]*?<span>Tom<\/span>/);
+    // The scorecard header: the 40px face and the name with the gender sign (owner, 1 Dec 2026).
+    expect(scored).toMatch(new RegExp(`data-practice-card-buyer=""><span class="sas-pface" data-face-size="40"><svg width="40" height="40"[^>]*data-buyer-avatar="tom"[\\s\\S]*?<span>Tom${sign("tom", "man")}</span>`));
     // The recipe revealed, one row per objection, adapting, the stance timeline.
     expect(scored).toContain('data-practice-reveal-character="tom"');
     expect(scored).toContain("Level: Mild · started open");
@@ -514,14 +541,15 @@ describe("the page and actions: every member while the room is on", () => {
     expect(scored).toContain('href="#msg-2"');
     expect(scored).not.toContain('data-practice-composer=""');
     expect(scored).toContain('data-practice-again=""');
-    const list = await render();
+    const list = await render({ tab: "sessions" });
     expect(list).toContain(`data-practice-row="${sessionId}"`);
-    expect(list).toContain("72/100");
-    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Friendly and talkative. Long answers that drift off topic.</span>');
-    // The coverage strip counts it: Tom 72 once, the objection 50 (3 of 5) once.
-    expect(list).toContain("1 scored sessions · average 72/100");
-    expect(list).toMatch(/data-coverage-character="tom">[\s\S]*?72\/100 · 1×/);
-    expect(list).toMatch(/data-coverage-objection="play:someone_else_decides">[\s\S]*?50\/100 · 1×/);
+    expect(list).toContain('data-practice-score="72">72</td>');
+    expect(list).toContain('<strong>Tom</strong><span class="sas-small">Friendly, talkative</span>');
+    // Your practice counts it: Tom 72 once, the objection 3 of 5 once (not found behind).
+    const progress = await render({ tab: "progress" });
+    expect(progress).toContain('aria-current="page" data-practice-tab="progress"');
+    expect(progress).toMatch(/data-practice-row="tom"[\s\S]*?72 · 1</);
+    expect(progress).toMatch(/data-practice-row="play:someone_else_decides"[\s\S]*?3\.0 · 0 of 1</);
     const again = await redirected(actions.practiseAgainAction(form({ sessionId })));
     const next = new URL(again, "http://x").searchParams.get("s")!;
     expect(next).not.toBe(sessionId);
@@ -541,13 +569,14 @@ describe("the page and actions: every member while the room is on", () => {
     expect(row.persona.hidden).toEqual({ character: true, objections: true });
     expect(row.persona.objections.mode).toBe("autopilot");
     const open = await render({ s: sessionId });
-    expect(open).toContain(`<h2 id="practice-chat-h" class="sas-heading">${name}</h2>`);
-    expect(open).toMatch(/data-practice-head=""><svg[^>]*data-buyer-neutral=""/);
+    // Hidden mode keeps the gender mark (the face and the name always show).
+    expect(open).toMatch(new RegExp(`<h2 id="practice-chat-h" class="sas-heading">${name}${sign(row.persona.character.id, CHARACTERS[row.persona.character.id].gender)}</h2>`));
+    expect(open).toMatch(/data-practice-head=""><span class="sas-pface"[^>]*><svg[^>]*data-buyer-neutral=""/);
     expect(open).not.toContain(CHARACTERS[row.persona.character.id].temperament);
     expect(open).not.toContain("data-practice-level");
     expect(open).toContain("Read the buyer: the scorecard will show who they were.");
-    const list = await render();
-    expect(list).toMatch(new RegExp(`data-practice-row="${sessionId}"[\\s\\S]*?data-buyer-neutral=""[\\s\\S]*?<strong>${name}</strong><span class="sas-pwho__type">Hidden until the scorecard</span>`));
+    const list = await render({ tab: "sessions" });
+    expect(list).toMatch(new RegExp(`data-practice-row="${sessionId}"[\\s\\S]*?data-buyer-neutral=""[\\s\\S]*?<strong>${name}</strong><span class="sas-small">Hidden until the scorecard</span>`));
     holder.llm = new ScriptedLlm([buyer("Yes?"), buyer("Not sure."), judge(scorecardInputV2({ questions_covered: [] }))]);
     await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "Hi" })));
     await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "How do you plan today?" })));
@@ -566,7 +595,7 @@ describe("the page and actions: every member while the room is on", () => {
     if (!s.ok) throw new Error();
     await asVersion1(db, s.sessionId, "partner");
     const open = await render({ s: s.sessionId });
-    expect(open).toContain('<h2 id="practice-chat-h" class="sas-heading">Tom · Needs to think it over with a partner</h2>');
+    expect(open).toMatch(new RegExp(`<h2 id="practice-chat-h" class="sas-heading">Tom${sign("tom", "man")} · Needs to think it over with a partner</h2>`));
     expect(open).toContain('class="sas-panel sas-pthread sas-buyer--tom"');
     expect(open).not.toContain("data-practice-brief=");
     const llm = new ScriptedLlm([buyer("Hello."), buyer("I need to ask my partner."), judge(scorecardInput({ questions_covered: [] }))]);
@@ -589,16 +618,17 @@ describe("the page and actions: every member while the room is on", () => {
     expect(scored).toContain('data-practice-card-version="1"');
     expect(scored).toContain('data-criterion="objection"');
     expect(scored).not.toContain('data-criterion="adapting"');
-    expect(scored).toMatch(/<span>Tom, Needs to think it over with a partner<\/span>/);
+    expect(scored).toMatch(new RegExp(`<span>Tom${sign("tom", "man")}, Needs to think it over with a partner</span>`));
     expect(scored).not.toContain("data-practice-reveal");
-    const list = await render();
-    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Needs to think it over with a partner</span>');
+    // Past sessions: a version 1 session shows with its mapped character and its objection.
+    const list = await render({ tab: "sessions" });
+    expect(list).toMatch(new RegExp(`data-practice-row="${s.sessionId}"[\\s\\S]*?<strong>Tom</strong><span class="sas-small">Friendly, talkative</span>[\\s\\S]*?data-practice-raised="">Someone else decides<`));
     // A version 1 snapshot stored before buyers had names shows the template's name.
     const { name: _old, ...oldPersona } = row.persona as PracticePersona;
     void _old;
     await db.update(practiceSessions).set({ persona: oldPersona }).where(eq(practiceSessions.id, s.sessionId));
-    expect(await render()).toContain("<strong>Tom</strong>");
-    expect(await render({ s: s.sessionId })).toContain("Tom, Needs to think it over with a partner");
+    expect(await render({ tab: "sessions" })).toContain("<strong>Tom</strong>");
+    expect(await render({ s: s.sessionId })).toMatch(new RegExp(`Tom${sign("tom", "man")}, Needs to think it over with a partner`));
     // Practise again: a version 2 session with that buyer's character and objection.
     const again = new URL(await redirected(actions.practiseAgainAction(form({ sessionId: s.sessionId }))), "http://x").searchParams.get("s")!;
     expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, again)))[0]).toMatchObject({

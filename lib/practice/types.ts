@@ -67,6 +67,9 @@ export const STANCES = ["guarded", "neutral", "open"] as const;
 export type Stance = (typeof STANCES)[number];
 /** How pronounced the character's manner is (set by the difficulty). */
 export type CharacterLevel = "mild" | "strong";
+/** Whether a character is a woman or a man (owner, 1 Dec 2026): the buyer prompt says it, the voice on a call follows it. */
+export type CharacterGender = "woman" | "man";
+export const isCharacterGender = (v: unknown): v is CharacterGender => v === "woman" || v === "man";
 export const PRACTICE_DIFFICULTIES = ["easy", "medium", "hard"] as const;
 
 export const READINESS = ["ready", "considering", "cold"] as const;
@@ -118,7 +121,8 @@ export type PracticeProfileSnapshot = {
  */
 export type PracticeRecipe = {
   v: 2;
-  character: { id: CharacterId; level: CharacterLevel };
+  /** `gender`: stored for sessions started since 1 Dec 2026; an older snapshot without it uses the character's. */
+  character: { id: CharacterId; level: CharacterLevel; gender?: CharacterGender };
   profile: PracticeProfileSnapshot;
   objections: { mode: ObjectionMode; max: number; pool: PracticeObjectionEntry[] };
   goal: PracticeGoodOutcome;

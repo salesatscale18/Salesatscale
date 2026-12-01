@@ -79,7 +79,7 @@ export function ProfileForm({ slug, d, questions, languages, limits }: {
       {area("who", "practice.setup.field.who", "practice.setup.field.who_hint", true, 3)}
       {area("situation", "practice.setup.field.situation", "practice.setup.field.situation_hint", false, 3)}
       <fieldset className="sas-stack-2" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} data-profile-answers="">
-        <legend className="sas-input-label">{t("practice.setup.field.answers")}</legend>
+        <legend className="sas-input-label" style={{ padding: 0 }}>{t("practice.setup.field.answers")}</legend>
         <span className="sas-hint">{t("practice.setup.field.answers_hint")}</span>
         {questions.length === 0 ? <span className="sas-small">{t("practice.setup.field.no_questions")}</span> : null}
         {questions.map((q) => {
@@ -94,13 +94,10 @@ export function ProfileForm({ slug, d, questions, languages, limits }: {
           );
         })}
       </fieldset>
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
-        {select("readiness", "practice.setup.field.readiness", READINESS.map((x) => ({ value: x, label: t(`practice.setup.readiness.${x}`) })))}
-        {select("goodOutcome", "practice.setup.field.good_outcome", OUTCOMES.map((x) => ({ value: x, label: t(`practice.setup.outcome.${x}`) })))}
-        {select("language", "practice.setup.field.language", [{ value: "", label: t("practice.setup.any_language") }, ...languages.map((l) => ({ value: l.code, label: l.name }))])}
-      </div>
-      <span className="sas-hint">{t("practice.setup.field.good_outcome_hint")}</span>
-      <span className="sas-hint">{t("practice.setup.field.language_hint")}</span>
+      {/* One under the other, each hint under its own select (side by side the hints lost their field). */}
+      {select("readiness", "practice.setup.field.readiness", READINESS.map((x) => ({ value: x, label: t(`practice.setup.readiness.${x}`) })))}
+      {select("goodOutcome", "practice.setup.field.good_outcome", OUTCOMES.map((x) => ({ value: x, label: t(`practice.setup.outcome.${x}`) })), "practice.setup.field.good_outcome_hint")}
+      {select("language", "practice.setup.field.language", [{ value: "", label: t("practice.setup.any_language") }, ...languages.map((l) => ({ value: l.code, label: l.name }))], "practice.setup.field.language_hint")}
     </form>
   );
 }
