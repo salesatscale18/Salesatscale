@@ -29,14 +29,19 @@
 
 .sas-buyer-avatar { display: block; flex: none; }
 
-/* Start view: the character cards (radio inputs, one group; the whole card is the label). The box is a size container:
-   seven in one row when it is wide (desktop), three or two per row in between, and on a phone a horizontal scroll row
-   in its own scroll container (snap, the row scrolls, never the page; a plain scroll row without JS). All cards of a
-   row, and all rows, have the same height. The padding (with the negative margin) keeps the focus ring unclipped. */
+/* Start view: the character cards (radio inputs, one group; the whole card is the label; owner-approved redesign of
+   1 Dec 2026). The box is a size container: seven in one row when it is wide (desktop), three or two per row in
+   between, and on a phone a horizontal scroll row in its own scroll container (snap, the row scrolls, never the page; a
+   plain scroll row without JS). All cards of a row, and all rows, have the same height. The padding (with the negative
+   margin) keeps the focus ring and the selected card's lift unclipped. A card: centred, the 84px face, the name, a
+   short temperament label in the character's text colour, one muted line. Selected: the character's tint as fill and
+   its accent as border, lifted; the Autopilot card: primary-soft and primary. */
+.sas-pcards-title { padding: 0; margin-block-end: var(--space-3); }
+.sas-pcards-title .sas-heading { margin: 0; }
 .sas-pcards-box { container: pcards / inline-size; min-width: 0; }
-.sas-pcards { display: grid; grid-auto-flow: column; grid-auto-columns: 136px; gap: var(--space-3); margin: -4px; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 4px; scrollbar-width: thin; }
+.sas-pcards { display: grid; grid-auto-flow: column; grid-auto-columns: 148px; gap: var(--space-3); margin: -8px; padding: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 8px; scrollbar-width: thin; }
 @container pcards (min-width: 440px) {
-  .sas-pcards { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; scroll-snap-type: none; }
+  .sas-pcards { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; scroll-snap-type: none; overflow: visible; }
 }
 @container pcards (min-width: 600px) {
   .sas-pcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -44,18 +49,51 @@
 @container pcards (min-width: 900px) {
   .sas-pcards { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
-.sas-pcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); min-width: 0; min-height: 44px; scroll-snap-align: start; border-radius: var(--radius-lg); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; overflow-wrap: anywhere; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
-.sas-pcard:hover { border-color: var(--buyer-accent); }
-.sas-pcard:has(input:checked) { background: var(--buyer-tint); border-color: var(--buyer-accent); }
+.sas-pcard { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 10px 16px; min-width: 0; min-height: 236px; scroll-snap-align: start; border-radius: 16px; border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; }
+.sas-pcard:hover { border-color: var(--line-strong); box-shadow: 0 2px 6px rgba(15,20,32,0.08); }
+.sas-pcard:has(input:checked) { background: var(--buyer-tint); border-color: var(--buyer-accent); box-shadow: 0 6px 16px rgba(15,20,32,0.10); }
 .sas-pcard:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.sas-pcard__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); }
-.sas-pcard__name { font-size: 16px; line-height: 22px; font-weight: 600; }
+.sas-pcard .sas-pface { margin-block-end: 6px; }
+.sas-pcard__name { display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.sas-pcard__kind { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--buyer-text); }
 .sas-pcard__text { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
-.sas-pcard__names { display: flex; flex-direction: column; }
 /* The Autopilot card's mark, the size of a face so the names line up. */
-.sas-pcard__auto-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--ink); }
-.sas-pcard--auto:has(input:checked) .sas-pcard__auto-icon { background: var(--surface-raised); }
-.sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
+.sas-pcard__auto-icon { display: inline-grid; place-items: center; flex: none; width: 84px; height: 84px; margin-block-end: 6px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--primary); }
+.sas-pcard__auto-icon .sas-ico { width: 34px; height: 34px; stroke-width: 1.8; }
+.sas-pcard--auto { --buyer-tint: var(--primary-soft); --buyer-accent: var(--primary); --buyer-text: var(--ink-muted); }
+
+/* A character's face with its gender mark (components/sas/practice/buyer-avatar.tsx GENDER_MARK_PLACEMENT): the sign
+   after the name ("name", shipped), or a badge on the face's lower end corner ("face"). */
+.sas-pface { position: relative; display: inline-flex; flex: none; }
+.sas-pface__badge { position: absolute; display: inline-grid; place-items: center; border-radius: var(--radius-pill); background: var(--surface-raised); border: 2px solid var(--buyer-tint); color: var(--buyer-text); }
+.sas-psign { display: inline-block; flex: none; color: var(--buyer-text); }
+.sas-psign--name { margin-inline-start: 5px; vertical-align: -1px; }
+.sas-display .sas-psign--name { width: 20px; height: 20px; margin-inline-start: 8px; vertical-align: 0; }
+
+/* "Surprise me": a quiet inline line under the cards. */
+.sas-psurprise { display: inline-flex; align-items: center; align-self: flex-start; gap: var(--space-2); min-height: 32px; font-size: 13px; line-height: 18px; color: var(--ink-muted); cursor: pointer; }
+.sas-psurprise input { margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--ink); }
+
+/* The summary strip: the current choices on a sunken strip, the Customise control (the panel's <summary>, placed at
+   the strip's end) and the panel, which opens under the strip. */
+.sas-psum { position: relative; }
+.sas-psum__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 52px; padding: 10px 12px; padding-inline-end: 140px; border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.sas-psum__line strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 560px) {
+  .sas-psum__line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+  .sas-psum__dot { display: none; }
+}
+.sas-pcustom.sas-pcustom--strip { border: 0; background: none; border-radius: 0; }
+.sas-pcustom--strip > .sas-pcustom__summary { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; min-height: 36px; padding-inline: 12px; gap: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font-size: 13px; }
+.sas-pcustom--strip > .sas-pcustom__summary:hover { background: var(--surface); }
+.sas-pcustom--strip[open] > .sas-pcustom__summary { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.sas-pcustom--strip > .sas-pcustom__body { margin-block-start: var(--space-2); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+
+/* The bottom row: the start buttons, then the language and playbook version selects at its end (they wrap under the
+   buttons when narrow). */
+.sas-pstart__selects { margin-inline-start: auto; display: inline-flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.sas-pselect { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sas-pselect .sas-select { width: auto; max-width: 220px; height: 32px; padding: 0 6px; font-size: 13px; }
 
 /* Start view (session recipes): the character part, the Customise panel and its three parts, the buttons. */
 .sas-pcustom { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
@@ -124,7 +162,8 @@
 .sas-pstage__ring { position: absolute; inset: 0; border-radius: var(--radius-pill); border: 3px solid var(--buyer-accent); opacity: .35; }
 .sas-pstage__ring + .sas-pstage__ring { inset: 10px; opacity: .55; }
 .sas-pstage__disc { position: absolute; inset: 22px; border-radius: var(--radius-pill); background: var(--surface-raised); }
-.sas-pstage__face .sas-buyer-avatar { position: relative; width: 184px; height: 184px; max-width: 76%; max-height: 76%; }
+.sas-pstage__face > .sas-pface { position: relative; width: min(184px, 76%); aspect-ratio: 1; }
+.sas-pstage__face .sas-pface > .sas-buyer-avatar { width: 100%; height: 100%; }
 .sas-pstage--speaking .sas-pstage__ring { inset: 0; animation: sas-pring 2.4s ease-out infinite; }
 .sas-pstage--speaking .sas-pstage__ring + .sas-pstage__ring { animation-delay: 1.2s; }
 @keyframes sas-pring { 0% { transform: scale(.86); opacity: .9; } 100% { transform: scale(1.18); opacity: 0; } }

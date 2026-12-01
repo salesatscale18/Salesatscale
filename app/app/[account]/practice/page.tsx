@@ -13,7 +13,7 @@ import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
 import { maySeePracticeSession, practiceAccess, seesAllPracticeSessions } from "@/lib/practice/access";
-import { BuyerAvatar, DifficultyPill } from "@/components/sas/practice/buyer-avatar";
+import { BuyerAvatar, CharacterFace, DifficultyPill, GENDER_MARK_PLACEMENT, NameMark } from "@/components/sas/practice/buyer-avatar";
 import { BriefParts } from "@/components/sas/practice/voice-stage";
 import { listPracticeSessions, loadPracticeSession, practiceHistory, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { isRecipe, type PracticePersona } from "@/lib/practice/types";
@@ -189,9 +189,13 @@ export default async function PracticePage({ params, searchParams }: { params: P
       ) : null}
       <section className={`sas-panel sas-pthread sas-buyer--${buyer.personaId}`} aria-labelledby="practice-chat-h" style={{ overflow: "clip" }}>
         <div className="sas-panel__body sas-phead" data-practice-head="">
-          <BuyerAvatar personaId={buyer.personaId} size={48} neutral={buyer.neutral} />
+          <CharacterFace personaId={buyer.personaId} size={48} neutral={buyer.neutral} />
           <div className="sas-phead__text">
-            <h2 id="practice-chat-h" className="sas-heading">{buyer.type ? t("practice.buyer.name_type", { name: buyer.name, type: buyer.type }) : buyer.name}</h2>
+            <h2 id="practice-chat-h" className="sas-heading">
+              {GENDER_MARK_PLACEMENT === "name"
+                ? <>{buyer.name}<NameMark personaId={buyer.personaId} />{buyer.type ? ` · ${buyer.type}` : ""}</>
+                : buyer.type ? t("practice.buyer.name_type", { name: buyer.name, type: buyer.type }) : buyer.name}
+            </h2>
             <div className="sas-phead__meta">
               <DifficultyPill difficulty={buyer.difficulty} label={t(`practice.difficulty.${buyer.difficulty}`)} />
               {buyer.level ? <span className="sas-pill" data-practice-level={buyer.level}>{t(`practice.level.${buyer.level}`)}</span> : null}

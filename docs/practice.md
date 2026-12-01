@@ -116,18 +116,37 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
 
 ### The start view, the coverage strip, the session and the scorecard
 
-- **Start** (`app/app/[account]/practice/start-view.tsx`): first the Character cards, right after the intro (an
-  Autopilot card, the default, then Maya, Tom, Daniel, Priya, Noa and Omar with face, name and temperament; one radio
-  group posting `character`), with the "Surprise me" checkbox under them; then the language and the playbook version;
-  then a folded "Customise" panel (`<details>`) with three parts, each on Autopilot by default: Customer (Autopilot or
-  the generic profile), Objections (Autopilot or None, and a checklist of the default version's catalogue: ticks
-  replace Autopilot; None wins), Difficulty (Autopilot, Easy, Medium, Hard); then one primary button "Start a call"
-  (mode voice) and "Chat instead" (calls off: one "Start a chat" button and a note). The cards (`practice.css`, a size
-  container) are equal in width and height: seven in one row when the form is wide, three or two per row in between,
-  and on a phone a horizontal scroll row with scroll snap inside its own scroll container (the page never scrolls
-  sideways); a small client component (`components/sas/practice/character-row.tsx`) brings the selected card fully
-  into view in that row on load and on selection, and without JS it is a plain scroll row. `parseRecipeChoice` reads
-  the form on the server; anything unknown is Autopilot; ticked keys unknown to the chosen version are dropped.
+- **Start** (`app/app/[account]/practice/start-view.tsx`; the owner-approved card redesign of 1 Dec 2026): after the
+  intro, "Who do you want to practise with?" (the character fieldset's legend) and seven cards, one radio group posting
+  `character`: Autopilot (an 84px sparkles disc, "Picks who you most need to practise.") then Maya, Tom, Daniel, Priya,
+  Noa and Omar, each centred: the 84px face, the name with the gender mark, a short temperament label in the
+  character's text colour and one muted line (`practice.character.<id>.short` / `.line`; the full `temperament` stays
+  for the room, the chat header and the scorecard). A selected card takes the character's tint as fill and its accent as
+  border, lifted by a soft shadow (Autopilot: primary-soft and primary); hover changes the border and shadow; the focus
+  ring shows. Under the cards, "Surprise me" as a quiet inline line; then the summary strip (sunken, small, muted):
+  "Customer … · Objections … · Difficulty …" with the current choices in normal ink (Customer: Autopilot or the chosen
+  customer's title; Objections: Autopilot, None, the ticked objection's name, or "{n} picked"; Difficulty: Autopilot or
+  the level) and, at its end, the Customise control: the `<summary>` of the Customise `<details>`, styled as a button
+  and placed in the strip (native open and close), whose panel opens under the strip with its three parts as before
+  (Customer, Objections, Difficulty, each on Autopilot by default). The line is server-rendered with the defaults and
+  kept in step by a small client component (`components/sas/practice/choice-summary.tsx`, `readChoiceSummary` reads the
+  form as `parseRecipeChoice` does; an input may name itself for the line with `data-summary`). Then the bottom row:
+  "Start a call" (mode voice) and "Chat instead", with Language and Playbook version as two small labelled selects at
+  its end (they wrap under the buttons when narrow; calls off: one "Start a chat" button and a note). The cards
+  (`practice.css`, a size container) are equal in width and height: seven in one row when the form is wide, three or
+  two per row in between, and on a phone a horizontal scroll row with scroll snap inside its own scroll container (the
+  page never scrolls sideways); a small client component (`components/sas/practice/character-row.tsx`) brings the
+  selected card fully into view in that row on load and on selection, and without JS it is a plain scroll row.
+  `parseRecipeChoice` reads the form on the server; anything unknown is Autopilot; ticked keys unknown to the chosen
+  version are dropped; the posted field names are unchanged.
+- **The gender mark** (`components/sas/practice/buyer-avatar.tsx`): `GENDER_MARK_PLACEMENT` switches every place with
+  one constant. "name" (shipped, owner 1 Dec 2026): the Venus or Mars sign (an inline stroke icon, about 14px, in the
+  character's text colour, no circle) directly after the name (`NameMark`); "face" (kept for comparison): a round badge
+  (white fill, a 2px ring in the character's tint) on the face's lower end corner (`CharacterFace`). The sign is named
+  "a woman" / "a man" once (the face beside it is decoration). It shows wherever the room shows a character at 40px or
+  larger: the start cards (84px), the voice room stage (184px; the sign after the name is 20px there), the chat header
+  (48px) and the scorecard header (40px, before 32px); hidden mode ("Surprise me") keeps it (the face and name always
+  show). Small list avatars (history, coverage) have no mark.
 - **Your practice**: the coverage strip (`practiceCoverage`): the person's scored sessions and average, each character
   and each catalogue objection with its average (0-100) and count, or "Not yet practised".
 - **Session**: the voice room and the chat header show the character (name, face, the temperament and level unless

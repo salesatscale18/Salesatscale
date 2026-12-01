@@ -28,12 +28,14 @@ const live = (over: Partial<VoiceSnapshot>): VoiceSnapshot => ({ ...INITIAL_SNAP
 const status = (h: string) => /data-practice-status-line="">(.*?)<\/div>/.exec(h)![1].replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 const animated = (h: string) => ({ rings: /sas-pstage--speaking/.test(h), sound: /sas-psound--on/.test(h) });
 
+/** The gender sign after a name (GENDER_MARK_PLACEMENT "name"), as a RegExp source. */
+const sign = (id: string, gender: "woman" | "man") => `<svg [^>]*role="img" aria-label="a ${gender}" class="sas-psign sas-buyer--${id} sas-psign--name" data-gender-mark="${gender}"><path d="[^"]+"></path></svg>`;
 describe("the voice room's stage, state by state", () => {
   it("before the call: the buyer, Ready when you are, Start call, the limit; no Live pill, no controls, nothing animated", () => {
     const h = render(INITIAL_SNAPSHOT);
     expect(h).toContain('aria-label="Call with Tom"');
     expect(h).toContain('class="sas-proom sas-buyer--tom"');
-    expect(h).toContain('<h2 id="practice-call-h" class="sas-display">Tom</h2>');
+    expect(h).toMatch(new RegExp(`<h2 id="practice-call-h" class="sas-display">Tom${sign("tom", "man")}</h2>`));
     expect(h).toContain("<span>Needs to think it over with a partner</span>");
     expect(h).toContain('data-difficulty="medium"');
     expect(h).toContain('data-buyer-avatar="tom"');
@@ -180,7 +182,7 @@ describe("the voice room for a version 2 session (a recipe)", () => {
   it("hidden: the name and the neutral face, no temperament; the brief says to read the buyer", () => {
     const h = render(INITIAL_SNAPSHOT, { buyer: v2 });
     expect(h).toContain('class="sas-proom sas-buyer--omar"');
-    expect(h).toContain('<h2 id="practice-call-h" class="sas-display">Omar</h2>');
+    expect(h).toMatch(new RegExp(`<h2 id="practice-call-h" class="sas-display">Omar${sign("omar", "man")}</h2>`));
     expect(h).toMatch(/data-buyer-avatar="omar" data-buyer-neutral=""/);
     expect(h).toContain('<div class="sas-pstage__type"><span class="sas-pill sas-pill--danger" data-difficulty="hard">Hard</span></div>');
     expect(h).toContain("Customer: A small business, the owner decides");

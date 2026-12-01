@@ -3,11 +3,14 @@
  * the real CSS (components/sas/sas.css + components/sas/practice/practice.css) and neutral sample data; the app itself
  * needs Clerk and a database. No model, no network. Not part of `npm test` (outside its include); run with:
  *
- *   SHOTS_DIR=/some/dir [SHOTS_ONLY=start-auto,start-custom] npx vitest run --config tests/e2e/practice/vitest.shots.config.ts
+ *   SHOTS_DIR=/some/dir [SHOTS_ONLY=start-auto,start-custom] [SHOTS_SIZES=1440-light,1440-dark,390-light] [SHOTS_SUFFIX=-markA] \
+ *     npx vitest run --config tests/e2e/practice/vitest.shots.config.ts
  *
- * Shots: start-auto, start-custom (Omar chosen, Customise open), coverage, scorecard, room-hidden; each at 1440px light
- * and dark (the content as wide as beside the 232px side navigation), 1100px light and dark, 390px light. Each line
- * logs the page's scrollWidth (it must equal the width: the page never scrolls sideways) and the card row's.
+ * Shots: start-auto, start-priya (Priya chosen), start-custom (Omar chosen, Customise open, two objections ticked: the
+ * summary line is filled by the client component's own readChoiceSummary, run in the page, since the static page is
+ * not hydrated), coverage, scorecard, room (Priya), room-hidden; by default each at 1440px light and dark (the content
+ * as wide as beside the 232px side navigation), 1100px light and dark, 390px light. Each line logs the page's
+ * scrollWidth (it must equal the width: the page never scrolls sideways) and the card row's.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -29,6 +32,7 @@ const { practiceCoverage } = await import("@/lib/practice/autopilot");
 const { sessionBuyer } = await import("@/lib/practice/view");
 const { INITIAL_SNAPSHOT } = await import("@/lib/voice/client/state");
 const { t } = await import("@/lib/i18n");
+const { readChoiceSummary } = await import("@/components/sas/practice/choice-summary");
 
 const OUT = process.env.SHOTS_DIR || path.resolve("test-results/practice-shots");
 fs.mkdirSync(OUT, { recursive: true });
@@ -101,11 +105,15 @@ const liveSnap = { ...INITIAL_SNAPSHOT, phase: "live" as const, live: "listening
 const noop = () => {};
 const ctx = { audience: "practice" as const, savedNote: t("practice.voice.saved"), usageHref: "#", fx: null };
 
+const priya = buildRecipe({ account, playbook, catalog, language: "en", sessionId: "shot-priya", choice: { character: "priya", difficulty: "medium" }, history: [] });
+
 const SCREENS: Record<string, ReactElement> = {
   "start-auto": startForm,
+  "start-priya": startForm,
   "start-custom": startForm,
   coverage: <PracticeCoverageStrip coverage={coverage} labels={labels} />,
   scorecard: <Scorecard card={card} questionsTotal={2} locale="en" buyer={sessionBuyer(recipe, "omar", { revealed: true })} recipe={recipe} />,
+  room: <PracticeVoiceStage s={liveSnap} now={42_000} buyer={sessionBuyer(priya, "priya")} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,
   "room-hidden": <PracticeVoiceStage s={liveSnap} now={42_000} buyer={stageBuyer} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,
 };
 
@@ -115,7 +123,9 @@ it("takes the shots", async () => {
   try {
     for (const [name, el] of Object.entries(SCREENS)) {
       if (only && !only.includes(name)) continue;
-      for (const [theme, width] of [["light", 1440], ["dark", 1440], ["light", 1100], ["dark", 1100], ["light", 390]] as const) {
+      const sizes = (process.env.SHOTS_SIZES?.split(",") ?? ["1440-light", "1440-dark", "1100-light", "1100-dark", "390-light"])
+        .map((x) => [x.split("-")[1] as "light" | "dark", Number(x.split("-")[0])] as const);
+      for (const [theme, width] of sizes) {
         const p = await browser.newPage({ viewport: { width, height: 900 } });
         await p.setContent(page(el, theme, width === 1440 ? 1440 - 232 : 1100));
         if (name === "start-custom") {
@@ -124,10 +134,15 @@ it("takes the shots", async () => {
           await p.check(`input[name="objection"][value="${companyKeys[0]}"]`);
           await p.check('input[name="objection"][value="play:need_to_think"]');
           await p.focus('input[name="objection"][value="play:need_to_think"]');
+          const words = { autopilot: t("practice.autopilot"), none: t("practice.summary.none"), picked: t("practice.summary.picked") };
+          await p.evaluate(`(() => { const read = (${readChoiceSummary.toString()}); const v = read(document.querySelector("form"), ${JSON.stringify(words)}); for (const k of Object.keys(v)) document.querySelector('[data-practice-summary="' + k + '"]').textContent = v[k]; })()`);
         }
+        if (name === "start-priya") await p.click('label[data-character="priya"]');
+        // Let the cards' 120ms transitions finish.
+        await p.waitForTimeout(300);
         const scroll = await p.evaluate("document.documentElement.scrollWidth");
         const row = await p.evaluate(`(() => { const r = document.querySelector("[data-practice-cards]"); if (!r) return ""; const h = [...r.querySelectorAll(".sas-pcard")].map((c) => Math.round(c.getBoundingClientRect().height)); return " · cards " + r.clientWidth + "/" + r.scrollWidth + " scrollLeft " + Math.round(r.scrollLeft) + " heights " + [...new Set(h)].join(","); })()`);
-        await p.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}.png`), fullPage: true });
+        await p.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}${process.env.SHOTS_SUFFIX ?? ""}.png`), fullPage: true });
         console.log(`${name}-${width}-${theme}: scrollWidth ${scroll}${row}`);
         await p.close();
       }

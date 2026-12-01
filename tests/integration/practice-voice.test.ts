@@ -170,6 +170,8 @@ async function practiceCall(o: { model?: "scripted" | FakeModel; store?: Instanc
   return { ...v, conversationId, engine: e, clock, model, lines, sent, opener, run, speak, settle, end };
 }
 
+/** The gender sign after a name (GENDER_MARK_PLACEMENT "name"), as a RegExp source. */
+const sign = (id: string, gender: "woman" | "man") => `<svg [^>]*role="img" aria-label="a ${gender}" class="sas-psign sas-buyer--${id} sas-psign--name" data-gender-mark="${gender}"><path d="[^"]+"></path></svg>`;
 describe("prompts and profile", () => {
   it("version 1: the call prompt: 'sales practice call', How you speak instead of How you write; the chat prompt is unchanged", async () => {
     const s = await voiceSession("noa");
@@ -682,13 +684,13 @@ describe("the page", () => {
       delete process.env.VOICE_REALTIME;
       // Calls off: one button, "Start a chat"; a voice start is refused.
       const off = await render();
-      expect(off).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="chat" name="mode">[\s\S]*?Start a chat<\/button><\/div>/);
+      expect(off).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="chat" name="mode">[\s\S]*?Start a chat<\/button><span class="sas-pstart__selects">/);
       expect(off).not.toContain('value="voice" name="mode"');
       expect(await redirected(actions.startPracticeAction(form({ character: "maya", language: "en", mode: "voice" })))).toContain("error=voice_off");
       process.env.VOICE_REALTIME = "scripted";
       const start = await render();
       // Calls on: one primary button "Start a call" (voice, the default), "Chat instead" the secondary action.
-      expect(start).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="voice" name="mode">[\s\S]*?Start a call<\/button><button type="submit" class="sas-btn sas-btn--secondary" value="chat" name="mode">[\s\S]*?Chat instead<\/button><\/div>/);
+      expect(start).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="voice" name="mode">[\s\S]*?Start a call<\/button><button type="submit" class="sas-btn sas-btn--secondary" value="chat" name="mode">[\s\S]*?Chat instead<\/button><span class="sas-pstart__selects">/);
       expect(start).toContain("data-practice-voice-intro");
       const url = await redirected(actions.startPracticeAction(form({ character: "maya", objections: "none", language: "en", mode: "voice" })));
       const sessionId = new URL(url, "http://x").searchParams.get("s")!;
@@ -697,7 +699,7 @@ describe("the page", () => {
       expect(view).toContain("data-practice-call");
       // The voice room: the buyer's stage (name, face, "Ready when you are" and Start call), the brief and the transcript.
       expect(view).toContain('data-practice-stage=""');
-      expect(view).toContain('<h2 id="practice-call-h" class="sas-display">Maya</h2>');
+      expect(view).toMatch(new RegExp(`<h2 id="practice-call-h" class="sas-display">Maya${sign("maya", "woman")}</h2>`));
       expect(view).toContain('data-buyer-avatar="maya"');
       expect(view).toContain("<span>Polite and reserved. Says little, avoids saying no, agrees to be pleasant.</span>");
       expect(view).toContain("Ready when you are");
