@@ -202,10 +202,12 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     const number = String(q.quote).split(" ")[0];
     await k.respond(`${await fixedSentence(q)} Shall I send you the order form?`);
     await k.buyerSays("That's too expensive for us. Can you do anything on the price?");
-    // The buyer asks for something on the price in their own words: concessions open at once (concessions last).
+    // The demo's draft edited its "Too expensive" play (lib/demo/states.ts seedCompareDraft): the seller's own card,
+    // followed in its order with no kinds and no concessions gate (the company decides); the price offer line as before.
     const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us. Can you do anything on the price?", 1, false));
-    const card = saved.objection_card as { concern: string; price_offer: string; concessions_open: boolean; steps: { move: string }[] };
-    expect(card.concessions_open).toBe(true);
+    const card = saved.objection_card as { concern: string; price_offer: string; concessions_open?: boolean; steps: { move: string; kind?: string }[] };
+    expect(card).not.toHaveProperty("concessions_open");
+    for (const s of card.steps) expect(s).not.toHaveProperty("kind");
     expect(card.concern).toBe("\"Too expensive\"");
     // W3: the card's step question as a description (no quoted sentence to read out).
     expect(card.steps.map((s) => s.move), JSON.stringify(card.steps)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
