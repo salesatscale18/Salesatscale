@@ -8,9 +8,9 @@
  */
 import type { Playbook } from "@/db/schema";
 import type {
-  CharacterId, PracticeDifficulty, PracticeGoodOutcome, PracticeObjectionEntry, PracticeProfileSnapshot, PracticeRecipe, ProfileFact,
+  CharacterGender, CharacterId, PracticeDifficulty, PracticeGoodOutcome, PracticeObjectionEntry, PracticeProfileSnapshot, PracticeRecipe, ProfileFact,
 } from "./types";
-import { isCharacterId, PRACTICE_DIFFICULTIES } from "./types";
+import { isCharacterGender, isCharacterId, PRACTICE_DIFFICULTIES } from "./types";
 import { CHARACTERS, levelFor, startStance } from "./characters";
 import { objectionCatalogue, resolveEntry, seededRandom, type CatalogueEntry } from "./objections";
 import { autopilotDifficulty, pickCharacter, pickObjection, pickProfile, type HistoryItem } from "./autopilot";
@@ -142,7 +142,7 @@ export function buildRecipe(input: RecipeInput): PracticeRecipe {
   const surprise = !!input.choice.surprise;
   return {
     v: 2,
-    character: { id: character, level: levelFor(difficulty) },
+    character: { id: character, level: levelFor(difficulty), gender: CHARACTERS[character].gender },
     profile,
     objections,
     goal: goalFor(profile.goodOutcome, input.playbook),
@@ -160,3 +160,7 @@ export const recipeStart = (r: Pick<PracticeRecipe, "character" | "difficulty">)
 
 /** The buyer's name. */
 export const recipeName = (r: Pick<PracticeRecipe, "character">) => CHARACTERS[r.character.id].name;
+
+/** The buyer's gender: the snapshot's (sessions since 1 Dec 2026), else the character's. */
+export const recipeGender = (r: Pick<PracticeRecipe, "character">): CharacterGender =>
+  isCharacterGender(r.character.gender) ? r.character.gender : CHARACTERS[r.character.id].gender;

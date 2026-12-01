@@ -164,7 +164,7 @@ describe("a whole chat session with the scripted model", () => {
     // The version 2 judge: its instructions, tool and the recipe sheet.
     expect(judgeReq.system[0]).toContain("Judge how the salesperson adapted to this buyer's manner");
     expect(JSON.stringify(judgeReq.tools[0].input_schema)).toContain("found_behind");
-    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Daniel (easy).");
+    expect(String(judgeReq.messages[0].content)).toContain("<buyer_sheet>\nBuyer: Daniel, a man (easy).");
     const [scored] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
     expect(scored.status).toBe("scored");
     expect(scored.endedAt).not.toBeNull();

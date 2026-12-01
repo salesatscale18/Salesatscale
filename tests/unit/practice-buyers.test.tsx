@@ -103,7 +103,10 @@ describe("the six characters: a name, a face and a colour (the five old faces li
   it("the avatar: an inline 64×64 drawing sized by a prop, named by the buyer's name or hidden beside a written name; the neutral face", () => {
     const named = renderToStaticMarkup(<BuyerAvatar personaId="daniel" size={48} label="Daniel" />);
     expect(named).toContain('width="48" height="48" viewBox="0 0 64 64"');
-    expect(named).toContain('role="img" aria-label="Daniel"');
+    // The accessible name carries the character's gender (owner, 1 Dec 2026).
+    expect(named).toContain('role="img" aria-label="Daniel, a man"');
+    expect(renderToStaticMarkup(<BuyerAvatar personaId="maya" label="Maya" />)).toContain('aria-label="Maya, a woman"');
+    expect(renderToStaticMarkup(<BuyerAvatar personaId="ready" label="Maya" />)).toContain('aria-label="Maya, a woman"');
     expect(named).toContain('fill="#fdecc8"');
     expect(named).toContain(`d="${BUYER_LOOKS.daniel.hair}"`);
     expect(named).toContain(`d="${BUYER_LOOKS.daniel.mouth}"`);

@@ -10,11 +10,11 @@ import { describe, expect, it } from "vitest";
 import type { Playbook, PracticeSession } from "@/db/schema";
 import { defaultPlaybook } from "@/lib/agent/playbook";
 import { unionTypedParams } from "@/lib/agent/schema-limits";
-import { CHARACTERS, characters, LEVEL_LINES, levelFor, startStance, V1_CHARACTER } from "@/lib/practice/characters";
+import { CHARACTERS, characterLabel, characters, LEVEL_LINES, levelFor, startStance, V1_CHARACTER } from "@/lib/practice/characters";
 import {
   ANSWER_MAX, COMPANY_BEHIND_FALLBACK, COMPANY_SETTLES_NO_ANSWER, companyKey, companySettles, promptAnswer, saysLine, matchPlatformSheet, objectionCatalogue, OBJECTION_SHEETS, PLATFORM_OBJECTION_KEYS, platformKeyOf, seededRandom, WHEN_LINES,
 } from "@/lib/practice/objections";
-import { buildRecipe, genericProfile, goalFor, GENERIC_PROFILE_TITLE, parseRecipeChoice, playbookOutcome, recipeStart, type RecipeChoice } from "@/lib/practice/recipe";
+import { buildRecipe, genericProfile, goalFor, GENERIC_PROFILE_TITLE, parseRecipeChoice, playbookOutcome, recipeGender, recipeStart, type RecipeChoice } from "@/lib/practice/recipe";
 import {
   autopilotDifficulty, characterWeights, historyOf, objectionWeights, optionWeight, pickCharacter, practiceCoverage, toHundred, weightedPick, type HistoryItem,
 } from "@/lib/practice/autopilot";
@@ -63,6 +63,22 @@ describe("the six characters", () => {
     expect(CHARACTERS.maya.temperament).toBe("Polite and reserved. Says little, avoids saying no, agrees to be pleasant.");
     for (const c of characters()) expect(c.behaviour && c.earns && c.loses && c.temperament).toBeTruthy();
     expect(V1_CHARACTER).toEqual({ ready: "maya", price: "daniel", competitor: "priya", partner: "tom", not_now: "noa" });
+  });
+
+  it("each a woman or a man (owner, 1 Dec 2026); a new snapshot stores it, an older one falls back to the character's", () => {
+    expect(characters().map((c) => [c.id, c.gender])).toEqual([
+      ["maya", "woman"], ["tom", "man"], ["daniel", "man"], ["priya", "woman"], ["noa", "woman"], ["omar", "man"],
+    ]);
+    expect(characterLabel(CHARACTERS.maya)).toBe("Maya, a woman");
+    expect(characterLabel(CHARACTERS.omar)).toBe("Omar, a man");
+    for (const id of CHARACTER_IDS) expect(recipe({ character: id }).character).toEqual({ id, level: "mild", gender: CHARACTERS[id].gender });
+    const r = recipe({ character: "priya" });
+    const { gender: _dropped, ...older } = r.character;
+    void _dropped;
+    expect(recipeGender({ character: older })).toBe("woman");
+    // A stored gender wins over the character's (the snapshot is what the session was started with).
+    expect(recipeGender({ character: { ...older, gender: "man" } })).toBe("man");
+    expect(recipeGender({ character: { ...older, gender: "x" as never } })).toBe("woman");
   });
 
   it("levels and the starting stance follow the difficulty", () => {
@@ -309,7 +325,7 @@ describe("the buyer prompt (version 2)", () => {
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(chat.startsWith("You are playing a buyer in a sales practice conversation. The conversation is in English. A salesperson from Acme is practising with you. Stay the buyer for the whole conversation.")).toBe(true);
-    expect(chat).toContain("\nWho you are\nYour name is Maya. You run a small business that could use what Acme offers. You are the one who decides. You left your details with Acme about a shared planning board, and they are now contacting you.\n");
+    expect(chat).toContain("\nWho you are\nYour name is Maya. You are a woman. You run a small business that could use what Acme offers. You are the one who decides. You left your details with Acme about a shared planning board, and they are now contacting you.\n");
     expect(chat).toContain("- Write only in English, for the whole conversation. If the salesperson writes in another language, answer in English and say you would rather continue in English.");
     expect(chat).toContain("- Team size: not written down; decide on a plausible answer for your business the first time it comes up (Whole number), and keep to it");
     expect(chat).toContain("\nWhere you stand on buying\nYou are interested but have not decided that you need this.\nThe best realistic result of this conversation: you agree to go ahead.\n");
@@ -336,6 +352,45 @@ describe("the buyer prompt (version 2)", () => {
     expect(call).not.toContain("Write only in");
     for (const p of [chat, call]) expect(p).not.toMatch(/follow them|\{|\}/);
     expect(recipePrompt(r)).toBe(chat);
+  });
+
+  it("the gender (owner, 1 Dec 2026): 'You are a woman.' / 'You are a man.' after the name; the self-reference bullet only in a language other than English", () => {
+    const woman = SAMPLES[0][1];
+    const man = SAMPLES[2][1];
+    const heWoman = SAMPLES[4][1];
+    const heMan = SAMPLES[5][1];
+    const enLang = { chat: "- Write only in English, for the whole conversation. If the salesperson writes in another language, answer in English and say you would rather continue in English.\n- Short, like", call: "- Speak only in English, for the whole call, whatever language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say in English that you did not catch it and ask them to repeat.\n- You are on a phone call." };
+    for (const ch of ["chat", "call"] as const) {
+      const w = recipePrompt(woman, ch);
+      const m = recipePrompt(man, ch);
+      expect(w).toContain("\nWho you are\nYour name is Maya. You are a woman. You run a small business");
+      expect(m).toContain("\nWho you are\nYour name is Daniel. You are a man. You run a small business");
+      // English: the language bullet is followed by the channel's next bullet, no self-reference bullet.
+      for (const p of [w, m]) {
+        expect(p).toContain(enLang[ch]);
+        expect(p).not.toContain("Refer to yourself");
+      }
+      const hw = recipePrompt(heWoman, ch);
+      const hm = recipePrompt(heMan, ch);
+      expect(hw).toContain("Your name is Noa. You are a woman. ");
+      expect(hm).toContain("Your name is Omar. You are a man. ");
+      const heLang = ch === "call"
+        ? "- Speak only in Hebrew, for the whole call, whatever language you think you hear. If something sounds like another language or is unclear, treat it as a bad line: say in Hebrew that you did not catch it and ask them to repeat.\n"
+        : "- Write only in Hebrew, for the whole conversation. If the salesperson writes in another language, answer in Hebrew and say you would rather continue in Hebrew.\n";
+      const next = ch === "call" ? "- You are on a phone call." : "- Short, like";
+      expect(hw).toContain(`${ch === "call" ? "How you speak" : "How you write"}\n${heLang}- Refer to yourself in the feminine form.\n${next}`);
+      expect(hm).toContain(`${ch === "call" ? "How you speak" : "How you write"}\n${heLang}- Refer to yourself in the masculine form.\n${next}`);
+      expect(hw.match(/Refer to yourself/g)).toHaveLength(1);
+    }
+    // An older version 2 snapshot (no gender stored) gets the character's, the same prompt.
+    const { gender: _g, ...older } = heWoman.character;
+    void _g;
+    expect(recipePrompt({ ...heWoman, character: older }, "call")).toBe(recipePrompt(heWoman, "call"));
+    // Version 1 prompts carry neither line.
+    for (const language of ["en", "he"]) {
+      const v1 = buildPersona(PERSONA_TEMPLATES.ready, { account, playbook, catalog, language });
+      for (const ch of ["chat", "call"] as const) expect(buyerSystemPrompt(v1, ch)).not.toMatch(/You are a (woman|man)\.|Refer to yourself/);
+    }
   });
 
   it("several: the cap line; none: the practical question; follow-up goal and Hebrew", () => {
@@ -394,7 +449,9 @@ describe("the judge (version 2)", () => {
     expect(input).toContain('#### "I don\'t want to be locked in"');
     expect(input).not.toContain('#### "Not now"');
     const sheet = recipeSheetText(r);
-    expect(sheet.split("\n")[0]).toBe("Buyer: Daniel (hard).");
+    // The gender next to the name (owner, 1 Dec 2026), so the advice uses the right pronoun.
+    expect(sheet.split("\n")[0]).toBe("Buyer: Daniel, a man (hard).");
+    expect(recipeSheetText(SAMPLES[0][1]).split("\n")[0]).toBe("Buyer: Maya, a woman (medium).");
     expect(sheet).toContain(`Character: ${CHARACTERS.daniel.behaviour} ${LEVEL_LINES.strong} Starts ${recipeStart(r)}.`);
     expect(sheet).toContain("Customer: A small business, the owner decides.");
     expect(sheet).toMatch(/\[1\] \((must raise|optional)\) You doubt it really works\. Really behind it: /);

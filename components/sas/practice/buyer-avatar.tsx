@@ -1,12 +1,14 @@
 import { useId } from "react";
 import { buyerLook, lookId, NEUTRAL_FACE } from "@/lib/practice/buyer-look";
+import { CHARACTERS, characterLabel } from "@/lib/practice/characters";
 import "./practice.css";
 
 /**
  * A Simulation room character's face (lib/practice/buyer-look.ts): an inline 64×64 drawing, server-renderable, sized by
  * `size`, with the character's resting expression, or the neutral one (`neutral`) while the character is hidden.
  * An illustration with its own fixed colours (the same in both themes, like a photo). With `label` it is an
- * image named by the buyer's name; without, it is decoration (`aria-hidden`), for places that write the name beside it.
+ * image named by the buyer's name and the character's gender ("Maya, a woman"); without, it is decoration
+ * (`aria-hidden`), for places that write the name beside it.
  */
 export function BuyerAvatar({ personaId, size = 64, label, className, neutral }: {
   /** A character id (or a version 1 session's persona id: its character's face). */
@@ -22,7 +24,7 @@ export function BuyerAvatar({ personaId, size = 64, label, className, neutral }:
   const face = neutral ? NEUTRAL_FACE : l;
   // The shoulders are cut to the circle (a unique id per avatar: several are on one page).
   const clip = `buyer-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const, focusable: "false" as const };
+  const a11y = label ? { role: "img", "aria-label": characterLabel({ name: label, gender: CHARACTERS[lookId(personaId)].gender }) } : { "aria-hidden": true as const, focusable: "false" as const };
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" className={`sas-buyer-avatar${className ? ` ${className}` : ""}`} data-buyer-avatar={lookId(personaId)} {...(neutral ? { "data-buyer-neutral": "" } : {})} {...a11y}>
       <clipPath id={clip}><circle cx="32" cy="32" r="32" /></clipPath>
