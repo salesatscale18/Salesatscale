@@ -43,7 +43,9 @@ describe("one list of voice models", () => {
   });
 
   it("capabilities per model: Gemini voices and its own turn-taking (test calls); GPT models: OpenAI voices, style, pause, interruptions", () => {
-    expect(voiceCapabilities(GEMINI)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, turnEnd: false });
+    // Gemini's style, pause and interruptions only while its turn-taking block is sent (SEND_GEMINI_TURN_TAKING, off).
+    expect(voiceCapabilities(GEMINI)).toMatchObject({ style: false, pauseMs: false, interruptSensitivity: false, turnEnd: false });
+    expect(voiceCapabilities(GEMINI, true)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, turnEnd: false });
     for (const m of [GPT, MINI]) {
       expect(voiceCapabilities(m)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true });
       expect(voiceCapabilities(m).voices).toContain("alloy");
@@ -168,7 +170,7 @@ describe("usage and cost per model", () => {
     expect(modelCostHint(GEMINI)).toBe("About $0.013 a minute of call (estimate).");
     expect(modelCostHint(GPT)).toBe("About 7.1× the cost per minute of Gemini (estimate).");
     expect(modelCostHint(MINI)).toBe("About 2.2× the cost per minute of Gemini (estimate).");
-    expect(voiceModelChoices().map((c) => c.caps.style)).toEqual([true, true, true, false, false]);
+    expect(voiceModelChoices().map((c) => c.caps.style)).toEqual([false, true, true, false, false]);
   });
 });
 
@@ -203,14 +205,15 @@ describe("the settings panel per model", () => {
       initial={{ ...DEFAULT_VOICE_SETTINGS, model: model as never }} version={3} closeHref="#" deploymentLimitSec={null} />,
   );
 
-  it("Gemini: the model first, its voices, style, pause and interruptions (no turn ending or thinking); GPT: the same as real controls", () => {
+  it("Gemini: the model first, its voices; no style, pause or interruptions while its block is not sent (no turn ending or thinking); GPT: style, pause and interruptions as real controls", () => {
     const g = render(null);
     expect(g.indexOf('name="model"')).toBeLessThan(g.indexOf('name="voice"'));
     expect(g).toContain(">Gemini 3.8 Live · lowest cost</option>");
     expect(g).toContain(">GPT-Realtime mini · ~2× cost</option>");
     expect(g).not.toContain("data-voice-changed");
-    expect(g).toContain('name="style"');
-    expect(g).toContain('name="pauseMs"');
+    expect(g).not.toContain('name="style"');
+    expect(g).not.toContain('name="pauseMs"');
+    expect(g).not.toContain('name="interrupt"');
     expect(g).not.toContain('name="turnEnd"');
     expect(g).not.toContain('name="thinking"');
     expect(g).not.toContain("data-voice-model-unproven");

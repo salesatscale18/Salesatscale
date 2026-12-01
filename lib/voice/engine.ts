@@ -39,7 +39,7 @@ import { isSpokenOptOut, maskCardNumbers, maskPartialDigits } from "./safety";
 import { languageNameEn, loadVoiceInstructions, RECAP_LINES, type TranscriptLine, type VoiceCallContext } from "./instructions";
 import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, PIN_VOICE_NAME, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
-  openerProtectionFor, resolveVoiceSettings, turnTakingFor, versionModelId, voiceFamilyOf,
+  openerProtectionFor, resolveVoiceSettings, SEND_GEMINI_TURN_TAKING, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
 import { freeRecordingNoticeFor, languageLockFor, naturalVoiceFor, oneVoiceQueueFor } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
@@ -670,6 +670,9 @@ export function geminiTurnLine(cfg: RealtimeSessionConfig): string {
   const word = (v: string | undefined) => (v ? v.replace(/^(START|END)_SENSITIVITY_/, "") : "-");
   return `gemini turn-taking sent: start=${word(g?.startOfSpeechSensitivity)} end=${word(g?.endOfSpeechSensitivity)} prefix=${g?.prefixPaddingMs ?? "-"} silence=${g?.silenceDurationMs ?? "-"} setup=${cfg.safe ? "retry (proven fields only)" : "first"}`;
 }
+
+/** The Gemini line, once per call, while SEND_GEMINI_TURN_TAKING is off (lib/voice/settings.ts). */
+export const GEMINI_TURN_NOT_SENT_LINE = "gemini turn-taking: not sent (gateway refuses it)";
 
 /**
  * Simulation room, the early-close log: the fields of a FULL setup beyond the proven ones (the safe retry sends none of
@@ -1639,7 +1642,8 @@ export class VoiceEngine {
       return this.fail("error", "model_unavailable");
     }
     this.log.info(voiceLine(this.sessionId, `model connected in ${Math.round(this.clock.now() - t0)}ms (${this.model.modelId}${this.model.mode === "live" && !isProvenVoiceModel(this.model.modelId) ? ", not tried live before" : ""}) ${configSummary(cfg, this.turnLogFamily())}`));
-    if (this.turnLogFamily() === "gemini") this.log.info(voiceLine(this.sessionId, geminiTurnLine(cfg)));
+    // SEND_GEMINI_TURN_TAKING off: the block is never sent; said once per call.
+    if (this.turnLogFamily() === "gemini") this.log.info(voiceLine(this.sessionId, SEND_GEMINI_TURN_TAKING ? geminiTurnLine(cfg) : GEMINI_TURN_NOT_SENT_LINE));
     this.logVoiceSent();
     if (this.ended || gen !== this.gen) {
       conn.close();
@@ -3157,7 +3161,7 @@ export class VoiceEngine {
       const cfg = this.sessionConfig(ctx.instructions, ctx);
       this.stageDelivered = stageKey(ctx.instructions);
       sent = configSummary(cfg, this.turnLogFamily());
-      geminiLine = this.turnLogFamily() === "gemini" ? geminiTurnLine(cfg) : null;
+      geminiLine = this.turnLogFamily() === "gemini" && SEND_GEMINI_TURN_TAKING ? geminiTurnLine(cfg) : null;
       return this.model.connect(cfg, (e) => this.onModelEvent(e, gen));
     })().catch((e) => {
       this.lastError = clip(e instanceof Error ? e.message : e);

@@ -503,6 +503,7 @@
   "voice.settings.more": "אפשרויות נוספות",
   "voice.settings.more_changed": "{count} שונו",
   "voice.settings.not_on_model": "לא קיים במודל הזה: {list}.",
+  "voice.settings.not_on_model_yet": "עדיין לא זמין ב-{model}: {list}. המודל מנהל את חילופי הדיבור בעצמו.",
   "voice.settings.set_aside_one": "{list} לא חל על המודל הזה והוסר בינתיים.",
   "voice.settings.set_aside": "{list} לא חלים על המודל הזה והוסרו בינתיים.",
   "voice.settings.testing_note": "בשימוש בשיחות ניסיון בלבד כרגע: {list}. שיחות עם קונים פועלות כמו קודם.",

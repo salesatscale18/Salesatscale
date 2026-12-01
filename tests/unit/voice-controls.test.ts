@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import {
   callTurnExtras, DEFAULT_VOICE_SETTINGS, GEMINI_TURN_TAKING_FOR_BUYER_CALLS, geminiActivityDetectionFor, OPENER_PROTECTION_FOR_BUYER_CALLS, openerProtectionFor, resolveVoiceSettings,
-  SMART_TURN_END_FOR_BUYER_CALLS, THINKING_EFFORT_FOR_BUYER_CALLS, turnTakingFor, validateVoiceSettings, voiceCapabilities, voiceFormExtras, type ResolvedVoiceSettings,
+  SEND_GEMINI_TURN_TAKING, SMART_TURN_END_FOR_BUYER_CALLS, THINKING_EFFORT_FOR_BUYER_CALLS, turnTakingFor, validateVoiceSettings, voiceCapabilities, voiceFormExtras, type ResolvedVoiceSettings,
 } from "@/lib/voice/settings";
 import { GEMINI_TURN_OPTION, ServerEventMapper, SETUP_RETRY_FIELDS, toSdkSessionConfig } from "@/lib/voice/gateway-realtime";
 import { configSummary, geminiTurnLine } from "@/lib/voice/engine";
@@ -53,6 +53,10 @@ describe("settings: defaults, validation, capabilities", () => {
     for (const m of [GEMINI, ELEVEN_RT]) expect(validateVoiceSettings({ turnEnd: "smart", thinking: "high", openerProtected: false }, m)).toEqual({ ok: true, value: { openerProtected: false } });
     // A model switch re-checks for the new model.
     expect(validateVoiceSettings({ model: MINI, thinking: "high", turnEnd: "smart" }, GPT)).toEqual({ ok: true, value: { model: MINI, turnEnd: "smart" } });
+    // Gemini's hidden turn-taking rows (SEND_GEMINI_TURN_TAKING off): the stored style, pause and interruptions the
+    // caller posts are kept, so they come back once the block is sent again or on a switch to GPT.
+    expect(validateVoiceSettings({ style: "quick", pauseMs: "900", interrupt: "low" }, GEMINI)).toEqual({ ok: true, value: { style: "quick", pauseMs: 900, interrupt: "low" } });
+    expect(validateVoiceSettings({ pauseMs: "900", interrupt: "low" }, ELEVEN_RT)).toEqual({ ok: true, value: {} });
     const bad = validateVoiceSettings({ turnEnd: "fast", thinking: "max", openerProtected: "on" }, GPT);
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(Object.keys(bad.errors).sort()).toEqual(["openerProtected", "thinking", "turnEnd"]);
@@ -70,8 +74,10 @@ describe("settings: defaults, validation, capabilities", () => {
     expect(voiceFormExtras(form({}))).toEqual({});
   });
 
-  it("capabilities: Gemini gets style, pause and interruptions; turn ending on GPT-Realtime; thinking on 2.1 only; the opener switch everywhere", () => {
-    expect(voiceCapabilities(GEMINI)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, turnEnd: false, thinking: false, openerProtect: true });
+  it("capabilities: Gemini gets style, pause and interruptions only while its block is sent (SEND_GEMINI_TURN_TAKING); turn ending on GPT-Realtime; thinking on 2.1 only; the opener switch everywhere", () => {
+    expect(SEND_GEMINI_TURN_TAKING).toBe(false);
+    expect(voiceCapabilities(GEMINI)).toMatchObject({ style: false, pauseMs: false, interruptSensitivity: false, turnEnd: false, thinking: false, openerProtect: true, pace: true, fillers: true });
+    expect(voiceCapabilities(GEMINI, true)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, turnEnd: false, thinking: false, openerProtect: true });
     expect(voiceCapabilities(GPT)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, turnEnd: true, thinking: true, openerProtect: true });
     expect(voiceCapabilities(MINI)).toMatchObject({ turnEnd: true, thinking: false, openerProtect: true });
     expect(voiceCapabilities(ELEVEN_RT)).toMatchObject({ style: false, pauseMs: false, interruptSensitivity: false, turnEnd: false, thinking: false, openerProtect: true });
@@ -101,9 +107,13 @@ describe("test calls only: the constants and what a call adds", () => {
     expect(openerProtectionFor(s({ openerProtected: false }), true)).toBe(false);
   });
 
-  it("test calls: each model gets only its own block", () => {
+  it("test calls: each model gets only its own block; Gemini's only while SEND_GEMINI_TURN_TAKING is on", () => {
     const all = s({ style: "quick", turnEnd: "smart", thinking: "medium", interrupt: "low" });
-    expect(callTurnExtras(all, GEMINI, true)).toEqual({ geminiActivity: { startOfSpeechSensitivity: "START_SENSITIVITY_LOW", endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", prefixPaddingMs: 300, silenceDurationMs: 350 } });
+    // Off (the gateway refuses the block): no Gemini connection sends it, test calls or buyer calls.
+    expect(callTurnExtras(all, GEMINI, true)).toEqual({});
+    expect(callTurnExtras(all, GEMINI, false, { gemini: true })).toEqual({});
+    // The code path kept: turned on again, the block as before.
+    expect(callTurnExtras(all, GEMINI, true, { sendGemini: true })).toEqual({ geminiActivity: { startOfSpeechSensitivity: "START_SENSITIVITY_LOW", endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", prefixPaddingMs: 300, silenceDurationMs: 350 } });
     expect(callTurnExtras(all, GPT, true)).toEqual({ semanticVad: { eagerness: "high" }, reasoningEffort: "medium" });
     expect(callTurnExtras(all, MINI, true)).toEqual({ semanticVad: { eagerness: "high" } });
     expect(callTurnExtras(all, ELEVEN_RT, true)).toEqual({});

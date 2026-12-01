@@ -184,13 +184,27 @@ export type VoiceCapabilities = {
 };
 
 /**
+ * Whether Gemini connections send Google's turn-taking block (style, pause, interruptions as
+ * realtimeInputConfig.automaticActivityDetection: geminiActivityDetectionFor). Off (owner-approved, 1 Dec 2026): live,
+ * every Gemini test call's first connect was refused by the gateway ("WebSocket transform rejected frame") because of
+ * that block, and only the safe retry (without it) connected. Off: no Gemini connection sends it (the first connect
+ * succeeds), the engine logs once "gemini turn-taking: not sent (gateway refuses it)", and the panel hides Gemini's
+ * Conversation style, Pause before answering and Interruption sensitivity (stored values are kept and come back on a
+ * model switch). The code path stays: turn it on again once the gateway takes the block.
+ */
+export const SEND_GEMINI_TURN_TAKING: boolean = false;
+
+/**
  * What a realtime model lets a seller change, so the UI shows only those (one panel for every model: a control a
  * model does not have is not shown). Gemini 3.8 Live: style, pause and interruptions map to Google's own
- * automaticActivityDetection (test calls only for now: GEMINI_TURN_TAKING_FOR_BUYER_CALLS, geminiActivityDetectionFor).
+ * automaticActivityDetection (test calls only for now: GEMINI_TURN_TAKING_FOR_BUYER_CALLS, geminiActivityDetectionFor),
+ * only while SEND_GEMINI_TURN_TAKING is on (`sendGemini` overrides it in tests).
  */
-export function voiceCapabilities(modelId: string): VoiceCapabilities {
+export function voiceCapabilities(modelId: string, sendGemini: boolean = SEND_GEMINI_TURN_TAKING): VoiceCapabilities {
   if (/^google\/|gemini/i.test(modelId)) {
-    return { voices: [...GEMINI_VOICES], pace: true, style: true, pauseMs: true, interruptSensitivity: true, fillers: true, turnEnd: false, thinking: false, openerProtect: true };
+    return {
+      voices: [...GEMINI_VOICES], pace: true, style: sendGemini, pauseMs: sendGemini, interruptSensitivity: sendGemini, fillers: true, turnEnd: false, thinking: false, openerProtect: true,
+    };
   }
   if (/^openai\/|gpt-realtime/i.test(modelId)) {
     return { voices: [...OPENAI_VOICES], pace: true, style: true, pauseMs: true, interruptSensitivity: true, fillers: true, turnEnd: true, thinking: THINKING_MODELS.includes(modelId), openerProtect: true };
@@ -368,17 +382,20 @@ export function validateVoiceSettings(
   }
   const switched = target !== modelId;
   const caps = voiceCapabilities(target);
+  // Gemini's turn-taking controls hidden while SEND_GEMINI_TURN_TAKING is off: a stored pause and interruption level are
+  // still validated and kept (the caller posts the stored ones), so they come back when the block is sent again.
+  const keepsTurn = voiceFamilyOf(target) === "gemini";
   if (o.voice !== undefined && o.voice !== null && o.voice !== "") {
     if (typeof o.voice !== "string" || (caps.voices.length > 0 && !caps.voices.includes(o.voice))) {
       if (!switched) errors.voice = "Pick one of the voices offered.";
     } else value.voice = o.voice;
   }
-  if (caps.pauseMs && o.pauseMs !== undefined && o.pauseMs !== null && o.pauseMs !== "") {
+  if ((caps.pauseMs || keepsTurn) && o.pauseMs !== undefined && o.pauseMs !== null && o.pauseMs !== "") {
     const n = Number(o.pauseMs);
     if (!Number.isInteger(n) || n < PAUSE_MS_RANGE.min || n > PAUSE_MS_RANGE.max) errors.pauseMs = `Between ${PAUSE_MS_RANGE.min} and ${PAUSE_MS_RANGE.max} ms.`;
     else value.pauseMs = Math.round(n / 100) * 100;
   }
-  if (caps.interruptSensitivity && o.interrupt !== undefined && o.interrupt !== null && o.interrupt !== "") {
+  if ((caps.interruptSensitivity || keepsTurn) && o.interrupt !== undefined && o.interrupt !== null && o.interrupt !== "") {
     if (!(INTERRUPT_LEVELS as readonly unknown[]).includes(o.interrupt)) errors.interrupt = "Interruptions are low, medium or high.";
     else value.interrupt = o.interrupt as VoiceSettings["interrupt"];
   }
@@ -641,13 +658,15 @@ export type CallTurnExtras = {
  */
 export function callTurnExtras(
   s: ResolvedVoiceSettings, modelId: string, isTest: boolean,
-  forBuyers: { gemini?: boolean; smart?: boolean; thinking?: boolean } = {},
+  forBuyers: { gemini?: boolean; smart?: boolean; thinking?: boolean; sendGemini?: boolean } = {},
 ): CallTurnExtras {
   const on = (buyers: boolean) => isTest || buyers;
-  const caps = voiceCapabilities(modelId);
+  const sendGemini = forBuyers.sendGemini ?? SEND_GEMINI_TURN_TAKING;
+  const caps = voiceCapabilities(modelId, sendGemini);
   const family = voiceFamilyOf(modelId);
   const out: CallTurnExtras = {};
-  if (family === "gemini" && caps.style && on(forBuyers.gemini ?? GEMINI_TURN_TAKING_FOR_BUYER_CALLS)) {
+  // SEND_GEMINI_TURN_TAKING off: never on any Gemini connection (the gateway refuses the block).
+  if (family === "gemini" && sendGemini && caps.style && on(forBuyers.gemini ?? GEMINI_TURN_TAKING_FOR_BUYER_CALLS)) {
     const g = geminiActivityDetectionFor(s);
     if (g) out.geminiActivity = g;
   }

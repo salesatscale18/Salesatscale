@@ -170,8 +170,14 @@ describe("saveVoiceSettingsAction", () => {
     // Saving comes back to the Voice call tab, not the Chat tab.
     expect((err as { url?: string }).url).toMatch(/\/setup\/test-lab\?mode=voice&voice_saved=\d+$/);
     const [draft] = await db.select().from(agentVersions).where(and(eq(agentVersions.accountId, account.id), eq(agentVersions.status, "draft")));
-    // Gemini (the default model) has a conversation style now (Google's own turn-taking, test calls only for now).
-    expect(draft.voiceSettings).toEqual({ voice: "Kore", pace: "slower", fillers: true, maxCallSec: 300, style: "quick" });
+    // Gemini (the default model) while its turn-taking block is not sent (SEND_GEMINI_TURN_TAKING off): no style row,
+    // so a posted style is not taken; the draft's own stays.
+    expect(draft.voiceSettings).toEqual({ voice: "Kore", pace: "slower", fillers: true, maxCallSec: 300 });
+    // A stored style, pause and interruption level are kept on a save (they come back once the block is sent again).
+    await db.update(agentVersions).set({ voiceSettings: { ...draft.voiceSettings, style: "quick", pauseMs: 900, interrupt: "low" } as never }).where(eq(agentVersions.id, draft.id));
+    await saveVoiceSettingsAction({}, form({ voice: "Kore", pace: "normal", maxCallSec: "300" })).catch((e: { url?: string }) => e);
+    const [kept] = await db.select().from(agentVersions).where(eq(agentVersions.id, draft.id));
+    expect(kept.voiceSettings).toMatchObject({ style: "quick", pauseMs: 900, interrupt: "low" });
   });
 
   it("the new controls: turn ending and thinking effort for GPT-Realtime 2.1; the opener switch (off stored, on not stored)", async () => {
