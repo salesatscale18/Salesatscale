@@ -10,7 +10,7 @@
  * The fixed texts the app inserts stay (opt-out reply, card reply, hand-off line, figure note, opener, cards).
  */
 import type { ToolDef } from "../llm";
-import { HELD_EXCEPTION_MESSAGE, OFFER_NONE_MESSAGE, OFFER_OK_MESSAGE, TOOL_DEFS } from "../tools";
+import { HELD_EXCEPTION_MESSAGE, TOOL_DEFS } from "../tools";
 import { DONE_VALUES } from "./stage";
 
 /** Descriptions V2 replaces (the rest are today's). */
@@ -87,20 +87,12 @@ export const v2MessageFields = (): Record<string, Record<string, unknown>> => (m
   "Make the quote first with create_quote, without a discount. An offer is made against a quote the buyer has.": { needs: "a quote of this buyer (create_quote, no discount)" },
   "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer again. Otherwise offer nothing.": { needs: "a saved price objection (update_deal_state objection, play too_expensive, status open)" },
   "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer. Otherwise quote without a discount.": { needs: "a saved price objection (update_deal_state objection, play too_expensive, status open)" },
-  [OFFER_OK_MESSAGE]: {
-    allowed_now: "this offer only, with its terms and figures",
-    accept_with: "create_quote with this offer id, these lines, these sites and this discount_percent",
-    after_a_no: "check_offer again gives the next offer",
-    beyond_this: "create_quote with the discount the buyer needs (offer null) waits for the seller's approval",
-  },
-  [OFFER_NONE_MESSAGE]: {
-    allowed_now: "nothing more on price without the seller's approval",
-    beyond_this: "create_quote with the discount the buyer needs (offer null) waits for the seller's approval",
-  },
+  // Owner "go", 1 Dec 2026: the held exception as data; the exception is not in these prices.
   [HELD_EXCEPTION_MESSAGE]: {
     buyer_sees: "no prices yet: the team is checking",
     prices_final: false,
-    exception: "not in the prices yet: the team confirms the updated price",
+    price_includes_exception: false,
+    waits_for: "seller approval",
     conversation: "goes on; the app tells the buyer the team's decision",
   },
   "The seller must approve this quote. Tell the buyer you have asked the team to approve that price, and keep going: the conversation does not pause. The app tells the buyer the team's decision. Do not give totals.": {
@@ -140,7 +132,6 @@ export const v2MessageFields = (): Record<string, Record<string, unknown>> => (m
 });
 
 export const ASSUMED_SUFFIX = " Say in one short clause what you assumed and that the buyer can tell you if it is different.";
-export const YEARLY_SUFFIX = " Paying yearly is a condition you say: the quote cannot record a yearly term, so do not say it is on the quote.";
 
 /** The prefix of a lookup with nothing found (its card is up front: "A question with no approved answer"). */
 const NOTHING_FOUND = "Nothing on this. Do not guess.";
@@ -151,9 +142,9 @@ function messageAsFields(r: Record<string, unknown>): Record<string, unknown> {
   if (typeof full !== "string") return r;
   const { message: _m, ...rest } = r;
   void _m;
-  // Suffixes today's code appends: the assumption to say (its data: quoted_on_assumption), the yearly condition.
-  const m = full.replace(ASSUMED_SUFFIX, "").replace(YEARLY_SUFFIX, "");
-  if (m !== full && full.endsWith(YEARLY_SUFFIX)) rest.yearly_term = "a condition you state: the quote cannot record a yearly term";
+  // The suffix today's code appends: the assumption to say (its data: quoted_on_assumption). check_offer's results
+  // carry no message since 1 Dec 2026 (data only, the same on both paths).
+  const m = full.replace(ASSUMED_SUFFIX, "");
   if (m.startsWith("The buyer did not answer these after two questions.")) return { ...rest, needs: "assumed [{key, value}] for each" };
   if (m.startsWith(NOTHING_FOUND)) return { ...rest, found: false };
   if (m.startsWith("The buyer is opted out and will not be contacted again.")) return { ...rest, opted_out: true, reply_needed: false };

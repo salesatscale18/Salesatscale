@@ -3127,6 +3127,7 @@
   "voice.settings.more": "More options",
   "voice.settings.more_changed": "{count} changed",
   "voice.settings.not_on_model": "Not on this model: {list}.",
+  "voice.settings.not_on_model_yet": "Not on {model} yet: {list}. The model uses its own turn-taking.",
   "voice.settings.set_aside_one": "{list} doesn't apply to this model and was set aside.",
   "voice.settings.set_aside": "{list} don't apply to this model and were set aside.",
   "voice.settings.testing_note": "Used in test calls only for now: {list}. Buyer calls work as before.",
@@ -5129,5 +5130,8 @@
   "practice.card.stance.end": "Ended {stance}",
   "practice.card.stance.up": "Opened up",
   "practice.card.stance.down": "Closed up",
-  "practice.criterion.adapting": "Adapting to the buyer"
+  "practice.criterion.adapting": "Adapting to the buyer",
+  "lab.v2_context": "What the model read: turn context (V2)",
+  "lab.v2_result": "What the model read (V2)",
+  "lab.v2_result_none": "Nothing: an app step the model did not read."
 }

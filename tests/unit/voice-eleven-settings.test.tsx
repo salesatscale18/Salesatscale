@@ -302,14 +302,14 @@ describe("the panel (three sections; design review, 24 Nov 2026)", () => {
     expect(h).not.toContain('name="speech" value="elevenlabs"');
     expect(h).toContain('<input type="hidden" name="speech" value="model"/>');
     expect(h).not.toContain("elevenModel");
-    // One panel for every model (25 Nov): Gemini has the conversation style now.
-    expect(h).toContain('name="style"');
+    // Gemini's conversation style is hidden while its turn-taking block is not sent (SEND_GEMINI_TURN_TAKING off).
+    expect(h).not.toContain('name="style"');
     const at = (s: string) => h.indexOf(s);
     expect(at('data-vs-section="voice"')).toBeLessThan(at('name="voice"'));
     expect(at('name="voice"')).toBeLessThan(at('name="pace"'));
     expect(at('name="pace"')).toBeLessThan(at('name="fillers"'));
     expect(at('name="fillers"')).toBeLessThan(at('data-vs-section="conversation"'));
-    expect(at('data-vs-section="conversation"')).toBeLessThan(at('name="style"'));
+    expect(at('data-vs-section="conversation"')).toBeLessThan(at('name="maxCallSec"'));
   });
 
   it("GPT + the model's own voice: Voice from is the last row of Voice model; its voice picker; no ElevenLabs fields", () => {

@@ -5,7 +5,7 @@
  * - the facts builder and renderer (quotes, offers, order form; a held quote's figures stay blocked), and the facts'
  *   figures in the reply check;
  * - check_offer `standing_offer`, create_quote `matching_offer` and `missing`;
- * - the neutral OFFER_OK_MESSAGE and the quote argument descriptions without the "Q-1001" example.
+ * - check_offer results as data (no instruction sentences, 1 Dec 2026) and the quote argument descriptions without the "Q-1001" example.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,7 +17,7 @@ import { createAccount } from "@/lib/accounts/service";
 import { buildRequestParams, ScriptedLlm, type Block, type LlmRequest } from "@/lib/agent/llm";
 import { ensureDraftVersion, saveDraftPlaybook, startTestConversation } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
-import { OFFER_NONE_MESSAGE, OFFER_OK_MESSAGE, TOOL_DEFS } from "@/lib/agent/tools";
+import { OFFER_BEYOND_THIS, OFFER_IF_DECLINED, TOOL_DEFS } from "@/lib/agent/tools";
 import { historySources, renderHistoryText, resultContent } from "@/lib/agent/history";
 import { conversationFacts, renderConversationFacts } from "@/lib/agent/conversation-facts";
 import { createQuote } from "@/lib/quotes/service";
@@ -163,14 +163,16 @@ describe("agent memory", () => {
       (req) => { quote = String(lastResult(req).quote).split(" ")[0]; return use("o3", "check_offer", { quote, reason: "next", lines: null, sites: null })(); },
       (req) => {
         const r = lastResult(req);
-        expect(r.message).toBe(OFFER_OK_MESSAGE);
+        expect(r.message).toBeUndefined();
+        expect(r).toMatchObject({ tried: "next", fits: true, if_declined: OFFER_IF_DECLINED, beyond_this: OFFER_BEYOND_THIS });
         expect(r.standing_offer).toBeUndefined();
         offerId = (r.offer as { offer_id: string }).offer_id;
         return use("o4", "check_offer", { quote, reason: "next", lines: null, sites: null })();
       },
       (req) => {
         const r = lastResult(req);
-        expect(r).toMatchObject({ ok: true, offer: null, message: OFFER_NONE_MESSAGE, standing_offer: { id: offerId, terms: "5% off the one-time charges.", quote: `${quote} v1` } });
+        expect(r.message).toBeUndefined();
+        expect(r).toMatchObject({ ok: true, offer: null, tried: "next", fits: false, why: "none_left", next_available: false, beyond_this: OFFER_BEYOND_THIS, standing_offer: { id: offerId, terms: "5% off the one-time charges.", quote: `${quote} v1` } });
         expect(Object.keys(r.standing_offer as object).sort()).toEqual(["id", "quote", "terms"]);
         // 5% on other lines: the standing offer cannot be bound; the refusal names it, as data.
         return use("o5", "create_quote", quoteInput({ lines: [{ sku: "SNS-200", qty: 3 }], discount_percent: 5 }))();
@@ -266,8 +268,8 @@ describe("agent memory", () => {
     expect(await turn(c.id, bad, "Any better price?")).toMatchObject({ text: "It is in the quote." });
   });
 
-  it("the approved texts: OFFER_OK_MESSAGE, and the quote argument descriptions without the Q-1001 example", () => {
-    expect(OFFER_OK_MESSAGE).toBe("Offer this in your own words, with these terms and figures only. Do not offer more, and add no other amount or percentage. When the buyer accepts, call create_quote with this offer id, these lines, these sites and this discount_percent. If the buyer turns it down, you may call check_offer again for the next offer. If the buyer needs more than this, create_quote with the discount they need (offer null) goes to the seller for approval.");
+  it("the approved texts: check_offer data values, and the quote argument descriptions without the Q-1001 example", () => {
+    expect([OFFER_IF_DECLINED, OFFER_BEYOND_THIS]).toEqual(["check_offer next", "create_quote offer null goes to the seller for approval"]);
     const quoteArg = (name: string) => ((TOOL_DEFS.find((d) => d.name === name)!.input_schema as { properties: { quote: { description: string } } }).properties.quote.description);
     expect(quoteArg("check_offer")).toBe("The buyer's current quote number exactly as create_quote returned it or your context lists it (Q- and its number).");
     expect(quoteArg("send_order_form")).toBe("The quote number exactly as create_quote returned it or your context lists it (Q- and its number).");

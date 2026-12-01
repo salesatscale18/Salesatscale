@@ -43,7 +43,8 @@ import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyA
 import { chatRunsPromptV2 } from "./v2/switch";
 import { stableSystemPromptV2, turnContextV2 } from "./v2/prompt";
 import { splitDone, toolDefsV2 } from "./v2/tools";
-import { afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
+import { afterReplyV2, afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
+import { storeV2View } from "./v2/trace";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
 
 export const MAX_TOOL_ROUNDS = 8;
@@ -243,7 +244,8 @@ export async function runBuyerTurn(
     callId, language: lang, memo, agentMessages,
   });
   // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
-  const pending: { name: string; input: unknown; r: ToolResult; roundText?: string }[] = [];
+  // v2View: V2 turns, what the model read for this call (its result's V2 view; lib/agent/v2/trace.ts).
+  const pending: { name: string; input: unknown; r: ToolResult; roundText?: string; v2View?: string }[] = [];
   const toolCallRows = (calls: typeof pending, messageId: string) => calls.map((p, i) => ({
     accountId: args.accountId, conversationId: conv.id, messageId, sequence: i + 1, name: p.name,
     input: (p.input && typeof p.input === "object" ? p.input : {}) as Record<string, unknown>,
@@ -355,7 +357,10 @@ export async function runBuyerTurn(
         if (!figuresRetried) {
           // First time: the model writes the reply again (same tools and strict mode, so the turn's rules hold).
           figuresRetried = true;
-          pending.push({ name: "reply_figures", input: { figures }, r: { outcome: "refused", rule: "Figures not from a tool", result: { ok: false, refused: true, rule: "Figures not from a tool", figures, rewritten: true } } });
+          pending.push({
+            name: "reply_figures", input: { figures }, r: { outcome: "refused", rule: "Figures not from a tool", result: { ok: false, refused: true, rule: "Figures not from a tool", figures, rewritten: true } },
+            ...(v2 ? { v2View: JSON.stringify(figureNote(bad, { held })) } : {}),
+          });
           // An empty final response (the figures were in an earlier round's text) is not sent back: the API refuses an
           // empty assistant message. The note then joins the tool results before it.
           if (!res.content.length) history.pop();
@@ -420,6 +425,7 @@ export async function runBuyerTurn(
           if (u.name === "update_deal_state" && typeof r.result.stage === "string") seenStage = r.result.stage;
         }
         const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts)) : JSON.stringify(resultForModel(r.result));
+        if (v2) pending[pending.length - 1].v2View = content;
         results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r.outcome === "failed" ? { is_error: true } : {}) });
       }
       if (!needsRound) {
@@ -483,5 +489,23 @@ export async function runBuyerTurn(
       exists(q.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, conv.id), eq(conversations.status, "open")))),
     )),
   ]);
+  if (v2) {
+    // V2 (owner "go", 1 Dec 2026): "recommendation given" derived from what happened, and, on a test-lab chat, what the
+    // model read (the per-turn context and each result's V2 view) for the trace. A failure here leaves the reply as sent.
+    try {
+      if (!optedOut) {
+        await afterReplyV2(db, ctx("reply"), {
+          atStart: { ...stageFacts, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages }, text, catalog: activeItems ?? [],
+        });
+      }
+      if (conv.isTest) {
+        await storeV2View(db, { accountId: args.accountId, leadId: lead.id, conversationId: conv.id, messageId }, {
+          context: system[1], results: pending.map((p) => ({ name: p.name, content: p.v2View ?? null })),
+        });
+      }
+    } catch (e) {
+      console.error("[agent] V2 after-reply bookkeeping failed", e);
+    }
+  }
   return { status: "replied", messageId, text, calls: pending.length };
 }

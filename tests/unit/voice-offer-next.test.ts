@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { matchingOfferNext, offerNextLine, standingOfferNext } from "@/lib/voice-guarded/offer-next";
 import { missingFactsOf, refusedQuoteMessage } from "@/lib/voice/engine";
 import { withoutInternalIds } from "@/lib/voice/result-ids";
-import { OFFER_NONE_MESSAGE } from "@/lib/agent/tools";
 
 const ID = "9da6f888-1c2b-4c1e-9d6e-0a1b2c3d4e5f";
 const TERMS = "5% off the one-time charges. Recurring charges are not discounted.";
-const none = { ok: true, quote: "Q-1013 v1", offer: null, standing_offer: { id: "OF-cf90ef", terms: TERMS, quote: "Q-1012 v1" }, message: OFFER_NONE_MESSAGE };
+const none = { ok: true, quote: "Q-1013 v1", offer: null, standing_offer: { id: "OF-cf90ef", terms: TERMS, quote: "Q-1012 v1" }, tried: "next", fits: false, why: "none_left", next_available: false };
 const refused = {
   ok: false, refused: true, rule: "Discount not from an offer", missing: ["offer"],
   matching_offer: { id: "OF-cf90ef", terms: TERMS, quote: "Q-1012 v1", lines: [{ sku: "SENSOR", qty: 6 }] }, message: "m",

@@ -72,7 +72,8 @@ async function main() {
     {
       // Gemini (the harness's default model): closed, then More options open.
       const p = await formPage(b, h.url);
-      await commonChecks(p, "Gemini", ["voice", "pace", "fillers", "style", "max", "pause", "interrupt", "opener"]);
+      // SEND_GEMINI_TURN_TAKING off: Conversation style, Pause before answering and Interruption sensitivity hidden.
+      await commonChecks(p, "Gemini", ["voice", "pace", "fillers", "max", "opener"]);
       check((await p.locator("#vs-speech").count()) === 0, "Gemini: no Voice from");
       check(!(await isOpen(p, "voice")) && !(await isOpen(p, "conversation")), "Gemini: folds closed by default");
       // Keyboard: the summary takes focus and Enter opens it (native details/summary announces expanded/collapsed).
@@ -82,9 +83,9 @@ async function main() {
       await p.keyboard.press("Enter");
       check(await isOpen(p, "conversation"), "Enter opens the fold");
       await openFolds(p);
-      check((await p.locator('[data-vs-more="conversation"] [data-vs-missing]').innerText()) === "Not on this model: Turn ending, Thinking effort.", "Gemini: Not on this model: Turn ending, Thinking effort.");
-      check((await p.locator('[data-vs-section="conversation"] [data-vs-testing]').count()) === 1, "Gemini: one test-only note in Conversation");
-      check((await p.locator('[data-vs-more="conversation"] [data-vs-testing]').count()) === 0, "Gemini: the note names Conversation style: at the section's end");
+      check((await p.locator('[data-vs-more="conversation"] [data-vs-missing]:not([data-vs-not-yet])').innerText()) === "Not on this model: Turn ending, Thinking effort.", "Gemini: Not on this model: Turn ending, Thinking effort.");
+      check((await p.locator('[data-vs-more="conversation"] [data-vs-not-yet]').innerText()) === "Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.", "Gemini: the not-yet line, last in the fold");
+      check((await p.locator('[data-vs-section="conversation"] [data-vs-testing]').count()) === 0, "Gemini: no test-only note in Conversation");
       await fullPanel(p, "panel-gemini-open.png");
       await p.close();
     }

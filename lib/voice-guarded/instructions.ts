@@ -19,7 +19,7 @@
 import type { Db } from "@/db/types";
 import type { AgentVersion, Conversation, DealState, Lead, Playbook, SellerAccount } from "@/db/schema";
 import { voiceCallBlock as currentVoiceCallBlock } from "@/lib/agent/core/voice";
-import { recordedCallRule } from "@/lib/voice/recording-settings";
+import { recordedCallRule, recordingNoticeText } from "@/lib/voice/recording-settings";
 import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
@@ -236,7 +236,7 @@ export function guardedRemovedLines(o: { fillers?: boolean } = {}): string[] {
 export async function loadGuardedInstructions(
   db: Db,
   a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
-  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean } = {},
+  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const switched = !!opts.language && opts.language !== (a.conv.language || "en");
   const ctx = await loadClassicInstructions(db, switched ? { ...a, conv: { ...a.conv, language: opts.language! } } : a, { recap: opts.recap, resumed: opts.resumed, woke: opts.woke });
@@ -286,7 +286,8 @@ export async function loadGuardedInstructions(
   const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
   const styled = opts.naturalVoice ? withNaturalVoice(whole) : whole;
   return {
-    instructions: first && !ctx.continuing ? welcomeInstructions(styled) : styled,
+    // A recorded test call whose notice is still to be said: the reference opener carries the notice (welcome.ts).
+    instructions: first && !ctx.continuing ? welcomeInstructions(styled, opts.isTest && opts.noticeInOpener ? recordingNoticeText(ctx.language) : null) : styled,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
     ...(welcome ? { welcome } : {}),
     ...(callLanguages ? { callLanguages } : {}),

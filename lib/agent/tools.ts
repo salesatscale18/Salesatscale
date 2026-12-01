@@ -58,14 +58,15 @@ const lineSchema = {
 /** check_offer (offers plan, part 2): one offer at a time, in the seller's order. Needs the owner's approval of the wording. */
 const CHECK_OFFER_DESCRIPTION = "Get the one offer you may make on price, before you offer the buyer anything (a discount, a volume price, a smaller first step). Pass the buyer's current quote and the reason: next (the price in general), or the trade the buyer named: more_units, decide_now, pay_yearly, smaller_start (pass its lines and sites). Returns one offer at a time, in the seller's order, with the new figures already calculated and an offer id; state only those figures, in your own words. Creates nothing: when the buyer accepts, call create_quote with the offer id. When nothing more can be offered, it says so. Refused until the buyer's price objection or discount request is recorded (update_deal_state objection, play too_expensive).";
 
-/** check_offer's message with an offer. */
-export const OFFER_OK_MESSAGE = "Offer this in your own words, with these terms and figures only. Do not offer more, and add no other amount or percentage. When the buyer accepts, call create_quote with this offer id, these lines, these sites and this discount_percent. If the buyer turns it down, you may call check_offer again for the next offer. If the buyer needs more than this, create_quote with the discount they need (offer null) goes to the seller for approval.";
-/** check_offer's message when nothing more can be offered. */
-export const OFFER_NONE_MESSAGE = "Nothing more can be offered on price without the team's approval. If the buyer needs more, create_quote with the discount they need (offer null) goes to the seller for approval; otherwise take the card's last rungs.";
+/**
+ * check_offer's results are data only (owner, 1 Dec 2026): no instruction sentences. These are the fixed values of its
+ * data keys: what declining leads to, what lies beyond the offers, and the yearly condition.
+ */
+export const OFFER_IF_DECLINED = "check_offer next";
+export const OFFER_BEYOND_THIS = "create_quote offer null goes to the seller for approval";
+export const OFFER_YEARLY_TERM = "spoken condition only: the quote cannot record a yearly term";
 /** create_quote's message for a quote held for an approved exception (owner, 23 Nov: never say the price already includes it). */
 export const HELD_EXCEPTION_MESSAGE = "The seller must approve this quote because it uses an exception. Tell the buyer you have asked the team to apply it and that they will confirm the updated price; never say the price already includes it. Keep going: the conversation does not pause. The app tells the buyer the team's decision. Do not give totals.";
-/** Added for pay yearly: the quote cannot record a yearly term. */
-const OFFER_YEARLY_NOTE = " Paying yearly is a condition you say: the quote cannot record a yearly term, so do not say it is on the quote.";
 
 export const TOOL_DEFS: ToolDef[] = [
   {
@@ -789,15 +790,21 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     }
     const money = moneyIn(p.priceList.list.currency);
     const tried: OfferRecord["tried"] = r.before.map((e) => ({ type: e.type, n: e.place.n, state: e.made ?? "skipped", ...(e.skip ? { reason: offerSkipText(e.skip) } : {}) }));
-    const namedNote = r.namedSkip
-      ? { named_not_available: `${r.namedSkip.type}: ${r.namedSkip.reason === "off" ? "not offered by this seller" : r.namedSkip.reason === "made" ? "already offered" : offerSkipText(r.namedSkip.reason)}` }
-      : {};
     const now = { total_today_including_vat: money(v.oneTimeTotalMinor), recurring_total_including_vat: v.recurringTotalMinor > 0 ? money(v.recurringTotalMinor, v.recurringPeriod === "year" ? "year" : "month") : null };
     if (!r.next) {
-      const record: NoOfferRecord = { exhausted: true, quoteId: q.id, quoteNumber: q.number, tried };
       // Data only (owner decision 4, 27 Nov): an earlier offer still standing on a live quote, so "nothing more" is not "no offer".
       const standing = await standingOfferOnLiveQuote(ctx.db, ctx.accountId, ctx.leadId, history);
-      const result = { ok: true, quote: `Q-${q.number} v${v.version}`, ...fallback, now, offer: null, ...(standing ? { standing_offer: offerRef(standing) } : {}), ...namedNote, message: OFFER_NONE_MESSAGE, record };
+      // Owner, 1 Dec 2026: a named trade that is off or does not fit is that fact only. No advance to another offer in
+      // the same call; next_available says whether a later check_offer with reason "next" would return one.
+      const s = r.namedSkip?.reason;
+      const why = !s ? "none_left" : s === "off" ? "not_offered_by_seller" : s === "made" ? "already_offered" : s.code;
+      const result = {
+        ok: true, quote: `Q-${q.number} v${v.version}`, ...fallback, now, offer: null, ...(standing ? { standing_offer: offerRef(standing) } : {}),
+        tried: reason, fits: false, why, ...(s && typeof s === "object" && s.detail ? { why_detail: s.detail } : {}), next_available: r.nextAvailable,
+        beyond_this: OFFER_BEYOND_THIS,
+        // The seller's card "nothing more" (no record for a named trade that does not fit: the order was not walked).
+        ...(r.none === "exhausted" ? { record: { exhausted: true, quoteId: q.id, quoteNumber: q.number, tried } satisfies NoOfferRecord } : {}),
+      };
       rememberOfferCall(ctx, name, args, result);
       return { outcome: "ok", result };
     }
@@ -824,8 +831,11 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
         totals: figuresBreakdown(o.after, p.priceList.list.taxRateBp, money),
         ...(change < 0 ? { saving_today_including_vat: money(-change) } : change > 0 ? { more_today_including_vat: money(change) } : {}),
       },
-      ...namedNote,
-      message: OFFER_OK_MESSAGE + (o.terms.spokenOnly ? OFFER_YEARLY_NOTE : ""),
+      tried: reason, fits: true,
+      accept_with: { offer: id, lines: o.terms.lines, sites: o.terms.sites ?? null, discount_percent: o.terms.percentBp / 100 },
+      if_declined: OFFER_IF_DECLINED,
+      beyond_this: OFFER_BEYOND_THIS,
+      ...(o.terms.spokenOnly ? { yearly_term: OFFER_YEARLY_TERM } : {}),
       record,
     };
     rememberOfferCall(ctx, name, args, result);

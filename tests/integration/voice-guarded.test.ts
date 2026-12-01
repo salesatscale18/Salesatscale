@@ -734,7 +734,11 @@ describe("Classic + guards", () => {
     const opener = c.model.connections[0].sent.responses[0]!;
     // Free recording notice (test calls): asked for in the agent's own words, once.
     expect(opener.split("that calls may be recorded for quality review, in your own words")).toHaveLength(2);
-    expect(opener).not.toContain(RECORDING_NOTICE.en);
+    // The notice in the reference opener only, right after its first sentence (owner-approved, 1 Dec 2026); the
+    // instructions' opener line carries it too.
+    expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
+    expect(opener).toContain(`The written opener, for reference: "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
+    expect(cfg.instructions).toContain(`for reference only (when the call connects you say your welcome in your own words, as the system asks): "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
     // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
     expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await c.run(15_000);
@@ -749,6 +753,8 @@ describe("Classic + guards", () => {
     // A second call on the same conversation: no notice again.
     const again = await scriptedCall("guarded", { store, conversationId: c.conversationId });
     expect(again.model.connections[0].sent.responses[0]).not.toMatch(/recorded/);
+    // The notice already said: nothing carries it (this call continues the conversation: no reference opener).
+    expect(again.model.connections[0].cfg.instructions).not.toContain(`Acme. ${RECORDING_NOTICE.en}`);
     expect(await sessionRow(again.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await again.end();
   });

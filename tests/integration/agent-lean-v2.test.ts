@@ -75,13 +75,13 @@ describe("V2 on the five scenarios: the request at each step", () => {
   it("price objection: the card arrives with the save, steps as options with when each fits and the buyer's words", () => {
     // Turn 3: the save's result (round 2's request) carries the card.
     const [saved] = lastResults(req("price-objection-offer", 3, 2));
-    const card = saved.objection_card as { method: string; concern: string; buyer_words: string; steps: { step: number; move: string; when: string | null; done: boolean }[]; price_offer: string; answers_left: number; do_now?: unknown };
+    const card = saved.objection_card as { method: string; concern: string; buyer_words: string; steps: { step: number; move: string; when: string | null }[]; taken: { step: number; move: string }[]; price_offer: string; answers_left: number; do_now?: unknown };
     expect(card.concern).toBe("\"Too expensive\"");
     expect(card.buyer_words).toBe("too expensive for us");
-    expect(card.steps).toHaveLength(6);
+    // The step this save takes (1) is listed as taken, without a "when"; the five still open keep theirs.
+    expect(card.steps.map((s) => s.step)).toEqual([2, 3, 4, 5, 6]);
     expect(card.steps.every((s) => typeof s.when === "string" && s.when.length > 0)).toBe(true);
-    expect(card.steps[0].done).toBe(true);
-    expect(card.steps.slice(1).every((s) => !s.done)).toBe(true);
+    expect(card.taken).toEqual([{ step: 1, move: expect.any(String) }]);
     expect(card.do_now).toBeUndefined();
     expect(card.method).toContain("buying signal ends the objection");
     expect(card.price_offer).toBe("check_offer is allowed on Q-1001");
@@ -98,10 +98,12 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(ctx).toContain("Q-1001 v1. Status: sent to the buyer.");
   });
 
-  it("price objection: check_offer's offer is data (allowed now, how to accept, after a no), then the flag and the new quote", () => {
+  it("price objection: check_offer's offer is data (how to accept, after a no, beyond it), then the flag and the new quote", () => {
     const offer = lastResults(req("price-objection-offer", 4, 3)).find((r) => "offer" in r)!;
-    expect(offer).toMatchObject({ allowed_now: "this offer only, with its terms and figures", accept_with: expect.stringContaining("create_quote with this offer id"), after_a_no: expect.any(String) });
-    expect((offer.offer as { offer_id: string }).offer_id).toMatch(/^OF-/);
+    const id = (offer.offer as { offer_id: string }).offer_id;
+    expect(id).toMatch(/^OF-/);
+    expect(offer).toMatchObject({ tried: "next", fits: true, accept_with: { offer: id }, if_declined: "check_offer next", beyond_this: "create_quote offer null goes to the seller for approval" });
+    expect(offer).not.toHaveProperty("message");
     // Turn 5: "Price offer made" in the context; the new quote resets "order form offered" for it.
     expect(req("price-objection-offer", 5, 1).system[1]).toMatch(/- Price offer made: yes \(OF-[0-9a-f]+, offered\)/);
     const quote = lastResults(req("price-objection-offer", 5, 3)).find((r) => typeof r.quote === "string")!;
@@ -113,12 +115,14 @@ describe("V2 on the five scenarios: the request at each step", () => {
 
   it("\"think with my partner\": its card, then the step taken marked done next turn; the follow-up as data", () => {
     const [saved] = lastResults(req("think-partner", 3, 2));
-    const card = saved.objection_card as { concern: string; steps: { when: string; done: boolean }[] };
+    const card = saved.objection_card as { concern: string; steps: { when: string }[] };
     expect(card.concern).toContain("I need to think");
     expect(card.steps.map((s) => s.when)).toContain("Someone else decides.");
+    // Next turn: step 1 shows as taken (no "when" left to fit again), not among the open steps.
     const ctx = req("think-partner", 4, 1).system[1];
-    expect(ctx).toContain("\"step\":1,");
-    expect(ctx).toMatch(/"step":1,"move":"[^"]*","when":"First reply to the delay.","done":true/);
+    expect(ctx).toMatch(/"taken":\[\{"step":1,"move":"[^"]*"\}\]/);
+    expect(ctx).not.toContain("First reply to the delay.");
+    expect(ctx).toMatch(/"steps":\[\{"step":2,/);
     const [followUp] = lastResults(req("think-partner", 5, 2));
     expect(followUp).toMatchObject({ scheduled: true, buyer_gets: expect.stringContaining("text message") });
   });

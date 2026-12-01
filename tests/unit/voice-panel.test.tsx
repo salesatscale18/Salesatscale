@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceSettingsForm } from "@/components/sas/voice/voice-settings-form";
 import { DEFAULT_VOICE_SETTINGS, voiceCapabilities, type ResolvedVoiceSettings } from "@/lib/voice/settings";
 import { voiceModelChoices } from "@/lib/voice/model-choices";
-import { ALL_ROWS, moreOptionsCount, panelRows, rowChanged, setAsideRows, testOnlyRows } from "@/lib/voice/lab";
+import { ALL_ROWS, moreOptionsCount, notSentYetRows, panelRows, rowChanged, setAsideRows, testOnlyRows } from "@/lib/voice/lab";
 import en from "@/lib/i18n/messages/en.json";
 import he from "@/lib/i18n/messages/he.json";
 
@@ -33,15 +33,25 @@ describe("rows per model (same order, missing ones not rendered)", () => {
   const ORDER = ["elevenModel", "voice", "pace", "stability", "fillers", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"];
   const inOrder = (r: string[]) => expect(r).toEqual(ORDER.filter((x) => r.includes(x)));
 
-  it("Gemini: voice, pace | fillers; style, longest call | pause, interruption, protect the opening line", () => {
-    const h = render({ model: null });
-    expect(rows(h)).toEqual(["voice", "pace", "fillers", "style", "max", "pause", "interrupt", "opener"]);
+  it("Gemini (its turn-taking block not sent: SEND_GEMINI_TURN_TAKING off): voice, pace | fillers; longest call | protect the opening line", () => {
+    const h = render({ model: null, style: "quick", pauseMs: 900, interrupt: "low" });
+    // Conversation style, Pause before answering and Interruption sensitivity hidden (not disabled), even with stored values.
+    expect(rows(h)).toEqual(["voice", "pace", "fillers", "max", "opener"]);
     expect(h).toContain("Not on this model: Steadiness.");
     expect(h).toContain("Not on this model: Turn ending, Thinking effort.");
-    expect(h).toContain("Used in test calls only for now: Conversation style, Pause before answering, Interruption sensitivity. Buyer calls work as before.");
-    // It names the always-visible Conversation style: at the section's end, outside the fold.
-    expect(between(h, 'data-vs-more="conversation"', "</details>")).not.toContain("data-vs-testing");
-    expect(h.indexOf("data-vs-testing")).toBeGreaterThan(h.indexOf("</details>", h.indexOf('data-vs-more="conversation"')));
+    // The fold's last line, worded exactly (UX sign-off, 1 Dec 2026).
+    const fold = between(h, 'data-vs-more="conversation"', "</details>");
+    expect(fold).toContain("Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.");
+    expect(fold.trimEnd().endsWith("Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.</p></div>")).toBe(true);
+    // Nothing on Gemini is test-only now: no note.
+    expect(h).not.toContain("data-vs-testing");
+  });
+
+  it("the not-sent-yet rows follow the constant: Gemini only, and none once the block is sent", () => {
+    expect(notSentYetRows(GEMINI)).toEqual(["style", "pause", "interrupt"]);
+    expect(notSentYetRows(GEMINI, true)).toEqual([]);
+    for (const m of [GPT, MINI, ELEVEN_RT]) expect(notSentYetRows(m)).toEqual([]);
+    expect(panelRows(voiceCapabilities(GEMINI, true), { eleven: false, elevenDialogue: false })).toEqual(new Set(["fillers", "style", "pause", "interrupt", "opener"]));
   });
 
   it("GPT-Realtime 2.1, own voice: every conversation row", () => {
@@ -149,7 +159,9 @@ describe("set aside on a model switch (values kept in the form, not posted)", ()
   it("rows the new model does not show, with a non-default value", () => {
     const v = { ...DEFAULT_VOICE_SETTINGS, thinking: "high" as const, turnEnd: "smart" as const, elevenStability: 0 as const, style: "quick" as const };
     expect(setAsideRows(panelRows(voiceCapabilities(MINI), { eleven: false, elevenDialogue: false }), v)).toEqual(["stability", "thinking"]);
-    expect(setAsideRows(panelRows(voiceCapabilities(GEMINI), { eleven: false, elevenDialogue: false }), v)).toEqual(["stability", "turnEnd", "thinking"]);
+    // Gemini while its turn-taking block is not sent: the style is set aside too (stored, back on a switch).
+    expect(setAsideRows(panelRows(voiceCapabilities(GEMINI), { eleven: false, elevenDialogue: false }), v)).toEqual(["stability", "style", "turnEnd", "thinking"]);
+    expect(setAsideRows(panelRows(voiceCapabilities(GEMINI, true), { eleven: false, elevenDialogue: false }), v)).toEqual(["stability", "turnEnd", "thinking"]);
     expect(setAsideRows(panelRows(voiceCapabilities(ELEVEN_RT), { eleven: false, elevenDialogue: false }), v)).toEqual(["stability", "style", "turnEnd", "thinking"]);
     // Back on GPT 2.1 with ElevenLabs v4: nothing set aside.
     expect(setAsideRows(panelRows(voiceCapabilities(GPT), { eleven: true, elevenDialogue: true }), v)).toEqual([]);
@@ -162,7 +174,8 @@ describe("set aside on a model switch (values kept in the form, not posted)", ()
 
   it("test-only rows per model follow the constants", () => {
     // "opener" left the list on 26 Nov 2026 (OPENER_PROTECTION_FOR_BUYER_CALLS on).
-    expect(testOnlyRows(GEMINI)).toEqual(["style", "pause", "interrupt", "turnEnd", "thinking"]);
+    // Gemini's style, pause and interruptions are not sent at all while SEND_GEMINI_TURN_TAKING is off: not test-only.
+    expect(testOnlyRows(GEMINI)).toEqual(["turnEnd", "thinking"]);
     expect(testOnlyRows(GPT)).toEqual(["turnEnd", "thinking"]);
   });
 });

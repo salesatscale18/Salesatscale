@@ -849,16 +849,18 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
   });
 
   /** A test-lab (selling) call on the account's version with a hand-driven model: its first session config. */
-  const labFirstConfig = async (fake: FakeModel) => {
+  const labFirstConfig = async (fake: FakeModel, logLines: string[] = []) => {
     await db.update(voiceSessions).set({ status: "ended", endedAt: new Date(), endReason: "user_hangup" }).where(eq(voiceSessions.accountId, account.id));
     const lab = (await startVoiceTestConversation(db, account.id, admin.id, { language: "en" }))!;
     const v = await createVoiceSession(db, { accountId: account.id, conversationId: lab.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED });
     if (!v.ok) throw new Error(v.reason);
-    const e = new VoiceEngine({ db, model: fake, sessionId: v.sessionId, send: () => undefined, clock: new ManualClock(Date.UTC(2026, 10, 30, 10, 0, 0)), log: memLog().log, limits: { ...QUIET, languageLock: false, oneVoiceQueue: false }, recording: { store: null, reason: "test" } });
+    const m = memLog();
+    const e = new VoiceEngine({ db, model: fake, sessionId: v.sessionId, send: () => undefined, clock: new ManualClock(Date.UTC(2026, 10, 30, 10, 0, 0)), log: m.log, limits: { ...QUIET, languageLock: false, oneVoiceQueue: false }, recording: { store: null, reason: "test" } });
     await e.start();
     for (let i = 0; i < 4; i++) { await flushAsync(); await e.idle(); }
     e.onClientMessage({ t: "end" });
     for (let i = 0; i < 4; i++) { await flushAsync(); await e.idle(); }
+    logLines.push(...m.lines);
     return fake.conns[0].cfg;
   };
   const withVersionSettings = async (settings: Record<string, unknown>, fn: () => Promise<void>) => {
@@ -871,7 +873,7 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
     }
   };
 
-  it("Gemini: a practice call's FIRST setup is the frame the retry sends (no turn-taking block); a test-lab call on the same version still sends the block", async () => {
+  it("Gemini: a practice call's FIRST setup is the frame the retry sends (no turn-taking block); a test-lab call on the same version neither (SEND_GEMINI_TURN_TAKING off)", async () => {
     await withVersionSettings({ style: "quick" }, async () => {
       const fake = new FakeModel();
       const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false } });
@@ -892,15 +894,20 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
       expect(fake.conns[1].cfg).toMatchObject({ safe: true, withoutTools: true, tools: [] });
       await c.end();
 
-      // A test-lab Gemini call on the same version: the block exactly as before (full = retry + the block).
+      // A test-lab Gemini call on the same version (owner-approved, 1 Dec 2026): the gateway refused the turn-taking block
+      // on every first connect, so it is not sent (SEND_GEMINI_TURN_TAKING off): the first connect is the one that
+      // stays, no early-close retry for it, and one log line says so.
       const lab = new FakeModel();
-      const labCfg = await labFirstConfig(lab);
-      expect(labCfg.geminiActivity).toEqual({ endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 });
-      expect(labCfg.logSessionAck).toBe(true);
+      const labLines: string[] = [];
+      const labCfg = await labFirstConfig(lab, labLines);
+      expect(labCfg.geminiActivity).toBeUndefined();
+      expect(labCfg.logSessionAck).toBeUndefined();
+      expect(lab.conns).toHaveLength(1);
       const labFull = toSdkSessionConfig(labCfg, lab.modelId) as Record<string, unknown>;
-      const { realtimeInputConfig, ...rest } = labFull.providerOptions as Record<string, unknown>;
-      expect(realtimeInputConfig).toEqual({ automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: 350 } });
-      expect({ ...labFull, providerOptions: rest }).toEqual(toSdkSessionConfig({ ...labCfg, safe: true }, lab.modelId));
+      expect(JSON.stringify(labFull)).not.toMatch(/automaticActivityDetection|realtimeInputConfig/);
+      expect(labLines.filter((l) => l.includes("gemini turn-taking"))).toHaveLength(1);
+      expect(labLines.some((l) => l.endsWith("gemini turn-taking: not sent (gateway refuses it)"))).toBe(true);
+      expect(labLines.some((l) => /closed early|retry/.test(l))).toBe(false);
     });
   });
 

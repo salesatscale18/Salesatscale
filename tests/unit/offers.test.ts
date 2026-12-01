@@ -101,13 +101,21 @@ describe("offer engine: one at a time, in the seller's order", () => {
     expect(again.next).toMatchObject({ type: "general", again: true });
   });
 
-  it("a named trade that is off or does not fit falls back to the order, and says why", () => {
+  it("a named trade that is off or does not fit gives no offer (no advance to the order), says why and whether next has one", () => {
     const offers = on(ALL_ON, { decide_now: { on: false } });
     const r = nextOffer(ask({ offers, named: "decide_now" }));
     expect(r.namedSkip).toEqual({ type: "decide_now", reason: "off" });
-    expect(r.next?.type).toBe("more_units");
+    expect(r.next).toBeNull();
+    expect(r.none).toBeNull();
+    expect(r.nextAvailable).toBe(true);
+    // Only an explicit "next" (no trade named) walks the order.
+    expect(nextOffer(ask({ offers })).next?.type).toBe("more_units");
     const noPlan = nextOffer(ask({ named: "pay_yearly", quote: { lines: [{ sku: "SNS-200", qty: 8 }], sites: 1 } }));
     expect(noPlan.namedSkip).toEqual({ type: "pay_yearly", reason: { code: "no_recurring" } });
+    expect(noPlan.next).toBeNull();
+    // Nothing left in the order either: next_available false.
+    const made = (["more_units", "decide_now", "general", "pay_yearly"] as const).map((type) => ({ type, outcome: "not_taken" as const }));
+    expect(nextOffer(ask({ named: "smaller_start", made })).nextAvailable).toBe(false);
   });
 
   it("an exhausted list gives none (the seller's approval is the next step)", () => {

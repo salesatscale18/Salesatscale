@@ -514,7 +514,9 @@ describe("settings and modes", () => {
     expect(maxCallSeconds({ env: { VOICE_MAX_CALL_SECONDS: "junk" }, deadlineSec: 200 })).toBe(200);
   });
   it("capabilities per model; Gemini's turn-taking goes through its own block (no normalized tuning)", () => {
-    expect(voiceCapabilities("google/gemini-3.8-live")).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, pace: true, turnEnd: false, thinking: false });
+    // SEND_GEMINI_TURN_TAKING off: no Gemini turn-taking controls (the gateway refuses the block); on: as before.
+    expect(voiceCapabilities("google/gemini-3.8-live")).toMatchObject({ style: false, pauseMs: false, interruptSensitivity: false, pace: true, turnEnd: false, thinking: false });
+    expect(voiceCapabilities("google/gemini-3.8-live", true)).toMatchObject({ style: true, pauseMs: true, interruptSensitivity: true, pace: true, turnEnd: false, thinking: false });
     expect(voiceCapabilities("google/gemini-3.8-live").voices.length).toBeGreaterThan(0);
     expect(voiceCapabilities("openai/gpt-realtime-2")).toMatchObject({ style: true, pauseMs: true });
     expect(turnTakingFor("patient", "google/gemini-3.8-live")).toBeNull();

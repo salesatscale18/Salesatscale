@@ -13,6 +13,8 @@ import { agentQuestionsAsked, askedNotAnswered, deriveStage, questionBudgetOf, S
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
   recommendationGiven: boolean;
+  /** The newest quote that counts ("Q-1074"), or null when none was made. */
+  quote: string | null;
   /** An offer made on price (check_offer), with its id and how it stands; null when none. */
   offer: { id: string; outcome: string } | null;
   orderFormOffered: boolean;
@@ -20,7 +22,7 @@ export type DoneFlags = {
   bookingCard: boolean;
 };
 
-export const NO_DONE: DoneFlags = { recommendationGiven: false, offer: null, orderFormOffered: false, orderFormSent: false, bookingCard: false };
+export const NO_DONE: DoneFlags = { recommendationGiven: false, quote: null, offer: null, orderFormOffered: false, orderFormSent: false, bookingCard: false };
 
 /** Reserved deal-state keys (leading underscore: never a playbook field) for what the agent's reply did (V2 `done`). */
 export const DONE_KEYS = { recommendation_given: "_done_recommendation_given", order_form_offered: "_done_order_form_offered" } as const;
@@ -29,6 +31,25 @@ export const DONE_VALUES = Object.keys(DONE_KEYS) as DoneKey[];
 
 export const doneFlag = (fields: Record<string, DealFieldValue> | null | undefined, k: DoneKey) => fields?.[DONE_KEYS[k]]?.value === "yes";
 
+type Stage = ReturnType<typeof deriveStage>["stage"];
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether a V2 reply gave the recommendation, read from what happened (owner "go", 1 Dec 2026: the model's own
+ * `done` mark is an extra signal, not the only one). The reply counts when the stage asked for the recommendation
+ * (stage "recommend" when the turn started or after its tools ran), or when, before any price question, a reply in
+ * stage "understand" names a catalog product (its SKU or its plain name): the 29 Nov test recommended there unmarked.
+ */
+export function replyGaveRecommendation(i: {
+  stages: readonly Stage[]; text: string; priceAsked: boolean; catalog: readonly { sku: string; plainName?: string | null }[];
+}): boolean {
+  if (!i.text.trim()) return false;
+  if (i.stages.includes("recommend")) return true;
+  if (i.priceAsked || !i.stages.includes("understand")) return false;
+  return i.catalog.some((c) => new RegExp(`(^|[^A-Za-z0-9-])${escapeRe(c.sku)}($|[^A-Za-z0-9-])`).test(i.text)
+    || (!!c.plainName?.trim() && i.text.toLowerCase().includes(c.plainName.trim().toLowerCase())));
+}
+
 const yesNo = (b: boolean) => (b ? "yes" : "no");
 
 /** The "Already done" block: one line per fact the model must not redo or forget. */
@@ -36,6 +57,7 @@ export function doneBlock(d: DoneFlags): string {
   return [
     "## Already done",
     `- Recommendation given: ${yesNo(d.recommendationGiven)}`,
+    `- Quote made: ${d.quote ? `yes (${d.quote})` : "no"}`,
     `- Price offer made: ${d.offer ? `yes (${d.offer.id}, ${d.offer.outcome})` : "no"}`,
     `- Order form offered: ${yesNo(d.orderFormOffered)}; sent: ${yesNo(d.orderFormSent)}`,
     `- Booking card in the chat: ${yesNo(d.bookingCard)}`,

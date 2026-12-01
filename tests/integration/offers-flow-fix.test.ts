@@ -99,14 +99,20 @@ describe("offers flow fixes (objection test of 26 Nov)", () => {
   };
   const outcomes = async (leadId: string) => offerHistory(await leadOfferCalls(db, acc, leadId), new Date()).map((h) => [h.record.type, h.outcome]);
 
-  /** Turns 8 to 10: the one-kitchen quote, the price objection, and the General discount offered for "decide now". */
+  /**
+   * Turns 8 to 10: the one-kitchen quote, the price objection, "decide now" (not offered by this seller: no offer, and
+   * no advance in the same call, owner 1 Dec 2026), then the General discount from an explicit "next".
+   */
   const offered = async () => {
     const c = await chat();
     const t1 = c.turn();
     const q = await t1.call("create_quote", quoteArgs());
     expect(q.result).toMatchObject({ status: "ready", totals: { total_today_including_vat: "₪3,858.60" } });
     await t1.call("update_deal_state", objection);
-    const o = offerOf(await t1.call("check_offer", check(ref(q), "decide_now")))!;
+    const named = await t1.call("check_offer", check(ref(q), "decide_now"));
+    expect(named.result).toMatchObject({ ok: true, offer: null, tried: "decide_now", fits: false, next_available: true });
+    expect(named.result).not.toHaveProperty("record");
+    const o = offerOf(await t1.call("check_offer", check(ref(q), "next")))!;
     expect(o).toMatchObject({ trade: "general", discount_percent: 5, totals: { total_today_including_vat: "₪3,665.67" }, saving_today_including_vat: "₪192.93" });
     await t1.end();
     return { c, quote: ref(q), quoteId: String(q.result.quote_id), offer: o };
@@ -115,8 +121,9 @@ describe("offers flow fixes (objection test of 26 Nov)", () => {
   it("(a) a later check that finds nothing leaves the offer standing; its id still makes the quote", async () => {
     const { c, quote, offer } = await offered();
     const t2 = c.turn();
-    const none = await t2.call("check_offer", check(quote, "pay_yearly"));
-    expect(none.result).toMatchObject({ ok: true, offer: null });
+    expect((await t2.call("check_offer", check(quote, "pay_yearly"))).result).toMatchObject({ ok: true, offer: null, fits: false });
+    const none = await t2.call("check_offer", check(quote, "next"));
+    expect(none.result).toMatchObject({ ok: true, offer: null, why: "none_left", next_available: false });
     // The seller's card ("Tried before") shows the General discount still offered, not "not taken".
     expect(none.result.record).toMatchObject({ tried: expect.arrayContaining([expect.objectContaining({ type: "general", state: "offered" })]) });
     await t2.end();

@@ -10,7 +10,8 @@ import { leadEvents, quotes, toolCalls, users, type Playbook, type User } from "
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, saveDraftPlaybook, startTestConversation } from "@/lib/agent/service";
-import { resultForModel, runTool, type ToolContext, type ToolResult, type TurnMemo } from "@/lib/agent/tools";
+import { OFFER_BEYOND_THIS, OFFER_IF_DECLINED, resultForModel, runTool, type ToolContext, type ToolResult, type TurnMemo } from "@/lib/agent/tools";
+import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { republishPricing, seedCatalog, seedPricing } from "../helpers/pricing";
@@ -182,10 +183,77 @@ describe("check_offer and create_quote with offers", () => {
     const t2 = c.turn();
     for (let i = 0; i < 3; i++) await t2.call("check_offer", { quote, reason: "next", lines: null, sites: null });
     const none = await t2.call("check_offer", { quote, reason: "next", lines: null, sites: null });
-    expect(none.result).toMatchObject({ ok: true, offer: null });
-    expect(String(none.result.message)).toMatch(/^Nothing more can be offered/);
+    expect(none.result).toMatchObject({ ok: true, offer: null, tried: "next", fits: false, why: "none_left", next_available: false, beyond_this: OFFER_BEYOND_THIS });
+    expect(none.result).not.toHaveProperty("message");
+    expect(none.result.record).toMatchObject({ exhausted: true });
     const held = await t2.call("create_quote", quoteArgs({ discount_percent: 15 }));
     expect(held.result.status).toBe("awaiting_seller_approval");
     expect(await t2.call("check_offer", { quote: String(held.result.quote).split(" ")[0], reason: "next", lines: null, sites: null })).toMatchObject({ outcome: "refused", rule: "Quote waits for the seller's approval" });
+  });
+
+  /** The removed instruction sentences (OFFER_OK_MESSAGE, OFFER_NONE_MESSAGE, the yearly note): none may come back. */
+  const REMOVED = [
+    "Offer this in your own words", "Do not offer more", "add no other amount or percentage", "When the buyer accepts, call",
+    "If the buyer turns it down", "If the buyer needs more", "Nothing more can be offered", "take the card's last rungs",
+    "Paying yearly is a condition you say", "do not say it is on the quote",
+  ];
+  const noImperatives = (r: Record<string, unknown>) => {
+    const text = JSON.stringify(r);
+    for (const p of REMOVED) expect(text).not.toContain(p);
+    expect(r).not.toHaveProperty("message");
+  };
+
+  it("owner, 1 Dec 2026: a named trade that does not fit gives no offer and no advance; only an explicit next gives the General discount", async () => {
+    // The live finding: "too expensive, we only have 4,000" → smaller_start with a set that does not fit (here one
+    // that cannot be priced: the same item twice), and the General discount next in the seller's order.
+    const kept = playbook;
+    playbook = { ...playbook, offers: OFFERS.map((o) => (o.type === "general" || o.type === "smaller_start" ? o : { ...o, on: false })) } as Playbook;
+    const SMALL = [{ sku: "SNS-200", qty: 2 }, { sku: "SNS-200", qty: 2 }, { sku: "GW-10", qty: 1 }];
+    try {
+      const c = await chat();
+      const t1 = c.turn();
+      const q = await t1.call("create_quote", quoteArgs());
+      const quote = String(q.result.quote).split(" ")[0];
+      await t1.call("update_deal_state", objection());
+      const small = await t1.call("check_offer", { quote, reason: "smaller_start", lines: SMALL, sites: 1 });
+      expect(small.outcome).toBe("ok");
+      expect(small.result).toMatchObject({ ok: true, offer: null, tried: "smaller_start", fits: false, why: "pricing", next_available: true, beyond_this: OFFER_BEYOND_THIS });
+      // No record: nothing was offered, and the order was not walked.
+      expect(small.result).not.toHaveProperty("record");
+      expect(small.result).not.toHaveProperty("standing_offer");
+      noImperatives(small.result);
+      // The same on the V2 path (the model's view).
+      expect(v2ResultForModel("check_offer", resultForModel(small.result))).toMatchObject({ offer: null, tried: "smaller_start", fits: false, next_available: true });
+      noImperatives(v2ResultForModel("check_offer", resultForModel(small.result)));
+      // decide_now / more_units named (off for this seller): the same, no advance.
+      expect((await t1.call("check_offer", { quote, reason: "decide_now", lines: null, sites: null })).result).toMatchObject({ offer: null, tried: "decide_now", fits: false, why: "not_offered_by_seller", next_available: true });
+      expect((await t1.call("check_offer", { quote, reason: "more_units", lines: null, sites: null })).result).toMatchObject({ offer: null, tried: "more_units", fits: false, next_available: true });
+      // An explicit "next": the General discount, as data.
+      const next = await t1.call("check_offer", { quote, reason: "next", lines: null, sites: null });
+      const o = offerOf(next)!;
+      expect(o).toMatchObject({ trade: "general", discount_percent: 5 });
+      expect(next.result).toMatchObject({
+        tried: "next", fits: true,
+        accept_with: { offer: o.offer_id, lines: Q_LINES, sites: 2, discount_percent: 5 },
+        if_declined: OFFER_IF_DECLINED, beyond_this: OFFER_BEYOND_THIS,
+      });
+      expect(next.result).not.toHaveProperty("yearly_term");
+      noImperatives(next.result);
+      const v2 = v2ResultForModel("check_offer", resultForModel(next.result));
+      expect(v2).toMatchObject({ accept_with: { offer: o.offer_id }, if_declined: OFFER_IF_DECLINED, beyond_this: OFFER_BEYOND_THIS });
+      expect(v2).not.toHaveProperty("record");
+      noImperatives(v2);
+      await t1.end();
+      // A later named trade that does not fit: no offer, the General offer still standing (data), nothing more after it.
+      const t2 = c.turn();
+      const later = await t2.call("check_offer", { quote, reason: "smaller_start", lines: SMALL, sites: 1 });
+      expect(later.result).toMatchObject({ offer: null, fits: false, next_available: false, standing_offer: { id: o.offer_id } });
+      noImperatives(later.result);
+      // The standing offer still binds: its id makes the quote.
+      const made = await t2.call("create_quote", quoteArgs({ discount_percent: 5, offer: o.offer_id }));
+      expect(made.result).toMatchObject({ status: "ready", offer: { id: o.offer_id, trade: "general" } });
+    } finally {
+      playbook = kept;
+    }
   });
 });
