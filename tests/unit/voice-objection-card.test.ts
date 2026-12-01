@@ -14,7 +14,7 @@ import { CARD_STEP_WHEN } from "@/lib/agent/v2/card-steps";
 import { buildVoiceInstructions as classicInstructions, expectedCallLanguages } from "@/lib/voice-classic/instructions";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import {
-  callCardForSave, callObjectionCard, CARD_PLAYS, matchingAnswers, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
+  asksForConcession, callCardForSave, callObjectionCard, CARD_PLAYS, concessionsOpen, matchingAnswers, NOT_YET, ownStepKind, STEP_KINDS, stepKindOf, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
   plainPausedLine, priceOfferLine, SAFETY_PLAYS, triesLeftWords, withObjectionCard, withPlainOpenObjection,
 } from "@/lib/voice-guarded/objection-card";
 
@@ -92,17 +92,19 @@ describe("B1: the card a save gives", () => {
     const c = callObjectionCard({ play: "need_to_think", words: "I need to think, my partner decides", done: [], attempts: 0, playbook: pb(), quote: null });
     expect(c.buyer_words).toBe("I need to think, my partner decides");
     expect(c.steps[2]).toEqual({
-      step: 3, done: false, when: "Someone else decides.",
+      step: 3, done: false, when: "Someone else decides.", kind: "answer",
       move: "If someone else decides: ask what that person will care about most, then sum it up for them in two or three short sentences (what it solves, what it costs, the next step) and offer to answer their questions in the chat or on a short call.",
     });
-    expect(c.steps[5]).toEqual({ step: 6, done: false, when: "Nothing settled it, and another person decides.", move: "Finally: a call that includes the other decision-maker." });
+    expect(c.steps[5]).toEqual({ step: 6, done: false, when: "Nothing settled it, and another person decides.", kind: "concession", move: "Finally: a call that includes the other decision-maker." });
     expect(c).not.toHaveProperty("do_now");
-    expect(c.price_offer).toBe("No price offer for this concern. A smaller first step or other terms only from approved information.");
+    // Concessions last: closed on the first save (nothing understood or answered yet).
+    expect(c.concessions_open).toBe(false);
+    expect(c.price_offer).toBe("No price offer for this concern. A smaller first step or other terms: not available yet (first understand and answer the concern).");
     expect(c.after_last).toBe("Offer a time to come back to it; if they decline, offer a short call with a member of our team.");
   });
 
   it("too_expensive: the call's own price offer line (check_offer on the quote), not the chat's", () => {
-    const c = callObjectionCard({ play: "too_expensive", words: "too expensive, we only have 4,000", done: [], attempts: 0, playbook: pb(), quote: { number: "Q-1005", status: "ready" } });
+    const c = callObjectionCard({ play: "too_expensive", words: "too expensive, we only have 4,000", done: [1, 2], attempts: 1, playbook: pb(), quote: { number: "Q-1005", status: "ready" } });
     expect(c.price_offer).toBe(priceOfferLine("too_expensive", { number: "Q-1005", status: "ready" }));
     expect(c.price_offer).toMatch(/^You may now call check_offer for Q-1005 with the trade the buyer named \(or next\)\./);
     expect(c.steps[3].when).toBe("The buyer asks for a discount or names a trade, or the answers did not settle it. Needs a quote.");
@@ -123,9 +125,11 @@ describe("B1: the card a save gives", () => {
     const own = pb({ callRole: "our sales manager", plays: { need_to_think: { own: { when: "w", do: ["Ask who else decides.", "Offer a call with <role>."], example: "Who else decides?", notThis: "n" } } } as never });
     const c = callObjectionCard({ play: "need_to_think", words: "my partner decides", done: [1], attempts: 0, playbook: own, quote: null });
     expect(c.steps).toEqual([
-      { step: 1, move: "Ask who else decides.", when: null, done: true },
-      { step: 2, move: "Offer a call with our sales manager.", when: null, done: false },
+      { step: 1, move: "Ask who else decides.", when: null, kind: "answer", done: true },
+      { step: 2, move: "Offer a call with our sales manager.", when: null, kind: "concession", done: false },
     ]);
+    // A card with no move to understand: one answer done opens the concessions.
+    expect(c).toMatchObject({ concessions_open: true });
     expect(c).toMatchObject({ example: "Who else decides?", not_this: "n" });
   });
 
@@ -173,6 +177,93 @@ describe("B1: the card a save gives", () => {
   });
 });
 
+describe("concessions last (owner-approved, 1 Dec 2026): every objection card's concessions wait for understand + answer", () => {
+  it("the step-kind table: one kind per move of each default card; the last moves are concessions", () => {
+    for (const play of CARD_PLAYS) {
+      expect(STEP_KINDS[play], play).toHaveLength(DEFAULT_PLAYS[play].do.length);
+      expect(STEP_KINDS[play]![0], play).toBe("understand");
+    }
+    expect(STEP_KINDS.too_expensive).toEqual(["understand", "answer", "understand", "concession", "concession", "concession"]);
+    expect(STEP_KINDS.need_to_think).toEqual(["understand", "answer", "answer", "concession", "concession", "concession"]);
+    // Every default move that names check_offer, schedule_follow_up or a last rung is a concession.
+    for (const play of CARD_PLAYS) {
+      DEFAULT_PLAYS[play].do.forEach((step, n) => {
+        if (/check_offer with|schedule_follow_up|Last rungs?:|approval request/.test(step)) expect(STEP_KINDS[play]![n], `${play} ${n + 1}`).toBe("concession");
+      });
+    }
+    expect(stepKindOf("too_expensive", 4, false, "")).toBe("concession");
+    expect(stepKindOf("handoff", 1, false, "")).toBe("answer");
+  });
+
+  it("a seller's own moves: answer unless they mention a discount, an offer, a follow-up or a call back; a copied default move keeps its kind", () => {
+    for (const t of ["Offer 10% off for a two-year term.", "Give a discount if they sign this week.", "Set a follow-up for next week.", "Agree when to come back to it.", "Offer a call back from our sales manager.", "Call request_callback.", "להציע הנחה קטנה."]) expect(ownStepKind(t), t).toBe("concession");
+    for (const t of ["Ask what the budget is.", "Explain the warranty.", "Show what is included.", "שאל מה התקציב."]) expect(ownStepKind(t), t).toBe("answer");
+    expect(stepKindOf("too_expensive", 1, true, DEFAULT_PLAYS.too_expensive.do[0])).toBe("understand");
+    expect(stepKindOf("too_expensive", 2, true, "Ask what the budget is.")).toBe("answer");
+  });
+
+  it("the buyer's own ask for a discount or a smaller option (keyword match); a price complaint alone is not one", () => {
+    for (const w of ["Can you give me a discount?", "Is there anything cheaper?", "Could we start smaller?", "Can you do a better price?", "a smaller package maybe", "יש הנחה?", "אפשר משהו קטן יותר?"]) expect(asksForConcession(w), w).toBe(true);
+    for (const w of ["too expensive, we only have 4,000", "That's too much for us", "יקר לנו", "I need to think"]) expect(asksForConcession(w), w).toBe(false);
+  });
+
+  it("too_expensive, first save (\"too expensive, we only have 4,000\"): concessions closed, the price offer not available yet", () => {
+    const c = callObjectionCard({ play: "too_expensive", words: "too expensive, we only have 4,000", done: [], attempts: 0, playbook: pb(), quote: { number: "Q-1005", status: "ready" } });
+    expect(c.concessions_open).toBe(false);
+    expect(c.concessions_reason).toBe("not yet: no move to understand and no move to answer this concern done yet");
+    expect(c.price_offer).toBe("The price offer is not available yet (first understand and answer the concern).");
+    expect(c.price_offer).not.toMatch(/check_offer/);
+    expect(c.steps.map((s) => s.kind)).toEqual(STEP_KINDS.too_expensive);
+    // From the save itself: the move taken now is not done yet, so understanding alone keeps them closed.
+    const save = { objection_recorded: { play: "too_expensive", status: "open", steps_used: [1], attempts: 0 } };
+    expect(callCardForSave(save, { step: 1, words: "too expensive, we only have 4,000" }, pb(), { number: "Q-1005", status: "ready" })).toMatchObject({ concessions_open: false });
+    // Understood only: still closed.
+    expect(callObjectionCard({ play: "too_expensive", words: "too much", done: [1], attempts: 0, playbook: pb(), quote: null })).toMatchObject({
+      concessions_open: false, concessions_reason: "not yet: no move to answer this concern done yet", price_offer: "The price offer is not available yet (first understand and answer the concern).",
+    });
+  });
+
+  it("too_expensive, after understand + answer moves: open, with the check_offer line", () => {
+    const save = { objection_recorded: { play: "too_expensive", status: "open", steps_used: [1, 2, 4], attempts: 1 } };
+    const c = callCardForSave(save, { step: 4, words: "still too much" }, pb(), { number: "Q-1005", status: "ready" })!;
+    expect(c.concessions_open).toBe(true);
+    expect(c.concessions_reason).toBe("a move to understand and a move to answer this concern are done");
+    expect(c.price_offer).toBe(priceOfferLine("too_expensive", { number: "Q-1005", status: "ready" }));
+    expect(c.price_offer).toMatch(/^You may now call check_offer for Q-1005/);
+    // No quote yet once open: the quote first, as before.
+    expect(callObjectionCard({ play: "too_expensive", words: "", done: [1, 2], attempts: 1, playbook: pb(), quote: null }).price_offer).toBe("No quote yet: make the quote first, with no discount (the first quote never has one).");
+    // A quote the team is checking: that line whatever the gate.
+    expect(callObjectionCard({ play: "too_expensive", words: "", done: [], attempts: 0, playbook: pb(), quote: { number: "Q-1005", status: "awaiting_approval" } }).price_offer).toBe("The team is checking a price on Q-1005: offer nothing else on it now.");
+  });
+
+  it("the buyer explicitly asks for a discount, or no answers are left: open at once", () => {
+    const ask = callObjectionCard({ play: "too_expensive", words: "too expensive, can you give me a discount?", done: [], attempts: 0, playbook: pb(), quote: { number: "Q-1005", status: "ready" } });
+    expect(ask).toMatchObject({ concessions_open: true, concessions_reason: "the buyer asked for a discount or a smaller option" });
+    expect(ask.price_offer).toMatch(/^You may now call check_offer for Q-1005/);
+    expect(callObjectionCard({ play: "too_expensive", words: "too much", done: [], attempts: 2, playbook: pb(), quote: null })).toMatchObject({ concessions_open: true, concessions_reason: "no answers left for this concern" });
+    expect(concessionsOpen({ kinds: ["understand", "answer", "concession"], done: [], words: "", attempts: 0, max: 2, overLimit: true }).open).toBe(true);
+  });
+
+  it("another play (need_to_think): the follow-up and call moves are concessions, closed at first, open after understand + answer", () => {
+    const first = callObjectionCard({ play: "need_to_think", words: "I need to think about it", done: [], attempts: 0, playbook: pb(), quote: null });
+    expect(first.steps.filter((s) => s.kind === "concession").map((s) => s.step)).toEqual([4, 5, 6]);
+    expect(first.steps[4].move).toMatch(/schedule_follow_up/);
+    expect(first.concessions_open).toBe(false);
+    expect(first.price_offer).toMatch(/not available yet \(first understand and answer the concern\)/);
+    const later = callObjectionCard({ play: "need_to_think", words: "I need to think about it", done: [1, 3], attempts: 1, playbook: pb(), quote: null });
+    expect(later.concessions_open).toBe(true);
+    expect(later.price_offer).toBe("No price offer for this concern. A smaller first step or other terms only from approved information.");
+  });
+
+  it("every card play gets the gate: closed on a plain first save", () => {
+    for (const play of CARD_PLAYS) {
+      const c = callObjectionCard({ play, words: "hmm", done: [], attempts: 0, playbook: pb(), quote: null });
+      expect(c.concessions_open, play).toBe(false);
+      expect(JSON.stringify(c), play).not.toMatch(RULE_TALK);
+    }
+  });
+});
+
 describe("B1: the open objection at call start, in the same plain words", () => {
   const stored = [
     { play: "existing_solution" as const, words: "we have an alarm", steps: [1], status: "settled" as const, attempts: 0 },
@@ -185,11 +276,16 @@ describe("B1: the open objection at call start, in the same plain words", () => 
     const plain = openObjectionPlain(stored, pb(), { number: "Q-1005", status: "ready" });
     const out = withPlainOpenObjection(text, plain);
     expect(out).toBe(`## Known so far\n- Sites: 2 (buyer)\n${plain}\nYour planned next step: ask\nLocal time now: x\n## Products`);
-    expect(plain).toMatch(/^## Open objection\n"Too expensive", in the buyer's words: "too much"\.\nIts moves, each with when it fits: take the one that fits what the buyer says now, never one already done\.\n- Done already: Acknowledge[^\n]*\(When: First reply, while it is not clear which kind of price concern it is\.\)\n- Answer that kind\./);
+    expect(plain).toMatch(/^## Open objection\n"Too expensive", in the buyer's words: "too much"\.\nIts moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done\.\n- Done already: Acknowledge[^\n]*\(When: First reply, while it is not clear which kind of price concern it is\.\) \(Kind: understand\)\n- Answer that kind\./);
+    expect(plain).toContain("\nConcessions open: no (not yet: no move to answer this concern done yet).\n");
     expect(plain).not.toContain("What to do now");
     expect(plain).toContain("\nAnswers left: One more answer, then offer a time to come back.");
     expect(plain).toContain("\nAfter the last answer: Offer a time to come back to it; if they decline, offer a short call with a member of our team.");
-    expect(plain).toContain("\nPrice offer: You may now call check_offer for Q-1005");
+    expect(plain).toContain(`\nPrice offer: The price offer is not available yet (${NOT_YET}).`);
+    // Understood and answered: open, with the check_offer line.
+    const answered = openObjectionPlain([stored[0], { ...stored[1], steps: [1, 2] }], pb(), { number: "Q-1005", status: "ready" });
+    expect(answered).toContain("\nConcessions open: yes (a move to understand and a move to answer this concern are done).\n");
+    expect(answered).toContain("\nPrice offer: You may now call check_offer for Q-1005");
     expect(plain).toContain("\nEarlier objections: \"I already have something\" (settled).");
     expect(plain).not.toMatch(RULE_TALK);
     // Nothing open, one earlier: the lone line is replaced too.

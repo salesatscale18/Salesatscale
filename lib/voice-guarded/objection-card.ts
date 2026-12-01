@@ -11,6 +11,12 @@
  * buyer's words, the seller's facts, the matching approved answers, the price offer allowed now, and the answers left
  * in plain words (never a number, never "attempt" or "rung"). The `## Open objection` block at call start and the
  * stage block's "Paused" line use the same plain words. Pure except loadObjectionCard (reads the lead's latest quote).
+ * Concessions last (owner-approved, 1 Dec 2026; live: on "too expensive, we only have 4,000" the agent went straight to
+ * a discount): every move of the call card carries its kind (understand, answer or concession: STEP_KINDS for the
+ * default cards, a keyword match for a seller's own moves), and the card says whether concessions are open
+ * (concessionsOpen): only once a move to understand and a move to answer this objection are done, or the buyer asked
+ * for a discount or a smaller option, or no answers are left. While closed, the price offer line says it is not
+ * available yet. The chat card (chatObjectionCard and the rest below) is unchanged.
  */
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -143,12 +149,103 @@ export function triesLeftWords(attempts: number, max: number, role: string, over
 /** The lead's latest quote that still counts, as the price offer reads it. */
 export type LatestQuote = { number: string; status: "ready" | "awaiting_approval" } | null;
 
-/** What price offer is allowed now, by the concern and the quote. */
-export function priceOfferLine(play: PlayKey, q: LatestQuote): string {
-  if (play !== "too_expensive") return "No price offer for this concern. A smaller first step or other terms only from approved information.";
+/** Why concessions wait, in the price offer line while they are closed (data, not a script). */
+export const NOT_YET = "first understand and answer the concern";
+
+/**
+ * What price offer is allowed now, by the concern, the quote and whether concessions are open (concessionsOpen; open
+ * when not given, as before).
+ */
+export function priceOfferLine(play: PlayKey, q: LatestQuote, open = true): string {
+  if (play !== "too_expensive") {
+    return open
+      ? "No price offer for this concern. A smaller first step or other terms only from approved information."
+      : `No price offer for this concern. A smaller first step or other terms: not available yet (${NOT_YET}).`;
+  }
+  if (q?.status === "awaiting_approval") return `The team is checking a price on ${q.number}: offer nothing else on it now.`;
+  if (!open) return `The price offer is not available yet (${NOT_YET}).`;
   if (!q) return "No quote yet: make the quote first, with no discount (the first quote never has one).";
-  if (q.status === "awaiting_approval") return `The team is checking a price on ${q.number}: offer nothing else on it now.`;
   return `You may now call check_offer for ${q.number} with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.`;
+}
+
+/**
+ * What a move of a card does: "understand" (find out what is behind the concern, or check where it stands),
+ * "answer" (answer it from approved information) or "concession" (a discount or check_offer, a smaller or safer
+ * start, a time to come back or schedule_follow_up, a call with the team or request_callback, the last moves).
+ */
+export type StepKind = "understand" | "answer" | "concession";
+
+/**
+ * The kind of each move of the default cards (lib/agent/core/plays.ts DEFAULT_PLAYS, same order; tests pin the
+ * lengths). The safety plays have no entry (their cards are up front; their moves count as "answer").
+ */
+export const STEP_KINDS: Partial<Record<PlayKey, readonly StepKind[]>> = {
+  // 1 which kind of price concern; 2 answer that kind; 3 "is anything else in the way?"; 4 check_offer; 5 approval request; 6 come back, a call.
+  too_expensive: ["understand", "answer", "understand", "concession", "concession", "concession"],
+  // 1 what is behind it; 2 go to that play; 3 someone else decides: a summary; 4 smaller or safer start; 5 schedule_follow_up; 6 a call.
+  need_to_think: ["understand", "answer", "answer", "concession", "concession", "concession"],
+  // 1 timing or priority; 2 what waiting costs; 3 come back later (schedule_follow_up); 4 no follow-up: thank them.
+  not_now: ["understand", "answer", "concession", "answer"],
+  // 1 what it must answer; 2 answer it now; 3 the approved item; 4 a time to hear what they thought.
+  send_info: ["understand", "answer", "answer", "concession"],
+  // 1 what they would improve; 2 the gap they named; 3 the usual gap, as a question; 4 start alongside; 5 never criticise.
+  existing_solution: ["understand", "answer", "answer", "concession", "answer"],
+  // 1 what matters most; 2 one difference; 3 no claims about the competitor; 4 price: "Too expensive".
+  competitor: ["understand", "answer", "answer", "answer"],
+  // 1 what worries them; 2 the matching proof; 3 a small first step; 4 does that answer it.
+  proof: ["understand", "answer", "concession", "understand"],
+  // 1 who decides; 2 a summary for them; 3 a short call with them; 4 a time to come back (schedule_follow_up).
+  someone_else_decides: ["understand", "answer", "concession", "concession"],
+  // 1 what went wrong; 2 what is different; 3 a small first step or a guarantee; 4 does that change the picture.
+  tried_failed: ["understand", "answer", "concession", "understand"],
+  // 1 what worries them most; 2 what the seller does; 3 the smallest start; 4 does that sound manageable.
+  complicated: ["understand", "answer", "concession", "understand"],
+  // 1 what they want to be able to do; 2 the real terms; 3 a smaller or shorter start; 4 a call to discuss terms.
+  locked_in: ["understand", "answer", "concession", "concession"],
+};
+
+/** A seller's own move that offers something: a discount or offer, a follow-up or come back, a call back. */
+const CONCESSION_WORDS = /\b(discounts?|offers?|offering|check_offer|follow[- ]?ups?|schedule_follow_up|come back|call ?backs?|request_callback)\b|הנחה|הנחות|מבצע|הצעה|מעקב|לחזור|נחזור/i;
+
+/** A seller's own move: "concession" when it mentions a discount, an offer, a follow-up or a call back; else "answer". */
+export function ownStepKind(text: string): StepKind {
+  return CONCESSION_WORDS.test(text) ? "concession" : "answer";
+}
+
+/**
+ * The kind of move `n` (1-based) of a card. A default card: STEP_KINDS. A seller's own card: a move copied word for
+ * word from the default card takes that move's kind; any other, ownStepKind.
+ */
+export function stepKindOf(play: PlayKey, n: number, own: boolean, text: string): StepKind {
+  if (own) {
+    const at = (DEFAULT_PLAYS[play].do as readonly string[]).indexOf(text);
+    return at >= 0 ? STEP_KINDS[play]?.[at] ?? "answer" : ownStepKind(text);
+  }
+  return STEP_KINDS[play]?.[n - 1] ?? "answer";
+}
+
+/** The buyer asked for a discount or a smaller option in their own words (not "too expensive" alone). */
+const ASKS_CONCESSION = /\b(discounts?|cheaper|better (price|deal|offer)|lower (the )?price|reduce the price|price (cut|reduction)|special (price|offer|deal)|any flexibility|negotiate|(do|anything|something) (on|with|about) the price|smaller (package|plan|start|option|order|set|version|one)|start (small|smaller|with less)|fewer (units|sensors|items|licen[cs]es|seats)|a pilot|a trial)\b|הנחה|הנחות|זול יותר|מחיר טוב יותר|להוריד את המחיר|להוריד מחיר|חבילה קטנה|משהו קטן יותר|להתחיל בקטן/i;
+
+/** Whether the buyer's words ask for a discount or a smaller option (simple keyword match; English and Hebrew). */
+export function asksForConcession(words: string): boolean {
+  return ASKS_CONCESSION.test(words);
+}
+
+/**
+ * Whether the concessions of this objection are open, with a short data reason: once a move to understand and a move
+ * to answer it are done (a card without one of those kinds needs only the other), or the buyer asked for a discount or
+ * a smaller option, or no answers are left (the seller's limit reached).
+ */
+export function concessionsOpen(o: {
+  kinds: readonly StepKind[]; done: readonly number[]; words: string; attempts: number; max: number; overLimit?: boolean;
+}): { open: boolean; reason: string } {
+  if (asksForConcession(o.words)) return { open: true, reason: "the buyer asked for a discount or a smaller option" };
+  if (o.overLimit || o.attempts >= o.max) return { open: true, reason: "no answers left for this concern" };
+  const doneKinds = new Set(o.done.map((n) => o.kinds[n - 1]).filter(Boolean));
+  const needed = (["understand", "answer"] as const).filter((k) => o.kinds.includes(k) && !doneKinds.has(k));
+  if (!needed.length) return { open: true, reason: "a move to understand and a move to answer this concern are done" };
+  return { open: false, reason: `not yet: no move to ${needed.join(" and no move to ")} this concern done yet` };
 }
 
 export type ObjectionCardInput = {
@@ -175,7 +272,12 @@ export type CallObjectionCard = {
    * wording, a default card's quoted questions as descriptions), when it fits (a default card; null for a seller's own
    * card), and whether it was taken already.
    */
-  steps: { step: number; move: string; when: string | null; done: boolean }[];
+  steps: { step: number; move: string; when: string | null; kind: StepKind; done: boolean }[];
+  /**
+   * Whether the concession moves (and the price offer) may be used now (concessionsOpen), and why, as data.
+   */
+  concessions_open: boolean;
+  concessions_reason: string;
   /**
    * W2 (test calls): a default card's example and "not this" as descriptions (lib/voice-guarded/wording.ts), no
    * quotable sentence; a seller's own card gives its own `example` and `not_this` instead.
@@ -187,7 +289,7 @@ export type CallObjectionCard = {
   seller_facts: string | null;
   /** Only the seller's answers that match this concern; absent when none does. */
   approved_answers?: { buyer_says: string; answer: string }[];
-  /** The call's own price offer line (priceOfferLine: the check_offer instructions for "Too expensive"). */
+  /** The call's own price offer line (priceOfferLine: the check_offer instructions for "Too expensive"; not yet while concessions are closed). */
   price_offer: string;
   /** How many more answers may try to settle it, in plain words (never a number). */
   answers_left: string;
@@ -212,17 +314,21 @@ export function callObjectionCard(i: ObjectionCardInput): CallObjectionCard {
   // it copied from the default word for word is the default's sentence and is described (as W2's example / not this).
   const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
   const steps = moves.map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
+  const kinds = moves.map((s, n) => stepKindOf(i.play, n + 1, own, s));
+  const gate = concessionsOpen({ kinds, done: i.done, words: i.words, attempts: i.attempts, max, overLimit: i.overLimit });
   return {
     concern: DEFAULT_PLAYS[i.play].title,
     buyer_words: i.words,
     steps: steps.map((move, n) => {
       const when = stepWhen(i.play, n + 1, own);
-      return { step: n + 1, move, when: when === null ? null : plainStep(when, role), done: i.done.includes(n + 1) };
+      return { step: n + 1, move, when: when === null ? null : plainStep(when, role), kind: kinds[n], done: i.done.includes(n + 1) };
     }),
+    concessions_open: gate.open,
+    concessions_reason: gate.reason,
     ...(described ?? { example: plainStep(raw.example, role), not_this: plainStep(raw.notThis, role) }),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
-    price_offer: priceOfferLine(i.play, i.quote),
+    price_offer: priceOfferLine(i.play, i.quote, gate.open),
     answers_left: triesLeftWords(i.attempts, max, role, i.overLimit),
     after_last: `Offer a time to come back to it; if they decline, offer a short call with ${role}.`,
     when_it_ends: "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends.",
@@ -273,8 +379,9 @@ export function openObjectionPlain(raw: readonly StoredObjection[] | null | unde
     if (open.play) {
       const c = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
       lines.push(`${c.concern}${open.words ? `, in the buyer's words: "${open.words}"` : ""}.`);
-      lines.push("Its moves, each with when it fits: take the one that fits what the buyer says now, never one already done.");
-      for (const m of c.steps) lines.push(`- ${m.done ? "Done already: " : ""}${m.move}${m.when ? ` (When: ${m.when})` : ""}`);
+      lines.push("Its moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done.");
+      for (const m of c.steps) lines.push(`- ${m.done ? "Done already: " : ""}${m.move}${m.when ? ` (When: ${m.when})` : ""} (Kind: ${m.kind})`);
+      lines.push(`Concessions open: ${c.concessions_open ? "yes" : "no"} (${c.concessions_reason}).`);
       if (c.seller_facts) lines.push(`This seller's facts: ${c.seller_facts}`);
       if (c.approved_answers?.length) lines.push(`Approved answers: ${c.approved_answers.map((a) => `"${a.buyer_says}" -> ${a.answer}`).join(" ")}`);
       lines.push(`Price offer: ${c.price_offer}`);

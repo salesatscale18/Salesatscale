@@ -173,13 +173,15 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
           concern: "\"I already have something\"", buyer_words: "We already pay for an alarm company",
 
           approved_answers: [{ buyer_says: "We already pay for an alarm company." }],
-          price_offer: "No price offer for this concern. A smaller first step or other terms only from approved information.",
+          // Concessions last: closed on the first save (nothing understood or answered yet).
+          concessions_open: false,
+          price_offer: "No price offer for this concern. A smaller first step or other terms: not available yet (first understand and answer the concern).",
           answers_left: "A couple more answers at most, then offer a time to come back.",
           after_last: "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
         });
         // The moves as options with when each fits; the move named in this save (1) is the one taken now, not done.
         const steps = card.steps as { step: number; move: string; when: string | null; done: boolean }[];
-        expect(steps[0]).toEqual({ step: 1, move: "Say what their current solution does well, and ask what they would improve about it if they could.", when: "First reply, when they name what they use today.", done: false });
+        expect(steps[0]).toEqual({ step: 1, move: "Say what their current solution does well, and ask what they would improve about it if they could.", when: "First reply, when they name what they use today.", kind: "understand", done: false });
         expect(steps.map((s) => s.when)).toEqual(CARD_STEP_WHEN.existing_solution);
         expect(card).not.toHaveProperty("do_now");
         expect(String(card.seller_facts)).toMatch(/alarm company covers doors/);
@@ -200,8 +202,10 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     const number = String(q.quote).split(" ")[0];
     await k.respond(`${await fixedSentence(q)} Shall I send you the order form?`);
     await k.buyerSays("That's too expensive for us. Can you do anything on the price?");
-    const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us", 1, false));
-    const card = saved.objection_card as { concern: string; price_offer: string; steps: { move: string }[] };
+    // The buyer asks for something on the price in their own words: concessions open at once (concessions last).
+    const saved = await k.tool("update_deal_state", obj("too_expensive", "That's too expensive for us. Can you do anything on the price?", 1, false));
+    const card = saved.objection_card as { concern: string; price_offer: string; concessions_open: boolean; steps: { move: string }[] };
+    expect(card.concessions_open).toBe(true);
     expect(card.concern).toBe("\"Too expensive\"");
     // W3: the card's step question as a description (no quoted sentence to read out).
     expect(card.steps.map((s) => s.move), JSON.stringify(card.steps)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
@@ -230,8 +234,9 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     await k.end();
     const next = await call({ conversationId: k.conversationId });
     const ti = next.conn().cfg.instructions;
-    expect(ti).toContain("## Open objection\n\"I need to think\" or \"I'll ask my partner\", in the buyer's words: \"Let me think about it\".\nIts moves, each with when it fits: take the one that fits what the buyer says now, never one already done.\n- Done already: ");
-    expect(ti).toContain("\n- If someone else decides: ask what that person will care about most, then sum it up for them in two or three short sentences (what it solves, what it costs, the next step) and offer to answer their questions in the chat or on a short call. (When: Someone else decides.)\n");
+    expect(ti).toContain("## Open objection\n\"I need to think\" or \"I'll ask my partner\", in the buyer's words: \"Let me think about it\".\nIts moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done.\n- Done already: ");
+    expect(ti).toContain("\n- If someone else decides: ask what that person will care about most, then sum it up for them in two or three short sentences (what it solves, what it costs, the next step) and offer to answer their questions in the chat or on a short call. (When: Someone else decides.) (Kind: answer)\n");
+    expect(ti).toContain("\nConcessions open: no (not yet: no move to answer this concern done yet).\n");
     expect(ti).toContain("\nAnswers left: One more answer, then offer a time to come back.");
     expect(ti).not.toContain("What to do now");
     expect(ti).not.toMatch(/Attempts used|\[used\]|Last rung/);

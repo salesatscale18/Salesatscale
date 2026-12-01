@@ -173,8 +173,8 @@ describe("W3: quoted questions in the default cards' steps, described", () => {
     const own = pb({ not_now: { own: { when: "w", do: ["Ask: \"Is it the timing, or is this not a priority right now?\"", DEFAULT_PLAYS.not_now.do[2]], example: "e?", notThis: "n" } } });
     const c = objectionCard({ play: "not_now", words: "w", done: [], attempts: 0, playbook: own, quote: null });
     expect(c.steps).toEqual([
-      { step: 1, move: "Ask: \"Is it the timing, or is this not a priority right now?\"", when: null, done: false },
-      { step: 2, move: "Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.", when: null, done: false },
+      { step: 1, move: "Ask: \"Is it the timing, or is this not a priority right now?\"", when: null, kind: "answer", done: false },
+      { step: 2, move: "Offer to come back at a time tied to their reason, not a random date. Call schedule_follow_up and confirm in their words.", when: null, kind: "concession", done: false },
     ]);
   });
 
