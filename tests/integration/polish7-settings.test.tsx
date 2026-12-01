@@ -114,7 +114,7 @@ describe("Polish-7: setup and settings", () => {
       expect(html).toContain(">Platform admin · acting as this account<");
       expect(html).toMatch(/>5 min ago</);
       // Exact local time and the zone on hover.
-      expect(html).toMatch(/title="\d{1,2} Nov 2026, \d{2}:\d{2} · Asia\/Jerusalem \(GMT\+2\)"/);
+      expect(html).toMatch(/title="\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} · Asia\/Jerusalem \(GMT\+2\)"/);
       expect(html.indexOf("data-members")).toBeLessThan(html.indexOf("Invite a user"));
     });
   });
