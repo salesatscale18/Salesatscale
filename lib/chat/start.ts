@@ -25,6 +25,7 @@
  * it, so a written chat still never opens empty.
  */
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { isPracticeChannel } from "@/lib/practice/channel";
 import type { Db } from "@/db/types";
 import { conversations, leadEvents, messages } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
@@ -171,6 +172,8 @@ export type WrittenOpenerOptions = { versionId?: string };
 async function buildWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, language?: Locale, which: WrittenOpenerOptions = {}) {
   const [conv] = await db.select({ leadId: conversations.leadId, status: conversations.status, channel: conversations.channel, isTest: conversations.isTest })
     .from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId)));
+  // A Simulation room conversation (lib/practice): the person writes first there; the agent's opener never goes in.
+  if (isPracticeChannel(conv?.channel)) return null;
   if (conv?.isTest && which.versionId) {
     const prepared = await prepareTestLabOpener(db, accountId, conversationId, which.versionId, language ? { language } : {});
     return prepared.ok ? { prepared, continuation: null } : null;

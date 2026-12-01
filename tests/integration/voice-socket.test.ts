@@ -79,12 +79,12 @@ describe("voice relay socket (fake socket, scripted model)", () => {
     return { ...s, conversationId: c.conversationId };
   }
 
-  function open(o: { deadlineSec?: number | null; clock?: ManualClock; env?: Record<string, string | undefined>; limits?: typeof QUIET } = {}) {
+  function open(o: { deadlineSec?: number | null; clock?: ManualClock; env?: Record<string, string | undefined>; limits?: typeof QUIET; log?: VoiceLog } = {}) {
     const ws = new FakeSocket();
     const clock = o.clock ?? new ManualClock();
     const model = new ScriptedRealtime({ clock });
     let finished = false;
-    const done = handleVoiceSocket(ws, { db, deadlineSec: o.deadlineSec ?? null, env: o.env ?? SCRIPTED, clock, model, limits: o.limits ?? QUIET }).then(() => (finished = true));
+    const done = handleVoiceSocket(ws, { db, deadlineSec: o.deadlineSec ?? null, env: o.env ?? SCRIPTED, clock, model, limits: o.limits ?? QUIET, ...(o.log ? { log: o.log } : {}) }).then(() => (finished = true));
     const settle = async () => {
       for (let i = 0; i < 6; i++) {
         await flushAsync(4);
@@ -96,12 +96,62 @@ describe("voice relay socket (fake socket, scripted model)", () => {
 
   const row = async (id: string) => (await db.select().from(voiceSessions).where(eq(voiceSessions.id, id)))[0];
 
+  describe("browser playback stats (test calls only; log only)", () => {
+    const lines = () => {
+      const out: string[] = [];
+      const log: VoiceLog = { info: (l) => out.push(l), warn: (l) => out.push(l), error: (l) => out.push(l) };
+      return { out, log };
+    };
+    const report = {
+      t: "playback", route: "element", underruns: 2, gapMs: 140, maxQueueMs: 3200, driftMinMs: -3, driftMaxMs: 41, ctxRate: 48000, baseLatencyMs: 10, outputLatencyMs: 17, final: true,
+    };
+
+    it("a test call: `call` carries test, and each `playback` is logged as one line", async () => {
+      const s = await newSession();
+      const l = lines();
+      const c = open({ deadlineSec: 270, log: l.log });
+      c.ws.text({ t: "auth", sessionId: s.sessionId, ticket: s.ticket });
+      await c.settle();
+      expect(c.ws.json()[0]).toMatchObject({ t: "call", test: true });
+      c.ws.text({ t: "playback", route: "context", underruns: 0, gapMs: 0, maxQueueMs: 900, ctxRate: 48000 });
+      c.ws.text(report);
+      await c.settle();
+      const got = l.out.filter((x) => x.includes(" playback "));
+      expect(got).toEqual([
+        `[voice] ${s.sessionId.slice(0, 8)} playback route=context underruns=0 gapMs=0 maxQueueMs=900 elementDriftMs=- ctxRate=48000 baseLatencyMs=- outLatencyMs=- at=played`,
+        `[voice] ${s.sessionId.slice(0, 8)} playback route=element underruns=2 gapMs=140 maxQueueMs=3200 elementDriftMs=-3..41 ctxRate=48000 baseLatencyMs=10 outLatencyMs=17 at=end`,
+      ]);
+      c.ws.text({ t: "end" });
+      await c.run(100);
+      await c.done;
+    });
+
+    it("a buyer call: `call` has no test flag and a `playback` frame is neither logged nor passed on", async () => {
+      const s = await newSession();
+      await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
+      const l = lines();
+      const c = open({ deadlineSec: 270, log: l.log });
+      c.ws.text({ t: "auth", sessionId: s.sessionId, ticket: s.ticket });
+      await c.settle();
+      const call = c.ws.json()[0];
+      expect(call.t).toBe("call");
+      expect(call).not.toHaveProperty("test");
+      c.ws.text(report);
+      await c.settle();
+      expect(l.out.some((x) => x.includes(" playback "))).toBe(false);
+      c.ws.text({ t: "end" });
+      await c.run(100);
+      await c.done;
+    });
+  });
+
   it("accepts a valid ticket, reports the call limit, runs the call and stores it when the browser ends it", async () => {
     const s = await newSession();
     const c = open({ deadlineSec: 270 });
     c.ws.text({ t: "auth", sessionId: s.sessionId, ticket: s.ticket });
     await c.settle();
-    expect(c.ws.json()[0]).toEqual({ t: "call", maxSec: 270, mode: "scripted" });
+    // A test call runs the one output queue: the page is asked for its `played` reports (and told it is a test call).
+    expect(c.ws.json()[0]).toEqual({ t: "call", maxSec: 270, mode: "scripted", played: true, test: true });
     expect(c.ws.json().map((m) => m.t)).toContain("state");
     await c.run(10_000); // the opener plays
     expect(c.ws.binary()).toBeGreaterThan(0);

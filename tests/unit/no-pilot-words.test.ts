@@ -25,6 +25,13 @@ import { DEFAULT_SCRIPT, VOICE_SCRIPTS } from "@/lib/voice/scripted-realtime";
 import { FACTS_INSTRUCTION, FACTS_ONE_SOURCE_INSTRUCTION } from "@/lib/pipeline/prompts/facts";
 import { playbookInstruction, PLAYBOOK_INSTRUCTION } from "@/lib/pipeline/prompts/playbook";
 import { PIPELINE_TOOLS, SYSTEM_PROMPT } from "@/lib/pipeline/prompts/system";
+import { buildPersona, personaTemplates } from "@/lib/practice/personas";
+import { buyerSystemPrompt, judgeInput, JUDGE_SYSTEM, SCORECARD_TOOL_DEF } from "@/lib/practice/prompts";
+import { buildRecipe } from "@/lib/practice/recipe";
+import { JUDGE_SYSTEM_V2, recipeJudgeInput, recipePrompt, SCORECARD_TOOL_DEF_V2 } from "@/lib/practice/recipe-prompts";
+import { CHARACTERS } from "@/lib/practice/characters";
+import { OBJECTION_SHEETS } from "@/lib/practice/objections";
+import { CHARACTER_IDS } from "@/lib/practice/types";
 import en from "@/lib/i18n/messages/en.json";
 import he from "@/lib/i18n/messages/he.json";
 
@@ -144,6 +151,32 @@ describe("no pilot words in shared code", () => {
     expectClean("facts", `${FACTS_INSTRUCTION}\n${FACTS_ONE_SOURCE_INSTRUCTION}`);
     expectClean("playbook", `${PLAYBOOK_INSTRUCTION}\n${playbookInstruction({ facts: [], catalog: [], playbook: pb, calls: 0 })}`);
     expectClean("lib/pipeline/prompts", sourceText("lib/pipeline/prompts"));
+  });
+
+  it("the Simulation room: persona templates, characters, objection sheets, the buyer prompts and the judge's texts (lib/practice)", () => {
+    for (const tpl of personaTemplates()) {
+      const persona = buildPersona(tpl, { account: { tradeName: "Acme" }, playbook: withExamples, catalog: catalog.map((c) => ({ ...c, name: c.sku, description: null, active: true })), language: "en" });
+      expectClean(`buyer prompt ${tpl.id}`, buyerSystemPrompt(persona));
+      expectClean(`judge input ${tpl.id}`, judgeInput({ playbook: withExamples, persona, lines: [{ actor: "human", body: "Hi" }], language: "en" }));
+    }
+    expectClean("judge", `${JUDGE_SYSTEM}\n${JSON.stringify(SCORECARD_TOOL_DEF)}`);
+    // Version 2 (session recipes): the characters, the objection sheets, the buyer prompt of every character in each
+    // objection mode (chat and call), the judge's instructions, tool and input.
+    expectClean("characters", JSON.stringify(CHARACTERS));
+    expectClean("objection sheets", JSON.stringify(OBJECTION_SHEETS));
+    const pb = { ...withExamples, objections: [{ objection: "We already have a supplier", answer: "Ask what they would improve." }] };
+    for (const character of CHARACTER_IDS) {
+      for (const objections of [{ mode: "autopilot" }, { mode: "none" }, { mode: "pick", keys: ["play:proof"] }, { mode: "pick", keys: ["play:proof", "play:not_now"] }] as const) {
+        const r = buildRecipe({
+          account: { tradeName: "Acme" }, playbook: pb, catalog: catalog.map((c) => ({ ...c, name: c.sku, description: null, active: true })), language: "en",
+          sessionId: `${character}-${objections.mode}`, choice: { character, objections }, history: [],
+        });
+        expectClean(`recipe prompt ${character} ${objections.mode}`, `${recipePrompt(r)}\n${recipePrompt(r, "call")}`);
+        expectClean(`recipe judge input ${character}`, recipeJudgeInput({ playbook: pb, recipe: r, lines: [{ actor: "human", body: "Hi" }], language: "en" }));
+      }
+    }
+    expectClean("judge v2", `${JUDGE_SYSTEM_V2}\n${JSON.stringify(SCORECARD_TOOL_DEF_V2)}`);
+    expectClean("lib/practice", sourceText("lib/practice"));
   });
 
   it("every seller- and buyer-facing string (en.json, he.json)", () => {

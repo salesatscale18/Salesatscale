@@ -5,7 +5,7 @@
  * swapped without a code change. Prices are per million tokens (MTok) in USD.
  */
 
-export const MODEL_ROLES = ["agent", "pipeline", "pipeline_light"] as const;
+export const MODEL_ROLES = ["agent", "pipeline", "pipeline_light", "practice_buyer", "practice_judge"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 /** Default model per role, and the env var that overrides it. */
@@ -16,6 +16,10 @@ export const ROLE_DEFAULTS: Record<ModelRole, { model: string; env: string }> = 
   pipeline: { model: "claude-sonnet-5-5", env: "PIPELINE_MODEL" },
   /** Cheap side jobs, such as name transliteration. Never the facts stage of the knowledge pipeline (KQ: big sources stay on "pipeline"). */
   pipeline_light: { model: "claude-haiku-5-5", env: "PIPELINE_LIGHT_MODEL" },
+  /** Simulation room: the AI buyer a person practises selling to (lib/practice/buyer.ts). */
+  practice_buyer: { model: "claude-sonnet-5-5", env: "PRACTICE_BUYER_MODEL" },
+  /** Simulation room: the judge that writes the scorecard (lib/practice/judge.ts). */
+  practice_judge: { model: "claude-sonnet-5-5", env: "PRACTICE_JUDGE_MODEL" },
 };
 
 /** The model id for a role: the env override when set, else the default. */

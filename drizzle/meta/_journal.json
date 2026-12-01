@@ -155,6 +155,20 @@
       "when": 1795608010526,
       "tag": "0021_lead_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796029011384,
+      "tag": "0022_practice_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796055096584,
+      "tag": "0023_practice_room_switch",
+      "breakpoints": true
     }
   ]
 }

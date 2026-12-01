@@ -76,7 +76,10 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
   const language = a.account.languages.includes(wanted) ? wanted : "en";
   const rawVersion = input?.versionId;
   const versionId = isUuid(rawVersion) ? rawVersion : undefined;
-  const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, { scenario: scenario && scenario.language === language ? scenario.id : null, versionId, language });
+  const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, {
+    // The lean prompt runs on every test call (VOICE_LEAN_FOR_TEST_CALLS, lib/voice/settings.ts): no marker is written.
+    scenario: scenario && scenario.language === language ? scenario.id : null, versionId, language,
+  });
   if (!conv) return { ok: false, reason: "error" };
   // The voice engine: the buyers' engine (BUYER_VOICE_ENGINE) while the lab select is off; with it on, honoured from
   // a platform admin only (checked here on the server). lib/voice-classic/engine-choice.ts labEngineChoice.

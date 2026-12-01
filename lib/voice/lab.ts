@@ -5,7 +5,7 @@
  * them too, and constants live here, never in a "use client" file.
  */
 import {
-  DEFAULT_VOICE_SETTINGS, GEMINI_TURN_TAKING_FOR_BUYER_CALLS, isOpenAiVoiceModel, MIN_CALL_SEC, OPENER_PROTECTION_FOR_BUYER_CALLS, PLATFORM_MAX_CALL_SEC, SMART_TURN_END_FOR_BUYER_CALLS,
+  DEFAULT_VOICE_SETTINGS, GEMINI_TURN_TAKING_FOR_BUYER_CALLS, isOpenAiVoiceModel, MIN_CALL_SEC, OPENER_PROTECTION_FOR_BUYER_CALLS, PLATFORM_MAX_CALL_SEC, SEND_GEMINI_TURN_TAKING, SMART_TURN_END_FOR_BUYER_CALLS,
   THINKING_EFFORT_FOR_BUYER_CALLS, voiceCapabilities, voiceFamilyOf, voiceMode, voiceModelLabel, type ResolvedVoiceSettings, type VoiceCapabilities,
 } from "./settings";
 import { PIPELINE_VOICE_NAME } from "@/lib/voice-pipeline/models";
@@ -50,7 +50,7 @@ export const VOICE_WORDS: Record<string, string> = {
   cedar: "natural, steady",
 };
 
-/** The voice a model uses when none is set (no voice sent). Gemini Live: Puck; OpenAI realtime: alloy. */
+/** The voice a model uses when none is set (sent by name: lib/voice/settings.ts PIN_VOICE_NAME). Gemini Live: Puck; OpenAI realtime: alloy. */
 export function defaultVoiceOf(caps: VoiceCapabilities): string | null {
   // The same default the call sends (lib/voice/settings.ts callVoice).
   if (caps.voices.includes("Puck")) return "Puck";
@@ -155,10 +155,19 @@ export function moreOptionsCount(changed: number, open: boolean): number | null 
   return !open && changed > 0 ? changed : null;
 }
 
+/**
+ * The turn-taking rows hidden on this model only because they are not sent yet (Gemini while SEND_GEMINI_TURN_TAKING
+ * is off: the gateway refuses its turn-taking block). The Conversation fold's last line names them ("Not on Gemini 3.8
+ * Live yet: …"), instead of the plain "Not on this model" line; their stored values are kept (set aside on a switch).
+ */
+export function notSentYetRows(modelId: string, send: boolean = SEND_GEMINI_TURN_TAKING): PanelRow[] {
+  return voiceFamilyOf(modelId) === "gemini" && !send ? ["style", "pause", "interrupt"] : [];
+}
+
 /** The rows that run on test calls only for now on this model (their *_FOR_BUYER_CALLS constants are off). */
 export function testOnlyRows(modelId: string): PanelRow[] {
   const out: PanelRow[] = [];
-  if (voiceFamilyOf(modelId) === "gemini" && !GEMINI_TURN_TAKING_FOR_BUYER_CALLS) out.push("style", "pause", "interrupt");
+  if (voiceFamilyOf(modelId) === "gemini" && SEND_GEMINI_TURN_TAKING && !GEMINI_TURN_TAKING_FOR_BUYER_CALLS) out.push("style", "pause", "interrupt");
   if (!SMART_TURN_END_FOR_BUYER_CALLS) out.push("turnEnd");
   if (!THINKING_EFFORT_FOR_BUYER_CALLS) out.push("thinking");
   if (!OPENER_PROTECTION_FOR_BUYER_CALLS) out.push("opener");

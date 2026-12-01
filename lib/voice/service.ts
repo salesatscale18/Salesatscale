@@ -5,10 +5,12 @@
  * scoped by account id everywhere.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import type { Db } from "@/db/types";
-import { agentVersions, conversations, messages, sellerAccounts, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
+import { agentVersions, conversations, leadEvents, leads, messages, sellerAccounts, users, voiceSessions, type VoiceSettings, type VoiceEndReason, type VoiceSession, type VoiceSessionMode, type VoiceUsage, type VoiceEndDetail } from "@/db/schema";
 import { ensureDraftVersion, startTestConversation } from "@/lib/agent/service";
+import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
 import { platformBudget, spendCapped } from "@/lib/ai/usage";
 import { estimatedRealtimeUsage, estimateRealtimeCostMicros } from "@/lib/ai/models";
 import { rateLimit } from "@/lib/security/rate-limit";
@@ -255,8 +257,35 @@ export async function closeStaleVoiceSessions(
  * draft or chosen version) with channel "voice". The call starts in `language`
  * (English by default) and the buyer can switch.
  */
-export function startVoiceTestConversation(db: Db, accountId: string, userId: string | null, opts: { scenario?: string | null; versionId?: string; language?: string } = {}) {
-  return startTestConversation(db, accountId, userId, { language: opts.language ?? "en", scenario: opts.scenario ?? null, versionId: opts.versionId, channel: "voice" });
+export async function startVoiceTestConversation(
+  db: Db, accountId: string, userId: string | null, opts: { scenario?: string | null; versionId?: string; language?: string; promptV2?: boolean } = {},
+) {
+  const r = await startTestConversation(db, accountId, userId, { language: opts.language ?? "en", scenario: opts.scenario ?? null, versionId: opts.versionId, channel: "voice" });
+  if (!r) return null;
+  // The lean prompt's marker (lib/voice-guarded/lean.ts): a super admin's test call only; anyone else's request is ignored.
+  // The test lab no longer asks for it (every test call is lean while VOICE_LEAN_FOR_TEST_CALLS is on, lib/voice/settings.ts);
+  // kept for that constant's off position and its tests.
+  const promptV2 = opts.promptV2 ? await markVoicePromptV2(db, accountId, r.conversationId, userId) : false;
+  return { ...r, promptV2 };
+}
+
+/**
+ * Marks a voice test call's conversation as lean (the lean prompt; the Voice call tab's "Lean prompt (V2)" choice until
+ * 1 Dec 2026, decisive only while VOICE_LEAN_FOR_TEST_CALLS is off): the same `testlab.prompt_v2`
+ * lead event a lean test-lab chat gets (lib/agent/v2/switch.ts), on the call's own test lead. Only when `userId` is a
+ * super admin (read here from the database, never from the caller) and the conversation is a voice test call of a test
+ * lead of this account; returns whether it was marked. The voice engine reads it with hasPromptV2Marker at call start.
+ */
+export async function markVoicePromptV2(db: Db, accountId: string, conversationId: string, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const [user] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, userId));
+  if (user?.role !== "super_admin") return false;
+  const [row] = await db.select({ conv: conversations, lead: leads }).from(conversations)
+    .innerJoin(leads, eq(leads.id, conversations.leadId))
+    .where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId), eq(leads.accountId, accountId)));
+  if (!row || !row.conv.isTest || row.conv.channel !== "voice" || !row.lead.isTest) return false;
+  await db.insert(leadEvents).values({ accountId, leadId: row.lead.id, type: PROMPT_V2_EVENT, actor: "human", actorUserId: user.id, data: { conversationId } });
+  return true;
 }
 
 /**
@@ -321,16 +350,24 @@ export async function conversationVoiceModes(db: Db, accountId: string, conversa
   return out;
 }
 
+/** Simulation room: practice calls (a test call on a "practice" conversation) are their own scope, never the test lab's. */
+const practiceScope = (scope: "lab" | "practice") => (scope === "practice" ? eq(conversations.channel, PRACTICE_CHANNEL) : ne(conversations.channel, PRACTICE_CHANNEL));
+
 /**
  * A test call already running on this account (live, or pending within the
  * ticket's lifetime), after closing stale ones: who started it. Release 1
  * runs one test call per account at a time.
  */
-export async function runningTestVoiceSession(db: Db, accountId: string, now = new Date()): Promise<{ id: string; startedByUserId: string | null } | null> {
+export async function runningTestVoiceSession(
+  db: Db, accountId: string, now = new Date(),
+  /** Simulation room: "practice" counts only practice calls (lib/practice/calls.ts); the default, the test lab's, leaves them out. */
+  scope: "lab" | "practice" = "lab",
+): Promise<{ id: string; startedByUserId: string | null } | null> {
   await closeStaleVoiceSessions(db, accountId, now);
   const rows = await db.select({ id: voiceSessions.id, status: voiceSessions.status, createdAt: voiceSessions.createdAt, startedByUserId: voiceSessions.startedByUserId })
     .from(voiceSessions)
-    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), inArray(voiceSessions.status, ["pending", "live"])))
+    .innerJoin(conversations, and(eq(conversations.id, voiceSessions.conversationId), eq(conversations.accountId, accountId)))
+    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), inArray(voiceSessions.status, ["pending", "live"]), practiceScope(scope)))
     .orderBy(desc(voiceSessions.createdAt));
   const fresh = rows.find((r) => r.status === "live" || r.createdAt.getTime() > now.getTime() - TICKET_TTL_SEC * 1000);
   return fresh ? { id: fresh.id, startedByUserId: fresh.startedByUserId } : null;
@@ -341,9 +378,15 @@ export async function runningTestVoiceSession(db: Db, accountId: string, now = n
  * rows are marked ended (user_hangup); a relay still running one notices on
  * its next stats tick, stops the model and stores the call's figures.
  */
-export async function endUserTestVoiceSessions(db: Db, accountId: string, userId: string, now = new Date()): Promise<number> {
-  const rows = await db.select().from(voiceSessions)
-    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), eq(voiceSessions.startedByUserId, userId), inArray(voiceSessions.status, ["pending", "live"])));
+export async function endUserTestVoiceSessions(
+  db: Db, accountId: string, userId: string, now = new Date(),
+  /** Simulation room: "practice" ends only this user's practice calls; the default, the test lab's, leaves them alone. */
+  scope: "lab" | "practice" = "lab",
+): Promise<number> {
+  const rows = (await db.select({ s: voiceSessions }).from(voiceSessions)
+    .innerJoin(conversations, and(eq(conversations.id, voiceSessions.conversationId), eq(conversations.accountId, accountId)))
+    .where(and(eq(voiceSessions.accountId, accountId), eq(voiceSessions.isTest, true), eq(voiceSessions.startedByUserId, userId), inArray(voiceSessions.status, ["pending", "live"]), practiceScope(scope))))
+    .map((r) => r.s);
   for (const s of rows) {
     const durationSec = s.connectedAt ? Math.min(PLATFORM_MAX_CALL_SEC, Math.max(0, Math.round((now.getTime() - s.connectedAt.getTime()) / 1000))) : 0;
     // Priced like a stale call, in case no relay is left to store its own figures (a running one overwrites these).

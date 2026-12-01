@@ -44,7 +44,12 @@ export type RtElevenCallInfo = {
   chosen: ElevenChoice;
   /** The chosen model/voice failed and the fallback spoke: the reason; null otherwise. */
   fallback: string | null;
-  /** Languages the substitute model (v4 Turbo) spoke because the chosen model does not speak them. */
+  /** Every model failed with the chosen voice and the default voice spoke: the reason; null otherwise. */
+  voiceFallback: string | null;
+  /**
+   * Older calls only: languages a second model (v4 Turbo) spoke because the chosen model does not speak them. Empty
+   * since one model speaks the whole call (owner, 29 Nov 2026).
+   */
   substituted: string[];
 };
 
@@ -79,6 +84,7 @@ export function rtElevenCallInfo(settings: unknown, usage: unknown): RtElevenCal
     medianAnswerMs: num(u.medianAnswerMs), medianThinkMs: num(u.medianThinkMs),
     voice: elevenVoiceLabel(str(applied?.voice) || chosen.voice), chosen,
     fallback: str(applied?.fallback) || null,
+    voiceFallback: str(applied?.voiceFallback) || null,
     substituted: Array.isArray(applied?.substituted) ? (applied.substituted as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
 }

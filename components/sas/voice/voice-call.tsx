@@ -40,7 +40,10 @@ export function VoiceCall({
   context,
   onStart,
   onCallAgain,
+  onEndOther,
   buyerLabel,
+  agentLabel,
+  typing = true,
   transcriptHint,
   emptyText,
   showTranscript,
@@ -51,7 +54,13 @@ export function VoiceCall({
   /** Start (Ready) and Try again (microphone blocked). Must call `client.begin()` synchronously. */
   onStart?: () => void;
   onCallAgain?: () => void;
+  /** "End that call" (the person's own earlier call blocks a new one); absent: the button does nothing, as before. */
+  onEndOther?: () => void;
   buyerLabel?: string;
+  /** The model side's label in the transcript (default "Agent"; the Simulation room: the persona). */
+  agentLabel?: string;
+  /** false: no "Type instead" (the Simulation room's calls are spoken only). */
+  typing?: boolean;
   transcriptHint?: ReactNode;
   emptyText?: string;
   /** Default: shown once a call is under way or has lines. */
@@ -66,6 +75,7 @@ export function VoiceCall({
     if (a.kind === "cancel") client.cancel();
     else if (a.kind === "call_again") (onCallAgain ?? onStart)?.();
     else if (a.kind === "start" || a.kind === "try_again") onStart?.();
+    else if (a.kind === "end_other") onEndOther?.();
   };
   const transcript = showTranscript ?? (s.items.length > 0 || s.phase === "connecting" || s.phase === "live" || s.phase === "reconnecting" || s.phase === "ending");
   return (
@@ -76,8 +86,8 @@ export function VoiceCall({
       </div>
       {transcript ? (
         <VoiceTranscript
-          items={s.items} speakingKey={s.speakingKey} canType={s.phase === "live"} onSendText={(text) => client.sendText(text)}
-          buyerLabel={buyerLabel} hint={transcriptHint} emptyText={emptyText}
+          items={s.items} speakingKey={s.speakingKey} canType={typing && s.phase === "live"} onSendText={(text) => client.sendText(text)}
+          buyerLabel={buyerLabel} agentLabel={agentLabel} hint={transcriptHint} emptyText={emptyText}
         />
       ) : null}
     </div>

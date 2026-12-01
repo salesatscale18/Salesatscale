@@ -120,3 +120,62 @@ export const switchRefused = (asked: string, languages: readonly string[]) =>
 
 /** The tool's result once the language is set. */
 export const switchDone = (language: string) => `Continue in ${languageNameEn(language)} from your next sentence.`;
+
+/**
+ * The language lock (LANGUAGE_LOCK_FOR_BUYER_CALLS, lib/voice/settings.ts; owner, 29 Nov 2026: "a sentence comes out
+ * in Spanish"): a reply in another language than the call's, seen even within the same script. Pure, word-based, no
+ * library: common function words of each Latin-script language below; Hebrew and Arabic by their letters. A word that
+ * belongs to more than one list counts for each; the distinctive words decide.
+ */
+export const STOP_WORDS: Readonly<Record<"en" | "es" | "pt" | "fr" | "it" | "de", readonly string[]>> = {
+  en: ["the", "and", "is", "are", "you", "your", "to", "of", "it", "that", "this", "with", "for", "we", "have", "what", "how", "can", "would", "will", "do", "does", "our", "be", "my", "me", "at", "on", "so", "there", "they", "which", "or", "if", "just", "about", "today", "month", "each", "yes", "thanks", "thank", "hello", "hi", "great", "sure", "shall"],
+  es: ["el", "los", "las", "y", "es", "son", "usted", "tú", "que", "de", "para", "con", "por", "una", "un", "muy", "bien", "cómo", "qué", "está", "estás", "gracias", "sí", "nosotros", "tiene", "tenemos", "puede", "más", "pero", "del", "al", "lo", "su", "sus", "hola", "cuántos", "cuántas", "también", "ahora", "hoy", "mes", "cada", "claro", "perfecto"],
+  pt: ["o", "os", "e", "é", "são", "você", "que", "de", "para", "com", "por", "uma", "um", "muito", "bem", "como", "está", "obrigado", "obrigada", "sim", "nós", "tem", "temos", "pode", "mais", "mas", "do", "da", "dos", "das", "não", "ao", "seu", "sua", "olá", "também", "agora", "hoje", "mês", "cada", "claro"],
+  fr: ["le", "les", "et", "est", "sont", "vous", "tu", "que", "de", "pour", "avec", "par", "une", "un", "très", "bien", "comment", "merci", "oui", "nous", "avez", "avons", "peut", "plus", "mais", "du", "des", "au", "votre", "vos", "ne", "pas", "bonjour", "je", "il", "aussi", "maintenant", "mois", "chaque", "c'est"],
+  it: ["il", "lo", "gli", "e", "è", "sono", "lei", "che", "di", "per", "con", "una", "un", "molto", "bene", "come", "grazie", "sì", "noi", "ha", "abbiamo", "può", "più", "ma", "del", "della", "non", "ciao", "io", "anche", "adesso", "oggi", "mese", "ogni", "certo"],
+  de: ["der", "die", "das", "und", "ist", "sind", "sie", "du", "dass", "zu", "für", "mit", "von", "ein", "eine", "sehr", "gut", "wie", "danke", "ja", "wir", "haben", "kann", "mehr", "aber", "nicht", "ich", "es", "auf", "im", "auch", "jetzt", "heute", "monat", "jede", "jeden", "gerne"],
+};
+/** A reply with fewer counted words than this (after names are taken out) is never judged. */
+export const WORD_CHECK_MIN_WORDS = 4;
+
+/** The words of a text, lower case (letters, an apostrophe inside a word). */
+export function textWords(text: string): string[] {
+  return text.toLowerCase().match(/[a-zà-ÿ]+(?:'[a-zà-ÿ]+)?|[א-ת]+|[ء-ي]+/g) ?? [];
+}
+
+/**
+ * The language a reply is clearly written in: "he"/"ar" by letters, else one of STOP_WORDS' languages when its
+ * function words clearly lead (at least 2, and at least twice the next language); null when it is not clear (a short
+ * reply, numbers, names). `ignore`: words never counted (the product names given to the call).
+ */
+export function replyLanguageOf(text: string, ignore: ReadonlySet<string> = new Set()): string | null {
+  const words = textWords(text).filter((w) => !ignore.has(w));
+  if (words.length < WORD_CHECK_MIN_WORDS) return null;
+  const script = replyScript(words.join(" "));
+  if (script === "he" || script === "ar") return script;
+  if (script !== "latin") return null;
+  const scores = (Object.keys(STOP_WORDS) as (keyof typeof STOP_WORDS)[])
+    .map((l) => ({ l, n: words.filter((w) => STOP_WORDS[l].includes(w)).length }))
+    .sort((a, b) => b.n - a.n);
+  const [best, next] = scores;
+  return best.n >= 2 && best.n >= 2 * next.n ? best.l : null;
+}
+
+/** The words of the product names given to the call (lower case): never counted by replyLanguageOf. */
+export function namesToIgnore(names: readonly (string | null | undefined)[]): Set<string> {
+  return new Set(names.flatMap((n) => (n ? textWords(n) : [])));
+}
+
+/**
+ * A reply clearly in another language than the call's (the language lock): that language ("es", "he", …), or null.
+ * A call language with no word list (Russian, Chinese, …) is judged by script only.
+ */
+export function replyLanguageDrift(reply: string, call: string, ignore: ReadonlySet<string> = new Set()): string | null {
+  const want = baseLanguage(call);
+  const got = replyLanguageOf(reply, ignore);
+  if (!got || got === want) return null;
+  if (got === "he" || got === "ar") return scriptOf(want) === got ? null : got;
+  // A Latin-script reply: judged against a call language with a word list; else only a change of script counts.
+  if (want in STOP_WORDS) return got;
+  return scriptOf(want) === "latin" ? null : got;
+}

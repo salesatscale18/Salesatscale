@@ -4,7 +4,8 @@
  * `goLiveChecks` is pure: the loader gathers real data, the page and the
  * go-live action both call the same function, so the server decides.
  */
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
+import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import type { Db } from "@/db/types";
 import { conversations, knowledgeFacts, sellerAccounts, type RolloutMode, type SellerAccount } from "@/db/schema";
 import { publishedCatalog } from "@/lib/catalog/service";
@@ -103,7 +104,8 @@ export async function loadGoLiveInput(db: Db, account: SellerAccount): Promise<G
     db.select({ facts: count() }).from(knowledgeFacts).where(and(eq(knowledgeFacts.accountId, account.id), eq(knowledgeFacts.status, "approved"))),
     currentLegal(db, account.id),
     getOrderFormSettings(db, account.id),
-    db.select({ tests: count() }).from(conversations).where(and(eq(conversations.accountId, account.id), eq(conversations.isTest, true))),
+    // Simulation room sessions (lib/practice) are not tests of the agent.
+    db.select({ tests: count() }).from(conversations).where(and(eq(conversations.accountId, account.id), eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL))),
     whatsappReadiness(db, account.id),
   ]);
   return {

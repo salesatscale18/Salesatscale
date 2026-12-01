@@ -1,0 +1,186 @@
+/*
+ * Simulation room characters and the voice room (lib/practice, app/app/[account]/practice).
+ * Each character has a colour pair (a tint for surfaces and an accent) plus a text colour for accent-coloured words, light
+ * and dark. The light values match lib/practice/buyer-look.ts (tests/unit/practice-buyers.test.tsx checks them).
+ * Contrast: --buyer-text on --buyer-tint and on the raised surface >= 4.9:1 in both themes; the page's ink and muted
+ * text on --buyer-tint >= 5.6:1. Logical properties only (RTL mirrors). Motion only while the buyer speaks, and none
+ * with prefers-reduced-motion.
+ */
+.sas-buyer--maya { --buyer-tint: #d8f0e0; --buyer-accent: #1d7a35; --buyer-text: #186a2e; }
+.sas-buyer--daniel { --buyer-tint: #fdecc8; --buyer-accent: #a15c07; --buyer-text: #8a4e06; }
+.sas-buyer--priya { --buyer-tint: #dbe7fb; --buyer-accent: #2357d0; --buyer-text: #2357d0; }
+.sas-buyer--tom { --buyer-tint: #d3eeec; --buyer-accent: #0f6f6c; --buyer-text: #0f6f6c; }
+.sas-buyer--noa { --buyer-tint: #fbdfd6; --buyer-accent: #b23a22; --buyer-text: #b23a22; }
+.sas-buyer--omar { --buyer-tint: #dde5f0; --buyer-accent: #3d5a80; --buyer-text: #3d5a80; }
+@media (prefers-color-scheme: dark) {
+  .sas-app:not([data-theme="light"]) .sas-buyer--maya { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--daniel { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--priya { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--tom { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--noa { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+  .sas-app:not([data-theme="light"]) .sas-buyer--omar { --buyer-tint: #18202c; --buyer-accent: #9db8e0; --buyer-text: #9db8e0; }
+}
+.sas-app[data-theme="dark"] .sas-buyer--maya { --buyer-tint: #13291b; --buyer-accent: #6fd38a; --buyer-text: #6fd38a; }
+.sas-app[data-theme="dark"] .sas-buyer--daniel { --buyer-tint: #2e2210; --buyer-accent: #f0b04a; --buyer-text: #f0b04a; }
+.sas-app[data-theme="dark"] .sas-buyer--priya { --buyer-tint: #16233d; --buyer-accent: #8db3ff; --buyer-text: #8db3ff; }
+.sas-app[data-theme="dark"] .sas-buyer--tom { --buyer-tint: #0f2a29; --buyer-accent: #5fcfc9; --buyer-text: #5fcfc9; }
+.sas-app[data-theme="dark"] .sas-buyer--noa { --buyer-tint: #34180f; --buyer-accent: #ff8f78; --buyer-text: #ff8f78; }
+.sas-app[data-theme="dark"] .sas-buyer--omar { --buyer-tint: #18202c; --buyer-accent: #9db8e0; --buyer-text: #9db8e0; }
+
+.sas-buyer-avatar { display: block; flex: none; }
+
+/* Start view: the character cards (radio inputs, one group; the whole card is the label). The box is a size container:
+   seven in one row when it is wide (desktop), three or two per row in between, and on a phone a horizontal scroll row
+   in its own scroll container (snap, the row scrolls, never the page; a plain scroll row without JS). All cards of a
+   row, and all rows, have the same height. The padding (with the negative margin) keeps the focus ring unclipped. */
+.sas-pcards-box { container: pcards / inline-size; min-width: 0; }
+.sas-pcards { display: grid; grid-auto-flow: column; grid-auto-columns: 136px; gap: var(--space-3); margin: -4px; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 4px; scrollbar-width: thin; }
+@container pcards (min-width: 440px) {
+  .sas-pcards { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; scroll-snap-type: none; }
+}
+@container pcards (min-width: 600px) {
+  .sas-pcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container pcards (min-width: 900px) {
+  .sas-pcards { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+.sas-pcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); min-width: 0; min-height: 44px; scroll-snap-align: start; border-radius: var(--radius-lg); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; overflow-wrap: anywhere; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+.sas-pcard:hover { border-color: var(--buyer-accent); }
+.sas-pcard:has(input:checked) { background: var(--buyer-tint); border-color: var(--buyer-accent); }
+.sas-pcard:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pcard__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); }
+.sas-pcard__name { font-size: 16px; line-height: 22px; font-weight: 600; }
+.sas-pcard__text { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sas-pcard__names { display: flex; flex-direction: column; }
+/* The Autopilot card's mark, the size of a face so the names line up. */
+.sas-pcard__auto-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--ink); }
+.sas-pcard--auto:has(input:checked) .sas-pcard__auto-icon { background: var(--surface-raised); }
+.sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
+
+/* Start view (session recipes): the character part, the Customise panel and its three parts, the buttons. */
+.sas-pcustom { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.sas-pcustom__summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-4); font-weight: 600; cursor: pointer; border-radius: var(--radius-lg); list-style: none; }
+.sas-pcustom__summary::-webkit-details-marker { display: none; }
+.sas-pcustom__summary:hover { background: var(--surface-sunken); }
+.sas-pcustom__chev { margin-inline-start: auto; transition: transform 120ms ease-out; }
+.sas-pcustom[open] > .sas-pcustom__summary .sas-pcustom__chev { transform: rotate(180deg); }
+.sas-pcustom__summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pcustom__body { padding: 0 var(--space-4) var(--space-4); }
+.sas-ppart { display: flex; flex-direction: column; gap: var(--space-2); border: 0; border-block-start: 1px solid var(--line); margin: 0; padding: var(--space-3) 0 0; min-width: 0; }
+.sas-ppart > legend { margin-block-end: var(--space-2); padding: 0; }
+/* The character part leads the form (outside the Customise panel): no rule above it. */
+.sas-ppart--lead { border-block-start: 0; padding-block-start: 0; }
+/* Ticked objections replace Autopilot: its choice no longer reads as the selected one. */
+.sas-ppart:has(input[name="objection"]:checked) .sas-pchoice--auto { opacity: .55; border-color: var(--line); background: var(--surface-raised); }
+.sas-pchoices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.sas-pchoice { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; }
+.sas-pchoice:hover { background: var(--surface-sunken); }
+.sas-pchoice:has(input:checked) { border-color: var(--ink); background: var(--surface-sunken); }
+.sas-pchoice:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pchoice input { margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--ink); }
+.sas-pchoice__text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 20px; }
+.sas-pchoice--check { align-self: flex-start; }
+.sas-pstart { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+
+/* "Your practice": the coverage strip. Not yet practised items are quieter. */
+.sas-pcover { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.sas-pcover__item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); min-width: 0; }
+.sas-pcover__item--new { border-style: dashed; color: var(--ink-muted); }
+.sas-pcover__text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+
+/* Version 2 scorecard: the recipe revealed, the objection rows, the stance timeline. */
+.sas-preveal { border-block-start: 1px solid var(--line); }
+.sas-pobjs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.sas-pobj { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.sas-pobj[data-raised="no"] { color: var(--ink-muted); }
+.sas-pobj__head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.sas-pobjs + .sas-pcustom, .sas-pcustom .sas-pobjs { margin-block-start: var(--space-2); }
+.sas-pcustom .sas-pobjs { padding: 0 var(--space-3) var(--space-3); }
+.sas-pstance { list-style: none; margin: 0; margin-inline-start: var(--space-4); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--space-3); }
+.sas-pstance__end { font-weight: 600; }
+.sas-phead__brief { display: flex; flex-direction: column; gap: 2px; }
+.sas-phead__brief p { margin: 0; }
+
+/* Names next to a small avatar (history list, headers). */
+.sas-pwho { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.sas-pwho__type { color: var(--ink-muted); font-weight: 400; }
+.sas-phead { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.sas-phead__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 240px; }
+.sas-phead__meta { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+
+/* The chat thread: the buyer's bubbles in the buyer's tint, the name as the label. */
+.sas-pthread .sas-msg--buyer .sas-msg__bubble { background: var(--buyer-tint); border-color: transparent; }
+.sas-pthread .sas-msg--buyer .sas-msg__who { color: var(--buyer-text); }
+
+/* The voice room: a stage in the buyer's tint and a side column (stacks under it on narrow screens). */
+.sas-proom { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: stretch; }
+.sas-pstage { flex: 2 1 460px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 20px var(--space-6) 28px; border-radius: 24px; background: var(--buyer-tint); color: var(--ink); }
+.sas-pstage__top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 26px; }
+.sas-pstage__live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--buyer-text); font-weight: 600; font-size: 12px; line-height: 16px; }
+.sas-pstage__live-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--danger); }
+.sas-pstage__time { margin-inline-start: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: end; }
+.sas-pstage__clock { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
+.sas-pstage__face { position: relative; width: 240px; height: 240px; max-width: 100%; display: flex; align-items: center; justify-content: center; }
+.sas-pstage__ring { position: absolute; inset: 0; border-radius: var(--radius-pill); border: 3px solid var(--buyer-accent); opacity: .35; }
+.sas-pstage__ring + .sas-pstage__ring { inset: 10px; opacity: .55; }
+.sas-pstage__disc { position: absolute; inset: 22px; border-radius: var(--radius-pill); background: var(--surface-raised); }
+.sas-pstage__face .sas-buyer-avatar { position: relative; width: 184px; height: 184px; max-width: 76%; max-height: 76%; }
+.sas-pstage--speaking .sas-pstage__ring { inset: 0; animation: sas-pring 2.4s ease-out infinite; }
+.sas-pstage--speaking .sas-pstage__ring + .sas-pstage__ring { animation-delay: 1.2s; }
+@keyframes sas-pring { 0% { transform: scale(.86); opacity: .9; } 100% { transform: scale(1.18); opacity: 0; } }
+.sas-pstage__who { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.sas-pstage__type { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); align-items: center; color: var(--ink); }
+.sas-pstage__status { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.sas-pstage__status-title { display: inline-flex; align-items: center; gap: var(--space-3); font-weight: 600; font-size: 15px; line-height: 22px; }
+.sas-pstage__status-sub { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sas-psound { display: inline-flex; align-items: center; gap: 4px; height: 28px; }
+.sas-psound i { display: block; width: 4px; border-radius: 2px; background: var(--buyer-accent); transform-origin: center; }
+.sas-psound--on i { animation: sas-psound .85s ease-in-out infinite; }
+.sas-psound--on i:nth-child(4n+2) { animation-duration: 1s; }
+.sas-psound--on i:nth-child(4n+3) { animation-duration: 1.15s; }
+.sas-psound--on i:nth-child(4n) { animation-duration: .7s; }
+@keyframes sas-psound { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+.sas-pstage__caption { margin: 0; align-self: stretch; padding: var(--space-4) 20px; border-radius: 16px; background: var(--surface-raised); color: var(--ink); font-size: 18px; line-height: 26px; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.sas-pstage__actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-3); }
+.sas-pstage__actions form { display: contents; }
+.sas-pstage__actions .sas-btn { height: 44px; }
+.sas-pstage__controls { display: flex; align-items: flex-start; justify-content: center; gap: var(--space-6); margin-block-start: auto; flex-wrap: wrap; }
+.sas-pctl { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink); }
+.sas-pctl__btn { width: 56px; height: 56px; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
+.sas-pctl__btn .sas-ico { width: 22px; height: 22px; }
+.sas-pctl__btn:hover { background: var(--surface-sunken); }
+.sas-pctl__btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface-raised); }
+.sas-pctl__btn--end { width: 72px; height: 72px; background: var(--danger); border-color: var(--danger); color: var(--surface-raised); }
+.sas-pctl__btn--end .sas-ico { width: 28px; height: 28px; }
+.sas-pctl__btn--end:hover { background: color-mix(in srgb, var(--danger) 85%, #000); }
+.sas-pctl__btn[disabled] { opacity: .5; cursor: not-allowed; }
+.sas-pctl__you { width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--human-soft); color: var(--human); display: inline-grid; place-items: center; font-weight: 600; }
+.sas-pctl__you--muted { background: var(--surface-raised); color: var(--ink-muted); }
+.sas-pctl__label { font-weight: 600; }
+.sas-pctl__mic { color: var(--human); }
+.sas-pstage .sas-pctl__mic--muted { color: var(--ink-muted); }
+
+.sas-pside { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.sas-pside .sas-panel { display: flex; flex-direction: column; min-height: 0; }
+.sas-pside__brief p { margin: 0; }
+.sas-pside__log { flex-grow: 1; overflow: clip; }
+.sas-pside__log > .sas-vt-wrap { flex: 1 1 auto; }
+/* The running transcript, compact: who, time and the line, one under the other (no bubbles). */
+.sas-pside .sas-vt-wrap .sas-vt { flex: 1 1 auto; height: auto; min-height: 160px; max-height: min(420px, 50vh); overflow-y: auto; gap: 10px; padding: var(--space-3) var(--space-4); background: var(--surface-raised); }
+.sas-pside .sas-vt__item, .sas-pside .sas-vt__item--agent, .sas-pside .sas-vt__item--buyer { align-items: stretch; gap: 2px; }
+.sas-pside .sas-vt__msg, .sas-pside .sas-vt__item--agent .sas-vt__msg, .sas-pside .sas-vt__item--buyer .sas-vt__msg { max-width: none; padding: 0; background: none; border: 0; border-radius: 0; font-size: 13px; line-height: 18px; }
+.sas-pside .sas-vt__item--agent .sas-vt__msg.sas-vt__msg--speaking { outline: 0; border-inline-start: 3px solid var(--buyer-accent); padding-inline-start: var(--space-2); }
+.sas-pside .sas-vt__item--agent .sas-vt__name { color: var(--buyer-text); }
+.sas-pside .sas-vt__item--buyer .sas-vt__name { color: var(--human); }
+.sas-pside .sas-vt__foot { min-height: 0; position: static; }
+.sas-pside .sas-vt__hint { display: inline; }
+
+@media (max-width: 560px) {
+  .sas-pstage { padding: var(--space-4) var(--space-4) var(--space-6); border-radius: 18px; }
+  .sas-pstage__face { width: 200px; height: 200px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sas-pcard, .sas-pchoice, .sas-pcustom__chev { transition: none; }
+  .sas-pstage--speaking .sas-pstage__ring, .sas-psound--on i { animation: none; }
+  .sas-pstage--speaking .sas-pstage__ring { opacity: .55; }
+}

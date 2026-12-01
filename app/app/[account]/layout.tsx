@@ -14,6 +14,7 @@ import { initials, personName } from "@/lib/auth/display";
 import { t } from "@/lib/i18n";
 import { resumeAccountAction } from "@/app/sadmin/accounts/actions";
 import { ViewerZoneCookie } from "@/components/sas/viewer-zone-cookie";
+import { practiceRoomOn } from "@/lib/practice/access";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -48,6 +49,8 @@ export default async function AccountLayout({ children, params }: { children: Re
           user={{ name: personName(user), initials: initials(user), role: actingAs ? t("settings.users.platform_acting") : undefined }}
           counts={needsYouCount ? { overview: { value: needsYouCount, tone: "human" } } : undefined}
           setup={progress ? { done: [...progress] } : undefined}
+          // Feature items (Simulation room): from the account row; each such page checks the switch again.
+          features={practiceRoomOn(account) ? ["practice"] : []}
         />
         {/* Banners come first: the top row on a phone (above the menu bar), above the page on wide screens. */}
         {actingAs || account.status === "paused" || spendAlert ? (

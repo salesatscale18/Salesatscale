@@ -13,8 +13,9 @@
  * reads it. What the buyer heard after a barge-in is therefore estimated (player.ts heardEstimate).
  *
  * The speaker of a call:
- * - live (VOICE_REALTIME=live): the version's chosen speaking model, voice and steadiness first, then the pipeline's
- *   speak attempts with Rachel (./speaker.ts ElevenSpeaker over the Gateway, paid);
+ * - live (VOICE_REALTIME=live): ONE speaking model and voice per call: the version's chosen model when it speaks all the
+ *   call's languages (else the first that does, v4 Turbo first) with the chosen voice and steadiness; the other models
+ *   that speak them with the same voice next; the default voice last (./speaker.ts ElevenSpeaker over the Gateway, paid);
  * - scripted (VOICE_REALTIME=scripted, the harness and tests): the free ScriptedSpeaker (a tone, no network), named
  *   after the chosen voice.
  */

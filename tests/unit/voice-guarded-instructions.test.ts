@@ -20,11 +20,11 @@ import { buildVoiceInstructions as currentInstructions } from "@/lib/voice/instr
 import { realtimeTools as classicTools } from "@/lib/voice-classic/tool-schema";
 import { realtimeTools as currentTools } from "@/lib/voice/tool-schema";
 import { voiceCallBlock as currentBlock } from "@/lib/agent/core/voice";
-import { recordedCallRule } from "@/lib/voice/recording-settings";
+import { RECORDING_ASKED_ONLY, RECORDING_ASKED_REPLY, recordedCallRule } from "@/lib/voice/recording-settings";
 import {
   CLASSIC_FILLER_LINE, CLASSIC_FORM_NOTE_LINE_START, CLASSIC_HANDOFF_LINE, CLASSIC_NO_ANNOUNCE_LINE, CLASSIC_PRICES_LINE,
   currentHandoffLines, currentOrderFormStatusLine, guardedAddedLines, guardedInstructions, guardedRemovedLines, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE,
-  TOOLS_FIRST_LINE,
+  TOOL_RESULTS_LINE, TOOLS_FIRST_LINE, withToolResultsLine,
 } from "@/lib/voice-guarded/instructions";
 import { voiceCallBlock as classicBlock } from "@/lib/voice-classic/voice-block";
 import { guardedTools } from "@/lib/voice-guarded/profile";
@@ -53,6 +53,45 @@ const LEFT_OUT = [
   "Walk the buyer through it",
   "lines_for_call",
 ];
+
+describe("Classic + guards: the recording rule on the free notice's test calls", () => {
+  it("recordingAskedOnly marks the answer \"only if the buyer asks about the recording\"; without it (buyer calls) unchanged", () => {
+    const c = input.cases[0];
+    const classic = classicInstructions({ ...c, expectedLanguages: expectedCallLanguages(c.language, c.seller.languages) });
+    const buyer = guardedInstructions(classic, { recorded: true });
+    const test = guardedInstructions(classic, { recorded: true, recordingAskedOnly: true });
+    expect(buyer).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
+    expect(buyer).not.toContain(RECORDING_ASKED_ONLY);
+    expect(test).toContain(`\n${recordedCallRule({ askedOnly: true })}\n\n### Deal-state fields\n`);
+    expect(RECORDING_ASKED_ONLY).toMatch(/^Only if the buyer asks about the recording/);
+    // The marked rule keeps the buyer rule's sentences (the lean prompt's kept line and must-hold markers).
+    const marked = recordedCallRule({ askedOnly: true });
+    expect(marked.startsWith("- If the buyer asks whether this call is recorded, say:")).toBe(true);
+    expect(marked).toContain(`${RECORDING_ASKED_REPLY.he}"). ${RECORDING_ASKED_ONLY} If they object`);
+    expect(marked.replace(` ${RECORDING_ASKED_ONLY}`, "")).toBe(recordedCallRule());
+    expect(guardedAddedLines({ recorded: true, recordingAskedOnly: true }).at(-1)).toBe(marked);
+  });
+});
+
+describe("Classic + guards: tool results are never quoted (test calls)", () => {
+  it("toolResults puts the line right after tools-before-words, in the test call's text too; without it (buyer calls) byte for byte as before", () => {
+    const c = input.cases[0];
+    const classic = classicInstructions({ ...c, expectedLanguages: expectedCallLanguages(c.language, c.seller.languages) });
+    const buyer = guardedInstructions(classic, { recorded: true });
+    expect(buyer).not.toContain(TOOL_RESULTS_LINE);
+    const test = guardedInstructions(classic, { recorded: true, toolResults: true });
+    expect(test).toBe(withToolResultsLine(buyer));
+    expect(test).toContain(`\n${TOOLS_FIRST_LINE}\n${TOOL_RESULTS_LINE}\n`);
+    expect(test.split(TOOL_RESULTS_LINE)).toHaveLength(2);
+    // Call wiring v2 (the test call's whole text): still right after tools-before-words.
+    const v2 = guardedInstructions(classic, { recorded: true, quoteFlow: true, toolResults: true });
+    expect(v2).toContain(`\n${TOOLS_FIRST_LINE}\n${TOOL_RESULTS_LINE}\n`);
+    expect(guardedInstructions(classic, { recorded: true, quoteFlow: true })).not.toContain(TOOL_RESULTS_LINE);
+    // The owner's wording, and the prepared words still said as written.
+    expect(TOOL_RESULTS_LINE).toContain("Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer.");
+    expect(TOOL_RESULTS_LINE).toContain("say_this");
+  });
+});
 
 describe("Classic + guards: instructions", () => {
   for (const c of input.cases) {

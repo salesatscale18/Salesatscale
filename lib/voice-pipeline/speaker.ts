@@ -20,6 +20,11 @@ export interface Speaker {
   cancel(): void;
   /** Optional: the engine's log, for a speaker that reports its own choices (SpeakerChain). */
   setLog?(log: SpeakerLog): void;
+  /**
+   * Optional: the call's languages, once, before the first text (the realtime + ElevenLabs speaker decides the call's
+   * one speaking model from them: lib/voice-rt-eleven/speaker.ts).
+   */
+  setCallLanguages?(languages: readonly string[]): void;
 }
 
 /** Every speech attempt failed: the call goes on without speech (logged once, by the chain). */

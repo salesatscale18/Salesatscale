@@ -161,7 +161,8 @@ export function buildRequestParams(req: LlmRequest): Anthropic.Beta.MessageCreat
     output_config: { effort: req.effort as "low" | "medium" | "high" | "xhigh" | "max" },
     system: [
       { type: "text", text: req.system[0], cache_control: { type: "ephemeral" } },
-      ...(turn ? [] : [{ type: "text" as const, text: req.system[1] }]),
+      // An empty per-turn block is not sent (the API refuses empty text blocks): a one-block job (the Simulation room).
+      ...(turn || !req.system[1] ? [] : [{ type: "text" as const, text: req.system[1] }]),
     ],
     ...(req.tools.length ? { tools: req.tools } : {}),
     messages: turn ? withTurnContext(req.messages, req.system[1], req.historyLength!, req.previousHistoryEnd) : withHistoryCacheBreakpoint(req.messages),

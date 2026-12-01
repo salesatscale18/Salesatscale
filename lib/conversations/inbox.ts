@@ -5,12 +5,13 @@
  * buyer's last message come from correlated subqueries, not one query per row.
  */
 import { accountMarketCountry, phoneSearchSql } from "@/lib/leads/unverified-claims";
-import { and, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { conversations, leadEvents, leads, markets, messages, type DealObjection, type LeadStatus, type StoredObjection } from "@/db/schema";
 import { readObjections } from "@/lib/agent/core/objections";
 import { windowState, type WindowState } from "@/lib/channels/rules";
 import { SIMULATOR_CHANNEL } from "@/lib/simulator/rules";
+import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import { marketWhere } from "@/lib/markets/selection";
 
 export const INBOX_FILTERS = ["all", "needs_you", "agent", "human", "closed", "test"] as const;
@@ -61,7 +62,8 @@ const humanSql = and(eq(conversations.status, "human"), sql`${conversations.take
 
 function filterSql(filter: InboxFilter): SQL {
   switch (filter) {
-    case "test": return eq(conversations.isTest, true);
+    // Test chats of the agent; Simulation room sessions (channel "practice", lib/practice) are not listed anywhere here.
+    case "test": return and(eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL))!;
     case "needs_you": return and(eq(conversations.isTest, false), needsYouSql)!;
     case "human": return and(eq(conversations.isTest, false), humanSql)!;
     case "agent": return and(eq(conversations.isTest, false), eq(conversations.status, "open"), notInArray(leads.status, [...CLOSED_LEAD_STATUSES]))!;
@@ -174,7 +176,7 @@ export async function inboxConversation(db: Db, accountId: string, conversationI
     .from(conversations)
     .innerJoin(leads, eq(leads.id, conversations.leadId))
     .leftJoin(markets, and(eq(markets.id, leads.marketId), eq(markets.accountId, accountId)))
-    .where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId), eq(leads.accountId, accountId)));
+    .where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId), eq(leads.accountId, accountId), ne(conversations.channel, PRACTICE_CHANNEL)));
   return row ?? null;
 }
 

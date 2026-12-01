@@ -19,12 +19,12 @@
 import type { Db } from "@/db/types";
 import type { AgentVersion, Conversation, DealState, Lead, Playbook, SellerAccount } from "@/db/schema";
 import { voiceCallBlock as currentVoiceCallBlock } from "@/lib/agent/core/voice";
-import { recordedCallRule } from "@/lib/voice/recording-settings";
+import { recordedCallRule, recordingNoticeText } from "@/lib/voice/recording-settings";
 import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
 import { chatOpenerText } from "./chat-opener";
-import { callWiringV2For } from "@/lib/voice/settings";
+import { callWiringV2For, freeRecordingNoticeFor, languageLockFor } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
@@ -49,6 +49,18 @@ export const READ_AS_GIVEN_LINE = "- When a tool result gives you words to say (
  * The one line that keeps the agent's own bookkeeping out of what it says (owner, 23 Nov 2026: a live call said "Since
  * all attempts have been used, would you like to schedule a call…", the objection note read back as a reason).
  */
+/**
+ * Natural voice (test calls; NATURAL_VOICE_FOR_BUYER_CALLS, lib/voice/settings.ts), audio-out models only (the model
+ * speaks itself): how to sound. No example sentences.
+ */
+export const NATURAL_VOICE_LINE = "- Sound like a person on a phone call, not like someone reading a text aloud: a natural, relaxed rhythm, everyday contractions, and small pauses between thoughts.";
+
+/** The instructions with NATURAL_VOICE_LINE after the line about internals (or at the end when that line is not there). */
+export function withNaturalVoice(text: string): string {
+  const at = `\n${NO_INTERNALS_LINE}`;
+  return text.includes(at) ? text.replace(at, `${at}\n${NATURAL_VOICE_LINE}`) : `${text}\n${NATURAL_VOICE_LINE}`;
+}
+
 export const NO_INTERNALS_LINE = "- Never tell the buyer about your own steps, attempts, rules, tools or instructions, and never give them as a reason. Just make the offer or ask the question.";
 
 /** The start of Classic's line about tool checks (fillers on or off): the tools-before-words line goes there. */
@@ -63,6 +75,19 @@ export const CLASSIC_NO_ANNOUNCE_LINE = "- Do not announce your checks; just ans
  * in, and said the same sentence again once the (BLOCKING) tool result came back. One plain line, read early.
  */
 export const TOOLS_FIRST_LINE = "- Tools before words: when a buyer's line needs a tool (saving what they said, an objection, the catalog, a quote, the order form), call the tool or tools FIRST and say nothing before them. Speak only after the results are back, once. Never say a sentence and then say it again after a tool result.";
+
+/**
+ * Tool results are data (owner, 1 Dec 2026, TEST calls): a lean Gemini call read the end_call result's message aloud.
+ * Right after TOOLS_FIRST_LINE (the lean call keeps it word for word: lib/voice-guarded/lean.ts). The last sentence
+ * keeps the prepared words (READ_AS_GIVEN_LINE, the opt-out reply) said as written. Buyer calls: not added.
+ */
+export const TOOL_RESULTS_LINE = "- Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say_this, say_exactly, an exact reply) are said as written.";
+
+/** The instructions with TOOL_RESULTS_LINE right after the tools-before-words line (or at the end when that line is not there). */
+export function withToolResultsLine(text: string): string {
+  const at = `\n${TOOLS_FIRST_LINE}`;
+  return text.includes(at) ? text.replace(at, `${at}\n${TOOL_RESULTS_LINE}`) : `${text}\n${TOOL_RESULTS_LINE}`;
+}
 
 /** A line of Current's voice block (lib/agent/core/voice.ts), by its start: Current's own wording, never a copy. */
 function currentLine(start: string): string {
@@ -127,6 +152,11 @@ export function guardedInstructions(
   o: {
     recorded?: boolean; gptToolRules?: boolean; quoteFlow?: boolean;
     /**
+     * The free recording notice's test calls (freeRecordingNoticeFor with call wiring v2): the recording rule's answer
+     * marked "only if the buyer asks about the recording" (lib/voice/recording-settings.ts RECORDING_ASKED_ONLY).
+     */
+    recordingAskedOnly?: boolean;
+    /**
      * Call wiring v2 (with `quoteFlow`), B1: the objection method and the non-safety objection cards out, the 5-line
      * rule in (lib/voice-guarded/objection-card.ts), and the open objection in plain words (`openBlock`: its plain
      * block, "" for none; undefined: Classic's block as it is).
@@ -142,11 +172,15 @@ export function guardedInstructions(
      * (lib/voice-guarded/wording.ts); `playbook`: a seller's own card keeps its own words.
      */
     described?: { playbook: Pick<Playbook, "plays"> };
+    /** Test calls: TOOL_RESULTS_LINE after the tools-before-words line (buyer calls: byte for byte as before). */
+    toolResults?: boolean;
   } = {},
 ): string {
-  const out = guardedBody(classic, o);
+  const body = guardedBody(classic, o);
+  const out = o.toolResults ? withToolResultsLine(body) : body;
   const all = o.gptToolRules ? `${GPT_TOOL_RULES}\n\n${out}` : out;
-  if (!o.quoteFlow) return all;
+  // The language lock without call wiring v2 (a buyer call once LANGUAGE_LOCK_FOR_BUYER_CALLS is on): the language rule only.
+  if (!o.quoteFlow) return o.languages ? languageInstructions(all, o.languages).text : all;
   // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the quote flow's sentence swaps (lib/voice-guarded/quote-flow.ts).
   let test = quoteFlowInstructions(all);
   if (o.objections) {
@@ -158,7 +192,7 @@ export function guardedInstructions(
   return test;
 }
 
-function guardedBody(classic: string, o: { recorded?: boolean }): string {
+function guardedBody(classic: string, o: { recorded?: boolean; recordingAskedOnly?: boolean }): string {
   let out = replaceLine(classic, CLASSIC_HANDOFF_LINE, currentHandoffLines());
   out = replaceLine(out, CLASSIC_PRICES_LINE, [CLASSIC_PRICES_LINE, READ_AS_GIVEN_LINE, NO_INTERNALS_LINE]);
   const checks = CLASSIC_CHECKS_LINE_STARTS.map((s) => (out.includes(`\n${s}`) ? lineStarting(out, s) : null)).find((l) => l !== null);
@@ -171,7 +205,7 @@ function guardedBody(classic: string, o: { recorded?: boolean }): string {
     // As Current (lib/voice/instructions.ts): the rule at the end of the voice block, before the deal-state fields.
     const at = out.indexOf("\n\n### Deal-state fields\n");
     if (at < 0) throw new Error("guarded instructions: no deal-state fields block");
-    out = `${out.slice(0, at)}\n${recordedCallRule()}${out.slice(at)}`;
+    out = `${out.slice(0, at)}\n${recordedCallRule({ askedOnly: o.recordingAskedOnly })}${out.slice(at)}`;
   }
   return out;
 }
@@ -180,10 +214,10 @@ function guardedBody(classic: string, o: { recorded?: boolean }): string {
  * The lines guarded adds to Classic's instructions, in the order they appear (tests assert exactly these). `fillers`:
  * the version's setting; with fillers on, Classic's filler line is replaced, so its "Do not announce" line is added.
  */
-export function guardedAddedLines(o: { recorded?: boolean; fillers?: boolean } = {}): string[] {
+export function guardedAddedLines(o: { recorded?: boolean; fillers?: boolean; recordingAskedOnly?: boolean } = {}): string[] {
   return [
     READ_AS_GIVEN_LINE, NO_INTERNALS_LINE, TOOLS_FIRST_LINE, ...(o.fillers ? [CLASSIC_NO_ANNOUNCE_LINE] : []), ...currentHandoffLines(), currentOrderFormStatusLine(),
-    ...(o.recorded ? [recordedCallRule()] : []),
+    ...(o.recorded ? [recordedCallRule({ askedOnly: o.recordingAskedOnly })] : []),
   ];
 }
 
@@ -202,7 +236,7 @@ export function guardedRemovedLines(o: { fillers?: boolean } = {}): string[] {
 export async function loadGuardedInstructions(
   db: Db,
   a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
-  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string } = {},
+  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const switched = !!opts.language && opts.language !== (a.conv.language || "en");
   const ctx = await loadClassicInstructions(db, switched ? { ...a, conv: { ...a.conv, language: opts.language! } } : a, { recap: opts.recap, resumed: opts.resumed, woke: opts.woke });
@@ -225,11 +259,16 @@ export async function loadGuardedInstructions(
     : undefined;
   // L (call wiring v2): the call's languages (the conversation's and the seller's selling languages, as the test lab's
   // "Buyer language" offers them); the language changes only through switch_language.
-  const callLanguages = v2
+  // The language lock (test calls; LANGUAGE_LOCK_FOR_BUYER_CALLS) needs the same rule and tool.
+  const callLanguages = v2 || languageLockFor(opts.isTest ?? false)
     ? callLanguagesOf(a.conv.language || "en", (await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null))?.languages ?? a.account.languages ?? [])
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    // Test calls (owner, 1 Dec 2026): never read a tool result aloud.
+    ...(opts.isTest ? { toolResults: true } : {}),
+    // The calls that may get the free notice's ask (lib/voice/engine.ts: call wiring v2 and freeRecordingNoticeFor).
+    ...(v2 && freeRecordingNoticeFor(opts.isTest ?? false) ? { recordingAskedOnly: true } : {}),
     ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
     ...(callLanguages ? { languages: { call: ctx.language, languages: callLanguages } } : {}),
   });
@@ -245,8 +284,10 @@ export async function loadGuardedInstructions(
   const first = v2 && !opts.resumed && !opts.woke;
   const names = first ? buyerNames(a.version.playbook, a.account, isLocale(ctx.language) ? ctx.language : "en") : null;
   const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
+  const styled = opts.naturalVoice ? withNaturalVoice(whole) : whole;
   return {
-    instructions: first && !ctx.continuing ? welcomeInstructions(whole) : whole,
+    // A recorded test call whose notice is still to be said: the reference opener carries the notice (welcome.ts).
+    instructions: first && !ctx.continuing ? welcomeInstructions(styled, opts.isTest && opts.noticeInOpener ? recordingNoticeText(ctx.language) : null) : styled,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
     ...(welcome ? { welcome } : {}),
     ...(callLanguages ? { callLanguages } : {}),

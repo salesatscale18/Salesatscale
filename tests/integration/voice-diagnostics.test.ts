@@ -12,7 +12,7 @@ import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion } from "@/lib/agent/service";
-import { VoiceEngine } from "@/lib/voice/engine";
+import { END_CALL_RESULT_MESSAGE, VoiceEngine } from "@/lib/voice/engine";
 import type { VoiceLog } from "@/lib/voice/log";
 import { endDetailText } from "@/lib/voice/client/view";
 import type { ServerMessage } from "@/lib/voice/protocol";
@@ -99,12 +99,14 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     return { ...s, conversationId: c.conversationId };
   }
 
-  async function engineCall(model: RealtimeModel) {
+  async function engineCall(model: RealtimeModel, o: { buyer?: boolean } = {}) {
     const s = await newSession();
+    // A buyer's call: the session as createVoiceSession stores it for a buyer (not a test call).
+    if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
     const clock = new ManualClock();
     const logs = fakeLog();
     const sent: (ServerMessage | Uint8Array)[] = [];
-    const engine = new VoiceEngine({ db, model, sessionId: s.sessionId, clock, log: logs.log, send: (m) => sent.push(m), limits: { env: {}, standbyAfterQuietMs: 600_000 } });
+    const engine = new VoiceEngine({ db, model, sessionId: s.sessionId, clock, log: logs.log, send: (m) => sent.push(m), limits: { env: {}, standbyAfterQuietMs: 600_000, languageLock: false } }); // without the language lock (its rollback state; the lock: voice-one-voice.test.ts)
     const settle = async () => {
       for (let i = 0; i < 4; i++) {
         await flushAsync();
@@ -168,9 +170,9 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     expect(model.conns).toHaveLength(2);
     expect(model.conns[1].cfg.safe).toBe(true);
     expect(model.conns[1].responses).toHaveLength(1);
-    // No voice chosen on Gemini: no voice field on either connection (Gemini's own default, as before 21 Nov).
-    expect(model.conns.map((x) => "voice" in x.cfg)).toEqual([false, false]);
-    expect((await row(c.sessionId)).settings?.voice).toBe("model default");
+    // No voice chosen on Gemini: its named default (Puck) on both connections, the safe retry too (PIN_VOICE_NAME).
+    expect(model.conns.map((x) => x.cfg.voice)).toEqual(["Puck", "Puck"]);
+    expect((await row(c.sessionId)).settings?.voice).toBe("Puck");
     expect(c.engine.isEnded).toBe(false);
     expect(c.logs.text()).toContain(`[voice] ${short(c.sessionId)} model closed code=- reason="session ended" error=no after=300ms audio=no`);
     expect(c.logs.text()).toMatch(/retry after early close connected in \d+ms \(proven session fields only\)/);
@@ -196,25 +198,27 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     expect(endDetailText(sum?.endDetail)).toBe('by model_closed_early · model closed 1008 "unsupported field" after 200 ms with an error · error: invalid_request: unsupported field');
   });
 
-  it("Gemini with no voice chosen sends no voice field (its own default), on the start and on every reconnect", async () => {
+  it("Gemini with no voice chosen sends its named default (Puck), on the start and on every reconnect (PIN_VOICE_NAME)", async () => {
     const model = new FakeModel();
     const c = await engineCall(model);
-    expect("voice" in model.conns[0].cfg).toBe(false);
-    expect((await row(c.sessionId)).settings?.voice).toBe("model default");
-    // The test lab's "This call" card: the voice and fillers this call ran with, stored at go-live.
+    expect(model.conns[0].cfg.voice).toBe("Puck");
+    expect((await row(c.sessionId)).settings?.voice).toBe("Puck");
+    // The test lab's "This call" card: the voice and fillers this call ran with, stored at go-live (the voice sent).
     expect((await row(c.sessionId)).settings?.fillers).toBe(true);
-    expect((await voiceSessionSummary(db, acc, c.conversationId))?.voiceUsed).toEqual({ voice: "default", fillers: true });
+    expect((await voiceSessionSummary(db, acc, c.conversationId))?.voiceUsed).toEqual({ voice: "Puck", fillers: true });
     model.conns[0].emit({ type: "audio", pcm: new Uint8Array(480) });
     await c.run(1_000);
     model.conns[0].emit({ type: "closed", code: 1011, reason: "" });
     await c.settle();
     expect(model.conns).toHaveLength(2);
-    expect("voice" in model.conns[1].cfg).toBe(false);
+    expect(model.conns[1].cfg.voice).toBe("Puck");
+    // One voice line per connection: the voice actually sent.
+    expect(c.logs.lines.filter((l) => /voice sent: /.test(l.line)).map((l) => l.line.replace(/^.*voice sent: /, ""))).toEqual(["Puck (default)", "Puck (default)"]);
     c.engine.onClientMessage({ t: "end" });
     await c.settle();
   });
 
-  it("OpenAI's pinned default voice (alloy): sent at the start (stored); after a retry that dropped it, later connections omit it too", async () => {
+  it("OpenAI's pinned default voice (alloy): sent at the start (stored), on the early-close retry and on later reconnects (PIN_VOICE_NAME)", async () => {
     const model = new FakeModel("openai/gpt-realtime-2");
     const c = await engineCall(model);
     expect(model.conns[0].cfg.voice).toBe("alloy");
@@ -223,14 +227,35 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     await c.settle();
     model.conns[1].emit({ type: "audio", pcm: new Uint8Array(480) });
     await c.run(1_000);
-    // A later drop: the normal reconnect still has no pinned voice.
+    // A later drop: the normal reconnect sends the same voice.
     model.conns[1].emit({ type: "closed", code: 1011, reason: "" });
     await c.settle();
     expect(model.conns).toHaveLength(3);
-    expect(model.conns.map((x) => x.cfg.voice)).toEqual(["alloy", undefined, undefined]);
-    expect(c.logs.text()).toMatch(/retry without pinned default voice connected in \d+ms \(proven session fields only\)/);
+    expect(model.conns.map((x) => x.cfg.voice)).toEqual(["alloy", "alloy", "alloy"]);
+    expect(model.conns[1].cfg.safe).toBe(true);
+    expect(c.logs.text()).toMatch(/retry after early close connected in \d+ms \(proven session fields only\)/);
+    expect(c.logs.text()).not.toContain("retry without pinned default voice");
+    expect(c.logs.lines.filter((l) => /voice sent: alloy \(default\)/.test(l.line))).toHaveLength(3);
+    expect((await row(c.sessionId)).settings?.voice).toBe("alloy");
     c.engine.onClientMessage({ t: "end" });
     await c.settle();
+  });
+
+  it("buyer calls get the pinned voice too: Gemini Puck, OpenAI alloy, on the first connect and the reconnect", async () => {
+    for (const [id, voice] of [["google/gemini-3.8-live", "Puck"], ["openai/gpt-realtime-2", "alloy"]] as const) {
+      const model = new FakeModel(id);
+      const c = await engineCall(model, { buyer: true });
+      expect((await row(c.sessionId)).isTest).toBe(false);
+      model.conns[0].emit({ type: "audio", pcm: new Uint8Array(480) });
+      await c.run(1_000);
+      model.conns[0].emit({ type: "closed", code: 1011, reason: "" });
+      await c.settle();
+      expect(model.conns.map((x) => x.cfg.voice)).toEqual([voice, voice]);
+      expect((await row(c.sessionId)).settings?.voice).toBe(voice);
+      expect(c.logs.text()).toContain(`voice sent: ${voice} (default)`);
+      c.engine.onClientMessage({ t: "end" });
+      await c.settle();
+    }
   });
 
   it("a voice the seller chose is kept on the safe retry", async () => {
@@ -246,6 +271,7 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
       await c.settle();
       expect(model.conns.map((x) => x.cfg.voice)).toEqual(["Kore", "Kore"]);
       expect(model.conns[1].cfg.safe).toBe(true);
+      expect(c.logs.lines.filter((l) => l.line.includes("voice sent: Kore (chosen)"))).toHaveLength(2);
       expect(c.logs.text()).toMatch(/retry after early close connected/);
       expect((await row(c.sessionId)).settings?.voice).toBe("Kore");
       c.engine.onClientMessage({ t: "end" });
@@ -669,5 +695,32 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     emit({ type: "turn-done" });
     await c.run(10_000);
     expect(await row(c.sessionId)).toMatchObject({ status: "ended", endReason: "agent_closed" });
+  });
+
+  it("end_call's result (owner, 1 Dec 2026): neutral data on a test call, no sentence to read aloud; a buyer call as today", async () => {
+    const endCall = async (o: { buyer?: boolean; goodbye: boolean }) => {
+      const model = new FakeModel();
+      const c = await engineCall(model, { buyer: o.buyer });
+      const emit = (e: RealtimeEvent) => model.conns.at(-1)!.emit(e);
+      emit({ type: "audio", pcm: new Uint8Array(480) });
+      emit({ type: "agent-transcript", text: "Hi, how can I help?", final: true });
+      emit({ type: "turn-done" });
+      await c.run(500);
+      c.engine.onClientMessage({ t: "text", text: "That's all, bye." });
+      await c.run(300);
+      if (o.goodbye) {
+        emit({ type: "audio", pcm: new Uint8Array(480) });
+        emit({ type: "agent-transcript", text: "Goodbye!", final: true });
+      }
+      emit({ type: "tool-call", callId: "e1", name: "end_call", args: {} });
+      await c.run(300);
+      emit({ type: "turn-done" });
+      await c.run(10_000);
+      expect(await row(c.sessionId)).toMatchObject({ status: "ended", endReason: "agent_closed" });
+      return model.conns[0].toolResults.find((x) => x.name === "end_call")!.result;
+    };
+    expect(await endCall({ goodbye: true })).toEqual({ ok: true, call: "ending" });
+    expect(await endCall({ goodbye: false })).toEqual({ ok: true, call: "ending", goodbye_said: false });
+    expect(await endCall({ buyer: true, goodbye: true })).toEqual({ ok: true, message: END_CALL_RESULT_MESSAGE });
   });
 });

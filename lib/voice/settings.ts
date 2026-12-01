@@ -184,13 +184,27 @@ export type VoiceCapabilities = {
 };
 
 /**
+ * Whether Gemini connections send Google's turn-taking block (style, pause, interruptions as
+ * realtimeInputConfig.automaticActivityDetection: geminiActivityDetectionFor). Off (owner-approved, 1 Dec 2026): live,
+ * every Gemini test call's first connect was refused by the gateway ("WebSocket transform rejected frame") because of
+ * that block, and only the safe retry (without it) connected. Off: no Gemini connection sends it (the first connect
+ * succeeds), the engine logs once "gemini turn-taking: not sent (gateway refuses it)", and the panel hides Gemini's
+ * Conversation style, Pause before answering and Interruption sensitivity (stored values are kept and come back on a
+ * model switch). The code path stays: turn it on again once the gateway takes the block.
+ */
+export const SEND_GEMINI_TURN_TAKING: boolean = false;
+
+/**
  * What a realtime model lets a seller change, so the UI shows only those (one panel for every model: a control a
  * model does not have is not shown). Gemini 3.8 Live: style, pause and interruptions map to Google's own
- * automaticActivityDetection (test calls only for now: GEMINI_TURN_TAKING_FOR_BUYER_CALLS, geminiActivityDetectionFor).
+ * automaticActivityDetection (test calls only for now: GEMINI_TURN_TAKING_FOR_BUYER_CALLS, geminiActivityDetectionFor),
+ * only while SEND_GEMINI_TURN_TAKING is on (`sendGemini` overrides it in tests).
  */
-export function voiceCapabilities(modelId: string): VoiceCapabilities {
+export function voiceCapabilities(modelId: string, sendGemini: boolean = SEND_GEMINI_TURN_TAKING): VoiceCapabilities {
   if (/^google\/|gemini/i.test(modelId)) {
-    return { voices: [...GEMINI_VOICES], pace: true, style: true, pauseMs: true, interruptSensitivity: true, fillers: true, turnEnd: false, thinking: false, openerProtect: true };
+    return {
+      voices: [...GEMINI_VOICES], pace: true, style: sendGemini, pauseMs: sendGemini, interruptSensitivity: sendGemini, fillers: true, turnEnd: false, thinking: false, openerProtect: true,
+    };
   }
   if (/^openai\/|gpt-realtime/i.test(modelId)) {
     return { voices: [...OPENAI_VOICES], pace: true, style: true, pauseMs: true, interruptSensitivity: true, fillers: true, turnEnd: true, thinking: THINKING_MODELS.includes(modelId), openerProtect: true };
@@ -206,8 +220,8 @@ export function voiceCapabilities(modelId: string): VoiceCapabilities {
 
 /**
  * The version's voice, else the model family's default (the one the picker shows as "(default)": Puck for
- * Gemini, alloy for OpenAI). Null for the scripted model (it has no voices). The engine sends the default only to
- * OpenAI; Gemini with no choice gets no voice field (owner, 22 Nov), see VoiceEngine.voiceInEffect.
+ * Gemini, alloy for OpenAI). Null for the scripted model (it has no voices). With PIN_VOICE_NAME the engine sends it
+ * on every connection of both families (see VoiceEngine.voiceInEffect).
  */
 export function callVoice(chosen: string | null | undefined, modelId: string): string | null {
   if (typeof chosen === "string" && chosen.trim()) return chosen.trim();
@@ -218,14 +232,23 @@ export function callVoice(chosen: string | null | undefined, modelId: string): s
 }
 
 /**
- * The voice a call sends the model: the version's choice, else the family default for OpenAI; Gemini with no choice
- * gets no voice field (null: the model's own default). As VoiceEngine.voiceInEffect on a first connection.
+ * Always send an explicit voice name on every voice-call connection (owner decision, 30 Nov 2026): the version's
+ * choice, else the family's named default (Gemini Live: Puck; OpenAI realtime: alloy), on the first connect, the safe
+ * retry after an early close and every reconnect. Without a pinned voice the owner heard the voice change between
+ * replies. ElevenLabs Realtime is not affected (no verified voice name for it: none is sent unless the version stores
+ * one). False rolls back to before: Gemini with no choice got no voice field, OpenAI's safe retry dropped its default.
  */
-export function sentCallVoice(chosen: string | null | undefined, modelId: string): string | null {
+export const PIN_VOICE_NAME = true;
+
+/**
+ * The voice a call sends the model: the version's choice, else the family default (PIN_VOICE_NAME; without it Gemini
+ * with no choice gets no voice field, null: the model's own default). As VoiceEngine.voiceInEffect on a first connection.
+ */
+export function sentCallVoice(chosen: string | null | undefined, modelId: string, pin: boolean = PIN_VOICE_NAME): string | null {
   // ElevenLabs Realtime: only a voice stored for it (never another family's preset left from an earlier model).
   if (isElevenRealtimeModel(modelId)) return elevenRealtimeVoice(chosen);
   if (typeof chosen === "string" && chosen.trim()) return chosen.trim();
-  if (/^google\/|gemini/i.test(modelId)) return null;
+  if (!pin && /^google\/|gemini/i.test(modelId)) return null;
   return callVoice(null, modelId);
 }
 
@@ -359,17 +382,20 @@ export function validateVoiceSettings(
   }
   const switched = target !== modelId;
   const caps = voiceCapabilities(target);
+  // Gemini's turn-taking controls hidden while SEND_GEMINI_TURN_TAKING is off: a stored pause and interruption level are
+  // still validated and kept (the caller posts the stored ones), so they come back when the block is sent again.
+  const keepsTurn = voiceFamilyOf(target) === "gemini";
   if (o.voice !== undefined && o.voice !== null && o.voice !== "") {
     if (typeof o.voice !== "string" || (caps.voices.length > 0 && !caps.voices.includes(o.voice))) {
       if (!switched) errors.voice = "Pick one of the voices offered.";
     } else value.voice = o.voice;
   }
-  if (caps.pauseMs && o.pauseMs !== undefined && o.pauseMs !== null && o.pauseMs !== "") {
+  if ((caps.pauseMs || keepsTurn) && o.pauseMs !== undefined && o.pauseMs !== null && o.pauseMs !== "") {
     const n = Number(o.pauseMs);
     if (!Number.isInteger(n) || n < PAUSE_MS_RANGE.min || n > PAUSE_MS_RANGE.max) errors.pauseMs = `Between ${PAUSE_MS_RANGE.min} and ${PAUSE_MS_RANGE.max} ms.`;
     else value.pauseMs = Math.round(n / 100) * 100;
   }
-  if (caps.interruptSensitivity && o.interrupt !== undefined && o.interrupt !== null && o.interrupt !== "") {
+  if ((caps.interruptSensitivity || keepsTurn) && o.interrupt !== undefined && o.interrupt !== null && o.interrupt !== "") {
     if (!(INTERRUPT_LEVELS as readonly unknown[]).includes(o.interrupt)) errors.interrupt = "Interruptions are low, medium or high.";
     else value.interrupt = o.interrupt as VoiceSettings["interrupt"];
   }
@@ -500,6 +526,92 @@ export const CALL_WIRING_V2_FOR_BUYER_CALLS: boolean = false;
 export function callWiringV2For(isTest: boolean, forBuyers: boolean = CALL_WIRING_V2_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+/**
+ * One numbered output queue (owner, 29 Nov 2026: "two speakers" in one answer) on BUYER calls. Off: test calls only.
+ * Every agent output goes through lib/voice/output-queue.ts (numbered, logged `out #n ...`); a response the engine asks
+ * for (a note, a correction, the time-limit warning) never starts while the model speaks, while the browser still
+ * plays earlier agent audio (its `played`, asked for in the `call` message) or while the buyer speaks. Off, a call
+ * behaves exactly as before (nothing new on the wire either). Roll back: this constant, or revert its commit.
+ */
+export const ONE_VOICE_QUEUE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs the one output queue (test calls only unless ONE_VOICE_QUEUE_FOR_BUYER_CALLS is on). */
+export function oneVoiceQueueFor(isTest: boolean, forBuyers: boolean = ONE_VOICE_QUEUE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * The language lock (owner, 29 Nov 2026: "a sentence comes out in Spanish") on BUYER calls. Off: test calls only. The
+ * call's language is the conversation's; it changes only through switch_language when the buyer asks (nothing heard
+ * changes it), and a reply in another language, seen by its words (lib/voice-guarded/language.ts replyLanguageDrift),
+ * gets one short note (at most one per 3 replies); on the text + ElevenLabs path it is not spoken: the same answer is
+ * asked for once in the call's language. Off, a call behaves exactly as before. Roll back: this constant, or revert
+ * its commit.
+ */
+export const LANGUAGE_LOCK_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs the language lock (test calls only unless LANGUAGE_LOCK_FOR_BUYER_CALLS is on). */
+export function languageLockFor(isTest: boolean, forBuyers: boolean = LANGUAGE_LOCK_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * Natural voice (owner, 29 Nov 2026: "the voice should sound natural, not robotic") on BUYER calls. Off: test calls
+ * only. ElevenLabs: a version that stored no steadiness speaks "Natural" (NATURAL_ELEVEN_STABILITY) instead of the
+ * default "Steady" (stability 1, flat); a stored steadiness is kept. Audio-out models (Gemini, GPT-Realtime's own voice,
+ * ElevenLabs Realtime): one style line in the instructions (NATURAL_VOICE_LINE, lib/voice-guarded/instructions.ts).
+ * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ */
+export const NATURAL_VOICE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call runs natural voice (test calls only unless NATURAL_VOICE_FOR_BUYER_CALLS is on). */
+export function naturalVoiceFor(isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * The recording notice in the agent's own words (owner, 29 Nov 2026: the voice changed tone exactly at the quoted
+ * notice, and a Gemini test call skipped it) on BUYER calls. Off: test calls only (with call wiring v2's welcome).
+ * The welcome and the pick-up line ask for the notice in the agent's own words, as one short plain sentence (no quoted
+ * sentence); the first line counts as having said it when it mentions recording (lib/voice-guarded/welcome.ts
+ * mentionsRecording, English and Hebrew); a first line without it gets one "must" ask after it (lib/voice/engine.ts).
+ * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ */
+export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = false;
+/** Whether a call says the recording notice in its own words (test calls only unless FREE_RECORDING_NOTICE_FOR_BUYER_CALLS is on). */
+export function freeRecordingNoticeFor(isTest: boolean, forBuyers: boolean = FREE_RECORDING_NOTICE_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * The lean prompt on voice calls (owner-approved, 30 Nov 2026): a voice TEST call whose conversation carries the lean
+ * prompt's marker (`testlab.prompt_v2`, written by markVoicePromptV2, lib/voice/service.ts) speaks from the V2 stable
+ * prompt plus the call's own parts (lib/voice-guarded/lean.ts). Off: no BUYER call runs it. Roll back: revert its commit.
+ */
+export const VOICE_LEAN_PROMPT_FOR_BUYER_CALLS: boolean = false;
+/**
+ * The lean prompt on every voice TEST call (owner decision, 1 Dec 2026: the lean prompt is the permanent prompt for
+ * voice test calls, and the test lab's Voice call tab lost its "Prompt: Current / Lean prompt (V2)" select). On: every
+ * test call that runs call wiring v2 speaks from the lean instructions, with or without the marker. Off: today's
+ * behaviour before that decision (lean only on a test call that carries the marker; the Current instructions are kept
+ * intact in lib/voice-guarded/instructions.ts). Buyer calls are not affected (VOICE_LEAN_PROMPT_FOR_BUYER_CALLS).
+ * Roll back: set this to false, or revert its commit.
+ */
+export const VOICE_LEAN_FOR_TEST_CALLS: boolean = true;
+/**
+ * Whether a call runs the lean prompt: a test call when VOICE_LEAN_FOR_TEST_CALLS is on, its conversation carries the
+ * marker (`marked`) or the buyers' constant is on; a buyer call only when the buyers' constant is on (as the chat's
+ * AGENT_PROMPT_V2_CHAT, lib/agent/v2/switch.ts).
+ */
+export function voiceLeanFor(
+  isTest: boolean, marked: boolean, forBuyers: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, forTests: boolean = VOICE_LEAN_FOR_TEST_CALLS,
+): boolean {
+  return isTest ? forTests || marked || forBuyers : forBuyers;
+}
+/** Natural voice: the steadiness of a call whose version stored none ("Natural"; the catalog's default stays "Steady"). */
+export const NATURAL_ELEVEN_STABILITY: ElevenStability = 0.5;
+/**
+ * The ElevenLabs steadiness a call speaks with: the version's stored one; else, with natural voice, "Natural"; else the
+ * default (DEFAULT_ELEVEN_STABILITY, as before).
+ */
+export function callElevenStability(stored: StoredVoiceSettings | null | undefined, isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): ElevenStability {
+  const own = storedEleven(stored).elevenStability;
+  if (isElevenStability(own)) return own;
+  return naturalVoiceFor(isTest, forBuyers) ? NATURAL_ELEVEN_STABILITY : DEFAULT_ELEVEN_STABILITY;
+}
 
 /**
  * Google's automaticActivityDetection (Gemini Live `realtimeInputConfig.automaticActivityDetection`, sent raw through
@@ -546,13 +658,15 @@ export type CallTurnExtras = {
  */
 export function callTurnExtras(
   s: ResolvedVoiceSettings, modelId: string, isTest: boolean,
-  forBuyers: { gemini?: boolean; smart?: boolean; thinking?: boolean } = {},
+  forBuyers: { gemini?: boolean; smart?: boolean; thinking?: boolean; sendGemini?: boolean } = {},
 ): CallTurnExtras {
   const on = (buyers: boolean) => isTest || buyers;
-  const caps = voiceCapabilities(modelId);
+  const sendGemini = forBuyers.sendGemini ?? SEND_GEMINI_TURN_TAKING;
+  const caps = voiceCapabilities(modelId, sendGemini);
   const family = voiceFamilyOf(modelId);
   const out: CallTurnExtras = {};
-  if (family === "gemini" && caps.style && on(forBuyers.gemini ?? GEMINI_TURN_TAKING_FOR_BUYER_CALLS)) {
+  // SEND_GEMINI_TURN_TAKING off: never on any Gemini connection (the gateway refuses the block).
+  if (family === "gemini" && sendGemini && caps.style && on(forBuyers.gemini ?? GEMINI_TURN_TAKING_FOR_BUYER_CALLS)) {
     const g = geminiActivityDetectionFor(s);
     if (g) out.geminiActivity = g;
   }

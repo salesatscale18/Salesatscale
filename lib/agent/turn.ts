@@ -10,6 +10,7 @@ import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import { agentVersions, conversations, leads, markets, messages, PLAY_KEYS, sellerAccounts, toolCalls, users, voiceSessions } from "@/db/schema";
 import { optOutLead } from "@/lib/leads/service";
+import { isPracticeChannel } from "@/lib/practice/channel";
 import { AiBudgetError, budgetGuarded } from "@/lib/ai/usage";
 import { isRetryableModelError, withHistoryCacheBreakpoint, type Block, type LlmClient, type LlmRequest, type LlmResponse } from "./llm";
 import { stableSystemPrompt, turnContext, type TurnExtra } from "./prompt";
@@ -89,6 +90,8 @@ export async function runBuyerTurn(
 ): Promise<TurnResult> {
   const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, args.conversationId), eq(conversations.accountId, args.accountId)));
   if (!conv) return { status: "not_found" };
+  // A Simulation room conversation (lib/practice): a person sells to an AI buyer there; the agent never runs on it.
+  if (isPracticeChannel(conv.channel)) return { status: "not_found" };
   if (await textTurnBlocked(db, args.accountId, conv.id, args.trigger ?? "chat turn", new Date(), { exceptSessionId: args.callSessionId })) return { status: "in_call" };
   // The call's own lines: stamped only with a session of this conversation (the id is a foreign key).
   const callStamp = args.callSessionId && UUID_RE.test(args.callSessionId)

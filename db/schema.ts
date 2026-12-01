@@ -1,5 +1,6 @@
 import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { PracticeMode, PracticeScorecard, PracticeSnapshot, PracticeStatus } from "../lib/practice/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -94,6 +95,11 @@ export const sellerAccounts = pgTable(
      * release 2) are on for every account unless this is set: an opt-out, so no data change is needed.
      */
     voiceBuyerCallsOff: boolean("voice_buyer_calls_off").notNull().default(false),
+    /**
+     * The company turned the Simulation room off (Settings › Simulation room, lib/practice/access.ts). On for every
+     * account unless this is set: an opt-out, so no data change is needed. Off: nobody (super admins too) can use it.
+     */
+    practiceRoomOff: boolean("practice_room_off").notNull().default(false),
     /** Company-level voice settings (Settings › Voice): call recording and its spoken notice. Null = the defaults (both on). */
     voiceSettings: jsonb("voice_settings").$type<AccountVoiceSettings>(),
     rollout: rolloutMode("rollout").notNull().default("test_only"),
@@ -996,7 +1002,7 @@ export const conversations = pgTable(
     leadId: uuid("lead_id")
       .notNull()
       .references(() => leads.id, { onDelete: "cascade" }),
-    /** "testlab" | "whatsapp" | "simulator" | "voice" (a test-lab voice call). */
+    /** "testlab" | "whatsapp" | "simulator" | "voice" (a test-lab voice call) | "practice" (Simulation room: a person sells, an AI buyer answers; lib/practice). */
     channel: text("channel").notNull(),
     isTest: boolean("is_test").notNull().default(false),
     /** The agent version this conversation runs on. */
@@ -1981,3 +1987,42 @@ export const leadPageDaily = pgTable(
     index("lead_page_daily_account_day_idx").on(t.accountId, t.day),
   ],
 );
+
+/**
+ * Simulation room (lib/practice): a person practises selling, an AI plays the buyer from the account's playbook, and
+ * a judge call scores the conversation. The lines are messages of the session's own conversation (channel
+ * "practice", is_test), so model usage on them counts like any other (lib/ai/usage.ts). One row per session.
+ */
+export const practiceSessions = pgTable(
+  "practice_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .unique()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    /** The person practising. */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** The character id (version 2, lib/practice/characters.ts); a version 1 session: its persona template (lib/practice/personas.ts). */
+    personaId: text("persona_id").notNull(),
+    /** The session's snapshot: a version 2 recipe (lib/practice/recipe.ts) or a version 1 persona sheet. */
+    persona: jsonb("persona").$type<PracticeSnapshot>().notNull(),
+    mode: text("mode").$type<PracticeMode>().notNull().default("chat"),
+    language: text("language").notNull(),
+    status: text("status").$type<PracticeStatus>().notNull().default("open"),
+    /**
+     * The last end or scoring attempt: set when the scorecard is claimed (status "scoring", lib/practice/judge.ts) and
+     * again on each retry, so it is also the claim's time (a claim older than 3 minutes may be taken again).
+     */
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    scorecard: jsonb("scorecard").$type<PracticeScorecard>(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("practice_sessions_account_created_idx").on(t.accountId, t.createdAt)],
+);
+
+export type PracticeSession = typeof practiceSessions.$inferSelect;

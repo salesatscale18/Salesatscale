@@ -13,7 +13,7 @@ import { voiceModelChoices, type VoiceModelChoice } from "@/lib/voice/model-choi
 import { VoiceSettingsForm } from "@/components/sas/voice/voice-settings-form";
 import { VoiceCallStats } from "@/components/sas/voice/voice-call-stats";
 import {
-  DEFAULT_ELEVEN_CHOICE, ELEVEN_LANGUAGE_SUBSTITUTE, ELEVEN_MODELS, ELEVEN_VOICES, elevenLanguageLine, elevenModelOptionLabel, elevenModelSpeaks, elevenVoiceGroups, elevenVoiceLine,
+  DEFAULT_ELEVEN_CHOICE, ELEVEN_LANGUAGE_SUBSTITUTE, ELEVEN_MODELS, ELEVEN_VOICES, elevenCallModel, elevenLanguageLine, elevenModelsFor, elevenModelOptionLabel, elevenModelSpeaks, elevenVoiceGroups, elevenVoiceLine,
 } from "@/lib/voice-rt-eleven/catalog";
 import { elevenAttempts, elevenAppliedOf, ElevenSpeaker, type ElevenLink } from "@/lib/voice-rt-eleven/speaker";
 import { rtElevenCallInfo, rtElevenVoiceUsed, rtSpeakText } from "@/lib/voice-rt-eleven/summary";
@@ -116,7 +116,7 @@ describe("language lines (the company's selling languages)", () => {
 });
 
 /** Fake speakers per attempt: `fail` names the (model, voice) pairs that refuse. */
-function fakeSpeaker(choice: typeof DEFAULT_ELEVEN_CHOICE, fail: (l: ElevenLink) => string | null = () => null) {
+function fakeSpeaker(choice: typeof DEFAULT_ELEVEN_CHOICE, fail: (l: ElevenLink) => string | null = () => null, languages?: string[]) {
   const made: { link: ElevenLink; speaker: ScriptedSpeaker }[] = [];
   const sp = new ElevenSpeaker(choice, (l) => {
     const f = fail(l);
@@ -126,65 +126,137 @@ function fakeSpeaker(choice: typeof DEFAULT_ELEVEN_CHOICE, fail: (l: ElevenLink)
   });
   const logs: string[] = [];
   sp.setLog((level, line) => logs.push(`${level} ${line}`));
+  if (languages) sp.setCallLanguages(languages);
   return { sp, made, logs };
 }
 
-describe("the speaker: the chosen model and voice first, the fallback, the Hebrew rule", () => {
-  it("attempt order: the chosen model with its dialogue flag, voice and stability, then the chain with Rachel (no duplicate)", () => {
-    const at = elevenAttempts({ model: FLASH, voice: SARAH, stability: 0 });
-    expect(at.map((l) => `${l.model} ${l.dialogue ? "dialogue" : "speech"} ${l.voice}${l.chosen ? " chosen" : ""}`)).toEqual([
-      `${FLASH} speech ${SARAH} chosen`,
-      `${TURBO} dialogue ${RACHEL}`,
-      `${V3} speech ${RACHEL}`,
-      `${V3} dialogue ${RACHEL}`,
-      `${FLASH} speech ${RACHEL}`,
-      `${MULTI} speech ${RACHEL}`,
-    ]);
-    // The default choice is the chain's own first attempt: not tried twice.
-    const def = elevenAttempts(DEFAULT_ELEVEN_CHOICE);
-    expect(def.filter((l) => l.model === TURBO && l.dialogue)).toHaveLength(1);
-    expect(def[0]).toMatchObject({ model: TURBO, chosen: true, stability: 1 });
-    // The steadiness only differs: v4 Turbo with Rachel at 1 stays as the fallback of v4 Turbo Rachel at 0.
-    expect(elevenAttempts({ model: TURBO, voice: RACHEL, stability: 0 }).slice(0, 2).map((l) => l.stability)).toEqual([0, 1]);
+const linkText = (l: ElevenLink) => `${l.model} ${l.dialogue ? "dialogue" : "speech"} ${l.voice}${l.chosen ? " chosen" : ""}`;
+const V4 = "elevenlabs/eleven-v4";
+
+describe("the speaker: ONE speaking model and ONE voice per call (owner, 29 Nov 2026)", () => {
+  it("elevenModelsFor: the models that speak all the languages, v4 Turbo first; English when none", () => {
+    expect(elevenModelsFor(["he", "en"])).toEqual([TURBO, V3, V4]);
+    expect(elevenModelsFor(["en"])).toEqual([TURBO, FLASH, V3, MULTI, V4]);
+    expect(elevenModelsFor([])).toEqual(elevenModelsFor(["en"]));
+    // Hungarian: Flash v2.5 has it, Multilingual v2 does not; v3/v4 are not on file (counted as spoken).
+    expect(elevenModelsFor(["en", "hu"])).toEqual([TURBO, FLASH, V3, V4]);
   });
 
-  it("the chosen voice works: it speaks, nothing else is tried, applied says so", async () => {
-    const { sp, made, logs } = fakeSpeaker({ model: TURBO, voice: SARAH, stability: 0.5 });
+  it("the call's model: the chosen one when it speaks all the call's languages, else v4 Turbo", () => {
+    expect(elevenCallModel(FLASH, ["en"])).toEqual({ model: FLASH, languages: ["en"], replaced: [] });
+    expect(elevenCallModel(FLASH, ["he", "en"])).toEqual({ model: TURBO, languages: ["he", "en"], replaced: ["he"] });
+    expect(elevenCallModel(MULTI, ["en", "iw-IL"])).toEqual({ model: TURBO, languages: ["en", "he"], replaced: ["he"] });
+    expect(elevenCallModel(V3, ["he", "en"])).toEqual({ model: V3, languages: ["he", "en"], replaced: [] });
+  });
+
+  it("attempt order, English call with Flash and Sarah: Flash, the other models with Sarah, then the same with Rachel last", () => {
+    expect(elevenAttempts({ model: FLASH, voice: SARAH, stability: 0 }, ["en"]).map(linkText)).toEqual([
+      `${FLASH} speech ${SARAH} chosen`,
+      `${TURBO} dialogue ${SARAH}`,
+      `${V3} dialogue ${SARAH}`,
+      `${V3} speech ${SARAH}`,
+      `${MULTI} speech ${SARAH}`,
+      `${V4} dialogue ${SARAH}`,
+      `${FLASH} speech ${RACHEL}`,
+      `${TURBO} dialogue ${RACHEL}`,
+      `${V3} dialogue ${RACHEL}`,
+      `${V3} speech ${RACHEL}`,
+      `${MULTI} speech ${RACHEL}`,
+      `${V4} dialogue ${RACHEL}`,
+    ]);
+    // Every attempt keeps the chosen steadiness; none is skipped by a reply's language.
+    const at = elevenAttempts({ model: TURBO, voice: SARAH, stability: 0 }, ["en"]);
+    expect(at.every((l) => l.stability === 0 && !l.englishOnly)).toBe(true);
+  });
+
+  it("attempt order, Hebrew call with Flash and Sarah: v4 Turbo first, only Hebrew-capable models, Rachel last; Rachel chosen: no duplicate", () => {
+    expect(elevenAttempts({ model: FLASH, voice: SARAH, stability: 0.5 }, ["he", "en"]).map(linkText)).toEqual([
+      `${TURBO} dialogue ${SARAH} chosen`,
+      `${V3} dialogue ${SARAH}`,
+      `${V3} speech ${SARAH}`,
+      `${V4} dialogue ${SARAH}`,
+      `${TURBO} dialogue ${RACHEL}`,
+      `${V3} dialogue ${RACHEL}`,
+      `${V3} speech ${RACHEL}`,
+      `${V4} dialogue ${RACHEL}`,
+    ]);
+    expect(elevenAttempts(DEFAULT_ELEVEN_CHOICE, ["he", "en"]).map(linkText)).toEqual([
+      `${TURBO} dialogue ${RACHEL} chosen`, `${V3} dialogue ${RACHEL}`, `${V3} speech ${RACHEL}`, `${V4} dialogue ${RACHEL}`,
+    ]);
+    // The pace's rate goes to the chosen plain model only, never to a replacement or a fallback.
+    expect(elevenAttempts({ model: FLASH, voice: SARAH, stability: 1, speed: 1.1 }, ["en"]).filter((l) => l.speed !== undefined).map(linkText)).toEqual([`${FLASH} speech ${SARAH} chosen`]);
+    expect(elevenAttempts({ model: FLASH, voice: SARAH, stability: 1, speed: 1.1 }, ["he", "en"]).some((l) => l.speed !== undefined)).toBe(false);
+  });
+
+  it("an English call with Flash chosen: Flash speaks, nothing else is tried, applied says one model and voice", async () => {
+    const { sp, made, logs } = fakeSpeaker({ model: FLASH, voice: SARAH, stability: 0.5 }, undefined, ["en"]);
+    expect(logs).toEqual([`info rt speech model for the call: ${FLASH} (languages en; chosen ${FLASH})`]);
     expect(await collect(sp.speak("Hello there.", { language: "en" }))).toBeGreaterThan(0);
     expect(made[0].speaker.said).toHaveLength(1);
     expect(made.slice(1).every((m) => m.speaker.said.length === 0)).toBe(true);
-    expect(sp.modelId).toBe(TURBO);
-    expect(sp.voice).toBe("Sarah (ElevenLabs)");
-    expect(logs[0]).toBe(`info rt speech choice model=${TURBO} dialogue voice=Sarah (${SARAH}) stability=0.5`);
-    expect(sp.applied()).toEqual({ chosen: { model: TURBO, voice: SARAH, stability: 0.5 }, model: TURBO, voice: SARAH, stability: 0.5, fallback: null, substituted: [] });
-  });
-
-  it("the chosen voice is refused: the fallback speaks the same text with Rachel, logged once", async () => {
-    const { sp, made, logs } = fakeSpeaker({ model: TURBO, voice: SARAH, stability: 1 }, (l) => (l.voice === SARAH ? "voice_not_found: A voice with the voice_id EXAVITQu4vr4xnSDxMaL was not found." : null));
-    expect(await collect(sp.speak("Hello there.", { language: "en" }))).toBeGreaterThan(0);
-    expect(made[1].link).toMatchObject({ model: TURBO, voice: RACHEL });
-    expect(made[1].speaker.said.map((x) => x.text)).toEqual(["Hello there."]);
-    expect(logs.filter((l) => l.includes("rt speech fallback"))).toEqual([
-      `warn rt speech fallback: ${TURBO} / Sarah failed: voice_not_found: A voice with the voice_id EXAVITQu4vr4xnSDxMaL was not found.; using ${TURBO} Rachel`,
-    ]);
-    await collect(sp.speak("Second.", { language: "en" }));
-    expect(logs.filter((l) => l.includes("rt speech fallback"))).toHaveLength(1);
-    expect(sp.applied()).toMatchObject({ model: TURBO, voice: RACHEL, fallback: expect.stringContaining("voice_not_found") });
-  });
-
-  it("Flash v2.5 on a Hebrew reply: not tried; v4 Turbo with the same voice speaks it, logged once; English stays on Flash", async () => {
-    const { sp, made, logs } = fakeSpeaker({ model: FLASH, voice: SARAH, stability: 0 });
-    await collect(sp.speak("שלום", { language: "he" }));
-    await collect(sp.speak("עוד", { language: "he" }));
-    expect(made.filter((m) => m.link.model === FLASH && m.link.voice === SARAH).every((m) => m.speaker.said.every((x) => x.language !== "he"))).toBe(true);
-    const sub = made.find((m) => m.link.model === TURBO && m.link.voice === SARAH)!;
-    expect(sub.link).toMatchObject({ dialogue: true, stability: 0, chosen: true });
-    expect(sub.speaker.said.map((x) => x.text)).toEqual(["שלום", "עוד"]);
-    expect(logs.filter((l) => l.includes("has no Hebrew"))).toEqual([`info rt speech: ${FLASH} has no Hebrew, using ${TURBO} for Hebrew`]);
-    expect(sp.modelId).toBe(TURBO);
-    await collect(sp.speak("Hi.", { language: "en" }));
     expect(sp.modelId).toBe(FLASH);
-    expect(sp.applied()).toMatchObject({ model: FLASH, voice: SARAH, stability: null, substituted: ["he"] });
+    expect(sp.voice).toBe("Sarah (ElevenLabs)");
+    expect(logs[1]).toBe(`info rt speech choice model=${FLASH} speech voice=Sarah (${SARAH}) stability=not sent`);
+    expect(sp.applied()).toEqual({
+      chosen: { model: FLASH, voice: SARAH, stability: 0.5 }, model: FLASH, voice: SARAH, stability: null, fallback: null, substituted: [],
+      callModel: FLASH, languages: ["en"], replaced: [], voiceFallback: null,
+    });
+  });
+
+  it("a Hebrew call with Flash chosen: v4 Turbo for the WHOLE call, English and Hebrew replies alike, logged once", async () => {
+    const { sp, made, logs } = fakeSpeaker({ model: FLASH, voice: SARAH, stability: 0 }, undefined, ["he", "en"]);
+    await collect(sp.speak("שלום", { language: "he" }));
+    await collect(sp.speak("Hi.", { language: "en" }));
+    await collect(sp.speak("עוד", { language: "he" }));
+    expect(made.filter((m) => m.speaker.said.length).map((m) => linkText(m.link))).toEqual([`${TURBO} dialogue ${SARAH} chosen`]);
+    expect(made[0].speaker.said.map((x) => x.text)).toEqual(["שלום", "Hi.", "עוד"]);
+    expect(made.some((m) => m.link.model === FLASH)).toBe(false);
+    expect(logs.filter((l) => l.includes("model for the call"))).toEqual([
+      `info rt speech model for the call: ${TURBO} (languages he,en; chosen ${FLASH}, replaced: does not speak Hebrew)`,
+    ]);
+    expect(logs.some((l) => l.includes("has no Hebrew") || l.includes("fallback"))).toBe(false);
+    expect(sp.modelId).toBe(TURBO);
+    expect(sp.applied()).toMatchObject({ model: TURBO, voice: SARAH, stability: 0, fallback: null, voiceFallback: null, substituted: [], callModel: TURBO, replaced: ["he"] });
+  });
+
+  it("the call's model fails: another Hebrew-capable model with the SAME voice speaks the same text, kept for the call", async () => {
+    const { sp, made, logs } = fakeSpeaker({ model: FLASH, voice: SARAH, stability: 1 }, (l) => (l.model === TURBO ? "model_unavailable" : null), ["he", "en"]);
+    await collect(sp.speak("שלום", { language: "he" }));
+    await collect(sp.speak("Hi.", { language: "en" }));
+    const spoke = made.filter((m) => m.speaker.said.length);
+    expect(spoke.map((m) => linkText(m.link))).toEqual([`${TURBO} dialogue ${SARAH} chosen`, `${V3} dialogue ${SARAH}`]);
+    expect(spoke[1].speaker.said.map((x) => x.text)).toEqual(["שלום", "Hi."]);
+    expect(spoke[0].speaker.said).toHaveLength(1);
+    expect(logs.filter((l) => l.includes("rt speech fallback"))).toEqual([
+      `warn rt speech fallback: ${TURBO} / Sarah failed: model_unavailable; using ${V3} Sarah (same voice)`,
+    ]);
+    expect(sp.applied()).toMatchObject({ model: V3, voice: SARAH, stability: 1, fallback: "model_unavailable", voiceFallback: null });
+  });
+
+  it("every model fails with the chosen voice: the default voice speaks, logged loudly once, kept for the rest of the call", async () => {
+    const refused = "voice_not_found: A voice with the voice_id EXAVITQu4vr4xnSDxMaL was not found.";
+    const { sp, made, logs } = fakeSpeaker({ model: TURBO, voice: SARAH, stability: 0 }, (l) => (l.voice === SARAH ? refused : null), ["he", "en"]);
+    await collect(sp.speak("שלום", { language: "he" }));
+    await collect(sp.speak("Second.", { language: "en" }));
+    const tried = made.filter((m) => m.speaker.said.length).map((m) => linkText(m.link));
+    expect(tried).toEqual([
+      `${TURBO} dialogue ${SARAH} chosen`, `${V3} dialogue ${SARAH}`, `${V3} speech ${SARAH}`, `${V4} dialogue ${SARAH}`, `${TURBO} dialogue ${RACHEL}`,
+    ]);
+    const rachel = made.find((m) => m.link.voice === RACHEL && m.link.model === TURBO)!;
+    expect(rachel.speaker.said.map((x) => x.text)).toEqual(["שלום", "Second."]);
+    const loud = logs.filter((l) => l.includes("rt speech fallback"));
+    expect(loud).toHaveLength(1);
+    expect(loud[0]).toMatch(/^warn rt speech fallback: voice changed to Rachel because Sarah failed on every speaking model of the call \(voice_not_found: .*\); using elevenlabs\/eleven-v4-turbo$/);
+    expect(sp.applied()).toMatchObject({ model: TURBO, voice: RACHEL, stability: 0, fallback: expect.stringContaining("voice_not_found"), voiceFallback: expect.stringContaining("Sarah failed on every speaking model") });
+  });
+
+  it("no call languages given (a bare speaker): the first reply's language decides, once", async () => {
+    const { sp, made } = fakeSpeaker({ model: FLASH, voice: SARAH, stability: 0 });
+    await collect(sp.speak("Hi.", { language: "en" }));
+    await collect(sp.speak("שלום", { language: "he" }));
+    expect(made.filter((m) => m.speaker.said.length).map((m) => m.link.model)).toEqual([FLASH]);
+    sp.setCallLanguages(["he"]);
+    expect(sp.applied().callModel).toBe(FLASH);
   });
 
   it("a scripted call (or a test's fake speaker): what applied is the choice, nothing sent", () => {
@@ -230,14 +302,14 @@ describe("the panel (three sections; design review, 24 Nov 2026)", () => {
     expect(h).not.toContain('name="speech" value="elevenlabs"');
     expect(h).toContain('<input type="hidden" name="speech" value="model"/>');
     expect(h).not.toContain("elevenModel");
-    // One panel for every model (25 Nov): Gemini has the conversation style now.
-    expect(h).toContain('name="style"');
+    // Gemini's conversation style is hidden while its turn-taking block is not sent (SEND_GEMINI_TURN_TAKING off).
+    expect(h).not.toContain('name="style"');
     const at = (s: string) => h.indexOf(s);
     expect(at('data-vs-section="voice"')).toBeLessThan(at('name="voice"'));
     expect(at('name="voice"')).toBeLessThan(at('name="pace"'));
     expect(at('name="pace"')).toBeLessThan(at('name="fillers"'));
     expect(at('name="fillers"')).toBeLessThan(at('data-vs-section="conversation"'));
-    expect(at('data-vs-section="conversation"')).toBeLessThan(at('name="style"'));
+    expect(at('data-vs-section="conversation"')).toBeLessThan(at('name="maxCallSec"'));
   });
 
   it("GPT + the model's own voice: Voice from is the last row of Voice model; its voice picker; no ElevenLabs fields", () => {

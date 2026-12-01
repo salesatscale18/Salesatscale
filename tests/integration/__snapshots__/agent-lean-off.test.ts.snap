@@ -204,16 +204,16 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "requests": [
       "7f8f326799e4a83d9794062bb0126d2eb209998166e815f0987af56b0d634f8a",
       "1476e1bcb777b95d242b079712be1424fb716a1d810320fb8f4b0e4396713209",
-      "95dfddaa480d11a31b105be68c29da26f4c596206a1475a94b51a0d9af8a81f8",
+      "6156082daed535f0ea934a6f6bace8b76b04e078a5934f99b1e16b6853fc1c01",
     ],
   },
   {
     "buyer": "OK, let's do that.",
     "reply": "Done, the updated quote is above. Shall I send the order form now?",
     "requests": [
-      "59232cf81eaf84d896497c3809d266d8d3c70caa377a45df8a81b543677f3de0",
-      "1888e8a0f869912bd918fd01a89dc775eeed8a8bac678f53b43d0c6b717b65ac",
-      "b8b2fe07f78330fb3374d17f57600fd19a7e06c70ef019948718d19117693c4d",
+      "aa38d51b7295b8c8bbef0d7c3f963eb1b12ad18c9ec67672796fd7438371d320",
+      "8a6ec0f14616845156389bc7a6c75c95383f028d0eedfa92b8735597ce7c2901",
+      "605e31514a989c7f21345b2fba2650209852ec1316b21d6e341f2d85f4ba6de8",
     ],
   },
   {
@@ -221,8 +221,8 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "reply": "Here it is: fill in your company details, sign and pay.
 <url>",
     "requests": [
-      "37459e6b7b4a73e116659560b3b3c11a7e60e0ac5d3043483e2dcabb15aec5d4",
-      "b8bf35304ee8a87dd1d4224857a27dc30291d45816bd0686aef947386286b796",
+      "9d71e68033e94f9f4ceaa77f518dd926877824c1ad4d322bf76eee780ad39397",
+      "837a2cc97e97e9587971f946cbf1c70bbe908aea054942e77fa2523401cb71cf",
     ],
   },
 ]
@@ -297,7 +297,7 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "turn": "521b54a157b3549e",
   },
   {
-    "lastMessage": "c4f4929d189ede0e",
+    "lastMessage": "fa019300e39ce2ff",
     "stable": "ea3c8f12d2df59e4",
     "tools": "32f87493693277ed",
     "turn": "521b54a157b3549e",

@@ -295,6 +295,11 @@ export type VoiceCallContext = {
    * Absent: the engine follows the buyer's script as before.
    */
   callLanguages?: string[];
+  /**
+   * A lean call (lib/voice-guarded/lean.ts: a test call on the lean prompt): the instructions' length and the parts of
+   * today's text the lean build did not find (logged once per call). Absent: not a lean call.
+   */
+  lean?: { chars: number; missing: string[] };
 };
 
 /** Loads what the instructions need for this conversation and builds them. */

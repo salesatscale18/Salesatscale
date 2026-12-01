@@ -9,7 +9,7 @@
  * (d) Transcripts are cleaned as Current does (since 26 Nov 2026; stored as said before).
  * The relay runs the guarded engine for a guarded session (logs engine=guarded, keeps it on the session).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
 import { conversations, messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
@@ -22,7 +22,7 @@ import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FOR
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
-import { guardedInstructions } from "@/lib/voice-guarded/instructions";
+import { guardedInstructions, withNaturalVoice } from "@/lib/voice-guarded/instructions";
 import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
 import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
@@ -32,11 +32,16 @@ import { createVoiceSession, startVoiceTestConversation, voiceSessionSummary } f
 import { textTurnBlocked } from "@/lib/voice/one-agent";
 import { handleVoiceSocket, type VoiceSocket } from "@/lib/voice/socket";
 import { MemoryRecordingStore } from "@/lib/voice/recording";
-import { RECORDING_NOTICE, recordedCallRule } from "@/lib/voice/recording-settings";
+import { RECORDING_ASKED_ONLY, RECORDING_NOTICE, recordedCallRule } from "@/lib/voice/recording-settings";
 import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
 import type { VoiceLog } from "@/lib/voice/log";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
+// prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
+// is pinned in tests/integration/voice-lean.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -173,7 +178,8 @@ describe("Classic + guards", () => {
       // Classic's opener as its reference: checked below.)
       // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
       // (W2: the quoted examples as descriptions: lib/voice-guarded/wording.ts.)
-      conn.cfg.instructions = welcomeInstructions(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } }));
+      // (Natural voice, a test call on a model that speaks itself: the style line, NATURAL_VOICE_FOR_BUYER_CALLS off.)
+      conn.cfg.instructions = welcomeInstructions(withNaturalVoice(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} }, toolResults: true })));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
       expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
@@ -314,7 +320,8 @@ describe("Classic + guards", () => {
     it("a quote held for approval: say_this first, no figure of the quote, the order form refused until a ready quote (Current, guarded, silent; English and Hebrew)", async () => {
       for (const profile of [null, GUARDED_PROFILE, GUARDED_SILENT_PROFILE]) {
         for (const he of [false, true]) {
-          const c = await fakeCall([], {}, profile);
+          // Current (no profile, no switch_language): without the language lock, a Hebrew line switches the call.
+          const c = await fakeCall([], profile ? {} : { languageLock: false }, profile);
           await c.startNow();
           await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] });
           await c.buyer(he ? "אפשר עשרה אחוז הנחה על שישה חיישנים?" : "Can you do ten percent off six sensors?");
@@ -721,9 +728,17 @@ describe("Classic + guards", () => {
     const store = new MemoryRecordingStore();
     const c = await scriptedCall("guarded", { store });
     const cfg = c.model.connections[0].cfg;
-    expect(cfg.instructions).toContain(`\n${recordedCallRule()}\n\n### Deal-state fields\n`);
+    // A test call that may get the free notice's ask: the answer marked "only if the buyer asks about the recording".
+    expect(cfg.instructions).toContain(`\n${recordedCallRule({ askedOnly: true })}\n\n### Deal-state fields\n`);
+    expect(cfg.instructions).toContain(RECORDING_ASKED_ONLY);
     const opener = c.model.connections[0].sent.responses[0]!;
+    // Free recording notice (test calls): asked for in the agent's own words, once.
+    expect(opener.split("that calls may be recorded for quality review, in your own words")).toHaveLength(2);
+    // The notice in the reference opener only, right after its first sentence (owner-approved, 1 Dec 2026); the
+    // instructions' opener line carries it too.
     expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
+    expect(opener).toContain(`The written opener, for reference: "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
+    expect(cfg.instructions).toContain(`for reference only (when the call connects you say your welcome in your own words, as the system asks): "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
     // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
     expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await c.run(15_000);
@@ -737,7 +752,9 @@ describe("Classic + guards", () => {
     expect(row.settings).toMatchObject({ engine: "guarded" });
     // A second call on the same conversation: no notice again.
     const again = await scriptedCall("guarded", { store, conversationId: c.conversationId });
-    expect(again.model.connections[0].sent.responses[0]).not.toContain(RECORDING_NOTICE.en);
+    expect(again.model.connections[0].sent.responses[0]).not.toMatch(/recorded/);
+    // The notice already said: nothing carries it (this call continues the conversation: no reference opener).
+    expect(again.model.connections[0].cfg.instructions).not.toContain(`Acme. ${RECORDING_NOTICE.en}`);
     expect(await sessionRow(again.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
     await again.end();
   });

@@ -15,7 +15,8 @@
 import { MAX_CLIENT_TEXT, VOICE_SAMPLE_RATE, parseServerMessage, type ClientMessage } from "../protocol";
 import { FrameChunker, LinearResampler, floatToPcm16, levelOf, pcm16ToFloat, rmsOf } from "./audio";
 import { PlaybackSchedule, elementReached } from "./playback";
-import { outputChoices, playbackRoute, type OutputDevice, type PlaybackRoute } from "./output";
+import { isPhoneOrTablet, outputChoices, playbackRoute, routeOverrideOf, wantedRoute, type DeviceHints, type OutputDevice, type PlaybackRoute } from "./output";
+import { PlaybackStats, playbackReport } from "./playback-stats";
 import { LiveSpeech, type LiveLine } from "./live-text";
 import { INITIAL_SNAPSHOT, isIdlePhase, voiceReducer, type VoiceEvent, type VoiceSnapshot, type VoiceUnavailableReason } from "./state";
 import { CAPTURE_PROCESSOR, CAPTURE_WORKLET_SOURCE } from "./worklet";
@@ -85,6 +86,24 @@ const HEARD_MAX_MS = 10_000;
 const HEARD_POLL_MS = 20;
 const DEFAULT_AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 const PING_MS = 10_000;
+/** How often the element route's drift against the context clock is sampled while agent audio plays (test calls). */
+const DRIFT_SAMPLE_MS = 1_000;
+
+/** What this browser says about its device (phone or tablet: the element route stays). */
+function deviceHints(): DeviceHints {
+  if (typeof navigator === "undefined") return {};
+  const n = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  return { userAgent: n.userAgent, uaDataMobile: n.userAgentData?.mobile, maxTouchPoints: n.maxTouchPoints };
+}
+
+/** The test lab's `?audioRoute=element|context` (read on test calls only). */
+function pageRouteOverride(): PlaybackRoute | null {
+  try {
+    return typeof window === "undefined" ? null : routeOverrideOf(window.location?.search);
+  } catch {
+    return null;
+  }
+}
 
 type Listener = () => void;
 
@@ -109,8 +128,21 @@ export class VoiceClient {
   private chunker = new FrameChunker();
   private schedule = new PlaybackSchedule();
   private playing = new Set<AudioBufferSourceNode>();
+  /**
+   * The one output queue (the relay's `call` message asked for `played`): the page reports each time its agent
+   * playback runs empty after agent audio. Off (every other call): nothing new is sent.
+   */
+  private played: { on: boolean; lastChunkMs: number | null } = { on: false, lastChunkMs: null };
+  /**
+   * Browser playback stats (test calls: the relay's `call` carried `test`; lib/voice/client/playback-stats.ts), sent as
+   * `{t:"playback"}` with every `played` and once at the end (`finalSent`). Null: a buyer call, nothing new is sent.
+   */
+  private stats: { s: PlaybackStats; finalSent: boolean } | null = null;
   private ws: WebSocket | null = null;
-  private timers: { ping?: ReturnType<typeof setInterval>; lost?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout>; heard?: ReturnType<typeof setInterval> } = {};
+  private timers: {
+    ping?: ReturnType<typeof setInterval>; lost?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout>; heard?: ReturnType<typeof setInterval>;
+    drift?: ReturnType<typeof setInterval>;
+  } = {};
   /** The output clocks when the mic capture delivered its first frame (null: not yet this call). */
   private micLiveMark: OutputMark | null = null;
   /** The <audio> element of this call fired `playing`. */
@@ -208,6 +240,8 @@ export class VoiceClient {
       : null;
     // This call's first agent chunk gets the lead-in (silence in front of the first word).
     this.schedule.newCall();
+    this.played = { on: false, lastChunkMs: null };
+    this.stats = null;
     this.dispatch({ type: "reset", maxSec: o.maxSec ?? null, mode: o.mode ?? null });
     this.dispatch({ type: "phase", phase: "starting" });
     try {
@@ -267,44 +301,106 @@ export class VoiceClient {
     this.outAnalyser = ctx.createAnalyser();
     this.outAnalyser.fftSize = 512;
     this.outGain.connect(this.outAnalyser);
-    const route = playbackRoute({
+    // Not yet known to be a test call (the relay's `call` says so): the buyer-call choice; `call` may switch it.
+    if (this.routeWanted(false) === "element" && this.connectElement(ctx)) return;
+    this.connectContext(ctx);
+  }
+
+  /** The route this call wants (lib/voice/client/output.ts wantedRoute); the page's override counts on test calls only. */
+  private routeWanted(testCall: boolean): PlaybackRoute {
+    return wantedRoute({ phone: isPhoneOrTablet(deviceHints()), testCall, override: testCall ? pageRouteOverride() : null });
+  }
+
+  /** Straight to the context's destination (the direct route), on the output the buyer picked where it can switch. */
+  private connectContext(ctx: AudioContext) {
+    this.route = "context";
+    try {
+      this.outAnalyser?.connect(ctx.destination);
+    } catch {
+      // Closed context.
+    }
+    if (this.sinkId) void this.setOutputDevice(this.sinkId);
+  }
+
+  /** The loudspeaker path: a MediaStream played by an <audio> element. False where the browser cannot (the caller plays direct). */
+  private connectElement(ctx: AudioContext): boolean {
+    const analyser = this.outAnalyser;
+    if (!analyser) return false;
+    const supported = playbackRoute({
       streamDestination: typeof ctx.createMediaStreamDestination === "function",
       elementSrcObject: typeof document !== "undefined" && typeof HTMLMediaElement !== "undefined" && "srcObject" in HTMLMediaElement.prototype,
-    });
-    if (route === "element") {
-      try {
-        const dest = ctx.createMediaStreamDestination();
-        const el = document.createElement("audio");
-        el.autoplay = true;
-        el.setAttribute("playsinline", "");
-        el.srcObject = dest.stream;
-        el.addEventListener("playing", () => {
-          if (this.outEl === el) this.elPlaying = true;
-        });
-        this.outAnalyser.connect(dest);
-        this.outDest = dest;
-        this.outEl = el;
-        this.route = "element";
-        const analyser = this.outAnalyser;
-        const my = this.attempt;
-        if (this.sinkId) void this.setOutputDevice(this.sinkId);
-        void el.play().catch(() => {
-          // Autoplay refused: play through the context instead (the default output of the page).
-          if (my !== this.attempt || this.outEl !== el) return;
-          this.dropElement();
-          try {
-            analyser.connect(ctx.destination);
-          } catch {
-            // Closed context.
-          }
-        });
-        return;
-      } catch {
+    }) === "element";
+    if (!supported) return false;
+    try {
+      const dest = ctx.createMediaStreamDestination();
+      const el = document.createElement("audio");
+      el.autoplay = true;
+      el.setAttribute("playsinline", "");
+      el.srcObject = dest.stream;
+      el.addEventListener("playing", () => {
+        if (this.outEl === el) this.elPlaying = true;
+      });
+      analyser.connect(dest);
+      this.outDest = dest;
+      this.outEl = el;
+      this.route = "element";
+      const my = this.attempt;
+      if (this.sinkId) void this.setOutputDevice(this.sinkId);
+      void el.play().catch(() => {
+        // Autoplay refused: play through the context instead (the default output of the page).
+        if (my !== this.attempt || this.outEl !== el) return;
         this.dropElement();
+        this.connectContext(ctx);
+      });
+      return true;
+    } catch {
+      this.dropElement();
+      return false;
+    }
+  }
+
+  /**
+   * The relay said this is a test call (`call` with `test`): the desktop direct route (or the page's `?audioRoute=`),
+   * and the playback stats. Comes before any agent audio (the opening line waits for the call to be accepted).
+   */
+  private onTestCall() {
+    const ctx = this.ctx;
+    this.stats = { s: new PlaybackStats(), finalSent: false };
+    if (ctx && this.outAnalyser) {
+      const want = this.routeWanted(true);
+      if (want === "context" && this.route === "element") {
+        this.dropElement();
+        this.connectContext(ctx);
+      } else if (want === "element" && this.route === "context") {
+        try {
+          this.outAnalyser.disconnect(ctx.destination);
+        } catch {
+          // Not connected.
+        }
+        if (!this.connectElement(ctx)) this.connectContext(ctx);
       }
     }
-    this.route = "context";
-    this.outAnalyser.connect(ctx.destination);
+    const my = this.attempt;
+    clearInterval(this.timers.drift);
+    this.timers.drift = setInterval(() => {
+      if (my !== this.attempt) return;
+      const c = this.ctx;
+      const el = this.outEl;
+      // The element route, while agent audio plays: how far each clock ran (playback-stats.ts elementDriftMs).
+      if (!c || !el || this.route !== "element" || !this.stats || !this.schedule.isPlaying(c.currentTime)) return;
+      this.stats.s.driftSample(c.currentTime, el.currentTime);
+    }, DRIFT_SAMPLE_MS);
+  }
+
+  /** The playback stats to the relay (test calls): with each `played`, and once at the end (`final`). */
+  private sendPlayback(final: boolean) {
+    const st = this.stats;
+    if (!st || st.finalSent) return;
+    if (final) st.finalSent = true;
+    const ctx = this.ctx;
+    this.sendMsg(playbackReport(st.s.summary(), this.route, {
+      sampleRate: ctx?.sampleRate, baseLatencyMs: latencyMs(ctx?.baseLatency), outputLatencyMs: latencyMs((ctx as { outputLatency?: number } | null)?.outputLatency),
+    }, final));
   }
 
   private dropElement() {
@@ -508,9 +604,13 @@ export class VoiceClient {
         if (msg.t === "flush") this.flushPlayback();
         // The relay accepted the ticket.
         if (msg.t === "call" && call && this.call === call) call.authed = true;
+        if (msg.t === "call" && msg.played) this.played.on = true;
+        if (msg.t === "call" && msg.test && !this.stats) this.onTestCall();
+        if (msg.t === "agent_audio") this.stats?.s.turn(msg.id);
         this.dispatch({ type: "server", msg, now: Date.now() });
         if (msg.t === "error") this.failCall(failReasonOfError(msg.code));
         if (msg.t === "ended") {
+          this.sendPlayback(true);
           this.failCall(failReasonOfEnd(msg.reason));
           this.onEnded();
         }
@@ -581,6 +681,7 @@ export class VoiceClient {
     }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.dispatch({ type: "phase", phase: "ending" });
+      this.sendPlayback(true);
       this.sendMsg({ t: "end" });
       this.timers.end = setTimeout(() => {
         this.dispatch({ type: "local_end", reason: "user_hangup" });
@@ -602,7 +703,10 @@ export class VoiceClient {
 
   /** Leaves the page: ends a running call and frees everything. */
   dispose() {
-    if (!isIdlePhase(this.snap.phase)) this.sendMsg({ t: "end" });
+    if (!isIdlePhase(this.snap.phase)) {
+      this.sendPlayback(true);
+      this.sendMsg({ t: "end" });
+    }
     this.attempt++;
     this.teardown();
     this.call = null;
@@ -676,14 +780,21 @@ export class VoiceClient {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(out);
+    // Test calls: whether the queued audio had run out before this chunk came (an underrun within a turn).
+    const dryAt = this.stats ? this.schedule.ranDryAt(ctx.currentTime) : null;
     const { start: at, leadIn } = this.schedule.placeChunk(ctx.currentTime, buffer.duration);
+    this.stats?.s.chunk(dryAt, at, this.schedule.queuedSec(ctx.currentTime));
     // The call's first chunk: silence in front of it through the same output, so the route already sounds at the first word.
     if (leadIn && leadIn.sec > 0) this.playSilence(ctx, out, leadIn.from, leadIn.sec);
     // The live text's clock is the page's (ms): this frame starts playing `at - currentTime` from now.
     const now = performance.now();
     this.live.audio(buffer.duration * 1000, now + (at - ctx.currentTime) * 1000, now);
     this.playing.add(src);
-    src.onended = () => this.playing.delete(src);
+    if (this.played.on) this.played.lastChunkMs = now;
+    src.onended = () => {
+      this.playing.delete(src);
+      this.reportPlayed();
+    };
     src.start(at);
     if (!this.firstChunk) this.watchFirstAudio(ctx, at, leadIn ? leadIn.sec : 0);
   }
@@ -805,6 +916,17 @@ export class VoiceClient {
     }, HEARD_POLL_MS);
   }
 
+  /** The one output queue: the agent playback ran empty after agent audio: the relay may send what waits (`played`). */
+  private reportPlayed() {
+    const p = this.played;
+    const ctx = this.ctx;
+    if (!p.on || p.lastChunkMs === null || this.playing.size > 0 || (ctx && this.schedule.isPlaying(ctx.currentTime))) return;
+    const tailMs = Math.max(0, Math.round(performance.now() - p.lastChunkMs));
+    p.lastChunkMs = null;
+    this.sendMsg({ t: "played", tailMs });
+    this.sendPlayback(false);
+  }
+
   private flushPlayback() {
     // The live text stops at what was played (a line never runs ahead of the voice it lost).
     this.live.flush(performance.now());
@@ -817,6 +939,7 @@ export class VoiceClient {
     }
     this.playing.clear();
     this.schedule.flush();
+    this.stats?.s.flushed();
   }
 
   private onEnded() {
@@ -879,6 +1002,7 @@ export class VoiceClient {
     clearTimeout(this.timers.lost);
     clearTimeout(this.timers.end);
     clearInterval(this.timers.heard);
+    clearInterval(this.timers.drift);
     this.timers = {};
     this.micLiveMark = null;
     this.elPlaying = false;

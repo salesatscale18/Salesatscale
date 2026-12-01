@@ -19,6 +19,7 @@
 import type { VoiceUsage } from "@/db/schema";
 import { CARD_REPLY, OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { scenarioById } from "@/lib/agent/scenarios";
+import { PRACTICE_CALL_MARKER } from "@/lib/practice/channel";
 import { pcmDurationMs, VOICE_SAMPLE_RATE } from "./protocol";
 import { EnergyVad } from "./vad";
 
@@ -588,6 +589,21 @@ export const FORM_QUESTION_SCRIPT: Script = [
 /** After the script: every buyer turn gets this short answer. */
 const AFTER_SCRIPT = { buyer: "Okay.", agent: "Thanks. Is there anything else I can help with today?" };
 
+/**
+ * Simulation room (lib/practice): a practice call, where the person at the mic is the salesperson and the model plays
+ * the buyer. No tool steps: `expectBuyer` is the salesperson's line (the mic side), `say` the persona's.
+ */
+export const PRACTICE_SCRIPT: Script = [
+  expectBuyer("Hi, this is Dana. You left your details with us. Do you have a minute?"),
+  say("I have a minute. What is this about?"),
+  expectBuyer("You asked about our product. How many people would use it?"),
+  say("About ten. But I'm not sure we need it right now."),
+  expectBuyer("What makes you unsure?"),
+  say("We tried something like this before and nobody used it."),
+];
+/** Simulation room: after the practice script, the persona's short answer (never a seller's line). */
+const PRACTICE_AFTER_SCRIPT = { buyer: "Okay.", agent: "I see. I need to think about it." };
+
 /** Fields listed in the instructions' "Deal-state fields" block. */
 export function fieldsFromInstructions(instructions: string): ScriptField[] {
   const block = instructions.split("### Deal-state fields\n")[1]?.split("\n\n")[0] ?? "";
@@ -597,11 +613,16 @@ export function fieldsFromInstructions(instructions: string): ScriptField[] {
   });
 }
 
+/** The scripted model's recording notice in its own words (free recording notice), by the language the prompt names. */
+const ownWordsNotice = (language: string) => (language === "Hebrew" ? "רק לידיעתך, השיחה עשויה להיות מוקלטת לבקרת איכות." : "Just so you know, calls may be recorded for quality review.");
+
 /** The line a one-off instruction asks for: its first quoted text, else a fixed line by topic. */
 export function lineForInstruction(instructions: string | undefined): string {
   // Call wiring v2 (test calls), B3: the welcome as a checklist (lib/voice-guarded/welcome.ts): the written opener with
   // the recording sentence after its first sentence, as a model following it says it; the free pick-up line.
-  const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] : undefined;
+  // Free recording notice (test calls): the notice asked for in the model's own words; the scripted model words it so.
+  const free = instructions ? /that calls may be recorded for quality review, in your own words, in (\w+),/.exec(instructions)?.[1] : undefined;
+  const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] ?? (free ? ownWordsNotice(free) : undefined) : undefined;
   const reference = instructions ? /The written opener, for reference: "([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (instructions?.startsWith("The call has just connected. Speak first") && reference) {
     const cut = /[.!?](?=\s+\S)/.exec(reference);
@@ -609,8 +630,12 @@ export function lineForInstruction(instructions: string | undefined): string {
     return cut ? `${reference.slice(0, cut.index + 1)} ${notice} ${reference.slice(cut.index + 1).trim()}` : `${reference} ${notice}`;
   }
   if (instructions?.includes("Then pick up where the chat was")) return notice ? `${notice} I'm here, go ahead.` : "I'm here, go ahead.";
+  // Free recording notice: the ask after a first line that left it out.
+  if (instructions?.startsWith("You did not say at the start of the call that calls may be recorded")) return ownWordsNotice(/Say it in (\w+)/.exec(instructions)?.[1] ?? "English");
   const quoted = instructions ? /"([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (quoted) return quoted;
+  // Simulation room: the practice time-limit prompt, said in character.
+  if (instructions && /in character, that you have to go/.test(instructions)) return "Sorry, I have to go now.";
   if (instructions && /time limit|about to end|almost out of time/i.test(instructions)) return "We're almost out of time on this call. We can continue in the chat.";
   if (instructions && /quiet|still there|silence/i.test(instructions)) return "Are you still there?";
   if (instructions && /opted out|opt-out/i.test(instructions)) return OPT_OUT;
@@ -666,7 +691,9 @@ export class ScriptedRealtime implements RealtimeModel {
       throw new Error("scripted connect failed");
     }
     const scripts = this.opts.scripts ?? VOICE_SCRIPTS;
-    const script = (cfg.scenario && scripts[cfg.scenario]) || this.opts.defaultScript || DEFAULT_SCRIPT;
+    // Simulation room: a practice call (no tools, the practice instructions) plays the practice script, never seller lines.
+    const practice = !cfg.tools.length && cfg.instructions.startsWith(PRACTICE_CALL_MARKER) ? PRACTICE_SCRIPT : null;
+    const script = (cfg.scenario && scripts[cfg.scenario]) || this.opts.defaultScript || practice || DEFAULT_SCRIPT;
     const c = new ScriptedConnection(cfg, onEvent, script, {
       clock: this.opts.clock ?? systemClock, wordMs: this.opts.wordMs ?? 250, speechRms: this.opts.speechRms ?? 0.02, tone: this.opts.tone ?? true, markers: this.opts.markers,
       ...(this.opts.openaiResponses ? { openaiResponses: true } : {}),
@@ -935,8 +962,10 @@ export class ScriptedConnection implements RealtimeConnection {
       }
       const turn = this.buyerTurns.shift()!;
       if (await this.endIfAsked(turn)) return;
-      this.buyerSaid(turn, AFTER_SCRIPT.buyer);
-      await this.speak(AFTER_SCRIPT.agent);
+      // Simulation room: the practice script's own short answer.
+      const after = this.script === PRACTICE_SCRIPT ? PRACTICE_AFTER_SCRIPT : AFTER_SCRIPT;
+      this.buyerSaid(turn, after.buyer);
+      await this.speak(after.agent);
       this.endTurn();
     }
   }

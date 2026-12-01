@@ -17,7 +17,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { agentVersions, conversations, type VoiceSession } from "@/db/schema";
-import { VoiceEngine, type VoiceLimits } from "./engine";
+import { VoiceEngine, browserPlaybackLine, type VoiceLimits } from "./engine";
 import {
   AUTH_TIMEOUT_MS, MAX_CLIENT_AUDIO_BYTES, VOICE_CLOSE, VOICE_SAMPLE_RATE, parseAuthMessage, parseClientMessage, pcmDurationMs,
   type ClientMessage, type ServerMessage, type VoiceErrorCode,
@@ -25,7 +25,7 @@ import {
 import { systemClock, type Clock, type RealtimeModel, type TimerHandle } from "./realtime";
 import { endUnstartedVoiceSession, realtimeModelFor, redeemVoiceTicket } from "./service";
 import type { WrittenOpenerFn } from "./written-opener";
-import { maxCallSeconds, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
+import { callElevenStability, maxCallSeconds, oneVoiceQueueFor, resolveVoiceSettings, voiceMode, type VoiceMode } from "./settings";
 import { clip, consoleVoiceLog, errorSummary, voiceLine, type VoiceLog } from "./log";
 import { ClassicVoiceEngine, classicRealtimeModelFor, sessionEngine } from "@/lib/voice-classic";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE } from "@/lib/voice-guarded/profile";
@@ -35,6 +35,8 @@ import type { Speaker } from "@/lib/voice-pipeline/speaker";
 import { rtElevenProfile, rtElevenSpeakerFor } from "@/lib/voice-rt-eleven";
 import { speechFor, speechIgnoredLine } from "@/lib/voice-rt-eleven/rule";
 import { elevenAppliedOf } from "@/lib/voice-rt-eleven/speaker";
+import { isPracticeChannel } from "@/lib/practice/channel";
+import { PRACTICE_PROFILE } from "@/lib/practice/voice-profile";
 import { storeElevenApplied } from "@/lib/voice-rt-eleven/applied-store";
 import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFor, type ElevenChoice } from "@/lib/voice-rt-eleven/catalog";
 
@@ -43,6 +45,9 @@ import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFo
  * pipeline proof (lib/voice-pipeline/engine.ts PipelineVoiceEngine, which implements the same methods).
  */
 type RelayEngine = Pick<VoiceEngine, "sessionId" | "start" | "onClientMessage" | "onClientAudio" | "onClientGone" | "stop">;
+
+/** At most this many browser `playback` lines are logged per socket (one per `played` and one at the end). */
+export const MAX_PLAYBACK_LINES = 200;
 
 /**
  * The engine a call runs on (one engine for every call, owner 26 Nov 2026). A buyer call: BUYER_VOICE_ENGINE, never
@@ -179,6 +184,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     hold.releasedAt = clock.now();
     logRelease();
   };
+  /** The accepted session is a test call (the `call` message's `test`; the browser's `playback` lines are logged). */
+  let testCall = false;
+  let playbackLines = 0;
   let lastSeen = clock.now();
   let audioBudget = { at: clock.now(), tokens: MAX_CLIENT_AUDIO_BYTES * MAX_AUDIO_RATE };
   const timers: { auth: TimerHandle | null; ping: TimerHandle | null; hard: TimerHandle | null } = { auth: null, ping: null, hard: null };
@@ -304,7 +312,8 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     const maxSec = maxCallSeconds({ settings: version?.voiceSettings ?? null, deadlineSec: opts.deadlineSec, env });
     sessionId = session.id;
     log.info(voiceLine(session.id, `socket accepted mode=${callMode} engine=${pipelineEngine} think=${parts.thinkModel ?? version?.model ?? "-"} maxSec=${maxSec}${session.isTest ? " test" : ""}`));
-    sendJson({ t: "call", maxSec, mode: callMode });
+    testCall = session.isTest;
+    sendJson({ t: "call", maxSec, mode: callMode, ...(session.isTest ? { test: true as const } : {}) });
     engine = new PipelineVoiceEngine({
       db: opts.db, sessionId: session.id, mode: callMode, clock, log, onEnding: keepAlive,
       send: (msg: ServerMessage | Uint8Array) => {
@@ -357,10 +366,14 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // The engine this call runs on (callEngineOf): a buyer call always BUYER_VOICE_ENGINE (the New engine); a test call
     // the one its start stored on the session (BUYER_VOICE_ENGINE too while the lab select is off).
     const stored = callEngineOf(session);
+    // Simulation room (lib/practice): a test call on a practice conversation runs VoiceEngine with PRACTICE_PROFILE,
+    // whatever engine is stored (never Classic, a pipeline or a retired rt engine). Read for test calls only.
+    const practice = session.isTest && isPracticeChannel((await opts.db.select({ channel: conversations.channel }).from(conversations)
+      .where(and(eq(conversations.id, session.conversationId), eq(conversations.accountId, session.accountId))))[0]?.channel);
     // The pipeline engines (lib/voice-pipeline): no realtime model; a listener, the chat turn and a speaker. Retired
     // from the selector and test calls only: they have no held greeting, so a page that asks for one is refused
     // (never a greeting the page did not release).
-    if (isPipelineEngine(stored)) {
+    if (!practice && isPipelineEngine(stored)) {
       if (auth.holdGreeting) {
         log.warn(voiceLine(session.id, `holdGreeting refused: engine=${stored} cannot hold the greeting`));
         await endUnstartedVoiceSession(opts.db, session.id, "model_unavailable", new Date(clock.now()), { log, writtenOpener: opts.writtenOpener });
@@ -368,9 +381,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       }
       return startPipeline(session, mode, auth.waitAudio === true, stored);
     }
-    const classic = stored === "classic";
+    const classic = !practice && stored === "classic";
     // The realtime + ElevenLabs engines (lib/voice-rt-eleven): the guarded profile, text output, our speaker.
-    const rtEngine = isRtElevenEngine(stored) ? stored : null;
+    const rtEngine = !practice && isRtElevenEngine(stored) ? stored : null;
     const rtEleven = rtEngine !== null;
     const guarded = isGuardedEngine(stored) || rtEleven;
     const modelFor = classic ? classicRealtimeModelFor : realtimeModelFor;
@@ -398,7 +411,8 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // ElevenLabs' speaking model, voice and steadiness (Voice settings › Voice; the defaults on a retired rt_eleven call).
     const choice: ElevenChoice = {
       model: resolved.elevenModel ?? DEFAULT_ELEVEN_CHOICE.model, voice: resolved.elevenVoice ?? DEFAULT_ELEVEN_CHOICE.voice,
-      stability: resolved.elevenStability ?? DEFAULT_ELEVEN_CHOICE.stability,
+      // The version's stored steadiness; none stored: "Natural" with natural voice (test calls), else the default.
+      stability: callElevenStability(version?.voiceSettings, session.isTest),
     };
     // The pace as a speaking rate for a plain text-to-speech model (test calls; ELEVEN_PACE_SPEED_FOR_BUYER_CALLS).
     const speed = session.isTest || ELEVEN_PACE_SPEED_FOR_BUYER_CALLS ? elevenSpeedFor(choice.model, resolved.pace) : undefined;
@@ -430,7 +444,14 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       hold.accepted = true;
       logRelease();
     }
-    sendJson({ t: "call", maxSec, mode: model.mode });
+    // The one output queue (test calls; ONE_VOICE_QUEUE_FOR_BUYER_CALLS): the page reports when its playback runs empty.
+    // Today's engine only (Classic is frozen); off, the message is exactly as before.
+    // `test` (test calls only): the page may play on the direct route on desktop and reports its playback stats.
+    testCall = session.isTest;
+    sendJson({
+      t: "call", maxSec, mode: model.mode, ...(!classic && (opts.limits?.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) ? { played: true as const } : {}),
+      ...(session.isTest ? { test: true as const } : {}),
+    });
     const deps = {
       db: opts.db, model, sessionId: session.id, clock, log, onEnding: keepAlive, writtenOpener: opts.writtenOpener,
       // holdGreeting (the lead page hand-over): the page's `ready` comes once it shows the chat (it implies waitAudio).
@@ -460,7 +481,9 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     // The wiring (the engine select) × who speaks (the version): Classic is model-voice only; Current and New run
     // with the model's own voice, or with text output + the ElevenLabs player (`speaker`).
     const withSpeaker = speaker ? { speaker } : {};
-    engine = classic ? new ClassicVoiceEngine(deps)
+    // Simulation room: ahead of the other choices, with no language lock (it would add a tool and notes).
+    engine = practice ? new VoiceEngine({ ...deps, limits: { ...deps.limits, languageLock: false }, profile: PRACTICE_PROFILE, ...withSpeaker })
+      : classic ? new ClassicVoiceEngine(deps)
       : rtEngine && speaker ? new VoiceEngine({ ...deps, profile: rtElevenProfile(rtEngine), speaker })
         : guarded ? new VoiceEngine({ ...deps, profile: stored === GUARDED_SILENT_ENGINE ? GUARDED_SILENT_PROFILE : GUARDED_PROFILE, ...withSpeaker })
           : new VoiceEngine({ ...deps, ...withSpeaker });
@@ -504,6 +527,14 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
       const text = toText(data, false);
       const msg = text === null ? null : parseClientMessage(text);
       if (!msg) return; // unknown frames are ignored
+      if (msg.t === "playback") {
+        // Browser playback stats (test calls only; log only, any engine, also after the engine stopped). Capped per socket.
+        if (testCall && playbackLines < MAX_PLAYBACK_LINES) {
+          playbackLines++;
+          log.info(voiceLine(sessionId, browserPlaybackLine(msg)));
+        }
+        return;
+      }
       noteReady(msg);
       if (phase === "checking" || !engine) {
         if (early.length < MAX_EARLY_MESSAGES) early.push(msg);

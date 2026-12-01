@@ -112,7 +112,8 @@ async function fakeCall(o: { language?: string; conversationId?: string; limits?
 
 describe("S1: tools write in the language being spoken", () => {
   it("an English call on a Hebrew lead: the quote card is stored in English; a Hebrew line brings Hebrew back", async () => {
-    const c = await fakeCall({ language: "he" });
+    // Without the language lock (its rollback state: a Hebrew line switches the call; the lock: voice-one-voice.test.ts).
+    const c = await fakeCall({ language: "he", limits: { languageLock: false } });
     await c.buyer("We are a restaurant with two sites. How much for two seats?");
     await c.tool("u1", "update_deal_state", facts("2"));
     const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 2 }]));
@@ -208,7 +209,8 @@ describe("S3: one buyer utterance, one row", () => {
 });
 
 describe("S4: the time limit", () => {
-  const limits: VoiceLimits = { deadlineSec: 120 };
+  // Without the one output queue (its rollback state; the queue: voice-one-voice.test.ts).
+  const limits: VoiceLimits = { deadlineSec: 120, oneVoiceQueue: false };
   const ended = async (id: string) => (await db.select().from(voiceSessions).where(eq(voiceSessions.id, id)))[0];
 
   it("warned 60 s before; the warning waits for the agent's response; at the limit the agent finishes, then the call ends", async () => {

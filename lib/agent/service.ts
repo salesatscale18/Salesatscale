@@ -4,7 +4,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { cache } from "react";
-import { and, asc, count, desc, eq, inArray, like, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, like, max, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
@@ -20,6 +20,7 @@ import { applyObjection, objectionAttemptsOf, type ObjectionInput } from "./core
 import { answeredQuestionKey, normalizeQuestion, QUESTION_PREFIX, questionSourceLabel, type FactStatus } from "./knowledge";
 import { deliverTeamAnswers, openTeamQuestions, recordTeamAnswer } from "@/lib/team-questions/service";
 import { defaultTransport, type TwilioTransport } from "@/lib/channels/twilio";
+import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 
 /** The agent model for new versions: AGENT_MODEL, else the role default (lib/ai/models.ts). */
 export const DEFAULT_MODEL = modelFor("agent");
@@ -472,11 +473,12 @@ export async function getConversation(db: Db, accountId: string, conversationId:
   return c ?? null;
 }
 
+/** The test lab's chats and calls. Simulation room sessions (channel "practice", lib/practice) are not agent tests. */
 export async function listTestConversations(db: Db, accountId: string, limit = 20) {
   return db
     .select()
     .from(conversations)
-    .where(and(eq(conversations.accountId, accountId), eq(conversations.isTest, true)))
+    .where(and(eq(conversations.accountId, accountId), eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL)))
     .orderBy(desc(conversations.updatedAt))
     .limit(limit);
 }

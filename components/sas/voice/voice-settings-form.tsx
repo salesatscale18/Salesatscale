@@ -5,7 +5,7 @@ import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { t } from "@/lib/i18n";
 import {
-  callLimitShort, CONVERSATION_FOLD, CONVERSATION_ROWS, defaultVoiceOf, limitOptions, moreOptionsCount, panelRows, ROW_LABEL, rowChanged, setAsideRows, speechAfterModelSwitch, testOnlyRows, VOICE_FOLD,
+  callLimitShort, CONVERSATION_FOLD, CONVERSATION_ROWS, defaultVoiceOf, limitOptions, moreOptionsCount, notSentYetRows, panelRows, ROW_LABEL, rowChanged, setAsideRows, speechAfterModelSwitch, testOnlyRows, VOICE_FOLD,
   voiceChangeOnModel, voiceLabel, voiceOptions, type PanelRow,
 } from "@/lib/voice/lab";
 import {
@@ -136,9 +136,10 @@ function Section({ id, title, children }: { id: string; title: string; children:
  * A section's ONE fold (UX review, 25 Nov): a native <details> labelled "More options" (its <summary> is focusable and
  * announces expanded/collapsed by itself), closed by default and open when a value inside differs from its default.
  * Closed with changed values inside: "More options · 2 changed" (one unit that never wraps apart). Its last line: the
- * section's controls this model does not have ("Not on this model: …"), plain text, only when there are any.
+ * section's controls this model does not have ("Not on this model: …"), plain text, only when there are any; `notYet`:
+ * the controls hidden because they are not sent yet ("Not on Gemini 3.8 Live yet: …"), the fold's last line.
  */
-function MoreOptions({ id, changed, missing, openKey, note, children }: { id: string; changed: number; missing: string[]; openKey: string; note?: ReactNode; children: ReactNode }) {
+function MoreOptions({ id, changed, missing, notYet, openKey, note, children }: { id: string; changed: number; missing: string[]; notYet?: string | null; openKey: string; note?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(changed > 0);
   // Another model (or "Voice from") brings back a non-default value inside: the fold opens to show it.
   const [seenKey, setSeenKey] = useState(openKey);
@@ -158,6 +159,7 @@ function MoreOptions({ id, changed, missing, openKey, note, children }: { id: st
       <div className="sas-vs-more__body">
         {children}
         {missing.length ? <p className="sas-small sas-muted sas-vs-missing" data-vs-missing="">{t("voice.settings.not_on_model", { list: missing.join(", ") })}</p> : null}
+        {notYet ? <p className="sas-small sas-muted sas-vs-missing" data-vs-missing="" data-vs-not-yet="">{notYet}</p> : null}
         {/* The section's test-only note, when every control it names is in this fold. */}
         {note}
       </div>
@@ -274,7 +276,10 @@ export function VoiceSettingsForm({
   // Which rows this model (and "Voice from") has, the fold rows that differ from their defaults, and what is set aside.
   const shown = panelRows(caps, { eleven, elevenDialogue: eleven && elInfo.dialogue });
   const changedOf = (rows: readonly PanelRow[]) => rows.filter((r) => shown.has(r) && rowChanged(r, v)).length;
-  const missingOf = (rows: readonly PanelRow[]) => rows.filter((r) => !shown.has(r)).map((r) => t(ROW_LABEL[r]));
+  // Gemini while its turn-taking block is not sent (SEND_GEMINI_TURN_TAKING): those rows get their own line.
+  const notYetRows = notSentYetRows(model.id);
+  const missingOf = (rows: readonly PanelRow[]) => rows.filter((r) => !shown.has(r) && !notYetRows.includes(r)).map((r) => t(ROW_LABEL[r]));
+  const notYet = notYetRows.length ? t("voice.settings.not_on_model_yet", { model: model.label, list: notYetRows.map((r) => t(ROW_LABEL[r])).join(", ") }) : null;
   const setAside = switched ? setAsideRows(shown, v).map((r) => t(ROW_LABEL[r])) : [];
   // The controls of a section that run on test calls only for now (one note per section).
   // In the panel's order; inside the fold when every control it names is in the fold, else at the section's end.
@@ -457,7 +462,7 @@ export function VoiceSettingsForm({
             </div>
           ) : null}
           {longest}
-          <MoreOptions id="conversation" changed={changedOf(CONVERSATION_FOLD)} missing={missingOf(CONVERSATION_ROWS)} openKey={foldKey} note={testNoteInFold ? testNote(testOnly) : null}>
+          <MoreOptions id="conversation" changed={changedOf(CONVERSATION_FOLD)} missing={missingOf(CONVERSATION_ROWS)} notYet={notYet} openKey={foldKey} note={testNoteInFold ? testNote(testOnly) : null}>
             {shown.has("turnEnd") ? (
               <div className="sas-stack-2" data-vs-row="turnEnd">
                 <Segmented name="turnEnd" label={t("voice.settings.turn_end")} value={v.turnEnd ?? "pause"} onChange={(x) => set("turnEnd", x)} describedBy="vs-turn-end-hint"

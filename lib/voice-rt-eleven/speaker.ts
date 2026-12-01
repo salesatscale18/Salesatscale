@@ -1,23 +1,28 @@
 /**
- * The live speaker of a call where ElevenLabs speaks (lib/voice-rt-eleven): the version's CHOSEN speaking model, voice
- * and steadiness (Voice settings › Voice: elevenModel, elevenVoice, elevenStability) are attempt 1; when it fails (the
- * voice id is refused, the model is unavailable) the existing chain (lib/voice-pipeline/models.ts
- * PIPELINE_SPEAK_ATTEMPTS) follows with Rachel, logged once: "rt speech fallback: <model> / <voice> failed: <reason>;
- * using <model> Rachel". Each chain keeps the first attempt that produced audio for the rest of the call
- * (lib/voice-pipeline/speaker.ts SpeakerChain).
+ * The live speaker of a call where ElevenLabs speaks (lib/voice-rt-eleven). ONE speaking model and ONE voice per call
+ * (owner, 29 Nov 2026):
  *
- * Language: a reply in a language the chosen model does not speak (Flash v2.5 or Multilingual v2 and Hebrew) never
- * tries it: it goes to a second chain with v4 Turbo first (the same voice and steadiness), logged once per language:
- * "rt speech: <model> has no Hebrew, using elevenlabs/eleven-v4-turbo for Hebrew".
+ * - The call's model is decided once, from the call's languages (the conversation's and the seller's: the engine passes
+ *   them with setCallLanguages before anything is said; English when none is set): the version's chosen model
+ *   (Voice settings › Voice: elevenModel) when it speaks all of them, else the first catalog model that does (v4 Turbo
+ *   first: ./catalog.ts elevenCallModel), with the SAME chosen voice and steadiness. Logged once: "rt speech model for
+ *   the call: <model> (languages <x>; chosen <y>[, replaced: does not speak <z>])". Every reply, whatever its
+ *   language, goes to the one chain.
+ * - Fallback, in order: the call's model with the chosen voice; the other catalog models that speak all the call's
+ *   languages with the SAME voice and steadiness (v4 Turbo first, then the catalog's order; a model the pipeline also
+ *   tries in its other mode gets that mode right after its own); only when all of them failed with that voice, the same
+ *   models with the default voice (Rachel), the last resort so the call is not silent, logged loudly once:
+ *   "rt speech fallback: voice changed to <voice> because <reason>". The chain keeps the first attempt that produced
+ *   audio for the rest of the call (lib/voice-pipeline/speaker.ts SpeakerChain): a call never alternates.
  *
- * What applied (the model and voice that spoke last, a fallback, the substituted languages) is read back by the socket
- * after the call and stored on the session (settings.elevenApplied), so the call card says what was heard.
+ * What applied (the one model and voice that spoke, the fallback and whether the voice changed) is read back by the
+ * socket after the call and stored on the session (settings.elevenApplied), so the call card says what was heard.
  * No network of its own: the attempts' speakers come from `make` (GatewaySpeaker on a live call, fakes in tests).
  */
 import { SpeakerChain, type ChainLink, type Speaker, type SpeakerLog } from "@/lib/voice-pipeline/speaker";
-import { PIPELINE_SPEAK_ATTEMPTS, PIPELINE_VOICE, PIPELINE_VOICE_STABILITY, speakModeName, type SpeakAttempt } from "@/lib/voice-pipeline/models";
+import { PIPELINE_SPEAK_ATTEMPTS, speakModeName, type SpeakAttempt } from "@/lib/voice-pipeline/models";
 import {
-  baseLanguage, ELEVEN_LANGUAGE_SUBSTITUTE, elevenModelInfo, elevenModelSpeaks, elevenVoiceLabel, elevenVoiceName, languageName, type ElevenChoice,
+  DEFAULT_ELEVEN_VOICE, elevenCallModel, elevenModelInfo, elevenModelsFor, elevenVoiceLabel, elevenVoiceName, languageName, type ElevenChoice, type ElevenModelId,
 } from "./catalog";
 
 /** One attempt of the realtime path's chain: model, mode, voice id, stability (sent in dialogue mode only). */
@@ -26,35 +31,55 @@ export type ElevenLink = SpeakAttempt & { voice: string; stability: number; chos
 const sameLink = (a: ElevenLink, b: ElevenLink) => a.model === b.model && a.dialogue === b.dialogue && a.voice === b.voice && (!a.dialogue || a.stability === b.stability);
 
 /**
- * The attempts for a choice, in order: the chosen model (its own dialogue flag) with the chosen voice and stability,
- * then PIPELINE_SPEAK_ATTEMPTS with Rachel and the default stability (an attempt identical to the chosen one is left
- * out). A fallback attempt whose model has no Hebrew (catalog) is skipped on a Hebrew reply.
+ * The attempts of a call, in order (see the header): the call's model (elevenCallModel of the choice and `languages`)
+ * with the chosen voice and stability, the other models that speak all of `languages` with the same voice, then the
+ * same models with the default voice (Rachel). Each model in its catalog mode, then in the other mode the pipeline's
+ * list (PIPELINE_SPEAK_ATTEMPTS) tries it in, if any. No attempt is skipped by a reply's language (one model per call).
+ * The pace's speaking rate goes to the chosen model only, when it is the call's model and plain text-to-speech.
  */
-export function elevenAttempts(choice: ElevenChoice): ElevenLink[] {
-  const info = elevenModelInfo(choice.model);
-  const first: ElevenLink = {
-    model: choice.model, dialogue: info?.dialogue ?? false, voice: choice.voice, stability: choice.stability, chosen: true,
-    // The pace's speaking rate: the chosen plain text-to-speech model only (never a dialogue model, never a fallback).
-    ...(choice.speed !== undefined && !(info?.dialogue ?? false) ? { speed: choice.speed } : {}),
+export function elevenAttempts(choice: ElevenChoice, languages: readonly string[] = ["en"]): ElevenLink[] {
+  const call = elevenCallModel(choice.model, languages);
+  const models: ElevenModelId[] = [call.model, ...elevenModelsFor(call.languages).filter((m) => m !== call.model)];
+  const modes = (model: string): boolean[] => {
+    const own = elevenModelInfo(model)?.dialogue ?? false;
+    const other = PIPELINE_SPEAK_ATTEMPTS.some((a) => a.model === model && a.dialogue !== own);
+    return other ? [own, !own] : [own];
   };
-  const rest: ElevenLink[] = PIPELINE_SPEAK_ATTEMPTS.map((a) => ({
-    ...a, englishOnly: a.englishOnly || elevenModelSpeaks(a.model, "he") === false, voice: PIPELINE_VOICE, stability: PIPELINE_VOICE_STABILITY, chosen: false,
-  }));
-  return [first, ...rest.filter((l) => !sameLink(l, first))];
+  const out: ElevenLink[] = [];
+  for (const voice of [choice.voice, DEFAULT_ELEVEN_VOICE]) {
+    for (const model of models) {
+      for (const dialogue of modes(model)) {
+        const link: ElevenLink = {
+          model, dialogue, voice, stability: choice.stability, chosen: !out.length,
+          ...(choice.speed !== undefined && !dialogue && model === choice.model && voice === choice.voice ? { speed: choice.speed } : {}),
+        };
+        if (!out.some((l) => sameLink(l, link))) out.push(link);
+      }
+    }
+  }
+  return out;
 }
 
 /** What a call's ElevenLabs speech used, for the session (settings.elevenApplied) and the call card. */
 export type ElevenApplied = {
   /** The version's choice. */
   chosen: ElevenChoice;
-  /** The model, voice id and stability that spoke the last reply (null: nothing was spoken, or a scripted call). */
+  /** The ONE model, voice id and stability that spoke (null: nothing was spoken, or a scripted call). */
   model: string | null;
   voice: string | null;
   stability: number | null;
-  /** The chosen model/voice failed and a fallback spoke: the reason (clipped). */
+  /** The call's model/voice failed and a fallback spoke: the reason (clipped). */
   fallback: string | null;
-  /** Languages of replies the substitute model (v4 Turbo) spoke because the chosen model does not speak them. */
+  /** Always empty now that one model speaks the whole call (older calls: the languages a second model spoke). */
   substituted: string[];
+  /** The model decided at the call's start (the chosen one, or the one that speaks all the call's languages). */
+  callModel?: string;
+  /** The call's languages the decision was made from. */
+  languages?: string[];
+  /** The call's languages the chosen model does not speak (it was replaced by `callModel`); empty when it was kept. */
+  replaced?: string[];
+  /** Every model failed with the chosen voice and the default voice spoke: the reason (clipped); null otherwise. */
+  voiceFallback?: string | null;
   /** A scripted call: nothing was sent to ElevenLabs. */
   scripted?: boolean;
 };
@@ -64,89 +89,101 @@ const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 160);
 export class ElevenSpeaker implements Speaker {
   /** "Sarah (ElevenLabs)": the chosen voice. */
   readonly voice: string;
-  private readonly main: SpeakerChain;
-  private alt: SpeakerChain | null = null;
-  private last: SpeakerChain;
-  private readonly kept = new Map<SpeakerChain, ElevenLink>();
+  private chain: SpeakerChain | null = null;
+  private decided: { model: string; languages: string[]; replaced: string[] } | null = null;
+  private decisionLogged = false;
+  private kept: ElevenLink | null = null;
   private fallback: string | null = null;
-  private readonly substituted: string[] = [];
+  private voiceFallback: string | null = null;
   private log: SpeakerLog = () => {};
+  private logSet = false;
   private announced = false;
 
-  constructor(readonly choice: ElevenChoice, private readonly make: (link: ElevenLink) => Speaker) {
+  /** `languages`: the call's languages when already known (else setCallLanguages, or the first reply's language). */
+  constructor(readonly choice: ElevenChoice, private readonly make: (link: ElevenLink) => Speaker, languages?: readonly string[]) {
     this.voice = elevenVoiceLabel(choice.voice);
-    this.main = this.chain(choice);
-    this.last = this.main;
+    if (languages?.length) this.decide(languages);
   }
 
-  /** The model of the chain that spoke last (its kept attempt; the chosen model before anything was said). */
+  /** The model the call kept (the call's model before anything was said; the chosen one before the call's languages are known). */
   get modelId(): string {
-    return this.last.modelId;
+    return this.chain?.modelId ?? this.choice.model;
   }
 
   setLog(log: SpeakerLog) {
     this.log = log;
-    this.main.setLog(log);
-    this.alt?.setLog(log);
+    this.logSet = true;
+    this.chain?.setLog(log);
+    this.logDecision();
+  }
+
+  /** The call's languages (the engine, once, before the first reply): decides the call's ONE model. Later calls change nothing. */
+  setCallLanguages(languages: readonly string[]) {
+    if (!this.decided) this.decide(languages);
   }
 
   speak(text: string, opts: { language: string }): AsyncIterable<Uint8Array> {
+    // The call's languages never came (a test's bare speaker): the first reply's language decides, once.
+    if (!this.decided) this.decide([opts.language]);
     if (!this.announced) {
       this.announced = true;
       const m = elevenModelInfo(this.choice.model);
       this.log("info", `rt speech choice model=${this.choice.model} ${speakModeName({ dialogue: !!m?.dialogue })} voice=${elevenVoiceName(this.choice.voice)} (${this.choice.voice}) stability=${m?.dialogue ? this.choice.stability : "not sent"}${this.choice.speed !== undefined && !m?.dialogue ? ` speed=${this.choice.speed}` : ""}`);
     }
-    const chain = this.chainFor(opts.language);
-    this.last = chain;
-    return chain.speak(text, opts);
+    return this.chain!.speak(text, opts);
   }
 
   cancel() {
-    this.main.cancel();
-    this.alt?.cancel();
+    this.chain?.cancel();
   }
 
   /** What applied so far (read after the call). */
   applied(): ElevenApplied {
-    const link = this.kept.get(this.last) ?? null;
+    const link = this.kept;
     return {
       chosen: this.choice, model: link?.model ?? null, voice: link?.voice ?? null, stability: link ? (link.dialogue ? link.stability : null) : null,
-      fallback: this.fallback, substituted: [...this.substituted],
+      fallback: this.fallback, substituted: [],
+      ...(this.decided ? { callModel: this.decided.model, languages: [...this.decided.languages], replaced: [...this.decided.replaced] } : {}),
+      voiceFallback: this.voiceFallback,
     };
   }
 
-  /** The chain for a reply's language: the chosen model's, or the substitute's when the chosen model does not speak it. */
-  private chainFor(language: string): SpeakerChain {
-    if (elevenModelSpeaks(this.choice.model, language) !== false) return this.main;
-    const lang = baseLanguage(language);
-    if (!this.substituted.includes(lang)) {
-      this.substituted.push(lang);
-      const name = languageName(lang);
-      this.log("info", `rt speech: ${this.choice.model} has no ${name}, using ${ELEVEN_LANGUAGE_SUBSTITUTE} for ${name}`);
-    }
-    if (!this.alt) {
-      this.alt = this.chain({ ...this.choice, model: ELEVEN_LANGUAGE_SUBSTITUTE });
-      this.alt.setLog(this.log);
-    }
-    return this.alt;
+  private decide(languages: readonly string[]) {
+    this.decided = elevenCallModel(this.choice.model, languages);
+    this.chain = this.makeChain(elevenAttempts(this.choice, this.decided.languages));
+    this.chain.setLog(this.log);
+    this.logDecision();
   }
 
-  private chain(choice: ElevenChoice): SpeakerChain {
-    const links = elevenAttempts(choice);
+  /** Once per call, when both the decision and the engine's log are there. */
+  private logDecision() {
+    if (this.decisionLogged || !this.decided || !this.logSet) return;
+    this.decisionLogged = true;
+    const d = this.decided;
+    const replaced = d.replaced.length ? `, replaced: does not speak ${d.replaced.map(languageName).join(", ")}` : "";
+    this.log("info", `rt speech model for the call: ${d.model} (languages ${d.languages.join(",")}; chosen ${this.choice.model}${replaced})`);
+  }
+
+  private makeChain(links: readonly ElevenLink[]): SpeakerChain {
     const first = links[0];
     const firstName = `${first.model} ${speakModeName(first)}`;
-    const chain: SpeakerChain = new SpeakerChain(links.map((l) => ({ ...l, speaker: this.make(l) })), {
+    return new SpeakerChain(links.map((l) => ({ ...l, speaker: this.make(l) })), {
       onChosen: (link: ChainLink, failures: readonly string[]) => {
         const l = link as ChainLink & ElevenLink;
-        this.kept.set(chain, l);
+        this.kept = l;
         if (l.chosen) return;
         const own = failures.find((f) => f.startsWith(`${firstName}: `));
         const why = clip(own ? own.slice(firstName.length + 2) : failures[0] ?? "no audio");
         this.fallback ??= why;
-        this.log("warn", `rt speech fallback: ${first.model} / ${elevenVoiceName(first.voice)} failed: ${why}; using ${l.model} ${elevenVoiceName(l.voice)}`);
+        if (l.voice === this.choice.voice) {
+          this.log("warn", `rt speech fallback: ${first.model} / ${elevenVoiceName(first.voice)} failed: ${why}; using ${l.model} ${elevenVoiceName(l.voice)} (same voice)`);
+          return;
+        }
+        const because = clip(`${elevenVoiceName(this.choice.voice)} failed on every speaking model of the call (${why})`);
+        this.voiceFallback = because;
+        this.log("warn", `rt speech fallback: voice changed to ${elevenVoiceName(l.voice)} because ${because}; using ${l.model}`);
       },
     });
-    return chain;
   }
 }
 
