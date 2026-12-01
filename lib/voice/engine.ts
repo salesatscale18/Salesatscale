@@ -72,7 +72,7 @@ import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-fie
 import { presentationNoteLine, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
-import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
@@ -123,6 +123,8 @@ export type VoiceLimits = {
   oneVoiceQueue?: boolean | null;
   /** The language lock (languageLockFor): null (the default) follows the call; a boolean forces it (tests). */
   languageLock?: boolean | null;
+  /** W4's item-price reminder after a quote (QUOTE_ITEMS_REMINDER, off): a boolean forces it (tests). */
+  quoteItemsReminder?: boolean | null;
 };
 
 /** The longest a held greeting waits for the page to release it (auth `holdGreeting`). */
@@ -156,7 +158,7 @@ export const VOICE_HEARTBEAT_MS = 20_000;
 const DEFAULTS = {
   limitWarnSec: 45, reconnectMs: 8_000, endGraceMs: 6_000, statsEveryMs: 5_000, heartbeatMs: VOICE_HEARTBEAT_MS,
   // The opening line waits at most 3 s for the browser's `ready` (only for a browser that announced it).
-  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS, oneVoiceQueue: null as boolean | null, languageLock: null as boolean | null,
+  waitForClientAudio: false, clientReadyMs: 3_000, holdGreeting: false, holdGreetingMs: VOICE_HOLD_GREETING_MS, oneVoiceQueue: null as boolean | null, languageLock: null as boolean | null, quoteItemsReminder: null as boolean | null,
   standbyAfterQuietMs: CALL_RULES.standbyAfterQuietMs, standbyIdleEndMs: CALL_RULES.standbyIdleEndMs, preRollMs: CALL_RULES.preRollMs,
   wakeBufferMaxMs: CALL_RULES.wakeBufferMaxMs, wakeConnectMs: CALL_RULES.wakeConnectMs, falseWakeMs: CALL_RULES.falseWakeMs,
   falseWakesBeforeRaise: CALL_RULES.falseWakesBeforeRaise, maxThresholdBoost: CALL_RULES.maxThresholdBoost, minWakeGapMs: CALL_RULES.minWakeGapMs,
@@ -624,8 +626,16 @@ export const HANDOFF_RESULT_MESSAGE = "Done: the team will get back to the buyer
 /** After send_order_form on a call: the link is in the chat, the agent stays on the line. */
 export const ORDER_FORM_IN_CHAT_MESSAGE = "The order form link is in the chat. Say so in one short sentence, with what the buyer does there (fill in their company details, sign and pay), and say they can fill it in now while you stay on the line. Never read the link aloud. Do not end the call, say goodbye or wind down: stay quiet while they fill it in, and answer only when they speak.";
 
-/** After end_call: the goodbye, then the call ends. */
+/** After end_call: the goodbye, then the call ends (buyer calls: as today). */
 export const END_CALL_RESULT_MESSAGE = "The call ends now. If you have not said goodbye yet, say one short goodbye; say nothing else.";
+/**
+ * After end_call on a TEST call (owner, 1 Dec 2026: a lean Gemini call spoke END_CALL_RESULT_MESSAGE aloud): neutral
+ * data, no sentence the model could repeat. `goodbye_said: false` only when the response that called end_call had no
+ * words yet (the tool description already says to say a short goodbye first).
+ */
+export function endCallResultForTest(goodbyeSaid: boolean): Record<string, unknown> {
+  return goodbyeSaid ? { ok: true, call: "ending" } : { ok: true, call: "ending", goodbye_said: false };
+}
 
 /** A quote line at no charge, as lines_for_call gives it (in the language the call speaks; else English). */
 export const FREE_WORD: Readonly<Record<string, string>> = { en: "free", he: "חינם" };
@@ -842,6 +852,17 @@ export class VoiceEngine {
   /** W1: the corrective note waiting for the agent's response to end (sent once, then null). */
   private framingNote: string | null = null;
   /**
+   * W1 (owner, 1 Dec 2026: three buyer lines lost to a note spoken just as the buyer answered the quote's closing
+   * question): the quote correction (a wrong amount, the total missing) is held until the buyer's next turn has been
+   * answered by the agent, then sent once; dropped when an agent reply in between said the quote's totals. `buyerLines`:
+   * the buyer lines stored when the quote's reply ended (a later one: the buyer's turn came); `check`: the agent reply
+   * being checked (Gemini: after its late transcript, as the quote's reply), `afterBuyer`: it answers the buyer's turn.
+   */
+  private heldCorrection: {
+    note: string; allowedValues: number[]; totalValues: number[]; buyerLines: number;
+    check: { turnId: string; late: string | null; text: string; afterBuyer: boolean } | null;
+  } | null = null;
+  /**
    * The after-question guard (BOOKKEEPING_TOOLS). `afterQ`: the tool calls since the agent's last spoken output, with
    * the results still out, and (once all are in) whether that output ended with a question, the agent's text then
    * and when. `afterQDrop`: the continuation being dropped now. `lastSaid`: the agent's latest spoken output since the
@@ -990,8 +1011,8 @@ export class VoiceEngine {
   private reconnecting = false;
   private lastStamp = 0;
   private errorCode: VoiceErrorCode | null = null;
-  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener" | "framing", TimerHandle | null> = {
-    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null, framing: null,
+  private timers: Record<"warn" | "limit" | "quiet" | "idle" | "falseWake" | "grace" | "stats" | "reconnect" | "heartbeat" | "ready" | "opener" | "framing" | "correction", TimerHandle | null> = {
+    warn: null, limit: null, quiet: null, idle: null, falseWake: null, grace: null, stats: null, reconnect: null, heartbeat: null, ready: null, opener: null, framing: null, correction: null,
   };
   /**
    * "Protect the opening line" (test calls only for now: lib/voice/settings.ts openerProtectionFor): from the call's
@@ -3579,6 +3600,8 @@ export class VoiceEngine {
       this.quoteFraming = null;
       this.audioFraming = null;
       this.clearTimer("framing");
+      this.heldCorrection = null;
+      this.clearTimer("correction");
     }
     const lang = this.spokenLanguage === "he" ? "he" : "en";
     const t0 = this.clock.now();
@@ -3978,8 +4001,10 @@ export class VoiceEngine {
     if (name === "end_call") {
       // Goodbye already said before the tool: a short wait for anything the model adds; else the usual grace for the goodbye.
       // The browser plays out the audio it has before it closes (voice-client onEnded).
-      this.endSoon("agent_closed", turn.text.trim() ? Math.min(END_AFTER_GOODBYE_MS, this.limits.endGraceMs) : this.limits.endGraceMs);
-      return { ...r.result, message: END_CALL_RESULT_MESSAGE };
+      const said = !!turn.text.trim();
+      this.endSoon("agent_closed", said ? Math.min(END_AFTER_GOODBYE_MS, this.limits.endGraceMs) : this.limits.endGraceMs);
+      // Test calls: neutral data (no message to read aloud); buyer calls as today.
+      return this.loaded?.session.isTest ? endCallResultForTest(said) : { ...r.result, message: END_CALL_RESULT_MESSAGE };
     }
     return forModel;
   }
@@ -3994,6 +4019,9 @@ export class VoiceEngine {
     // W1: the late transcript of the quote's reply is what its check reads (it is the whole text of that response).
     const framing = this.audioFraming?.turnId && this.audioFraming.late === this.lateTarget ? this.audioFraming : null;
     if (framing) framing.text = text;
+    // W1: the same for the reply a held quote correction checks.
+    const held = this.heldCorrection?.check && this.heldCorrection.check.late === this.lateTarget ? this.heldCorrection.check : null;
+    if (held) held.text = text;
     const last = this.lastLine;
     if (this.langLock) this.checkSpokenLanguage(this.lateTarget !== "none" && last && last.messageId === this.lateTarget ? last.turnId : `late:${this.lateTarget}`, text);
     if (this.rolePlay) this.practiceLanguageCheck(this.lateTarget !== "none" && last && last.messageId === this.lateTarget ? last.turnId : `late:${this.lateTarget}`, text);
@@ -4018,6 +4046,7 @@ export class VoiceEngine {
     await this.finalizeAgentTurn("done");
     this.lateTarget = this.lastLine?.turnId === turn.id ? this.lastLine.messageId : null;
     if (framing) framing.late = this.lateTarget;
+    if (held) held.late = this.lateTarget;
   }
 
   private async storeAppMessage(body: string): Promise<string> {
@@ -4043,6 +4072,8 @@ export class VoiceEngine {
     this.lateTarget = turn ? (this.lastLine && this.lastLine.turnId === turn.id ? this.lastLine.messageId : "none") : null;
     // W1: the quote's reply on an audio-out model ended: its transcript is checked (after the late one, on Gemini).
     if (turn) this.armAudioFraming(turn);
+    // W1: a held quote correction: this reply may have said the totals, or answered the buyer's turn.
+    if (turn && !interrupted) this.armHeldCorrection(turn);
     // Text output: the reply's speech may still be playing: the rest waits for its end (afterSpeech).
     if (this.player?.active) {
       this.openerDone = true;
@@ -4113,7 +4144,14 @@ export class VoiceEngine {
       return;
     }
     let reason = check.reason;
-    if ((reason === "items missing" || reason === "items and total missing") && (this.buyerTurn !== null || this.buyerLinesStored > f.buyerLines)) {
+    const itemsMissing = reason === "items missing" || reason === "items and total missing";
+    // The item-price reminder is off (owner, 1 Dec 2026: it talked over the buyer's answer): the check still runs and
+    // is logged, the note never goes; with a total missing too, only the total's correction.
+    if (itemsMissing && !(this.limits.quoteItemsReminder ?? QUOTE_ITEMS_REMINDER)) {
+      this.log.info(voiceLine(this.sessionId, "quote framing: items missing (not reminded)"));
+      if (reason === "items missing") return;
+      reason = "total missing";
+    } else if (itemsMissing && (this.buyerTurn !== null || this.buyerLinesStored > f.buyerLines)) {
       if (reason === "items missing") {
         this.log.info(voiceLine(this.sessionId, "quote framing: not judged (audio, buyer spoke)"));
         return;
@@ -4124,20 +4162,67 @@ export class VoiceEngine {
     const reasons = reason === "items and total missing" ? "items_missing+total_missing" : reason.replace(/ /g, "_");
     this.trace(`quote framing mismatch reason=${reasons}`);
     if (!f.totalsSay) return;
-    this.framingNote = `${audioCorrectionNote(f.totalsSay, reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
-    // The one output queue: the correction waits its turn there; only the item prices (the total was right) is an
-    // add-on, dropped when the buyer speaks first.
+    const note = `${audioCorrectionNote(f.totalsSay, reason)}${this.spokenLanguage === "en" ? "" : ` ${this.sayIn()}`}`;
+    // Only the item prices (the total was right; the reminder turned back on): an add-on, at once as before.
+    if (reason === "items missing") return this.sendQuoteCorrection(note, "quote items");
+    // A correction: never right after the quote's reply (that is when the buyer answers its closing question). It
+    // waits for the buyer's next turn and the agent's reply to it (armHeldCorrection), and is dropped when a reply in
+    // between said the quote's totals.
+    this.heldCorrection = { note, allowedValues: f.allowedValues, totalValues: f.totalValues, buyerLines: f.buyerLines, check: null };
+    this.log.info(voiceLine(this.sessionId, "quote correction: held until after the buyer's turn"));
+  }
+
+  /** W1: a quote note goes: through the one output queue (it waits its turn there), or now / after the agent's response. */
+  private sendQuoteCorrection(note: string, kind: "quote correction" | "quote items") {
     if (this.outQ) {
-      const note = this.framingNote;
-      this.framingNote = null;
-      this.outQ.note(reason === "items missing" ? "quote items" : "quote correction", () => {
+      this.outQ.note(kind, () => {
         if (!this.conn || this.ended) return;
         this.noteSent("quote correction", true);
         this.conn.requestResponse(note);
       });
       return;
     }
+    this.framingNote = note;
     this.sendFramingNote();
+  }
+
+  /**
+   * W1: an agent reply ended while a quote correction is held: it is checked (Gemini: after its late transcript, as
+   * the quote's reply). A reply with no words (tool calls only) is not one. An earlier check still waiting is judged
+   * first, on what it has.
+   */
+  private armHeldCorrection(turn: AgentTurn) {
+    if (!this.heldCorrection) return;
+    const raw = maskCardNumbers(turn.text.trim()).text;
+    if (!raw && !turn.heardAudio) return;
+    if (this.heldCorrection.check) this.judgeHeldCorrection();
+    const h = this.heldCorrection;
+    if (!h) return;
+    h.check = { turnId: turn.id, late: this.lateTarget, text: raw, afterBuyer: this.buyerLinesStored > h.buyerLines };
+    const gemini = schemaFamilyOf(this.model.modelId) === "gemini";
+    this.timer("correction", gemini ? AUDIO_FRAMING_SETTLE_MS : 0, () => void this.enqueue(async () => this.judgeHeldCorrection()));
+  }
+
+  /**
+   * W1: the held correction against the reply just checked: the quote's totals said (by value, no amount off the
+   * quote): dropped; else, once the reply answers the buyer's turn: sent (once); else it keeps waiting.
+   */
+  private judgeHeldCorrection() {
+    const h = this.heldCorrection;
+    if (!h || !h.check || this.ended) return;
+    const c = h.check;
+    h.check = null;
+    this.clearTimer("correction");
+    const text = c.text.trim();
+    if (text && checkQuoteAmounts(text, { allowed: h.allowedValues, required: h.totalValues }).ok) {
+      this.heldCorrection = null;
+      this.log.info(voiceLine(this.sessionId, "quote correction: dropped (said meanwhile)"));
+      return;
+    }
+    if (!c.afterBuyer) return;
+    this.heldCorrection = null;
+    this.log.info(voiceLine(this.sessionId, "quote correction: sent after the buyer's turn and the reply"));
+    this.sendQuoteCorrection(h.note, "quote correction");
   }
 
   /** W1: the corrective note, as a response request (Gemini answers it as a turn): now, or after the agent's response. */

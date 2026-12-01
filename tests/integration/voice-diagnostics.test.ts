@@ -12,7 +12,7 @@ import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion } from "@/lib/agent/service";
-import { VoiceEngine } from "@/lib/voice/engine";
+import { END_CALL_RESULT_MESSAGE, VoiceEngine } from "@/lib/voice/engine";
 import type { VoiceLog } from "@/lib/voice/log";
 import { endDetailText } from "@/lib/voice/client/view";
 import type { ServerMessage } from "@/lib/voice/protocol";
@@ -695,5 +695,32 @@ describe("voice diagnostics (fake logger, fake and scripted models)", () => {
     emit({ type: "turn-done" });
     await c.run(10_000);
     expect(await row(c.sessionId)).toMatchObject({ status: "ended", endReason: "agent_closed" });
+  });
+
+  it("end_call's result (owner, 1 Dec 2026): neutral data on a test call, no sentence to read aloud; a buyer call as today", async () => {
+    const endCall = async (o: { buyer?: boolean; goodbye: boolean }) => {
+      const model = new FakeModel();
+      const c = await engineCall(model, { buyer: o.buyer });
+      const emit = (e: RealtimeEvent) => model.conns.at(-1)!.emit(e);
+      emit({ type: "audio", pcm: new Uint8Array(480) });
+      emit({ type: "agent-transcript", text: "Hi, how can I help?", final: true });
+      emit({ type: "turn-done" });
+      await c.run(500);
+      c.engine.onClientMessage({ t: "text", text: "That's all, bye." });
+      await c.run(300);
+      if (o.goodbye) {
+        emit({ type: "audio", pcm: new Uint8Array(480) });
+        emit({ type: "agent-transcript", text: "Goodbye!", final: true });
+      }
+      emit({ type: "tool-call", callId: "e1", name: "end_call", args: {} });
+      await c.run(300);
+      emit({ type: "turn-done" });
+      await c.run(10_000);
+      expect(await row(c.sessionId)).toMatchObject({ status: "ended", endReason: "agent_closed" });
+      return model.conns[0].toolResults.find((x) => x.name === "end_call")!.result;
+    };
+    expect(await endCall({ goodbye: true })).toEqual({ ok: true, call: "ending" });
+    expect(await endCall({ goodbye: false })).toEqual({ ok: true, call: "ending", goodbye_said: false });
+    expect(await endCall({ buyer: true, goodbye: true })).toEqual({ ok: true, message: END_CALL_RESULT_MESSAGE });
   });
 });

@@ -1,9 +1,10 @@
 /**
  * Lean voice test calls (lib/voice-guarded/lean.ts; owner-approved, 30 Nov 2026), on the Polar demo seed with the
- * guarded engine, PGlite and a fake realtime model. No paid call. A voice test call started on the lean prompt by a
- * super admin speaks from the V2 stable prompt plus the call's own parts; any other call keeps today's instructions.
+ * guarded engine, PGlite and a fake realtime model. No paid call. Every voice test call speaks from the V2 stable prompt
+ * plus the call's own parts (VOICE_LEAN_FOR_TEST_CALLS, owner decision 1 Dec 2026); with that constant off, only a test
+ * call started on the lean prompt by a super admin does (its marker). A buyer call keeps today's instructions.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { agentVersions, conversations, leadEvents, leads, rateLimits, sellerAccounts, users, voiceSessions, type User } from "@/db/schema";
@@ -16,8 +17,16 @@ import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { loadGuardedInstructions } from "@/lib/voice-guarded/instructions";
 import { LEAN_KEPT_LINES, LEAN_MUST_HOLD, LEAN_V2_SWAPS, LEAN_VOICE_HEAD, loadCallInstructions } from "@/lib/voice-guarded/lean";
 import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
-import { voiceLeanFor } from "@/lib/voice/settings";
+import { VOICE_LEAN_FOR_TEST_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// VOICE_LEAN_FOR_TEST_CALLS as lib/voice-guarded/lean.ts reads it: the real value unless a test switches it off.
+const leanSwitch = vi.hoisted(() => ({ forTests: null as boolean | null }));
+vi.mock("@/lib/voice/settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/voice/settings")>();
+  return { ...real, get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; } };
+});
+afterEach(() => { leanSwitch.forTests = null; });
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -92,12 +101,22 @@ async function inputs(conversationId: string) {
 const leanLogs = (logs: string[]) => logs.filter((l) => l.includes("instructions: lean (V2)"));
 
 describe("the switch", () => {
-  it("voiceLeanFor: a test call with the marker; a buyer call never while the constant is off", () => {
+  it("VOICE_LEAN_FOR_TEST_CALLS is on: every test call is lean, with or without the marker; a buyer call never", () => {
+    expect(VOICE_LEAN_FOR_TEST_CALLS).toBe(true);
     expect(voiceLeanFor(true, true)).toBe(true);
-    expect(voiceLeanFor(true, false)).toBe(false);
+    expect(voiceLeanFor(true, false)).toBe(true);
     expect(voiceLeanFor(false, true)).toBe(false);
     expect(voiceLeanFor(false, false)).toBe(false);
     expect(voiceLeanFor(false, false, true)).toBe(true);
+  });
+
+  it("voiceLeanFor with VOICE_LEAN_FOR_TEST_CALLS off: a test call with the marker only; a buyer call never while the buyers' constant is off", () => {
+    expect(voiceLeanFor(true, true, false, false)).toBe(true);
+    expect(voiceLeanFor(true, false, false, false)).toBe(false);
+    expect(voiceLeanFor(false, true, false, false)).toBe(false);
+    expect(voiceLeanFor(false, false, false, false)).toBe(false);
+    expect(voiceLeanFor(false, false, true, false)).toBe(true);
+    expect(voiceLeanFor(true, false, true, false)).toBe(true);
   });
 
   it("promptV2 marks the call only for a super admin (read from the database)", async () => {
@@ -158,8 +177,35 @@ describe("lean test call", () => {
   });
 });
 
-describe("other calls keep today's instructions", () => {
+describe("a test call without the marker", () => {
+  it("is lean (VOICE_LEAN_FOR_TEST_CALLS on): the lean log, no Classic-only line, the same text as a marked call's", async () => {
+    const k = await call();
+    expect(k.promptV2).toBe(false);
+    expect(leanLogs(k.logs)).toEqual([expect.stringMatching(new RegExp(`instructions: lean \\(V2\\) chars=${k.instructions.length}$`))]);
+    expect(k.instructions).not.toContain("## How the conversation runs");
+    expect(k.instructions).toContain(`\n${LEAN_VOICE_HEAD}\n`);
+    expect(k.instructions.length).toBeLessThanOrEqual(LEAN_MAX_CHARS);
+    // No marker was written, and none is needed: a marked call's instructions are the same.
+    const a = await inputs(k.conversationId);
+    expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, a.lead.id), eq(leadEvents.type, PROMPT_V2_EVENT)))).toEqual([]);
+    const marked = await startVoiceTestConversation(db, acc, admin.id, { language: "en", promptV2: true });
+    const opts = { isTest: true, recorded: true, modelId: "google/gemini-3.8-live" };
+    const own = await loadCallInstructions(db, a, opts);
+    expect(own.lean?.missing).toEqual([]);
+    expect(own.instructions).not.toBe((await loadGuardedInstructions(db, a, opts)).instructions);
+    expect((await loadCallInstructions(db, await inputs(marked!.conversationId), opts)).instructions).toBe(own.instructions);
+  });
+
+  it("a non-super-admin's test call is lean too", async () => {
+    const k = await call({ promptV2: true, by: seller });
+    expect(k.promptV2).toBe(false);
+    expect(leanLogs(k.logs)).toHaveLength(1);
+  });
+});
+
+describe("VOICE_LEAN_FOR_TEST_CALLS off: the marker alone decides (the behaviour before 1 Dec 2026)", () => {
   it("a test call without the marker: exactly today's (no lean log)", async () => {
+    leanSwitch.forTests = false;
     const k = await call();
     expect(leanLogs(k.logs)).toEqual([]);
     expect(k.instructions).toContain("## How the conversation runs");
@@ -168,6 +214,23 @@ describe("other calls keep today's instructions", () => {
     expect(await loadCallInstructions(db, a, opts)).toEqual(await loadGuardedInstructions(db, a, opts));
   });
 
+  it("a marked test call is still lean", async () => {
+    leanSwitch.forTests = false;
+    const k = await call({ promptV2: true });
+    expect(k.promptV2).toBe(true);
+    expect(leanLogs(k.logs)).toHaveLength(1);
+    expect(k.instructions).not.toContain("## How the conversation runs");
+  });
+
+  it("a non-super-admin's promptV2 request runs today's instructions", async () => {
+    leanSwitch.forTests = false;
+    const k = await call({ promptV2: true, by: seller });
+    expect(k.promptV2).toBe(false);
+    expect(leanLogs(k.logs)).toEqual([]);
+  });
+});
+
+describe("buyer calls keep today's instructions", () => {
   it("a buyer call is never lean, even on a conversation with the marker", async () => {
     const lean = await call({ promptV2: true });
     const buyer = await call({ conversationId: lean.conversationId, buyer: true });
@@ -182,16 +245,18 @@ describe("other calls keep today's instructions", () => {
     expect(buyerCtx.instructions).not.toContain(RECORDING_ASKED_ONLY);
   });
 
-  it("a non-super-admin's promptV2 request runs today's instructions", async () => {
-    const k = await call({ promptV2: true, by: seller });
-    expect(k.promptV2).toBe(false);
+  it("a buyer call is never lean with VOICE_LEAN_FOR_TEST_CALLS off either", async () => {
+    leanSwitch.forTests = false;
+    const k = await call({ buyer: true });
     expect(leanLogs(k.logs)).toEqual([]);
+    expect(k.instructions).toContain("## How the conversation runs");
   });
 });
 
 describe("dump for review", () => {
   it("writes the Polar demo test call's lean and current instructions", async () => {
     const lean = await call({ promptV2: true });
+    leanSwitch.forTests = false;
     const current = await call();
     if (!DUMP) return;
     mkdirSync(DUMP, { recursive: true });

@@ -117,8 +117,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const waWindow = onWhatsapp && conv && conv.status !== "closed" ? await conversationWindow(appDb, account.id, conv.id) : null;
   const draft = versions.find((v) => v.status === "draft");
   const scenario = conv?.isTest ? scenarioById(conv.scenario) : null;
-  // A test chat or call that runs on the lean prompt (its marker; lib/agent/v2/switch.ts, lib/voice-guarded/lean.ts) shows a "V2" tag.
-  const promptV2 = conv?.isTest && (conv.channel === "testlab" || conv.channel === "voice") ? await hasPromptV2Marker(appDb, account.id, conv) : false;
+  // A test chat that runs on the lean prompt (its marker; lib/agent/v2/switch.ts) shows a "V2" tag. Not a voice call:
+  // every voice test call is lean (VOICE_LEAN_FOR_TEST_CALLS, lib/voice/settings.ts), so the tag would tell nothing.
+  const promptV2 = conv?.isTest && conv.channel === "testlab" ? await hasPromptV2Marker(appDb, account.id, conv) : false;
   const scenarios = SCENARIOS.filter((s) => account.languages.includes(s.language));
   // Chat or Voice call (tabs): the URL's ?mode=, else the open conversation's channel. Voice only for whoever may call.
   const modeParam = one(sp.mode);
@@ -383,8 +384,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 // The engine select: platform admins only (this whole block is: voiceLabAccess above), and only while
                 // LAB_ENGINE_SELECTOR is on (off since 26 Nov 2026: every test call runs the buyers' engine).
                 engines={voice && LAB_ENGINE_SELECTOR} classicModelNotes={classicModelNotes}
-                // The lean prompt select: super admins only (the action and lib/voice/service.ts check the role again).
-                prompts={isAdmin}
               />
             </>
           ) : (

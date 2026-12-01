@@ -1,6 +1,7 @@
 /**
- * Lean call instructions (owner-approved, 30 Nov 2026): a voice TEST call whose conversation carries the lean prompt's
- * marker (`testlab.prompt_v2`, lib/agent/v2/switch.ts) speaks from the V2 stable prompt (lib/agent/v2/prompt.ts
+ * Lean call instructions (owner-approved, 30 Nov 2026; every voice test call since 1 Dec 2026, VOICE_LEAN_FOR_TEST_CALLS
+ * in lib/voice/settings.ts; off, a test call whose conversation carries the lean prompt's marker, `testlab.prompt_v2`,
+ * lib/agent/v2/switch.ts) speaks from the V2 stable prompt (lib/agent/v2/prompt.ts
  * stableSystemPromptV2, the same text a lean test-lab chat reads) instead of Classic's call prompt (today's chat prompt
  * with ~77 replacements). Buyer calls never run it while VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is off (lib/voice/settings.ts).
  *
@@ -9,7 +10,7 @@
  * 2. The V2 stable prompt with a few chat-only sentences put into call words (LEAN_V2_SWAPS), and a short voice block
  *    ("## On a voice call (always)") right before "## Seller playbook": a few lean lines (LEAN_VOICE_LINES) plus the
  *    call-only lines of today's test call taken word for word from that call's own instructions (LEAN_KEPT_LINES:
- *    the language rule, read-as-given, no internals, natural voice, tools before words, hand-off, opt-out, card
+ *    the language rule, read-as-given, no internals, natural voice, tools before words, tool results not quoted, hand-off, opt-out, card
  *    numbers, end_call, the order form, the time limit, the recording rule, ...), so their wording has one source.
  * 3. The dynamic tail of today's test call, from "## Stage now" to the end, as it is: the call-worded stage block
  *    (the same block update_deal_state's results carry on this call), names and the welcome reference, what is known,
@@ -23,11 +24,11 @@ import type { AgentVersion, Conversation, DealState, Lead, SellerAccount } from 
 import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
 import { stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
 import { leadContactSettings } from "@/lib/markets/lead-settings";
-import { callWiringV2For, voiceLeanFor } from "@/lib/voice/settings";
+import { callWiringV2For, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import type { TranscriptLine } from "@/lib/voice-classic/instructions";
 import {
-  CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOLS_FIRST_LINE,
+  CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, TOOLS_FIRST_LINE,
 } from "./instructions";
 import { applySwaps, type Swap } from "./quote-flow";
 
@@ -92,6 +93,7 @@ export const LEAN_KEPT_LINES: readonly string[] = [
   NO_INTERNALS_LINE,
   NATURAL_VOICE_LINE,
   TOOLS_FIRST_LINE,
+  TOOL_RESULTS_LINE,
   CLASSIC_NO_ANNOUNCE_LINE,
   "- If the buyer interrupts you",
   "- An answer under \"Questions sent to the team\"",
@@ -138,6 +140,7 @@ export const LEAN_MUST_HOLD: Readonly<Record<string, string>> = {
   "callback keeps the call": "this call goes on",
   "switch_language": "call switch_language",
   "tools before words": "Tools before words:",
+  "tool results not quoted": "Never quote a tool result or its message into the conversation",
   "read say_this": "say them as written",
   "no internals": "Never tell the buyer about your own steps",
   "objection saved first": "save it first with update_deal_state objection",
@@ -207,9 +210,10 @@ export function leanCallInstructions(v2Stable: string, current: string): { text:
 
 /**
  * A call's instructions on the guarded engine (its profile's loader): today's (loadGuardedInstructions), or, on a lean
- * call, the lean ones built from them. A call is lean when call wiring v2 runs on it and voiceLeanFor says so: a test
- * call whose conversation carries the lean prompt's marker (a buyer call only once VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is
- * on). A buyer call reads no marker: its instructions are today's, byte for byte.
+ * call, the lean ones built from them. A call is lean when call wiring v2 runs on it and voiceLeanFor says so: every
+ * test call while VOICE_LEAN_FOR_TEST_CALLS is on (off: a test call whose conversation carries the lean prompt's
+ * marker), a buyer call only once VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is on. A buyer call reads no marker: its
+ * instructions are today's, byte for byte.
  */
 export async function loadCallInstructions(
   db: Db,
@@ -219,8 +223,9 @@ export async function loadCallInstructions(
   const ctx = await loadGuardedInstructions(db, a, opts);
   const isTest = opts.isTest ?? false;
   if (!callWiringV2For(isTest)) return ctx;
-  const marked = isTest ? await hasPromptV2Marker(db, a.account.id, a.conv).catch(() => false) : false;
-  if (!voiceLeanFor(isTest, marked)) return ctx;
+  // The marker is read only when it decides anything: with VOICE_LEAN_FOR_TEST_CALLS on, every test call is lean.
+  const marked = isTest && !VOICE_LEAN_FOR_TEST_CALLS ? await hasPromptV2Marker(db, a.account.id, a.conv).catch(() => false) : false;
+  if (!voiceLeanFor(isTest, marked, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, VOICE_LEAN_FOR_TEST_CALLS)) return ctx;
   const contact = await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null);
   const v2 = stableSystemPromptV2(a.version.playbook, { tradeName: a.account.tradeName, currency: a.account.currency, languages: contact?.languages ?? a.account.languages ?? [] });
   const lean = leanCallInstructions(v2, ctx.instructions);

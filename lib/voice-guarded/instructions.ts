@@ -76,6 +76,19 @@ export const CLASSIC_NO_ANNOUNCE_LINE = "- Do not announce your checks; just ans
  */
 export const TOOLS_FIRST_LINE = "- Tools before words: when a buyer's line needs a tool (saving what they said, an objection, the catalog, a quote, the order form), call the tool or tools FIRST and say nothing before them. Speak only after the results are back, once. Never say a sentence and then say it again after a tool result.";
 
+/**
+ * Tool results are data (owner, 1 Dec 2026, TEST calls): a lean Gemini call read the end_call result's message aloud.
+ * Right after TOOLS_FIRST_LINE (the lean call keeps it word for word: lib/voice-guarded/lean.ts). The last sentence
+ * keeps the prepared words (READ_AS_GIVEN_LINE, the opt-out reply) said as written. Buyer calls: not added.
+ */
+export const TOOL_RESULTS_LINE = "- Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say_this, say_exactly, an exact reply) are said as written.";
+
+/** The instructions with TOOL_RESULTS_LINE right after the tools-before-words line (or at the end when that line is not there). */
+export function withToolResultsLine(text: string): string {
+  const at = `\n${TOOLS_FIRST_LINE}`;
+  return text.includes(at) ? text.replace(at, `${at}\n${TOOL_RESULTS_LINE}`) : `${text}\n${TOOL_RESULTS_LINE}`;
+}
+
 /** A line of Current's voice block (lib/agent/core/voice.ts), by its start: Current's own wording, never a copy. */
 function currentLine(start: string): string {
   const line = currentVoiceCallBlock({ fillers: true }).split("\n").find((l) => l.startsWith(start));
@@ -159,9 +172,12 @@ export function guardedInstructions(
      * (lib/voice-guarded/wording.ts); `playbook`: a seller's own card keeps its own words.
      */
     described?: { playbook: Pick<Playbook, "plays"> };
+    /** Test calls: TOOL_RESULTS_LINE after the tools-before-words line (buyer calls: byte for byte as before). */
+    toolResults?: boolean;
   } = {},
 ): string {
-  const out = guardedBody(classic, o);
+  const body = guardedBody(classic, o);
+  const out = o.toolResults ? withToolResultsLine(body) : body;
   const all = o.gptToolRules ? `${GPT_TOOL_RULES}\n\n${out}` : out;
   // The language lock without call wiring v2 (a buyer call once LANGUAGE_LOCK_FOR_BUYER_CALLS is on): the language rule only.
   if (!o.quoteFlow) return o.languages ? languageInstructions(all, o.languages).text : all;
@@ -249,6 +265,8 @@ export async function loadGuardedInstructions(
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    // Test calls (owner, 1 Dec 2026): never read a tool result aloud.
+    ...(opts.isTest ? { toolResults: true } : {}),
     // The calls that may get the free notice's ask (lib/voice/engine.ts: call wiring v2 and freeRecordingNoticeFor).
     ...(v2 && freeRecordingNoticeFor(opts.isTest ?? false) ? { recordingAskedOnly: true } : {}),
     ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
