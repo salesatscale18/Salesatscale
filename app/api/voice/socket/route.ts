@@ -25,7 +25,7 @@ import { AFTER_CALL_MIN_SEC, replyAfterCall } from "@/lib/voice/after-call";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// The Hobby plan's longest function (ROUTE_MAX_DURATION_SEC). The engine ends the call
+// ROUTE_MAX_DURATION_SEC (Vercel Pro with Fluid compute allows up to 800 s). The engine ends the call
 // ROUTE_END_MARGIN_SEC before the deadline, so the call is stored before the function is stopped.
 export const maxDuration = 800;
 
