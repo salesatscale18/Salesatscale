@@ -29,23 +29,35 @@
 
 .sas-buyer-avatar { display: block; flex: none; }
 
-/* Start view: the buyer cards (radio inputs; the whole card is the label). */
-.sas-pcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
-.sas-pcards > legend { margin-block-end: var(--space-2); padding: 0; }
-.sas-pcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); min-height: 44px; border-radius: var(--radius-lg); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+/* Start view: the character cards (radio inputs, one group; the whole card is the label). The box is a size container:
+   seven in one row when it is wide (desktop), three or two per row in between, and on a phone a horizontal scroll row
+   in its own scroll container (snap, the row scrolls, never the page; a plain scroll row without JS). All cards of a
+   row, and all rows, have the same height. The padding (with the negative margin) keeps the focus ring unclipped. */
+.sas-pcards-box { container: pcards / inline-size; min-width: 0; }
+.sas-pcards { display: grid; grid-auto-flow: column; grid-auto-columns: 136px; gap: var(--space-3); margin: -4px; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 4px; scrollbar-width: thin; }
+@container pcards (min-width: 440px) {
+  .sas-pcards { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; scroll-snap-type: none; }
+}
+@container pcards (min-width: 600px) {
+  .sas-pcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container pcards (min-width: 900px) {
+  .sas-pcards { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+.sas-pcard { position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); min-width: 0; min-height: 44px; scroll-snap-align: start; border-radius: var(--radius-lg); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; overflow-wrap: anywhere; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
 .sas-pcard:hover { border-color: var(--buyer-accent); }
 .sas-pcard:has(input:checked) { background: var(--buyer-tint); border-color: var(--buyer-accent); }
 .sas-pcard:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sas-pcard__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); }
 .sas-pcard__name { font-size: 16px; line-height: 22px; font-weight: 600; }
-.sas-pcard__type { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--buyer-text); }
 .sas-pcard__text { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
 .sas-pcard__names { display: flex; flex-direction: column; }
+/* The Autopilot card's mark, the size of a face so the names line up. */
+.sas-pcard__auto-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--ink); }
+.sas-pcard--auto:has(input:checked) .sas-pcard__auto-icon { background: var(--surface-raised); }
+.sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
 
-/* Start view (session recipes): the six faces (decoration), the Customise panel and its four parts, the buttons. */
-.sas-pfaces { display: flex; flex-wrap: wrap; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
-.sas-pfaces__item { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 56px; }
-.sas-pfaces__name { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--buyer-text); }
+/* Start view (session recipes): the character part, the Customise panel and its three parts, the buttons. */
 .sas-pcustom { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
 .sas-pcustom__summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-4); font-weight: 600; cursor: pointer; border-radius: var(--radius-lg); list-style: none; }
 .sas-pcustom__summary::-webkit-details-marker { display: none; }
@@ -56,11 +68,10 @@
 .sas-pcustom__body { padding: 0 var(--space-4) var(--space-4); }
 .sas-ppart { display: flex; flex-direction: column; gap: var(--space-2); border: 0; border-block-start: 1px solid var(--line); margin: 0; padding: var(--space-3) 0 0; min-width: 0; }
 .sas-ppart > legend { margin-block-end: var(--space-2); padding: 0; }
-/* Character cards in the Customise panel: two per row on a phone. */
-.sas-ppart .sas-pcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); }
+/* The character part leads the form (outside the Customise panel): no rule above it. */
+.sas-ppart--lead { border-block-start: 0; padding-block-start: 0; }
 /* Ticked objections replace Autopilot: its choice no longer reads as the selected one. */
 .sas-ppart:has(input[name="objection"]:checked) .sas-pchoice--auto { opacity: .55; border-color: var(--line); background: var(--surface-raised); }
-.sas-pcard--auto { --buyer-tint: var(--surface-sunken); --buyer-accent: var(--ink); --buyer-text: var(--ink-muted); }
 .sas-pchoices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .sas-pchoice { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: start; }
 .sas-pchoice:hover { background: var(--surface-sunken); }

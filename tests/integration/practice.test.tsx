@@ -430,18 +430,31 @@ describe("the page and actions: every member while the room is on", () => {
     as(seller);
     const start = await render();
     expect(start).toContain('data-practice-view="start"');
-    // No fused buyers to pick any more: the six faces (decoration), the Customise panel with four parts on Autopilot.
+    // No fused buyers to pick any more: the character cards first (Autopilot and the six, one radio group, outside the
+    // folded Customise panel; no faces strip), then the language and version, then Customise with three parts on Autopilot.
     expect(start).not.toContain('name="persona"');
-    expect(start).toMatch(/<ul class="sas-pfaces" aria-hidden="true" data-practice-faces="">/);
-    for (const id of ["maya", "tom", "daniel", "priya", "noa", "omar"]) {
-      expect(start).toContain(`data-character="${id}"`);
-      expect(start).toContain(`<input type="radio" class="sas-sr" name="character" value="${id}"/>`);
+    expect(start).not.toContain("data-practice-faces");
+    expect(start).not.toContain("The six buyers you may meet");
+    const [beforeFold, fold] = start.split('<details class="sas-pcustom" data-practice-customise="">');
+    expect(fold).toBeDefined();
+    const characterPart = beforeFold.slice(beforeFold.indexOf('data-practice-part="character"'));
+    expect(characterPart.indexOf("data-practice-cards")).toBeGreaterThan(0);
+    expect(characterPart.indexOf('name="surprise"')).toBeGreaterThan(characterPart.indexOf('data-character="omar"'));
+    expect(characterPart.indexOf('name="surprise"')).toBeLessThan(characterPart.indexOf('name="language"'));
+    expect(beforeFold.indexOf('data-practice-part="character"')).toBeLessThan(beforeFold.indexOf('name="language"'));
+    expect(beforeFold.indexOf('name="language"')).toBeLessThan(beforeFold.indexOf('name="versionId"'));
+    expect([...start.matchAll(/data-character="([a-z]+)"/g)].map((m) => m[1])).toEqual(["auto", "maya", "tom", "daniel", "priya", "noa", "omar"]);
+    expect(start.match(/name="character"/g)).toHaveLength(7);
+    for (const id of ["maya", "tom", "daniel", "priya", "noa", "omar"] as const) {
+      expect(beforeFold).toContain(`<input type="radio" class="sas-sr" name="character" value="${id}"/>`);
+      expect(beforeFold).toContain(CHARACTERS[id].temperament);
     }
-    expect(start).toContain('<input type="radio" class="sas-sr" name="character" checked="" value="auto"/>');
-    for (const part of ["character", "customer", "objections", "difficulty"]) expect(start).toContain(`data-practice-part="${part}"`);
+    expect(beforeFold).toContain('<input type="radio" class="sas-sr" name="character" checked="" value="auto"/>');
+    expect(fold).not.toContain('name="character"');
+    expect(fold).not.toContain('name="surprise"');
+    expect([...fold.matchAll(/data-practice-part="([a-z]+)"/g)].map((m) => m[1])).toEqual(["customer", "objections", "difficulty"]);
     for (const name of ["profile", "objections", "difficulty"]) expect(start).toContain(`<input type="radio" name="${name}" checked="" value="auto"/>`);
     expect(start.match(/<input type="checkbox" name="objection" value="play:[a-z_]+"\/>/g)).toHaveLength(11);
-    expect(start).toContain('name="surprise"');
     // Calls are off on this test deployment: one button, chat, and the note.
     expect(start).toContain('value="chat" name="mode"');
     expect(start).toContain("Start a chat");

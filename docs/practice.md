@@ -110,13 +110,18 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
 
 ### The start view, the coverage strip, the session and the scorecard
 
-- **Start** (`app/app/[account]/practice/start-view.tsx`): the six faces (decoration), the language and the playbook
-  version, a "Customise" panel (`<details>`) with four parts, each on Autopilot by default: Character (an Autopilot card,
-  the six cards with their temperament, and a "Surprise me" checkbox), Customer (Autopilot or the generic profile),
-  Objections (Autopilot or None, and a checklist of the default version's catalogue: ticks replace Autopilot; None wins),
-  Difficulty (Autopilot, Easy, Medium, Hard); then one primary button "Start a call" (mode voice) and "Chat instead"
-  (calls off: one "Start a chat" button and a note). `parseRecipeChoice` reads the form on the server; anything unknown
-  is Autopilot; ticked keys unknown to the chosen version are dropped.
+- **Start** (`app/app/[account]/practice/start-view.tsx`): first the Character cards, right after the intro (an
+  Autopilot card, the default, then Maya, Tom, Daniel, Priya, Noa and Omar with face, name and temperament; one radio
+  group posting `character`), with the "Surprise me" checkbox under them; then the language and the playbook version;
+  then a folded "Customise" panel (`<details>`) with three parts, each on Autopilot by default: Customer (Autopilot or
+  the generic profile), Objections (Autopilot or None, and a checklist of the default version's catalogue: ticks
+  replace Autopilot; None wins), Difficulty (Autopilot, Easy, Medium, Hard); then one primary button "Start a call"
+  (mode voice) and "Chat instead" (calls off: one "Start a chat" button and a note). The cards (`practice.css`, a size
+  container) are equal in width and height: seven in one row when the form is wide, three or two per row in between,
+  and on a phone a horizontal scroll row with scroll snap inside its own scroll container (the page never scrolls
+  sideways); a small client component (`components/sas/practice/character-row.tsx`) brings the selected card fully
+  into view in that row on load and on selection, and without JS it is a plain scroll row. `parseRecipeChoice` reads
+  the form on the server; anything unknown is Autopilot; ticked keys unknown to the chosen version are dropped.
 - **Your practice**: the coverage strip (`practiceCoverage`): the person's scored sessions and average, each character
   and each catalogue objection with its average (0-100) and count, or "Not yet practised".
 - **Session**: the voice room and the chat header show the character (name, face, the temperament and level unless
@@ -443,4 +448,5 @@ the avatar, the prompt's name sentence exactly once with the rest byte for byte 
 prompts before the change), the judge's sheet, an old snapshot's fallback name) and
 `tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
 snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the start view's
-Customise panel, the history row, the chat and scorecard headers, a version 2 call's brief and an old snapshot's name.
+character cards (one radio group before the language, Surprise me under them, no faces strip) and its Customise panel
+of three parts, the history row, the chat and scorecard headers, a version 2 call's brief and an old snapshot's name.
