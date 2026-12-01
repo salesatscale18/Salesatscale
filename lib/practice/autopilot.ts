@@ -92,17 +92,20 @@ export function pickCharacter(history: readonly HistoryItem[], rnd: () => number
 
 /**
  * The profile: the same weights over the account's active profiles; the generic one only when there are no company
- * profiles, or with weight 1 otherwise. P1 has only the generic profile.
+ * profiles, or with weight 1 otherwise. The caller passes the active profiles for the session's language, generic last.
  */
-export function pickProfile(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[], rnd: () => number): string {
+export function profileWeights(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[]): { value: string; weight: number }[] {
   const company = profiles.filter((p) => !p.generic);
   const recent = recentTwo(history);
-  const options = profiles.map((p) => {
+  return profiles.map((p) => {
     if (p.generic && company.length) return { value: p.id, weight: 1 };
     const mine = history.filter((h) => h.profile === p.id);
     return { value: p.id, weight: optionWeight({ practised: mine.length > 0, average: mean(mine.map((h) => h.overall).filter((x): x is number => x !== null)), recent: recent.some((h) => h.profile === p.id) }) };
   });
-  return weightedPick(options, rnd);
+}
+
+export function pickProfile(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[], rnd: () => number): string {
+  return weightedPick(profileWeights(profiles, history), rnd);
 }
 
 /** The objection weights over the given catalogue keys; company objections ×1.5 (what this company actually hears). */
@@ -126,15 +129,28 @@ export function autopilotDifficulty(history: readonly HistoryItem[]): PracticeDi
   return "medium";
 }
 
-/** The coverage strip ("Your practice"): characters and objections practised, with the average of each. */
+/**
+ * The coverage strip ("Your practice"): characters and objections practised, with the average of each, and (P2) the
+ * customers practised by profile, when the account has company profiles (`profiles` empty otherwise).
+ */
 export type PracticeCoverage = {
   sessions: number;
   average: number | null;
   characters: { id: CharacterId; sessions: number; average: number | null }[];
   objections: { key: string; times: number; average: number | null }[];
+  profiles: { id: string; title: string; sessions: number; average: number | null }[];
 };
 
-export function practiceCoverage(history: readonly HistoryItem[], objectionKeys: readonly string[]): PracticeCoverage {
+/** Per-profile practice: sessions and the average overall score (version 2 sessions only). */
+function profileStats(history: readonly HistoryItem[], id: string) {
+  const mine = history.filter((h) => h.profile === id);
+  return { sessions: mine.length, average: mean(mine.map((h) => h.overall).filter((x): x is number => x !== null)) };
+}
+
+/** `profiles`: the customers to list (the account's company profiles and the generic one); none: no customer group. */
+export function practiceCoverage(
+  history: readonly HistoryItem[], objectionKeys: readonly string[], profiles: readonly { id: string; title: string }[] = [],
+): PracticeCoverage {
   const round = (x: number | null) => (x === null ? null : Math.round(x));
   return {
     sessions: history.length,
@@ -146,6 +162,10 @@ export function practiceCoverage(history: readonly HistoryItem[], objectionKeys:
     objections: objectionKeys.map((key) => {
       const s = objectionStats(history, key);
       return { key, times: s.times, average: round(s.average) };
+    }),
+    profiles: profiles.map((p) => {
+      const s = profileStats(history, p.id);
+      return { id: p.id, title: p.title, sessions: s.sessions, average: round(s.average) };
     }),
   };
 }
