@@ -46,9 +46,13 @@ export const NOTE_POLICY = {
    * buyer must hear it once.
    */
   "recording notice": "must",
-  /** A quote reply with a wrong amount or the total missing: the buyer must not keep a wrong number. */
+  /**
+   * A quote reply with a wrong amount or the total missing: the buyer must not keep a wrong number. The engine queues
+   * it only after the buyer's next turn and the agent's reply to it (a "must" note queued before the buyer starts would
+   * go right after `played`, just as the buyer answers the quote's closing question).
+   */
   "quote correction": "must",
-  /** A quote reply that said the total but no item price: only adds the item prices (lines_spoken answers "how much each?"). */
+  /** A quote reply that said the total but no item price: only adds the item prices (off: QUOTE_ITEMS_REMINDER). */
   "quote items": "addon",
   /** Gemini: a reply in a language the call is not set to: a response request, say it again briefly in the call's language. */
   "language drift": "addon",

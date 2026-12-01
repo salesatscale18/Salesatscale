@@ -14,13 +14,22 @@
  *   (audio)"). Once per quote; a transcript too unreliable to judge (no words, or an amount that cannot be read with
  *   confidence) is left alone. W4 (live finding, 28 Nov 2026: only the one-time total said): every seller order has
  *   items, so no item unit price said at all (by value) is a miss too ("items missing"), in the same one note; not
- *   on a cut reply, and an items-only note not once the buyer has spoken since the reply (engine).
+ *   on a cut reply, and an items-only note not once the buyer has spoken since the reply (engine). Since 1 Dec 2026
+ *   the items reminder is off (QUOTE_ITEMS_REMINDER), and a correction waits for the buyer's next turn and the
+ *   agent's reply to it, dropped when that reply said the totals (engine).
  * Pure.
  */
 
 import { spokenNumbers } from "@/lib/voice/spoken-numbers";
 
 export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_first";
+
+/**
+ * W4's item-price reminder ("You did not say what each item costs…"), OFF (owner, 1 Dec 2026: on live test calls the
+ * after-quote note was spoken just as the buyer answered the closing question, and the buyer's line was lost). The
+ * check still runs (log "quote framing: items missing (not reminded)"); true sends the reminder again.
+ */
+export const QUOTE_ITEMS_REMINDER: boolean = false;
 
 /**
  * create_quote's message when the model frames the quote (test calls). No sample sentence on either output (W1 audio,

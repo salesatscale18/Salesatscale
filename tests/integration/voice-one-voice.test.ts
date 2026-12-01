@@ -6,8 +6,11 @@
  * - a must-happen note (the time-limit warning) waits for the buyer's turn and the agent's reply to it;
  * - the safety timeout drops a note, never sends it late;
  * - the outputs are numbered in the order they start;
- * - an add-on note (the quote's item prices) is dropped when the buyer speaks first (audio-out models: the text path
- *   checks the quote before speech and has no add-on note);
+ * - an add-on note (the quote's item prices, with the reminder turned back on) is dropped when the buyer speaks first
+ *   (audio-out models: the text path checks the quote before speech and has no add-on note);
+ * - after a quote (owner, 1 Dec 2026), no note right after its reply: the buyer's answer to the closing question is
+ *   answered as usual; a correction goes only after that exchange, and is dropped when the reply said the totals;
+ *   the item-price reminder is never sent;
  * and a buyer call runs exactly as before (no queue, the warning at once).
  * The language lock (LANGUAGE_LOCK_FOR_BUYER_CALLS off; test calls), for every family: a Spanish reply on an English
  * call is seen by its words and gets ONE note (at most one per 3 replies; Gemini: a response request, through the
@@ -233,8 +236,8 @@ describe.each(FAMILIES)("the one output queue on $name (test call)", (f) => {
     await k.end();
   });
 
-  it.skipIf(f.speaker)("an add-on note (the quote's item prices) is dropped when the buyer speaks first", async () => {
-    const k = await call(f);
+  it.skipIf(f.speaker)("an add-on note (the quote's item prices, reminder turned back on) is dropped when the buyer speaks first", async () => {
+    const k = await call(f, { limits: { ...LIMITS, quoteItemsReminder: true } });
     await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
     await k.played();
     await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
@@ -248,6 +251,71 @@ describe.each(FAMILIES)("the one output queue on $name (test call)", (f) => {
     expect(k.outs()).toContain("out q1 kind=note:quote items dropped (buyer spoke)");
     await k.played();
     expect(k.conn().responses.filter((r) => /^You did not say what each item costs/.test(String(r)))).toEqual([]);
+    await k.end();
+  });
+});
+
+describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test call): no note over the buyer's answer", (f) => {
+  /** A test call up to the quote's reply (`said`: what it says, from the quote's amount phrases). */
+  async function quoted(said: (say: string[]) => string) {
+    const k = await call(f);
+    await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
+    await k.played();
+    await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await k.tool("update_deal_state", facts);
+    const q = await k.tool("create_quote", quoteArgs);
+    const say = q.say_exactly as string[];
+    await k.reply(said(say));
+    // Gemini: the check waits for the late transcript.
+    await k.run(2_000);
+    return { k, say, totals: `${say[4]} today and ${say[5]} a month, including VAT` };
+  }
+  const notes = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => /^You (did not|said|left)/.test(String(r)));
+  const quoteLog = (k: Awaited<ReturnType<typeof call>>, line: string) => k.logs.some((l) => l.endsWith(line));
+
+  it("a wrong amount: nothing right after the quote; the buyer's answer is answered; the correction after that exchange", async () => {
+    const { k, totals } = await quoted((s) => `All in, ${s[4]} today and two hundred shekels a month. Shall I send the order form?`);
+    expect(quoteLog(k, "quote correction: held until after the buyer's turn")).toBe(true);
+    // The quote's reply plays out: no note queued or sent (the buyer answers now).
+    await k.played();
+    expect(notes(k)).toEqual([]);
+    expect(k.outs().some((l) => /note:quote/.test(l))).toBe(false);
+    await k.buyerSays("Yes, send it.");
+    expect(notes(k)).toEqual([]);
+    // The agent answers the buyer's line as usual (the model's own output, no note before it).
+    await k.reply("Great, I'll send it now. Anything else for today?");
+    await k.run(2_000);
+    expect(quoteLog(k, "quote correction: sent after the buyer's turn and the reply")).toBe(true);
+    // The correction waits for the reply's playback, then goes once.
+    expect(notes(k)).toEqual([]);
+    await k.played();
+    expect(notes(k)).toEqual([`You said an amount that is not on the quote. Correct it now in one short sentence: the quote is ${totals}. The exact figures are in the chat.`]);
+    await k.end();
+  });
+
+  it("dropped when the reply to the buyer's turn said the quote's totals", async () => {
+    const { k, say } = await quoted((s) => `Twelve wireless fridge sensors at ${s[0]} each and two kitchen hubs at ${s[1]} each. Shall I send the order form?`);
+    expect(quoteLog(k, "quote correction: held until after the buyer's turn")).toBe(true);
+    await k.played();
+    await k.buyerSays("And what is the total?");
+    await k.reply(`All in, ${say[4]} today and ${say[5]} a month, including VAT. Shall I send the order form?`);
+    await k.run(2_000);
+    await k.played();
+    expect(quoteLog(k, "quote correction: dropped (said meanwhile)")).toBe(true);
+    expect(notes(k)).toEqual([]);
+    await k.end();
+  });
+
+  it("the item-price reminder is never sent (the check still logged)", async () => {
+    const { k } = await quoted((s) => `All in, ${s[4]} today and ${s[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    expect(quoteLog(k, "quote framing: items missing (not reminded)")).toBe(true);
+    await k.played();
+    await k.buyerSays("Yes please.");
+    await k.reply("Great, I'll send it now.");
+    await k.run(2_000);
+    await k.played();
+    expect(notes(k)).toEqual([]);
+    expect(k.outs().some((l) => /note:quote/.test(l))).toBe(false);
     await k.end();
   });
 });
