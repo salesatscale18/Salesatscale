@@ -1,6 +1,6 @@
 import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PracticeMode, PracticePersona, PracticeScorecard, PracticeStatus } from "../lib/practice/types";
+import type { PracticeMode, PracticeScorecard, PracticeSnapshot, PracticeStatus } from "../lib/practice/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -2006,10 +2006,10 @@ export const practiceSessions = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     /** The person practising. */
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    /** The persona template (lib/practice/personas.ts). */
+    /** The character id (version 2, lib/practice/characters.ts); a version 1 session: its persona template (lib/practice/personas.ts). */
     personaId: text("persona_id").notNull(),
-    /** The persona sheet as built for this session (snapshot). */
-    persona: jsonb("persona").$type<PracticePersona>().notNull(),
+    /** The session's snapshot: a version 2 recipe (lib/practice/recipe.ts) or a version 1 persona sheet. */
+    persona: jsonb("persona").$type<PracticeSnapshot>().notNull(),
     mode: text("mode").$type<PracticeMode>().notNull().default("chat"),
     language: text("language").notNull(),
     status: text("status").$type<PracticeStatus>().notNull().default("open"),

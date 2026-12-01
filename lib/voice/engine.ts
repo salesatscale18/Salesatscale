@@ -255,7 +255,14 @@ export type VoiceProfile = {
    */
   objectionCard?(db: Db, a: { accountId: string; leadId: string; playbook: AgentVersion["playbook"]; result: Record<string, unknown>; args: unknown; forModel: Record<string, unknown> }): Promise<Record<string, unknown>>;
   /** The Simulation room: the person at the mic sells, the model plays a buyer. Absent: a selling call, unchanged. */
-  rolePlay?: { micActor: "human"; modelActor: "buyer"; /** asked for when the time limit is near (a function: in the call's language) */ limitPrompt: string | ((language: string) => string) };
+  rolePlay?: {
+    micActor: "human"; modelActor: "buyer"; /** asked for when the time limit is near (a function: in the call's language) */ limitPrompt: string | ((language: string) => string);
+    /**
+     * The practice character's voice levers for this conversation (pace, turn-taking style) over the version's own;
+     * read where the session config resolves pace and turn-taking. Absent, or null: the version's, as before.
+     */
+    voice?: (conversationId: string) => { pace?: ReturnType<typeof resolveVoiceSettings>["pace"]; style?: ReturnType<typeof resolveVoiceSettings>["style"] } | null;
+  };
 };
 
 export type { VoiceEndBy, VoiceEndDetail };
@@ -1952,7 +1959,7 @@ export class VoiceEngine {
 
   private fullSessionConfig(instructions: string, languages?: { language: string; expectedLanguages: string[] }): RealtimeSessionConfig {
     const version = this.loaded!.version;
-    const settings = resolveVoiceSettings(version.voiceSettings);
+    const settings = this.practiceVoice(resolveVoiceSettings(version.voiceSettings));
     const family = schemaFamilyOf(this.model.modelId);
     // The version's own pause and interruption level replace the style's (models with tunable turn detection).
     const tt = turnTakingFor(settings.style, this.model.modelId, { pauseMs: settings.pauseMs, interrupt: settings.interrupt });
@@ -1982,6 +1989,15 @@ export class VoiceEngine {
       ...this.turnExtras(settings),
       scenario: this.loaded!.conv.scenario,
     };
+  }
+
+  /**
+   * Simulation room (rolePlay only): the practice character's pace and turn-taking style over the version's. Any other
+   * call, or a practice call without levers: the version's settings, the same object.
+   */
+  private practiceVoice(settings: ReturnType<typeof resolveVoiceSettings>): ReturnType<typeof resolveVoiceSettings> {
+    const v = this.rolePlay?.voice?.(this.loaded!.conv.id);
+    return v ? { ...settings, ...(v.pace ? { pace: v.pace } : {}), ...(v.style ? { style: v.style } : {}) } : settings;
   }
 
   /** The new turn-taking fields of this call's sessions; a Gemini block also asks for its setup's acknowledgement (log). */

@@ -15,22 +15,51 @@ import { VoiceTranscript } from "@/components/sas/voice/voice-transcript";
 import { t } from "@/lib/i18n";
 import type { PracticeDifficulty } from "@/lib/practice/types";
 import { lookId } from "@/lib/practice/buyer-look";
+import { objectionLabel } from "@/lib/practice/labels";
+import type { ObjectionView } from "@/lib/practice/view";
 import { barView, type BarAction, type BarContext } from "@/lib/voice/client/view";
 import { elapsedSec, type VoiceSnapshot } from "@/lib/voice/client/state";
 import { BuyerAvatar, DifficultyPill } from "./buyer-avatar";
 
-/** The buyer as the stage shows it (from the session's persona snapshot, the name with its template fallback). */
+/**
+ * The buyer as the stage shows it (lib/practice/view.ts sessionBuyer): a version 1 buyer's name, type and picker line,
+ * or a version 2 character's name, temperament (empty while hidden) and the brief's parts.
+ */
 export type StageBuyer = {
   personaId: string;
   name: string;
-  /** The buyer's type ("Says it is too expensive"). */
+  /** Version 1: the buyer's type ("Says it is too expensive"). Version 2: the temperament line, empty while hidden. */
   type: string;
   difficulty: PracticeDifficulty;
-  /** The template's one-line description. */
+  /** Version 1: the template's one-line description. */
   description: string;
   /** What the buyer enquired about (the snapshot's topic), or null. */
   topic: string | null;
+  /** Version 2: the neutral face while the character is hidden. */
+  neutral?: boolean;
+  /** Version 2: the customer profile's title. */
+  profile?: string | null;
+  /** Version 2: the chosen objections (empty: none); null: hidden until the scorecard. Absent: version 1. */
+  objections?: ObjectionView[] | null;
+  version?: 1 | 2;
 };
+
+/** The brief's lines after "{name} left their details…": the customer, then the objections, or "Read the buyer". */
+export function BriefParts({ buyer }: { buyer: StageBuyer }) {
+  if (buyer.version !== 2) return buyer.description ? <p className="sas-small">{buyer.description}</p> : null;
+  return (
+    <>
+      {buyer.profile ? <p className="sas-small" data-practice-brief-profile="">{t("practice.brief.customer", { title: buyer.profile })}</p> : null}
+      {buyer.objections === null || buyer.objections === undefined ? (
+        <p className="sas-small" data-practice-brief-read="">{t("practice.brief.read")}</p>
+      ) : buyer.objections.length ? (
+        <p className="sas-small" data-practice-brief-objections="">{t("practice.brief.objections", { list: buyer.objections.map(objectionLabel).join("; ") })}</p>
+      ) : (
+        <p className="sas-small" data-practice-brief-objections="">{t("practice.brief.no_objection")}</p>
+      )}
+    </>
+  );
+}
 
 /** "02:14": minutes and seconds, two digits each. */
 export function mmss(sec: number): string {
@@ -94,13 +123,13 @@ export function PracticeVoiceStage({
           <span className="sas-pstage__ring" aria-hidden="true" />
           <span className="sas-pstage__ring" aria-hidden="true" />
           <span className="sas-pstage__disc" aria-hidden="true" />
-          <BuyerAvatar personaId={id} size={184} />
+          <BuyerAvatar personaId={id} size={184} neutral={buyer.neutral} />
         </div>
 
         <div className="sas-pstage__who">
           <h2 id="practice-call-h" className="sas-display">{buyer.name}</h2>
           <div className="sas-pstage__type">
-            <span>{buyer.type}</span>
+            {buyer.type ? <span>{buyer.type}</span> : null}
             <DifficultyPill difficulty={buyer.difficulty} label={t(`practice.difficulty.${buyer.difficulty}`)} />
           </div>
         </div>
@@ -179,7 +208,7 @@ export function PracticeVoiceStage({
         <section className="sas-panel sas-panel__body sas-stack-2 sas-pside__brief" aria-labelledby="practice-brief-h" data-practice-brief="">
           <h2 id="practice-brief-h" className="sas-heading">{t("practice.brief.title")}</h2>
           <p>{buyer.topic ? t("practice.brief.topic", { name: buyer.name, topic: buyer.topic }) : t("practice.brief.no_topic", { name: buyer.name })}</p>
-          <p className="sas-small">{buyer.description}</p>
+          <BriefParts buyer={buyer} />
         </section>
         <section className="sas-panel sas-pside__log" aria-labelledby="practice-log-h">
           <div className="sas-panel__head"><h2 id="practice-log-h" className="sas-heading">{t("practice.stage.transcript")}</h2></div>

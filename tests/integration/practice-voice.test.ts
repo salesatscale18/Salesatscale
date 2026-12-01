@@ -16,7 +16,9 @@ import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
 import { agentVersions, conversations, leadEvents, leads, messages, practiceSessions, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type SellerAccount, type User } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
-import { scorecardInput } from "../helpers/practice";
+import { scorecardInputV2 } from "../helpers/practice";
+import { asVersion1 } from "../helpers/practice-v1";
+import type { CharacterId, PracticePersona, PracticeRecipe } from "@/lib/practice/types";
 
 const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: vi.fn() }));
@@ -50,8 +52,10 @@ const { isSpokenOptOut } = await import("@/lib/voice/safety");
 const { unansweredCallTurn } = await import("@/lib/voice/after-call");
 const { PRACTICE_CALL_MARKER } = await import("@/lib/practice/channel");
 const { toSdkSessionConfig } = await import("@/lib/voice/gateway-realtime");
-const { loadPracticeCallInstructions, PRACTICE_PROFILE, practiceLimitPrompt, practicePickUpPrompt, practiceRecap } = await import("@/lib/practice/voice-profile");
+const { loadPracticeCallInstructions, PRACTICE_PROFILE, practiceLimitPrompt, practicePickUpPrompt, practiceRecap, practiceVoiceFor } = await import("@/lib/practice/voice-profile");
 const { buyerSystemPrompt } = await import("@/lib/practice/prompts");
+const { recipePrompt } = await import("@/lib/practice/recipe-prompts");
+const { turnTakingFor } = await import("@/lib/voice/settings");
 const { startPracticeSession } = await import("@/lib/practice/service");
 const { runPracticeTurn } = await import("@/lib/practice/buyer");
 const { endUserPracticeCalls, runningPracticeCall } = await import("@/lib/practice/calls");
@@ -123,8 +127,9 @@ beforeEach(async () => {
 const thread = (conversationId: string) => db.select().from(messages).where(eq(messages.conversationId, conversationId)).orderBy(asc(messages.createdAt), asc(messages.id));
 const sessionRow = async (id: string) => (await db.select().from(voiceSessions).where(eq(voiceSessions.id, id)))[0];
 
-async function voiceSession(personaId = "price", language = "en") {
-  const s = await startPracticeSession(db, account.id, admin.id, { personaId, language, mode: "voice" });
+/** A voice session (version 2) with the given character; the rest on Autopilot. */
+async function voiceSession(character: CharacterId = "daniel", language = "en") {
+  const s = await startPracticeSession(db, account.id, admin.id, { language, mode: "voice", choice: { character } });
   if (!s.ok) throw new Error(s.reason);
   return s;
 }
@@ -162,11 +167,18 @@ async function practiceCall(o: { model?: "scripted" | FakeModel; store?: Instanc
 }
 
 describe("prompts and profile", () => {
-  it("the call prompt: 'sales practice call', How you speak instead of How you write; the chat prompt is unchanged", async () => {
-    const s = await voiceSession("not_now");
+  it("version 1: the call prompt: 'sales practice call', How you speak instead of How you write; the chat prompt is unchanged", async () => {
+    const s = await voiceSession("noa");
+    await asVersion1(db, s.sessionId, "not_now");
     const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
-    const chat = buyerSystemPrompt(row.persona);
-    const call = buyerSystemPrompt(row.persona, "call");
+    const chat = buyerSystemPrompt(row.persona as PracticePersona);
+    const call = buyerSystemPrompt(row.persona as PracticePersona, "call");
+    // An open version 1 session's call: the version 1 call prompt, and no voice levers.
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
+    type Args = Parameters<typeof loadPracticeCallInstructions>;
+    const ctx = await loadPracticeCallInstructions(db, { account, conv } as unknown as Args[1], { recorded: false } as Args[2]);
+    expect(ctx.instructions.startsWith(call)).toBe(true);
+    expect(practiceVoiceFor(conv.id)).toBeNull();
     expect(chat.startsWith("You are playing a buyer in a sales practice conversation.")).toBe(true);
     expect(chat).toContain("How you write\n- Write only in English, for the whole conversation.");
     expect(chat).not.toContain("How you speak");
@@ -180,7 +192,7 @@ describe("prompts and profile", () => {
     expect(practicePickUpPrompt("he")).toContain('Say only: "הלו?"');
     expect(practiceRecap([{ actor: "human", body: "Hi" }, { actor: "buyer", body: "Hello?" }, { actor: "system", body: "x" }])).toBe("Salesperson: Hi\nYou: Hello?");
     expect(PRACTICE_PROFILE.tools("gemini")).toEqual([]);
-    expect(PRACTICE_PROFILE.rolePlay).toEqual({ micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt });
+    expect(PRACTICE_PROFILE.rolePlay).toEqual({ micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor });
     expect(practiceLimitPrompt("he")).toBe("The call is about to end. Say in one short sentence, in Hebrew, in character, that you have to go.");
   });
 
@@ -190,6 +202,58 @@ describe("prompts and profile", () => {
     const never = { create: async () => { throw new Error("the model must not be called"); } };
     expect((await runPracticeTurn(db, never, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, text: "Hi" })).status).toBe("not_open");
     expect(await thread(s.conversationId)).toEqual([]);
+  });
+});
+
+describe("version 2 (a recipe) on a call: the prompt and the character's voice levers", () => {
+  it("the call instructions are the recipe's call prompt, then the call block; hidden mode changes nothing on the call", async () => {
+    const s = await voiceSession("omar");
+    const [row] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, s.sessionId));
+    const recipe = row.persona as PracticeRecipe;
+    expect(recipe).toMatchObject({ v: 2, character: { id: "omar" }, hidden: { character: false, objections: true } });
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
+    type Args = Parameters<typeof loadPracticeCallInstructions>;
+    const ctx = await loadPracticeCallInstructions(db, { account, conv } as unknown as Args[1], { recorded: false } as Args[2]);
+    expect(ctx.instructions.startsWith(`${recipePrompt(recipe, "call")}\n\nOn this call\n`)).toBe(true);
+    expect(ctx.instructions.startsWith(PRACTICE_CALL_MARKER)).toBe(true);
+    expect(ctx.instructions).toContain("Your name is Omar.");
+    expect(ctx.instructions).toContain("How you speak\n- Speak only in English, for the whole call");
+    expect(practiceVoiceFor(conv.id)).toEqual({ pace: "faster", style: "quick" });
+    // The same recipe hidden (Surprise me) builds the same call.
+    await db.update(practiceSessions).set({ persona: { ...recipe, hidden: { character: true, objections: true } } }).where(eq(practiceSessions.id, s.sessionId));
+    const hidden = await loadPracticeCallInstructions(db, { account, conv } as unknown as Args[1], { recorded: false } as Args[2]);
+    expect(hidden.instructions).toBe(ctx.instructions);
+  });
+
+  it("GPT-Realtime: the character's pace and turn-taking style replace the version's; a version 1 session keeps the version's", async () => {
+    const omar = new FakeModel("openai/gpt-realtime-2.1");
+    const a = await practiceCall({ model: omar, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession("omar")).conversationId });
+    expect(omar.conns[0].cfg.pace).toBe("faster");
+    expect(omar.conns[0].cfg.turnTaking).toEqual(turnTakingFor("quick", "openai/gpt-realtime-2.1"));
+    await a.end();
+    const maya = new FakeModel("openai/gpt-realtime-2.1");
+    const b = await practiceCall({ model: maya, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession("maya")).conversationId });
+    expect(maya.conns[0].cfg.pace).toBe("slower");
+    expect(maya.conns[0].cfg.turnTaking).toEqual(turnTakingFor("patient", "openai/gpt-realtime-2.1"));
+    await b.end();
+    const old = await voiceSession("noa");
+    await asVersion1(db, old.sessionId, "not_now");
+    const v1 = new FakeModel("openai/gpt-realtime-2.1");
+    const c = await practiceCall({ model: v1, limits: { oneVoiceQueue: false }, conversationId: old.conversationId });
+    expect(v1.conns[0].cfg.pace).toBe("normal");
+    expect(v1.conns[0].cfg.turnTaking).toEqual(turnTakingFor("balanced", "openai/gpt-realtime-2.1"));
+    await c.end();
+  });
+
+  it("Gemini: the pace lever applies; the style sends no turn-taking block (buyer-call rules), so the first setup is still the retry frame", async () => {
+    const fake = new FakeModel();
+    const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession("omar")).conversationId });
+    const cfg = fake.conns[0].cfg;
+    expect(cfg.pace).toBe("faster");
+    expect(cfg.turnTaking).toBeUndefined();
+    expect(cfg.geminiActivity).toBeUndefined();
+    expect(toSdkSessionConfig(cfg, fake.modelId)).toEqual(toSdkSessionConfig({ ...cfg, safe: true }, fake.modelId));
+    await c.end();
   });
 });
 
@@ -243,7 +307,7 @@ describe("a practice call on the scripted model", () => {
     // The practice session stays open (End and get scorecard ends it); a scorecard from the spoken lines.
     const [ps] = await db.select().from(practiceSessions).where(eq(practiceSessions.conversationId, c.conversationId));
     expect(ps.status).toBe("open");
-    const llm = new ScriptedLlm([() => ({ content: [{ type: "tool_use", id: "tu1", name: "submit_scorecard", input: scorecardInput({ questions_covered: [] }) }], usage: { inputTokens: 3000, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: "claude-sonnet-5-5" })]);
+    const llm = new ScriptedLlm([() => ({ content: [{ type: "tool_use", id: "tu1", name: "submit_scorecard", input: scorecardInputV2({ questions_covered: [] }) }], usage: { inputTokens: 3000, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: "claude-sonnet-5-5" })]);
     const r = await scorePracticeSession(db, llm, { accountId: account.id, sessionId: ps.id });
     expect(r.status).toBe("scored");
     const judged = JSON.stringify(llm.requests[0]);
@@ -545,7 +609,7 @@ describe("the call actions", () => {
     expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: s.sessionId }))).toEqual({ ok: false, reason: "error" });
     expect(await count(s.conversationId)).toBe(0);
     // Their own: voice off is refused, then a scripted call starts.
-    const own = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en", mode: "voice" });
+    const own = await startPracticeSession(db, account.id, seller.id, { language: "en", mode: "voice" });
     if (!own.ok) throw new Error();
     expect(await withVoice(undefined, () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: own.sessionId }))).toEqual({ ok: false, reason: "voice_off" });
     const r = await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: own.sessionId }));
@@ -562,7 +626,7 @@ describe("the call actions", () => {
     expect(await withVoice("scripted", () => voiceActions.endMyPracticeCallAction({ slug: account.slug }))).toEqual({ ok: true });
     if (r.ok) expect((await sessionRow(r.sessionId)).status).toBe("ended");
     // A chat session never gets a call.
-    const chat = await startPracticeSession(db, account.id, seller.id, { personaId: "ready", language: "en" });
+    const chat = await startPracticeSession(db, account.id, seller.id, { language: "en" });
     if (!chat.ok) throw new Error();
     expect(await withVoice("scripted", () => voiceActions.startPracticeCallAction({ slug: account.slug, sessionId: chat.sessionId }))).toEqual({ ok: false, reason: "error" });
     expect(await count(chat.conversationId)).toBe(0);
@@ -612,16 +676,17 @@ describe("the page", () => {
     const before = process.env.VOICE_REALTIME;
     try {
       delete process.env.VOICE_REALTIME;
-      // Calls off: chat is selected (and first), voice shown disabled.
+      // Calls off: one button, "Start a chat"; a voice start is refused.
       const off = await render();
-      expect(off).toMatch(/<select[^>]*id="practice-mode"[^>]*><option value="chat" selected="">[^<]*<\/option><option value="voice" disabled="">Voice \(calls are off\)<\/option><\/select>/);
-      expect(await redirected(actions.startPracticeAction(form({ persona: "ready", language: "en", mode: "voice" })))).toContain("error=voice_off");
+      expect(off).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="chat" name="mode">[\s\S]*?Start a chat<\/button><\/div>/);
+      expect(off).not.toContain('value="voice" name="mode"');
+      expect(await redirected(actions.startPracticeAction(form({ character: "maya", language: "en", mode: "voice" })))).toContain("error=voice_off");
       process.env.VOICE_REALTIME = "scripted";
       const start = await render();
-      // Calls on: "Voice call" is the default and listed first (owner, 30 Nov 2026).
-      expect(start).toMatch(/<select[^>]*id="practice-mode"[^>]*><option value="voice" selected="">Voice call<\/option><option value="chat">[^<]*<\/option><\/select>/);
+      // Calls on: one primary button "Start a call" (voice, the default), "Chat instead" the secondary action.
+      expect(start).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="voice" name="mode">[\s\S]*?Start a call<\/button><button type="submit" class="sas-btn sas-btn--secondary" value="chat" name="mode">[\s\S]*?Chat instead<\/button><\/div>/);
       expect(start).toContain("data-practice-voice-intro");
-      const url = await redirected(actions.startPracticeAction(form({ persona: "ready", language: "en", mode: "voice" })));
+      const url = await redirected(actions.startPracticeAction(form({ character: "maya", objections: "none", language: "en", mode: "voice" })));
       const sessionId = new URL(url, "http://x").searchParams.get("s")!;
       const view = await render({ s: sessionId });
       expect(view).toContain("data-practice-voice");
@@ -629,10 +694,13 @@ describe("the page", () => {
       // The voice room: the buyer's stage (name, face, "Ready when you are" and Start call), the brief and the transcript.
       expect(view).toContain('data-practice-stage=""');
       expect(view).toContain('<h2 id="practice-call-h" class="sas-display">Maya</h2>');
-      expect(view).toContain('data-buyer-avatar="ready"');
+      expect(view).toContain('data-buyer-avatar="maya"');
+      expect(view).toContain("<span>Polite and reserved. Says little, avoids saying no, agrees to be pleasant.</span>");
       expect(view).toContain("Ready when you are");
       expect(view).toContain('data-voice-action="start"');
       expect(view).toContain("Maya left their details. You are calling them back.");
+      expect(view).toContain("Customer: A small business, the owner decides");
+      expect(view).toContain("No objection: they ask one practical question before agreeing.");
       expect(view).toContain('data-practice-limit=""');
       expect(view).not.toContain("data-practice-composer");
       expect(view).toContain("The scorecard needs at least 2 spoken lines from you.");
@@ -644,8 +712,8 @@ describe("the page", () => {
       expect(await redirected(actions.scorePracticeAction(form({ sessionId })))).toMatch(/error=(no_key|too_short)/);
       // "Practise again" keeps the mode of the session it repeats: voice stays voice, chat stays chat.
       const againVoice = new URL(await redirected(actions.practiseAgainAction(form({ sessionId }))), "http://x").searchParams.get("s")!;
-      expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, againVoice)))[0]).toMatchObject({ mode: "voice", personaId: "ready" });
-      const chatUrl = await redirected(actions.startPracticeAction(form({ persona: "ready", language: "en", mode: "chat" })));
+      expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, againVoice)))[0]).toMatchObject({ mode: "voice", personaId: "maya", persona: { objections: { mode: "none" } } });
+      const chatUrl = await redirected(actions.startPracticeAction(form({ language: "en", mode: "chat" })));
       const chatId = new URL(chatUrl, "http://x").searchParams.get("s")!;
       const againChat = new URL(await redirected(actions.practiseAgainAction(form({ sessionId: chatId }))), "http://x").searchParams.get("s")!;
       expect((await db.select().from(practiceSessions).where(eq(practiceSessions.id, againChat)))[0]).toMatchObject({ mode: "chat" });
@@ -661,7 +729,7 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
   const noteFor = (name: string) => `(Note from the system, not from the caller: this call is in ${name}. Continue in ${name} only. Do not answer this note.)`;
 
   it("the profile builds every connection for the session's language, whatever the engine reports as spoken now", async () => {
-    const s = await voiceSession("price", "en");
+    const s = await voiceSession("daniel", "en");
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, s.conversationId));
     type Args = Parameters<typeof loadPracticeCallInstructions>;
     const a = { account, conv } as unknown as Args[1];
@@ -674,7 +742,7 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
       expect(ctx.instructions).toContain("- Speak only in English, for the whole call");
       expect(ctx.instructions).not.toMatch(/follow them|Hebrew|German/);
     }
-    const he = await voiceSession("price", "he");
+    const he = await voiceSession("daniel", "he");
     const [heConv] = await db.select().from(conversations).where(eq(conversations.id, he.conversationId));
     const heCtx = await loadPracticeCallInstructions(db, { account, conv: heConv } as unknown as Args[1], { recorded: false, language: "en" } as Args[2]);
     expect(heCtx).toMatchObject({ language: "he", expectedLanguages: ["he"], openerPrompt: practicePickUpPrompt("he") });

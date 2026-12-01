@@ -32,11 +32,11 @@ describe("the voice room's stage, state by state", () => {
   it("before the call: the buyer, Ready when you are, Start call, the limit; no Live pill, no controls, nothing animated", () => {
     const h = render(INITIAL_SNAPSHOT);
     expect(h).toContain('aria-label="Call with Tom"');
-    expect(h).toContain('class="sas-proom sas-buyer--partner"');
+    expect(h).toContain('class="sas-proom sas-buyer--tom"');
     expect(h).toContain('<h2 id="practice-call-h" class="sas-display">Tom</h2>');
     expect(h).toContain("<span>Needs to think it over with a partner</span>");
     expect(h).toContain('data-difficulty="medium"');
-    expect(h).toContain('data-buyer-avatar="partner"');
+    expect(h).toContain('data-buyer-avatar="tom"');
     expect(h).toContain('width="184"');
     expect(status(h)).toBe("|Ready when you are|");
     expect(h).toContain('data-voice-action="start"');
@@ -168,5 +168,35 @@ describe("the stage's helpers and words", () => {
     expect(barView(live({ live: "speaking" }), 0, { audience: "practice", agentName: "Tom" }).title).toBe("Tom is speaking");
     // The lab and the buyer page are untouched by a name in a non-practice context.
     expect(barView(live({ live: "listening" }), 0, { agentName: "Tom" }).title).toBe("Listening");
+  });
+});
+
+describe("the voice room for a version 2 session (a recipe)", () => {
+  const v2: StageBuyer = {
+    version: 2, personaId: "omar", name: "Omar", type: "", difficulty: "hard", description: "", topic: "a shared planning board",
+    neutral: true, profile: "A small business, the owner decides", objections: null,
+  };
+
+  it("hidden: the name and the neutral face, no temperament; the brief says to read the buyer", () => {
+    const h = render(INITIAL_SNAPSHOT, { buyer: v2 });
+    expect(h).toContain('class="sas-proom sas-buyer--omar"');
+    expect(h).toContain('<h2 id="practice-call-h" class="sas-display">Omar</h2>');
+    expect(h).toMatch(/data-buyer-avatar="omar" data-buyer-neutral=""/);
+    expect(h).toContain('<div class="sas-pstage__type"><span class="sas-pill sas-pill--danger" data-difficulty="hard">Hard</span></div>');
+    expect(h).toContain("Customer: A small business, the owner decides");
+    expect(h).toContain("Read the buyer: the scorecard will show who they were.");
+  });
+
+  it("chosen: the temperament, the resting face, the chosen objections or none", () => {
+    const shown: StageBuyer = {
+      ...v2, neutral: false, type: "Blunt and impatient. Says it straight and wants the point.",
+      objections: [{ key: "play:too_expensive", play: "too_expensive", says: "you say the price is too high", behind: "x", must: true }, { key: "pb:1", play: null, says: "We already use a spreadsheet", behind: "y", must: false }],
+    };
+    const h = render(INITIAL_SNAPSHOT, { buyer: shown });
+    expect(h).not.toContain("data-buyer-neutral");
+    expect(h).toContain("<span>Blunt and impatient. Says it straight and wants the point.</span>");
+    expect(h).toContain("Practising: Too expensive; We already use a spreadsheet");
+    expect(h).not.toContain("Read the buyer");
+    expect(render(INITIAL_SNAPSHOT, { buyer: { ...shown, objections: [] } })).toContain("No objection: they ask one practical question before agreeing.");
   });
 });

@@ -7,7 +7,9 @@ playbook and catalog; at the end a **judge** model call writes a **scorecard** a
 simulated buyer links.
 
 Phase 1: chat practice, the scorecard, the page and the menu item. Phase 2 (below, "Voice practice"): the same
-session spoken on a call, on the voice engine of real calls.
+session spoken on a call, on the voice engine of real calls. Since P1 of the session recipes (design:
+`docs/practice-design.md`; as built: "Session recipes (version 2)" below) a session is a recipe of a character, a
+customer profile, objections and a goal; the five fused buyers are version 1, kept only so their sessions keep working.
 
 ## Access
 
@@ -38,24 +40,117 @@ Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out li
 - Lines are `messages` of that conversation: the person's are `actor = "human"` with `actor_user_id`, the AI buyer's
   `actor = "buyer"` with the reply's `usage` (the same shape `lib/agent/turn.ts` writes). Failures and the judge's
   call are `system` lines; the judge's carries its usage.
-- `practice_sessions` (one row per session, account-scoped): `persona_id`, `persona` (the built persona sheet as used:
-  a snapshot), `mode` (`chat`; `voice` in phase 2), `language`, `status` (`open` → `ended` → `scored` |
+- `practice_sessions` (one row per session, account-scoped): `persona_id` (version 2: the character id; version 1: the
+  persona template), `persona` (the session's snapshot, jsonb: a version 2 recipe or a version 1 persona sheet), `mode` (`chat`; `voice` in phase 2), `language`, `status` (`open` → `ended` → `scored` |
   `score_failed`; `scoring` while the judge runs), `ended_at` (the last end or scoring attempt, so also the scoring
   claim's time), `scorecard`, `scored_at`. Migrations `drizzle/0022_practice_sessions.sql` (the table) and
   `drizzle/0023_practice_room_switch.sql` (`seller_accounts.practice_room_off`, default false).
 
-## Personas (`lib/practice/personas.ts`, no model call)
+## Session recipes (version 2, P1 as built)
 
-Five category-neutral templates: `ready` (easy), `price`, `competitor`, `partner` (medium), `not_now` (hard). Each
+New sessions are always version 2. Every piece is pure code (no model call) and deterministic by the session id.
+
+- **Characters** (`lib/practice/characters.ts`): Maya, Tom, Daniel, Priya, Noa and Omar with the design's texts
+  (`temperament` for the picker; `behaviour`, `earns`, `loses` for the prompt), starting stance, voice levers (pace,
+  turn style) and level lines (mild / strong). The five old faces live on as characters (ready → maya, price → daniel,
+  competitor → priya, partner → tom, not_now → noa: same hair, skin and colour); Omar is new (short dark hair, slate
+  blue `#dde5f0` / `#3d5a80`, dark `#18202c` / `#9db8e0`). Looks are keyed by character id (`.sas-buyer--<id>`);
+  `lookId` maps a version 1 persona id to its character. Each face has a resting expression that fits the temperament
+  and every face can show `NEUTRAL_FACE` while the character is hidden (`BuyerAvatar neutral`).
+- **Objection catalogue** (`lib/practice/objections.ts`): the eleven platform practice sheets (`play:<key>`: `says`,
+  two or three `behind` reasons, `settles`, the must-raise timing line) and every objection of the session version's
+  playbook (`pb:<16 hex of two FNV-1a hashes of the normalised text>`: `says` as written (the prompt and the judge's
+  sheet render it "You say, in your own words: …"), `settles` "the salesperson deals with what is behind it and answers
+  along these lines: {the approved answer, one line, at most 400 characters}", `behind` from the platform sheet its
+  words match, else the fixed fallback; timing: the "all others" line). The must-raise entry is first in the pool and
+  the prompt says "You raise the first of these at a natural moment: {when}" ("You raise this…" with one entry). One
+  `behind` per pool entry is drawn at start with a generator seeded by `<session id>:behind` and stored.
+- **Customer profile**: P1 has the generic profile only (`lib/practice/recipe.ts genericProfile`): title "A small
+  business, the owner decides", the design's `who`, no situation (the prompt's default line with the opening topic),
+  the playbook's chat questions without answers (`facts`, each with key, label and hint), readiness `considering`, the
+  good outcome from the playbook's outcomes (order form → order, else meeting, else follow-up).
+- **Goal and difficulty**: the goal is the profile's good outcome limited to the playbook's outcomes. Difficulty sets
+  the level (easy, medium: mild; hard: strong), the objection cap (1 / 2 / 3; easy with a ready profile on Autopilot:
+  none) and one step of the starting stance (easy more open, hard more guarded).
+- **Modes**: Autopilot (the whole catalogue is the pool, smart autopilot picks the must-raise one; hidden), focus (one
+  ticked), several (the ticked ones; smart autopilot picks the must-raise one among them), none (no pool: the buyer
+  asks one practical question).
+- **Smart autopilot** (`lib/practice/autopilot.ts`): over the person's scored sessions on the account (newest 200):
+  weight 3 never practised, 2 average under 60, else 1, ×0.3 when used in either of the last two sessions; for
+  characters (average overall), the profile (P1: only the generic one) and objections (each raised objection's 1-5
+  score on 0-100; company objections ×1.5; "used" = raised or must-raise). Difficulty: easy for the first two sessions,
+  then medium, hard when the last five average 75 or more. Version 1 sessions count toward the session count and the
+  overall average only. Picks in a fixed order (character, profile, must-raise objection) on the generator seeded by the
+  session id.
+- **The snapshot** (`PracticeRecipe` in `lib/practice/types.ts`): `{ v: 2, character: { id, level }, profile,
+  objections: { mode, max, pool: [{ key, says, behind, settles, when, must }] }, goal, difficulty, hidden: { character,
+  objections }, company, topic, products, language }`, built by `buildRecipe` and stored by `startPracticeSession`
+  (`persona_id` = the character id, the test lead "Practice buyer · {name}"). The person's history is read by
+  `practiceHistory` (own scored sessions only).
+- **Hidden**: Autopilot hides the part it picked (character: temperament and level; objections) until the scorecard;
+  "Surprise me" hides chosen ones too. The name and the face always show; the face is neutral while hidden. Hidden mode
+  never changes the call or the prompt.
+- **The buyer prompt** (`lib/practice/recipe-prompts.ts recipePrompt`, chat and call): the design's template, built
+  from the snapshot only (byte-stable per session), with the fixed-language lines and channel lines exactly as in
+  version 1 (`howYouTalk`, shared), except three channel bullets (version 2 only, designer 1 Dec 2026): the length
+  bullet defers to "How you behave" ("unless "How you behave" above says you talk more") and "do not volunteer your
+  facts or your concerns". `sessionBuyerPrompt` picks by the snapshot's version.
+- **The judge** (`JUDGE_SYSTEM_V2`, `SCORECARD_TOOL_DEF_V2`, `recipeJudgeInput`): version 1's instructions plus the three
+  approved additions; the input is the standard (with the plays of need, fit, value and the pool's platform plays) and
+  the recipe sheet (character, level, start, earns, loses, the customer, the goal and the numbered pool, must-raise or
+  optional). The tool stays strict with no union-typed parameter: `criteria` (opening, discovery, listening,
+  recommendation, price, closing, rules, adapting; 0-5), `objections` (one item per raised concern: `concern` = its
+  number in the sheet, `score` 1-5, `found_behind` yes/no, `evidence`, `advice`), `stance` (`start`, `end`, up to 5
+  `turns`: message, up/down, note), and the version 1 fields. `parseScorecardV2` maps concern numbers to pool keys, keeps
+  the first item of a concern judged twice, refuses anything else invalid, computes `objectionScore` (the mean) and the
+  overall (the applicable criteria and that mean). The stored scorecard has `v: 2`.
+- **Version 1 sessions** keep working everywhere: an open one continues with the version 1 prompt (chat and call) and is
+  scored with the version 1 judge and shape; past ones and their scorecards render as before; "Practise again" on one
+  starts a version 2 session with its buyer's character and objection (partner → someone else decides; ready → none).
+
+### The start view, the coverage strip, the session and the scorecard
+
+- **Start** (`app/app/[account]/practice/start-view.tsx`): the six faces (decoration), the language and the playbook
+  version, a "Customise" panel (`<details>`) with four parts, each on Autopilot by default: Character (an Autopilot card,
+  the six cards with their temperament, and a "Surprise me" checkbox), Customer (Autopilot or the generic profile),
+  Objections (Autopilot or None, and a checklist of the default version's catalogue: ticks replace Autopilot; None wins),
+  Difficulty (Autopilot, Easy, Medium, Hard); then one primary button "Start a call" (mode voice) and "Chat instead"
+  (calls off: one "Start a chat" button and a note). `parseRecipeChoice` reads the form on the server; anything unknown
+  is Autopilot; ticked keys unknown to the chosen version are dropped.
+- **Your practice**: the coverage strip (`practiceCoverage`): the person's scored sessions and average, each character
+  and each catalogue objection with its average (0-100) and count, or "Not yet practised".
+- **Session**: the voice room and the chat header show the character (name, face, the temperament and level unless
+  hidden, the difficulty). The brief (beside the stage on a call, under the header in a chat) shows the customer and
+  the chosen objections, or "Read the buyer: the scorecard will show who they were."
+- **Scorecard** (`scorecard-view.tsx`): version 2 reveals the recipe ("Who they were": character, temperament, level,
+  starting stance, difficulty, customer, best realistic result), one row per objection (the must-raise and the raised
+  ones: score, found what was behind it, what was behind it, evidence and advice; the rest of the pool folded away),
+  the criteria with "Adapting to the buyer", and the stance timeline next to the key moments. Version 1 scorecards
+  render as before.
+- **Practise again** (version 2): the same character, difficulty and chosen objections (Autopilot picks again).
+
+### Voice levers
+
+The character's pace and turn style reach a call through ONE optional practice-only field,
+`VoiceProfile.rolePlay.voice(conversationId)` (guarded spot 18 below): `loadPracticeCallInstructions` records the
+session's levers by conversation (version 1 sessions: none) and the engine reads them where the session config resolves
+pace and turn-taking (`practiceVoice`). Pace applies on every model family (an instruction line); the style changes
+GPT-Realtime's turn detection; on Gemini a practice call still sends no turn-taking block (buyer-call rules), so its
+first setup stays the retry frame. The version's own pause and interruption level still apply.
+
+## Personas (version 1, `lib/practice/personas.ts`, no model call)
+
+Version 1 only: new sessions are recipes (above). Five category-neutral templates: `ready` (easy), `price`, `competitor`, `partner` (medium), `not_now` (hard). Each
 names the sales plays it exercises (`lib/agent/core/plays.ts`). `buildPersona` fills a template with the seller's own
 material: the playbook's default opening topic, the playbook's chat questions ("What it asks") as the buyer's facts,
 and the published catalog's plain names and value sentences (never prices). The playbook stores an example
 *question* per question, not an example answer, so the buyer decides a plausible answer of its own and keeps to it
 (the prompt says so; no value is invented in code).
 
-### Names, faces and colours (owner, 30 Nov 2026)
+### Names, faces and colours (owner, 30 Nov 2026; version 1)
 
-Each buyer has a first name, a drawn face and a colour:
+Each version 1 buyer had a first name, a drawn face and a colour (the faces now belong to the characters, keyed by
+character id; the table names the version 1 persona id):
 
 | id | name | colour (light tint / accent) | face |
 |---|---|---|---|
@@ -77,16 +172,14 @@ Each buyer has a first name, a drawn face and a colour:
   `--buyer-accent`, `--buyer-text`) in `components/sas/practice/practice.css`, with dark values for the seller
   workspace's dark theme. `--buyer-text` is the accent for words (a little darker than the accent for green and
   amber in light, so it keeps at least 4.5:1 on the tint). A unit test keeps the CSS's light pairs equal to the data.
-- Where the page shows a buyer, the name comes first and the type second ("Daniel" / "Says it is too expensive"),
-  with the difficulty pill (Easy green, Medium amber, Hard red): the start view's buyer cards (64px face; the picked
-  card takes the buyer's tint and a 2px border in its accent; real radio inputs, so keyboard and focus work and the
-  form posts the persona id as before), the history list (28px face, the name before the type), the chat header
+- Where the page shows a version 1 buyer, the name comes first and the type second ("Daniel" / "Says it is too
+  expensive"), with the difficulty pill (Easy green, Medium amber, Hard red): the history list (28px face, the name before the type), the chat header
   (48px face, "{name} · {type}"; the buyer's bubbles in the buyer's tint, labelled with the name; the person's stay
   "You"), and the scorecard's header (the face and "{name}, {type}").
 
-## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`)
+## The AI buyer (`lib/practice/buyer.ts`, `lib/practice/prompts.ts`, `lib/practice/recipe-prompts.ts`)
 
-The prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
+A version 2 session's prompt is `recipePrompt` (above). Version 1: the prompt's "Who you are" starts with one sentence, `Your name is {name}.`, so the buyer answers to its name; the
 rest of the prompt is unchanged and still built from the snapshot only (stable per session). The judge's buyer sheet
 starts `Buyer: {name}, {title} ({difficulty}).`
 
@@ -98,7 +191,8 @@ can be retried ("Ask the buyer to reply again").
 ## The judge (`lib/practice/judge.ts`, `lib/practice/scorecard.ts`)
 
 "End and get scorecard" ends the session and makes one call (`practice_judge` role) with one strict tool,
-`submit_scorecard` (no union-typed parameters: a score is an integer 0-5, 0 = not applicable). The input is the
+`submit_scorecard`, in the session's own version (version 2: `sessionJudge` gives the recipe's instructions, tool and
+sheet, above; version 1 as follows) (no union-typed parameters: a score is an integer 0-5, 0 = not applicable). The input is the
 standard rendered from the session's agent version playbook (questions, objection answers, the objection method,
 the persona's plays, active offers, limits, never-do rules), the persona's hidden sheet and the transcript with the
 salesperson's messages numbered. The tool input is checked in code; anything invalid → `score_failed` (retry with
@@ -134,9 +228,14 @@ runs the practice profile (the AI buyer), never the selling agent (see "Voice pr
 
 ## Tests
 
-No test calls a real API. `tests/unit/practice.test.tsx` (personas, prompts, the tool and its validation, the
-overall score, access, the menu item) and `tests/integration/practice.test.tsx` (a whole session on PGlite with the
-scripted model `ScriptedLlm`, usage counted, refusals, account isolation, the agent kept off, the page and actions
+No test calls a real API. `tests/unit/practice-recipe.test.tsx` (session recipes: the characters, the catalogue and its
+keys, the seeded generator, the snapshot for every mode, the generic profile and the goal, smart autopilot weights,
+difficulty and determinism, history and coverage, prompt snapshots of six recipes covering every character, every
+objection mode, every readiness, chat and call, English and Hebrew, the judge v2's instructions, input, tool and
+parsing, the start form's choices, Practise again, what the views show). `tests/unit/practice.test.tsx` (version 1 personas, prompts, the tool and its validation, the
+overall score, access, the menu item) and `tests/integration/practice.test.tsx` (a whole version 2 session on PGlite with the
+scripted model `ScriptedLlm`, the start view and Customise panel, Autopilot hidden then revealed, the coverage strip,
+the version 2 scorecard, version 1 sessions continued and scored with the version 1 prompt and judge, usage counted, refusals, account isolation, the agent kept off, the page and actions
 for a member and a super admin, the switch on and off). The actions get their model from `lib/practice/model.ts`, which the integration
 test replaces with `ScriptedLlm`.
 
@@ -147,9 +246,9 @@ reuse the call wiring and configuration of real calls, so improvements to calls 
 an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the session's conversation, run by today's
 `VoiceEngine` (`lib/voice/engine.ts`) with its own profile, `PRACTICE_PROFILE` (`lib/practice/voice-profile.ts`).
 
-- **Start**: the start form's Mode offers "Voice call" when `VOICE_REALTIME` is not `off`, listed first and selected by
-  default (owner, 30 Nov 2026); with calls off chat is selected as before, voice is shown disabled and the action
-  refuses `voice_off`. "Practise again" keeps the mode of the session it repeats. A voice session's page shows the voice room (below) above the conversation, and "End
+- **Start**: "Start a call" (voice) is the start view's primary button when `VOICE_REALTIME` is not `off`, with "Chat
+  instead" beside it (owner, 30 Nov 2026: voice is the default); with calls off the one button is "Start a chat" and the
+  action refuses `voice_off`. "Practise again" keeps the mode of the session it repeats. A voice session's page shows the voice room (below) above the conversation, and "End
   and get scorecard". No composer: a voice session's buyer is the voice model (`runPracticeTurn` refuses voice
   sessions).
 - **Actions** (`app/app/[account]/practice/voice-actions.ts`): `startPracticeCallAction` checks the account, the
@@ -164,8 +263,9 @@ an ordinary **test** voice session (`createVoiceSession`, `isTest`) on the sessi
   turn-taking, "Voice from" (ElevenLabs speech), the call limit. The relay (`lib/voice/socket.ts`) reads the
   conversation's channel for a test session; a practice one always runs `VoiceEngine` with `PRACTICE_PROFILE` and the
   language lock off, never Classic or a pipeline engine, whatever `settings.engine` says.
-- **The instructions**: `buyerSystemPrompt(persona, "call")` (the chat sheet; "sales practice call"; "How you speak"
-  instead of "How you write"), then a short "On this call" block and, when the session already has lines (an earlier
+- **The instructions**: `sessionBuyerPrompt(snapshot, "call")` (a version 2 recipe's call prompt; a version 1
+  persona's `buyerSystemPrompt(persona, "call")`: the chat sheet, "sales practice call", "How you speak" instead of "How
+  you write"), then a short "On this call" block and, when the session already has lines (an earlier
   call, a reconnect or a wake), "What was said so far" from the stored rows, relabelled (the person "Salesperson",
   the persona "You"). The pick-up: `Say only: "Hello?"` (Hebrew: "הלו?"). No tools.
 - **The language is fixed** (owner, 30 Nov 2026, after a live English call on Gemini where the buyer went on in
@@ -206,7 +306,7 @@ After a call the page refreshes as before and the stored lines show in the conve
 
 ### The engine's guarded spots (`rolePlay`)
 
-`VoiceProfile.rolePlay?: { micActor: "human"; modelActor: "buyer"; limitPrompt }`, read through one getter. No
+`VoiceProfile.rolePlay?: { micActor: "human"; modelActor: "buyer"; limitPrompt; voice? }`, read through one getter. No
 other profile sets it, so every other call's path is unchanged (pinned by `tests/unit/voice-current-unchanged.test.ts`
 and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
 
@@ -233,6 +333,8 @@ and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
 16. `configSummary` names the transcription hint on a config without tools (only a practice call has both).
 17. `turnExtras`: `callTurnExtras` is asked as for a buyer call (`isTest && !rolePlay`): none of the test-calls-only
     turn-taking, smart turn ending or thinking effort (below, "Gemini: the first setup…").
+18. `fullSessionConfig` (`practiceVoice`): the practice character's pace and turn style (`rolePlay.voice`) over the
+    version's settings; without `rolePlay`, or without levers, the version's settings object unchanged.
 
 Socket: the channel read, then `practice` excludes Classic, the pipeline and the retired rt engines and picks
 `PRACTICE_PROFILE` first. Service: `createVoiceSession` no longer refuses practice conversations;
@@ -331,13 +433,14 @@ the models (the prompts, the hint and the note are tested with fakes only).
 ## Tests (voice)
 
 `tests/integration/practice-voice.test.ts` (free fakes only: the scripted model and a hand-driven fake; `ScriptedLlm`
-for the scorecard; "the fixed language": the profile on a wake/reconnect, the Gemini and GPT language fields and
+for the scorecard; a recipe's call instructions and the voice levers on GPT-Realtime and Gemini, a version 1 call; "the fixed language": the profile on a wake/reconnect, the Gemini and GPT language fields and
 frames, the note once per line and never on a selling call, the early-close log, the first setup equal to the retry
 frame on Gemini and no turn experiments on GPT, while a test-lab call on the same version keeps them) and `tests/unit/practice-voice-view.test.tsx` (the bar's practice words, the transcript label).
 
-Names and the voice room: `tests/unit/practice-buyers.test.tsx` (names and faces for all five, the CSS colour pairs,
+Names and the voice room: `tests/unit/practice-buyers.test.tsx` (the six characters' faces, the old five mapped, the
+neutral face, Omar's contrast; version 1: names and faces for all five, the CSS colour pairs,
 the avatar, the prompt's name sentence exactly once with the rest byte for byte as before (snapshots recorded from the
 prompts before the change), the judge's sheet, an old snapshot's fallback name) and
 `tests/unit/practice-voice-stage.test.tsx` (the stage's status, caption and controls for each call state from a faked
-snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the buyer cards, the
-history row, the chat and scorecard headers and an old snapshot's name.
+snapshot; rings and sound bar animated only while the buyer speaks). The page tests check the start view's
+Customise panel, the history row, the chat and scorecard headers, a version 2 call's brief and an old snapshot's name.

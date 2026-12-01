@@ -38,19 +38,34 @@ export function languageLine(language: string, channel: PracticeChannel = "chat"
 /** Where the practice happens: a chat (phase 1) or a voice call (phase 2, lib/practice/voice-profile.ts). */
 export type PracticeChannel = "chat" | "call";
 
-/** How the buyer talks on a call (replaces the chat's "How you write"). */
-function howYouSpeak(language: string): string {
-  return `How you speak
+/**
+ * The buyer prompt's last section, "How you write" (chat) or "How you speak" (call): the fixed-language line and the
+ * channel's lines, shared by both versions. Version 2 (`recipe`, designer decision 1 Dec 2026): the length bullet
+ * defers to "How you behave" (a talkative character), and "do not volunteer information" becomes "your facts or your
+ * concerns". Version 1 is unchanged.
+ */
+export function howYouTalk(language: string, channel: PracticeChannel, o: { recipe?: boolean } = {}): string {
+  const v2 = !!o.recipe;
+  const easy = `- Do not make it easy: do not volunteer ${v2 ? "your facts or your concerns" : "information"}, do not summarise, do not praise the salesperson.`;
+  if (channel === "call") {
+    return `How you speak
 - ${languageLine(language, "call")}
-- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk.
+- You are on a phone call. Short, natural spoken turns: one or two sentences, then let the salesperson talk${v2 ? ', unless "How you behave" above says you talk more' : ""}.
 - React to what the salesperson actually said. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
+${easy}
 - If you did not catch something, ask them to say it again, as a person on a call would.
 - When you have decided (yes, no, or you need time), say so plainly and say goodbye.`;
+  }
+  return `How you write
+- ${languageLine(language)}
+- Short, like a busy person in a chat: one to three sentences${v2 ? ', unless "How you behave" above says you talk more' : ""}. Plain text only.
+- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
+${easy}
+- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
 }
 
 /**
- * The buyer's whole system prompt for one session (stable: built from the persona snapshot only). `channel` "call":
+ * VERSION 1: the buyer's whole system prompt for one session (stable: built from the persona snapshot only). `channel` "call":
  * the same sheet for the voice model, with "How you speak" instead of "How you write" and the call named as such.
  */
 export function buyerSystemPrompt(p: PracticePersona, channel: PracticeChannel = "chat"): string {
@@ -77,12 +92,7 @@ ${p.practicalQuestion ?? "Ask one practical question about timing or how it work
   const opening = call
     ? `${PRACTICE_CALL_MARKER} The call is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole call. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`
     : `You are playing a buyer in a sales practice conversation. The conversation is in ${lang}. A salesperson from ${company} is practising with you. Stay the buyer for the whole conversation. Never act as the salesperson, never give sales advice or feedback, and never say or hint that this is practice or that you are an AI.`;
-  const style = call ? howYouSpeak(p.language) : `How you write
-- ${languageLine(p.language)}
-- Short, like a busy person in a chat: one to three sentences. Plain text only.
-- React to what the salesperson actually said in their last message. If they did not answer your question, notice it.
-- Do not make it easy: do not volunteer information, do not summarise, do not praise the salesperson.
-- If the salesperson writes something that makes no sense for a sales conversation, react as this person would.`;
+  const style = howYouTalk(p.language, channel);
   return `${opening}
 
 Who you are

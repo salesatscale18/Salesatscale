@@ -1,7 +1,8 @@
 /**
  * The Simulation room's judge (lib/practice): one model call (role practice_judge) that scores a finished session
  * against the account's own playbook, output through ONE strict tool (submit_scorecard), checked in code
- * (lib/practice/scorecard.ts). The overall 0-100 score is computed in code. Runs only on the person's click
+ * (lib/practice/scorecard.ts). A version 2 session (a recipe) is judged with the version 2 instructions, tool and
+ * recipe sheet (lib/practice/recipe-prompts.ts); a version 1 session with its own, so its scorecard keeps the old shape. The overall 0-100 score is computed in code. Runs only on the person's click
  * ("End and get scorecard"); a failed score can be retried. Its usage goes on a system line of the session's
  * conversation, so lib/ai/usage.ts counts it.
  */
@@ -12,11 +13,12 @@ import type { LlmClient } from "@/lib/agent/llm";
 import { modelFor } from "@/lib/ai/models";
 import { AiBudgetError, budgetGuarded, spendCapped } from "@/lib/ai/usage";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { JUDGE_SYSTEM, judgeInput, playbookQuestions, SCORECARD_TOOL, SCORECARD_TOOL_DEF } from "./prompts";
-import { parseScorecard } from "./scorecard";
+import { playbookQuestions, SCORECARD_TOOL } from "./prompts";
+import { sessionJudge } from "./recipe-prompts";
+import { parseScorecard, parseScorecardV2 } from "./scorecard";
 import { loadPracticeSession, practiceLines, storePracticeLine, type LineUsage } from "./service";
 import { PRACTICE_TURNS_PER_HOUR, rateKey } from "./buyer";
-import type { PracticeScorecard } from "./types";
+import { isRecipe, type PracticeScorecard } from "./types";
 
 /** The judge needs at least this many lines from the person; fewer: no model call. */
 export const MIN_SALESPERSON_MESSAGES = 2;
@@ -82,10 +84,12 @@ export async function scorePracticeSession(db: Db, llm: LlmClient, args: { accou
   const spent = () => (usage.inputTokens || usage.outputTokens ? usage : undefined);
   const salespersonMessages = mineCount;
   try {
+    // The session's own version: a version 2 recipe gets the v2 instructions, tool and recipe sheet; a version 1 persona its own.
+    const judge = sessionJudge({ playbook: version.playbook, persona: session.persona, lines, language: session.language });
     const res = await budgetGuarded(db, llm).create({
       model, effort: "medium", maxTokens: JUDGE_MAX_TOKENS,
-      system: [JUDGE_SYSTEM, ""], tools: [SCORECARD_TOOL_DEF],
-      messages: [{ role: "user", content: judgeInput({ playbook: version.playbook, persona: session.persona, lines, language: session.language }) }],
+      system: [judge.system, ""], tools: [judge.tool],
+      messages: [{ role: "user", content: judge.input }],
     });
     usage.inputTokens = res.usage.inputTokens;
     usage.outputTokens = res.usage.outputTokens;
@@ -97,7 +101,10 @@ export async function scorePracticeSession(db: Db, llm: LlmClient, args: { accou
       await fail(`The scorecard could not be written (${res.stopReason === "refusal" ? "the model declined" : "no scorecard in the reply"}). Try again.`, spent());
       return { status: "failed" };
     }
-    const parsed = parseScorecard(call.input, { salespersonMessages, questions: playbookQuestions(version.playbook) });
+    const ctx = { salespersonMessages, questions: playbookQuestions(version.playbook) };
+    const parsed = isRecipe(session.persona)
+      ? parseScorecardV2(call.input, { ...ctx, pool: session.persona.objections.pool })
+      : parseScorecard(call.input, ctx);
     if (!parsed.ok) {
       console.error("[practice] invalid scorecard:", parsed.error);
       await fail(`The scorecard could not be written (invalid scorecard: ${parsed.error}). Try again.`, spent());

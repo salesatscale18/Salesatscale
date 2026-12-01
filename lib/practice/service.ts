@@ -17,27 +17,40 @@ import {
 import { ensureDraftVersion } from "@/lib/agent/service";
 import { publishedCatalog } from "@/lib/catalog/service";
 import { PRACTICE_CHANNEL } from "./channel";
-import { buildPersona, personaTemplate } from "./personas";
-import type { PracticeMode } from "./types";
+import { buildRecipe, recipeName, type RecipeChoice } from "./recipe";
+import { historyOf, HISTORY_LIMIT, type HistoryItem } from "./autopilot";
+import { V1_CHARACTER } from "./characters";
+import { isRecipe, type PracticeMode, type PracticeSnapshot } from "./types";
 
 /** Model usage stored on a line, the shape lib/agent/turn.ts writes (lib/ai/usage.ts sums it). */
 export type LineUsage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; model: string };
 
 export type StartPracticeResult =
   | { ok: true; sessionId: string; conversationId: string; version: AgentVersion }
-  | { ok: false; reason: "unknown_persona" | "bad_language" | "no_version" | "bad_mode" };
+  | { ok: false; reason: "bad_language" | "no_version" | "bad_mode" };
+
+/** A person's scored sessions on this account, newest first (smart autopilot and the coverage strip read them). */
+export async function practiceHistory(db: Db, accountId: string, userId: string | null): Promise<HistoryItem[]> {
+  if (!userId) return [];
+  const rows = await db.select({ persona: practiceSessions.persona, scorecard: practiceSessions.scorecard, status: practiceSessions.status })
+    .from(practiceSessions)
+    .where(and(eq(practiceSessions.accountId, accountId), eq(practiceSessions.userId, userId), eq(practiceSessions.status, "scored")))
+    .orderBy(desc(practiceSessions.createdAt))
+    .limit(HISTORY_LIMIT);
+  return historyOf(rows);
+}
 
 /**
- * Starts a session: builds the persona from the tested version's playbook (the draft by default, else the chosen
- * version of this account) and the published catalog, then writes the test lead, the conversation and the session
- * row in one batch. No model call: the person writes first.
+ * Starts a session: resolves the recipe (lib/practice/recipe.ts: the person's choices, smart autopilot for the rest,
+ * seeded by the new session's id) from the tested version's playbook (the draft by default, else the chosen version of
+ * this account), the published catalog and the person's history, then writes the test lead, the conversation and the
+ * session row in one batch. New sessions are always version 2; `persona_id` holds the character id. No model call:
+ * the person writes (or calls) first.
  */
 export async function startPracticeSession(
   db: Db, accountId: string, userId: string | null,
-  opts: { personaId: string; language: string; versionId?: string; mode?: PracticeMode },
+  opts: { language: string; versionId?: string; mode?: PracticeMode; choice?: RecipeChoice; sessionId?: string },
 ): Promise<StartPracticeResult> {
-  const template = personaTemplate(opts.personaId);
-  if (!template) return { ok: false, reason: "unknown_persona" };
   const mode = opts.mode ?? "chat";
   // Chat (phase 1) or voice (phase 2: a call on the voice relay, lib/practice/voice-profile.ts).
   if (mode !== "chat" && mode !== "voice") return { ok: false, reason: "bad_mode" };
@@ -49,15 +62,18 @@ export async function startPracticeSession(
     : await ensureDraftVersion(db, accountId);
   if (!version) return { ok: false, reason: "no_version" };
   const catalog = await publishedCatalog(db, accountId).catch(() => null);
-  const persona = buildPersona(template, { account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language });
+  const sessionId = opts.sessionId ?? randomUUID();
+  const history = await practiceHistory(db, accountId, userId);
+  const persona = buildRecipe({
+    account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language, sessionId, choice: opts.choice ?? {}, history,
+  });
   const leadId = randomUUID();
   const conversationId = randomUUID();
-  const sessionId = randomUUID();
   // Unique fake number in the reserved +999 range: no real phone, never contacted (as test-lab leads).
   const phone = `+999${BigInt(`0x${randomBytes(5).toString("hex")}`).toString().padStart(12, "0").slice(0, 11)}`;
   await atomic(db, (q) => [
     q.insert(leads).values({
-      id: leadId, accountId, fullName: `Practice buyer · ${template.title}`, phone, language: opts.language,
+      id: leadId, accountId, fullName: `Practice buyer · ${recipeName(persona)}`, phone, language: opts.language,
       origin: "manual", sourceLabel: "Simulation room", isTest: true, createdByUserId: userId,
     }),
     q.insert(conversations).values({
@@ -65,11 +81,34 @@ export async function startPracticeSession(
       agentVersionId: version.id, language: opts.language, scenario: null, createdByUserId: userId,
     }),
     q.insert(practiceSessions).values({
-      id: sessionId, accountId, conversationId, userId, personaId: template.id, persona, mode, language: opts.language, status: "open",
+      id: sessionId, accountId, conversationId, userId, personaId: persona.character.id, persona, mode, language: opts.language, status: "open",
     }),
   ]);
   return { ok: true, sessionId, conversationId, version };
 }
+
+/**
+ * "Practise again": the choices that repeat a session. A version 2 session: the same character and difficulty, the
+ * same objections when the person chose them (none, one or several; autopilot picks again, still hidden), no Surprise me
+ * (the person has seen the recipe on the scorecard). A
+ * version 1 session: its buyer's character and difficulty, and its objection as a focus (the ready buyer: none).
+ */
+export function againChoice(p: PracticeSnapshot): RecipeChoice {
+  if (isRecipe(p)) {
+    const o = p.objections;
+    return {
+      character: p.character.id, difficulty: p.difficulty,
+      objections: o.mode === "none" ? { mode: "none" } : o.mode === "autopilot" ? { mode: "autopilot" } : { mode: "pick", keys: o.pool.map((e) => e.key) },
+    };
+  }
+  const key = V1_OBJECTION[p.templateId];
+  return { character: V1_CHARACTER[p.templateId] ?? null, difficulty: p.difficulty, objections: key ? { mode: "pick", keys: [key] } : { mode: "none" } };
+}
+
+/** The version 1 buyers' objections as catalogue keys (the ready buyer had none). */
+const V1_OBJECTION: Record<string, string | null> = {
+  ready: null, price: "play:too_expensive", competitor: "play:competitor", partner: "play:someone_else_decides", not_now: "play:not_now",
+};
 
 export type PracticeLineRow = typeof messages.$inferSelect;
 
