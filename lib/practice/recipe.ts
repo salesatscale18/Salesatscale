@@ -8,11 +8,11 @@
  */
 import type { Playbook } from "@/db/schema";
 import type {
-  CharacterGender, CharacterId, PracticeDifficulty, PracticeGoodOutcome, PracticeObjectionEntry, PracticeProfileSnapshot, PracticeRecipe, ProfileFact,
+  CharacterGender, CharacterId, PracticeDifficulty, PracticeGoodOutcome, PracticeObjectionEntry, PracticeProfileSnapshot, PracticeRecipe, ProfileFact, Readiness,
 } from "./types";
 import { isCharacterGender, isCharacterId, PRACTICE_DIFFICULTIES } from "./types";
 import { CHARACTERS, levelFor, startStance } from "./characters";
-import { objectionCatalogue, resolveEntry, seededRandom, type CatalogueEntry } from "./objections";
+import { applyObjectionNotes, objectionCatalogue, resolveEntry, seededRandom, type CatalogueEntry, type ObjectionNote } from "./objections";
 import { autopilotDifficulty, pickCharacter, pickObjection, pickProfile, type HistoryItem } from "./autopilot";
 import { sellerMaterial, type PersonaInput } from "./personas";
 
@@ -21,9 +21,12 @@ export const GENERIC_PROFILE_ID = "generic";
 /** What a salesperson sees of the generic profile. */
 export const GENERIC_PROFILE_TITLE = "A small business, the owner decides";
 
+const PROFILE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /** The person's choices on the start view; anything left out is Autopilot. */
 export type RecipeChoice = {
   character?: CharacterId | null;
+  /** "generic", or a company profile's id; one the session cannot use (archived, another language, unknown) is Autopilot. */
   profile?: string | null;
   /** "pick": the ticked catalogue keys (one: focus; several: a pool). */
   objections?: { mode: "autopilot" } | { mode: "none" } | { mode: "pick"; keys: readonly string[] };
@@ -41,9 +44,11 @@ export function parseRecipeChoice(f: {
   const difficulty = str(f.difficulty);
   const keys = [...new Set((f.objection ?? []).map(str).filter((k) => /^(play|pb):[a-z0-9_]{1,40}$/.test(k)))].slice(0, 40);
   const objections: RecipeChoice["objections"] = str(f.objections) === "none" ? { mode: "none" } : keys.length ? { mode: "pick", keys } : { mode: "autopilot" };
+  const profile = str(f.profile).toLowerCase();
   return {
     character: isCharacterId(character) ? character : null,
-    profile: str(f.profile) === GENERIC_PROFILE_ID ? GENERIC_PROFILE_ID : null,
+    // The generic profile, or a company profile's id (checked against the account's profiles at start).
+    profile: profile === GENERIC_PROFILE_ID || PROFILE_ID_RE.test(profile) ? profile : null,
     objections,
     difficulty: (PRACTICE_DIFFICULTIES as readonly string[]).includes(difficulty) ? (difficulty as PracticeDifficulty) : null,
     surprise: str(f.surprise) === "on" || str(f.surprise) === "1",
@@ -81,8 +86,36 @@ export function genericProfile(company: string, facts: ProfileFact[], playbook: 
   };
 }
 
+/** A company profile as a session uses it (a practice_profiles row, already active and for the session's language). */
+export type CompanyProfileInput = {
+  id: string; title: string; who: string; situation: string; answers: Readonly<Record<string, string>>;
+  readiness: Readiness; goodOutcome: PracticeGoodOutcome; origin: "manual" | "analysis";
+};
+
+const tidy = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * A company profile's snapshot (section 4), built the way the generic one is: its who and situation, the playbook's
+ * questions each with this customer's answer (a question with no answer keeps null: the prompt's "decide a plausible
+ * answer" line), its readiness and good outcome (the goal limits the outcome to the playbook's outcomes). Answers to
+ * questions the playbook no longer asks are left out.
+ */
+export function companyProfileSnapshot(p: CompanyProfileInput, questions: readonly ProfileFact[]): PracticeProfileSnapshot {
+  return {
+    id: p.id,
+    title: tidy(p.title),
+    who: tidy(p.who),
+    situation: tidy(p.situation) || null,
+    facts: questions.map((q) => ({ ...q, value: tidy(p.answers[q.key]) || null })),
+    readiness: p.readiness,
+    goodOutcome: p.goodOutcome,
+    origin: p.origin,
+  };
+}
+
 /** The catalogue keys of the session's version that the person may tick (and the coverage strip lists). */
-export const catalogueKeys = (playbook: Pick<Playbook, "objections"> | null | undefined) => objectionCatalogue(playbook).map((e) => e.key);
+export const catalogueKeys = (playbook: Pick<Playbook, "objections"> | null | undefined, notes?: ReadonlyMap<string, ObjectionNote> | null) =>
+  applyObjectionNotes(objectionCatalogue(playbook), notes).map((e) => e.key);
 
 export type RecipeInput = PersonaInput & {
   /** The new session's id: the seed of every pick. */
@@ -90,6 +123,10 @@ export type RecipeInput = PersonaInput & {
   choice: RecipeChoice;
   /** The person's scored sessions on this account, newest first (lib/practice/autopilot.ts historyOf). */
   history: readonly HistoryItem[];
+  /** The account's active company profiles for the session's language (P2); none: the generic profile only. */
+  profiles?: readonly CompanyProfileInput[];
+  /** The company's objection notes and switches by catalogue key (P2). */
+  notes?: ReadonlyMap<string, ObjectionNote> | null;
 };
 
 /** The must-raise entry first, the others in catalogue order (the prompt says "You raise the first of these"). */
@@ -133,12 +170,17 @@ export function buildRecipe(input: RecipeInput): PracticeRecipe {
   const { company, topic, facts, products } = sellerMaterial(input);
   const chosenCharacter = isCharacterId(input.choice.character) ? input.choice.character : null;
   const character = chosenCharacter ?? pickCharacter(input.history, rnd);
-  // P1: the generic profile only (P2 adds the company's profiles to the pick).
-  void pickProfile([{ id: GENERIC_PROFILE_ID, generic: true }], input.history, rnd);
-  const profile = genericProfile(company, facts, input.playbook);
+  // The profile: smart autopilot always draws (so the order of picks never depends on the choice), over the company's
+  // profiles for this language and the generic one; a profile the person chose wins when the session can use it.
+  const companyProfiles = input.profiles ?? [];
+  const picked = pickProfile([...companyProfiles.map((p) => ({ id: p.id, generic: false })), { id: GENERIC_PROFILE_ID, generic: true }], input.history, rnd);
+  const chosenProfile = input.choice.profile === GENERIC_PROFILE_ID || companyProfiles.some((p) => p.id === input.choice.profile) ? input.choice.profile! : null;
+  const profileId = chosenProfile ?? picked;
+  const companyRow = companyProfiles.find((p) => p.id === profileId);
+  const profile = companyRow ? companyProfileSnapshot(companyRow, facts) : genericProfile(company, facts, input.playbook);
   const chosenDifficulty = input.choice.difficulty && (PRACTICE_DIFFICULTIES as readonly string[]).includes(input.choice.difficulty) ? input.choice.difficulty : null;
   const difficulty = chosenDifficulty ?? autopilotDifficulty(input.history);
-  const objections = resolveObjections(objectionCatalogue(input.playbook), input.choice.objections, difficulty, profile.readiness === "ready", input.history, rnd, behindRnd);
+  const objections = resolveObjections(applyObjectionNotes(objectionCatalogue(input.playbook), input.notes), input.choice.objections, difficulty, profile.readiness === "ready", input.history, rnd, behindRnd);
   const surprise = !!input.choice.surprise;
   return {
     v: 2,

@@ -123,6 +123,8 @@
 /* The room's three tabs (app/app/[account]/practice/tabs.tsx): under the title; a scroll row when narrow. */
 .sas-ptabs-head { flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .sas-ptabs-head > * { min-width: 0; max-inline-size: 100%; }
+/* The title and the header's actions ("Customers and objections") on one row above the tabs. */
+.sas-ptabs-head__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .sas-ptabs { overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .sas-ptabs .sas-tab { flex: none; }
 .sas-ptabs__count { font-weight: 400; }
@@ -138,6 +140,8 @@
 .sas-pcol { flex: 1 1 280px; min-width: 0; }
 .sas-pcol--wide { flex: 2 1 420px; }
 .sas-pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); align-items: start; }
+/* Four breakdowns (P2: By customer too): two by two, so the customers' titles have room; one column when narrow. */
+.sas-pgrid--four { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 
 /* The score chart: one series in the primary, text in the text tokens, a recessive grid. */
 .sas-pchart { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
@@ -280,6 +284,21 @@
   .sas-pstage { padding: var(--space-4) var(--space-4) var(--space-6); border-radius: 18px; }
   .sas-pstage__face { width: 200px; height: 200px; }
 }
+/* "Customers and objections" (P2): the profile rows and the objection rows (switch, note, save). */
+.sas-psrows { list-style: none; margin: 0; padding: 0; }
+.sas-psrow { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.sas-psrow:first-child { border-block-start: 0; }
+.sas-psrow__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.sas-psrow__pills { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.sas-psrow__actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.sas-psrow__actions form { display: contents; }
+.sas-psrow--saved { background: var(--surface-sunken); }
+.sas-psrow--obj { align-items: stretch; flex-direction: column; gap: var(--space-2); }
+/* In the column layout a flex basis would become a height: the name takes only its own line. */
+.sas-psrow--obj .sas-psrow__text { flex: none; }
+.sas-pnote { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; width: 100%; }
+.sas-pnote__field { flex: 1 1 260px; min-width: 0; }
+.sas-psrow--off .sas-psrow__text strong { color: var(--ink-muted); }
 @media (prefers-reduced-motion: reduce) {
   .sas-pcard, .sas-pchoice, .sas-pcustom__chev { transition: none; }
   .sas-pstage--speaking .sas-pstage__ring, .sas-psound--on i { animation: none; }

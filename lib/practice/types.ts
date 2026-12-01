@@ -79,6 +79,13 @@ export type Readiness = (typeof READINESS)[number];
 export const PRACTICE_GOOD_OUTCOMES = ["order", "meeting", "follow_up"] as const;
 export type PracticeGoodOutcome = (typeof PRACTICE_GOOD_OUTCOMES)[number];
 
+/** Where a company profile comes from: written by hand, or proposed by the source analysis (P3) and approved. */
+export const PRACTICE_PROFILE_ORIGINS = ["manual", "analysis"] as const;
+export type PracticeProfileOrigin = (typeof PRACTICE_PROFILE_ORIGINS)[number];
+/** An archived profile is not offered for new sessions; stored sessions keep their snapshot. */
+export const PRACTICE_PROFILE_STATUSES = ["active", "archived"] as const;
+export type PracticeProfileStatus = (typeof PRACTICE_PROFILE_STATUSES)[number];
+
 /** Autopilot (smart pick), focus (one chosen), several (a chosen pool), none. */
 export const OBJECTION_MODES = ["autopilot", "focus", "several", "none"] as const;
 export type ObjectionMode = (typeof OBJECTION_MODES)[number];
@@ -93,9 +100,9 @@ export type PracticeObjectionEntry = { key: string; says: string; behind: string
 /** A playbook question with this customer's answer (null: the buyer decides a plausible one). */
 export type ProfileFact = PersonaFact & { key: string };
 
-/** The customer profile as used in the session (P1: only the generic profile). */
+/** The customer profile as used in the session: the generic profile, or a copy of a company profile (P2). */
 export type PracticeProfileSnapshot = {
-  /** "generic" (P1); a profile row's id from P2. */
+  /** "generic", or the company profile row's id (practice_profiles.id). */
   id: string;
   title: string;
   who: string;

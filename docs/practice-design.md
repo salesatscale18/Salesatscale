@@ -492,3 +492,67 @@ them now. They stay in git history (commits 38d190d, 00be0fd) for P3.
     accepted voice names are unknown, and the catalog lists the speech voices, not the realtime model's. The scripted
     model has no voices.
 25. Screens: no layout change; the avatar's accessible name, where it has one, includes the gender ("Maya, a woman").
+
+## P2 as built
+
+P2 is implemented as specified in sections 4, 5, 7, 10 and 11 with no change to any model-facing wording (only what
+feeds the template changed); `docs/practice.md` ("Customer profiles and objection notes (P2)") describes the code.
+Differences from the design, and gaps it left, with the reasons:
+
+**Data (section 10).**
+1. Migration `0024_practice_profiles` (generated) adds the two tables and nothing else. `practice_profiles.situation` is
+   `NOT NULL DEFAULT ''` rather than nullable: empty means "the prompt's default line", one representation instead of
+   two. `practice_objection_notes` has no id: its primary key is (account_id, objection_key), which is the design's
+   "unique (account, objection_key)"; it also has `updated_at`.
+2. A note may be written for a platform entry as well as for a company objection (section 11 puts a note on every
+   entry). A note replaces all of a platform sheet's reasons with the one note: it is what the company says is usually
+   behind it.
+
+**Profiles (section 4).**
+3. The page is "Customers and objections" at `/app/<slug>/practice/setup` (the design's "Profiles page"; the word
+   "profile" stays in code). It is the earlier Buyers page converted: no names, faces, attitude, concern or plays.
+4. Required fields: title (≤ 80), who (≤ 600), readiness, good outcome; optional: situation (≤ 600), answers (≤ 300
+   each), language. The form starts at `considering` / `meeting`. The questions are the draft playbook's (else the
+   live one's, else the newest): the room tests the draft by default. An edit keeps answers to questions the form did
+   not show; a session uses only the answers to its own version's chat questions.
+5. Profile texts are inserted into the prompt as written, after "Your name is {name}.", so the form's hints ask for
+   "who" and "situation" written to the buyer ("You run…"), as the generic profile is; the design gives no voice for
+   them. No prompt wording changed.
+6. Autopilot does not hide the profile: the brief keeps showing the customer's title (P1 as built, 19).
+7. The scorecard's "Who they were" shows a company profile's who and situation under its title (the generic profile:
+   the title only, as before).
+
+**Language.**
+8. The start form is server-rendered with native controls, so the Customer row filters by the chosen language with
+   CSS (`:has()` on the language select hides a profile written for another language; each shows "{language} only").
+   The server is the control: a profile chosen by hand that the session cannot use (another language, archived since,
+   another account's) is refused with a clear error rather than replaced silently. "Practise again" repeats a company
+   profile (P1 as built, 20, repeated only what the person chose; a company profile is the customer they practised)
+   and falls back to Autopilot when it was archived since; a session with the generic profile lets Autopilot pick
+   again, as in P1.
+
+**Smart autopilot (section 7).**
+9. The generic profile is always an option: weight 1 beside the company's profiles for the session's language, the
+   usual weights when there are none (the design's "included only when there are no company profiles, or with weight
+   1 otherwise"). The generator always draws for the profile, also when the person chose one, so the later picks never
+   depend on that choice and an account without profiles gets byte-identical P1 recipes (pinned by a test).
+
+**Objections (section 5).**
+10. "At least one catalogue entry must stay enabled" is enforced when switching off on the page, against the page's
+    playbook (draft, else live, else newest). A session on another version, or after the playbook's objections
+    changed, could still find every entry off: then the switches are ignored for that session (notes still apply)
+    rather than start with no catalogue.
+11. A note is one line, at most 200 characters; "one sentence" is the hint, not a check (a sentence check would reject
+    abbreviations). The note's placeholder shows the reasons that apply today joined with " / ".
+12. A switched-off entry is also left out of the start view's checklist and of the "Your practice" tab's catalogue
+    (its "Not yet practised" list).
+
+**Screens (section 11).**
+13. The coverage strip P2 first extended was replaced by the "Your practice" tab (1 Dec 2026); its customer group
+    became that tab's "By customer" breakdown: the account's active company profiles the person has scored sessions
+    with, by title, then the generic one, and only when the account has company profiles (in any language); an
+    archived profile is not listed. "What Autopilot picks next" names the customer too when the account has company
+    profiles (for the preview's language), and "Start this call" posts it. The summary strip under the cards reads the
+    chosen customer's title (`data-summary` on each Customer radio).
+14. Managing profiles and notes follows the room's access rule (any member while the room is on), as the room itself;
+    every change is audited (`practice.profile_*`, `practice.objection_note_changed`).

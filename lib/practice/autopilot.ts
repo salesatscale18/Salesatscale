@@ -96,17 +96,20 @@ export function pickCharacter(history: readonly HistoryItem[], rnd: () => number
 
 /**
  * The profile: the same weights over the account's active profiles; the generic one only when there are no company
- * profiles, or with weight 1 otherwise. P1 has only the generic profile.
+ * profiles, or with weight 1 otherwise. The caller passes the active profiles for the session's language, generic last.
  */
-export function pickProfile(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[], rnd: () => number): string {
+export function profileWeights(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[]): { value: string; weight: number }[] {
   const company = profiles.filter((p) => !p.generic);
   const recent = recentTwo(history);
-  const options = profiles.map((p) => {
+  return profiles.map((p) => {
     if (p.generic && company.length) return { value: p.id, weight: 1 };
     const mine = history.filter((h) => h.profile === p.id);
     return { value: p.id, weight: optionWeight({ practised: mine.length > 0, average: mean(mine.map((h) => h.overall).filter((x): x is number => x !== null)), recent: recent.some((h) => h.profile === p.id) }) };
   });
-  return weightedPick(options, rnd);
+}
+
+export function pickProfile(profiles: readonly { id: string; generic: boolean }[], history: readonly HistoryItem[], rnd: () => number): string {
+  return weightedPick(profileWeights(profiles, history), rnd);
 }
 
 /** The objection weights over the given catalogue keys; company objections ×1.5 (what this company actually hears). */

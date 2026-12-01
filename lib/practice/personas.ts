@@ -148,6 +148,13 @@ export type PersonaInput = {
 };
 
 /**
+ * The playbook's questions a buyer answers (asked in chat: not reserved, not order-form fields, with a label): the
+ * facts of every profile, and the questions a company profile is written against (lib/practice/profiles.ts).
+ */
+export const profileQuestions = (playbook: Pick<Playbook, "fields">) =>
+  playbook.fields.filter((f) => !isReservedFieldKey(f.key) && !isOrderFormField(f) && clean(f.label));
+
+/**
  * The seller's own material every buyer gets (version 1 personas and version 2 recipes alike):
  * - the company name in the session's language;
  * - the topic: the playbook's default opening topic in the session's language (null without one);
@@ -163,8 +170,7 @@ export function sellerMaterial(input: PersonaInput, answers: Readonly<Record<str
   const opener = readOpener(input.playbook.opener);
   const topicText = opener.topics[opener.defaultTopic];
   const topic = topicText ? textIn(topicText, lang) || clean(topicText.en) || clean(topicText.he) || null : null;
-  const facts: ProfileFact[] = input.playbook.fields
-    .filter((f) => !isReservedFieldKey(f.key) && !isOrderFormField(f) && clean(f.label))
+  const facts: ProfileFact[] = profileQuestions(input.playbook)
     .map((f) => ({ key: f.key, label: clean(f.label), value: clean(answers[f.key]) || null, ...(clean(f.hint) ? { hint: clean(f.hint) } : {}) }));
   const products = (input.catalog ?? [])
     .filter((i) => i.active)

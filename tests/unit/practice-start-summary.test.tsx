@@ -25,12 +25,13 @@ type FakeInput = { name: string; value: string; checked: boolean; dataset: Recor
 type FakeLabel = { textContent: string; querySelector: () => { textContent: string } | null };
 
 /** The form's radios and checkboxes (Customise's choices) with their label texts, as the page renders them. */
-function fakeForm(set: Record<string, string | string[]>) {
+function fakeForm(set: Record<string, string | string[]>, from = html) {
   const inputs: FakeInput[] = [];
-  for (const m of html.matchAll(/<label class="sas-pchoice[^"]*"[^>]*>(<input type="(?:radio|checkbox)" name="([a-z]+)"[^>]*value="([^"]+)"\/>)([\s\S]*?)<\/label>/g)) {
-    const own = /^<span class="sas-pchoice__text">([\s\S]*)<\/span>$/.exec(m[4]);
-    const label: FakeLabel = { textContent: strip(m[4]), querySelector: () => (own ? { textContent: strip(own[1]) } : null) };
-    inputs.push({ name: m[2], value: m[3], checked: false, dataset: {}, closest: () => label });
+  for (const m of from.matchAll(/<label class="sas-pchoice[^"]*"[^>]*>(<input type="(?:radio|checkbox)"( data-summary="[^"]*")? name="([a-z]+)"[^>]*value="([^"]+)"\/>)([\s\S]*?)<\/label>/g)) {
+    const own = /^<span class="sas-pchoice__text">([\s\S]*)<\/span>$/.exec(m[5]);
+    const label: FakeLabel = { textContent: strip(m[5]), querySelector: () => (own ? { textContent: strip(own[1]) } : null) };
+    const summary = m[2] ? strip(/"([^"]*)"/.exec(m[2])![1]) : null;
+    inputs.push({ name: m[3], value: m[4], checked: false, dataset: summary ? { summary } : {}, closest: () => label });
   }
   for (const i of inputs) {
     const want = set[i.name];
@@ -62,6 +63,22 @@ describe("the summary line", () => {
     expect(readChoiceSummary(fakeForm({ objections: "none", objection: ["play:proof"] }), WORDS).objections).toBe("None");
     expect(readChoiceSummary(fakeForm({ difficulty: "hard" }), WORDS)).toEqual({ customer: "Autopilot", objections: "Autopilot", difficulty: "Hard" });
     expect(readChoiceSummary(fakeForm({ profile: "generic" }), WORDS).customer).toBe("A small business, the owner decides");
+  });
+
+  it("a company customer profile (P2): the strip reads its title (its data-summary), never the \"only\" note", () => {
+    const withProfiles = renderToStaticMarkup(
+      <PracticeStartForm
+        slug="acme" languages={["en", "he"]} versions={[{ id: "00000000-0000-4000-8000-000000000001", version: 4, status: "draft", playbook }]} voiceOn recorded={false}
+        profiles={[
+          { id: "aaaaaaaa-0000-4000-8000-000000000001", title: "Small clinic, owner decides", language: null },
+          { id: "aaaaaaaa-0000-4000-8000-000000000002", title: "Design studio, two partners", language: "en" },
+        ]}
+      />,
+    );
+    expect(withProfiles).toContain("English only");
+    expect(readChoiceSummary(fakeForm({ profile: "aaaaaaaa-0000-4000-8000-000000000001" }, withProfiles), WORDS).customer).toBe("Small clinic, owner decides");
+    expect(readChoiceSummary(fakeForm({ profile: "aaaaaaaa-0000-4000-8000-000000000002" }, withProfiles), WORDS).customer).toBe("Design studio, two partners");
+    expect(readChoiceSummary(fakeForm({ profile: "generic" }, withProfiles), WORDS).customer).toBe("A small business, the owner decides");
   });
 
   it("the bottom row: the buttons, then the language and version selects with the same names", () => {

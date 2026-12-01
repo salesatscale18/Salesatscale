@@ -7,7 +7,8 @@
  *   state under two), the breakdowns by character, objection (with what was found behind it and the not practised
  *   line) and skill; a person with no sessions: the empty states;
  * - "What Autopilot picks next" is the real picker's result (buildRecipe on Autopilot with the preview seed), and
- *   "Start this call" starts exactly those picks;
+ *   "Start this call" starts exactly those picks; with company customer profiles (P2) the preview names the customer
+ *   too, starts with it, and "By customer" shows;
  * - "Past sessions": rows, version 1 sessions with their mapped character, filters as GET parameters, 20 per page and
  *   "Show more"; the session view's back link returns to the tab the person came from, else Past sessions.
  */
@@ -42,6 +43,7 @@ const { createAccount } = await import("@/lib/accounts/service");
 const { ensureDraftVersion } = await import("@/lib/agent/service");
 const { startPracticeSession, storePracticeLine, practiceHistory } = await import("@/lib/practice/service");
 const { buildRecipe } = await import("@/lib/practice/recipe");
+const { createProfile, profilesForSession, objectionNotes } = await import("@/lib/practice/profiles");
 const { previewSeed, weekStartIn, sessionSeconds, sessionCharacter, CHAT_CAP_SEC } = await import("@/lib/practice/progress");
 const actions = await import("@/app/app/[account]/practice/actions");
 const { default: PracticePage } = await import("@/app/app/[account]/practice/page");
@@ -326,4 +328,57 @@ describe("the three tabs", () => {
   });
 });
 
-
+describe("with company customer profiles (P2)", () => {
+  it("What Autopilot picks next also names the customer, and Start this call starts with it; By customer lists the practised ones, then the generic one", async () => {
+    as(seller);
+    // No company profiles yet: no customer line, no By customer.
+    const before = await render({ tab: "progress" });
+    expect(before).not.toContain("data-practice-next-profile");
+    expect(before).not.toContain('data-practice-by="customer"');
+    const actor = { userId: admin.id, actingAs: true };
+    const value = { situation: "", answers: {}, readiness: "considering" as const, goodOutcome: "meeting" as const, language: null };
+    const studio = await createProfile(db, actor, account.id, { ...value, title: "Design studio, two partners", who: "You are one of two partners of a small design studio." });
+    const shop = await createProfile(db, actor, account.id, { ...value, title: "Bike shop, owner decides", who: "You own a bike shop with one mechanic." });
+    // Hebrew only: not offered to the preview's English session.
+    await createProfile(db, actor, account.id, { ...value, title: "Hebrew only", who: "You run a bakery.", language: "he" });
+    const html = await render({ tab: "progress" });
+    const character = /data-practice-next-character="([a-z]+)"/.exec(html)![1];
+    const profile = /data-practice-next-profile="([^"]+)"/.exec(html)![1];
+    const objection = /data-practice-next-objection="([^"]+)"/.exec(html)?.[1] ?? null;
+    const difficulty = /data-practice-next-difficulty="([a-z]+)"/.exec(html)![1];
+    // The same picker with the preview's seed, the English session's profiles and the notes.
+    const history = await practiceHistory(db, account.id, seller.id);
+    const [draft] = await db.select().from(agentVersions).where(eq(agentVersions.accountId, account.id));
+    const real = buildRecipe({
+      account, playbook: draft.playbook, catalog: null, language: "en", sessionId: previewSeed(seller.id, history), choice: {}, history,
+      profiles: await profilesForSession(db, account.id, "en"), notes: await objectionNotes(db, account.id),
+    });
+    expect([character, profile, objection, difficulty]).toEqual([real.character.id, real.profile.id, real.objections.pool.find((e) => e.must)?.key ?? null, real.difficulty]);
+    expect([studio.id, shop.id, "generic"]).toContain(profile);
+    // The line names the customer by title, with its reason.
+    const line = /data-practice-next-profile="[^"]+"><strong>([^<]+)<\/strong> · ([^<]+)</.exec(html)!;
+    expect(line[1]).toBe(real.profile.title);
+    expect(line[2]).toBe(profile === "generic" ? "the general customer, now and then beside your own." : "you have not sold to this customer yet.");
+    // Start this call: its hidden fields through the real start action start exactly the preview.
+    const formHtml = /<form class="sas-pnext__start" data-practice-next-start=""[^>]*>([\s\S]*?)<\/form>/.exec(html)![1];
+    const f = new FormData();
+    for (const m of formHtml.matchAll(/<input type="hidden" name="([a-zA-Z]+)" value="([^"]*)"\/>/g)) f.set(m[1], m[2]);
+    expect(f.get("profile")).toBe(profile);
+    const id = new URL(await redirected(actions.startPracticeAction(f)), "http://x").searchParams.get("s")!;
+    const [s] = await db.select().from(practiceSessions).where(eq(practiceSessions.id, id));
+    expect(s.persona).toMatchObject({ v: 2, character: { id: character }, profile: { id: profile, title: real.profile.title }, difficulty });
+    const pool = (s.persona as { objections: { pool: { key: string; must: boolean }[] } }).objections.pool;
+    expect(pool.find((e) => e.must)?.key ?? null).toBe(objection);
+    // By customer: none practised with the studio yet, so only the generic row (the seller's earlier sessions are generic).
+    const by = (h: string) => h.slice(h.indexOf('data-practice-by="customer"'), h.indexOf('data-practice-by="objection"'));
+    const rows = (h: string) => [...by(h).matchAll(/data-practice-row="([^"]+)"/g)].map((m) => m[1]);
+    expect(rows(html)).toEqual(["generic"]);
+    // A scored session with the studio: it shows, before the generic one.
+    const started = await startPracticeSession(db, account.id, seller.id, { language: "en", mode: "chat", choice: { character: "maya", profile: studio.id, objections: { mode: "none" }, difficulty: "medium" } });
+    if (!started.ok) throw new Error(started.reason);
+    await db.update(practiceSessions).set({ status: "scored", scoredAt: new Date(), scorecard: card(64, []) }).where(eq(practiceSessions.id, started.sessionId));
+    const after = await render({ tab: "progress" });
+    expect(rows(after)).toEqual([studio.id, "generic"]);
+    expect(by(after)).toContain('title="Design studio, two partners: average 64 of 100 over 1 sessions"');
+  });
+});
