@@ -1,0 +1,48 @@
+/**
+ * One setup assistant turn, streamed (lib/assistant/README.md): POST {conversationId, text, language?} →
+ * newline-delimited JSON TurnEvents (turn, text_delta…, change…, then done or error). Closing the request
+ * (the owner interrupts) cancels the turn: no further model round or tool call starts.
+ * Sign-in: proxy.ts; account access and the role: here, on the server. Platform staff (acting as) may read the
+ * conversation but not send: the assistant only makes changes for the account's own members to confirm.
+ */
+import { appDb, requireAccount } from "@/lib/auth/account";
+import { canConfirm } from "@/lib/assistant/changes";
+import { getConversation, runAssistantTurn, changeCard } from "@/lib/assistant/service";
+import { assistantLlm } from "@/lib/assistant/llm";
+import { turnLanguage } from "@/lib/assistant/spoken";
+import { RESULT_TEXT } from "@/lib/assistant/wording";
+import type { TurnEvent } from "@/lib/assistant/types";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const line = (e: TurnEvent) => `${JSON.stringify(e)}\n`;
+const single = (e: TurnEvent, status = 200) => new Response(line(e), { status, headers: { "content-type": "application/x-ndjson; charset=utf-8" } });
+
+export async function POST(req: Request, { params }: { params: Promise<{ account: string }> }) {
+  const { account: slug } = await params;
+  const a = await requireAccount(slug);
+  if (!canConfirm(a)) return single({ type: "error", error: RESULT_TEXT.viewOnly }, 403);
+  const body = (await req.json().catch(() => null)) as { conversationId?: unknown; text?: unknown; language?: unknown } | null;
+  const conversationId = typeof body?.conversationId === "string" ? body.conversationId : "";
+  const text = typeof body?.text === "string" ? body.text : "";
+  const language = typeof body?.language === "string" ? body.language.slice(0, 10) : undefined;
+  if (!(await getConversation(appDb, a.account.id, conversationId))) return single({ type: "error", error: RESULT_TEXT.notFound }, 404);
+  const llm = assistantLlm();
+  if (!llm) return single({ type: "error", error: RESULT_TEXT.notConfigured }, 503);
+
+  const enc = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (e: TurnEvent) => { if (open) { try { controller.enqueue(enc.encode(line(e))); } catch { open = false; } } };
+      send({ type: "turn", conversationId, language: turnLanguage(language, text) });
+      await runAssistantTurn(appDb, {
+        accountId: a.account.id, conversationId, text, language, llm, signal: req.signal, onEvent: send, card: (c) => changeCard(c, a.account.slug),
+      });
+      open = false;
+      try { controller.close(); } catch { /* already closed by the client */ }
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+}

@@ -169,6 +169,20 @@
       "when": 1796055096584,
       "tag": "0023_practice_room_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796134717888,
+      "tag": "0024_practice_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796144557807,
+      "tag": "0025_left_ghost_rider",
+      "breakpoints": true
     }
   ]
 }

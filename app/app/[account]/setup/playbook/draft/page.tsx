@@ -16,6 +16,8 @@ import { suggestionSection, type SuggestionKind } from "@/lib/pipeline/validate"
 import { AnalyzePanel } from "../../sources/analyze";
 import { acceptAllSuggestionsAction, saveSuggestionsAction } from "./actions";
 import { SuggestionItem } from "./suggestion";
+import { RiskPanel } from "./risk-panel";
+import { suggestionRisk } from "@/lib/pipeline/risk";
 import { seesPlatformDetails } from "@/lib/auth/display";
 
 /** "Regenerate" runs the pipeline after its response: up to five minutes. */
@@ -37,7 +39,7 @@ const SECTIONS: { id: string; title: MessageKey; kinds: SuggestionKind[] }[] = [
 
 const DONE: Record<string, MessageKey> = {
   accepted: "draft.done.accepted", rejected: "draft.done.rejected", suggested: "draft.done.undone", edited: "draft.done.edited",
-  accepted_all: "draft.done.accepted_all", saved: "draft.done.saved",
+  accepted_all: "draft.done.accepted_all", accepted_low: "draft.done.accepted_low", saved: "draft.done.saved",
 };
 const ERRORS: Record<string, MessageKey> = {
   missing: "draft.error.missing", required: "draft.error.required", card: "draft.error.card", topics: "draft.error.topics", language: "draft.error.language", qty: "draft.error.qty", applied: "draft.error.applied", too_long: "draft.error.too_long", discount: "draft.error.discount", none_accepted: "draft.error.none_accepted",
@@ -125,6 +127,8 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
         />
       ) : null}
 
+      {items.length ? <RiskPanel items={items} slug={account.slug} limits={limits} /> : null}
+
       {items.length === 0 ? (
         <section className="sas-panel">
           <div className="sas-empty">
@@ -139,7 +143,8 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
         const removed = items.filter((s) => s.status === "rejected" && sec.kinds.includes(s.kind));
         // Sales plays: "Accept all facts"; a suggested own card replaces the default, so it is decided one by one.
         const bulkKinds = sec.id === "play" ? (["play_content"] as SuggestionKind[]) : sec.kinds;
-        const open = list.filter((s) => s.status === "suggested" && bulkKinds.includes(s.kind)).length;
+        // Money and legal items are never in "Accept all": each is approved alone (lib/pipeline/risk.ts).
+        const open = list.filter((s) => s.status === "suggested" && bulkKinds.includes(s.kind) && suggestionRisk(s) === "low").length;
         if (list.length === 0 && removed.length === 0) return null;
         const isLimit = sec.id === "limit";
         return (

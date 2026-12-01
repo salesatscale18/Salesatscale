@@ -1,0 +1,68 @@
+/* Setup assistant: side panel, change cards, entry points (design note section 3). Tokens from sas.css. */
+.sas-asst {
+  position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 60; width: min(460px, 100vw);
+  display: flex; flex-direction: column; background: var(--surface-raised); border-inline-start: 1px solid var(--line);
+  box-shadow: var(--shadow-pop); color: var(--ink);
+}
+.sas-asst__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
+.sas-asst__mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--agent-soft); color: var(--agent); flex: none; }
+.sas-asst__titles { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.sas-asst__titles .sas-heading { margin: 0; font-size: 15px; }
+.sas-asst__body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.sas-asst__thread { display: flex; flex-direction: column; gap: var(--space-3); }
+.sas-asst-msg { max-width: 92%; }
+.sas-asst-msg .sas-msg__bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sas-asst__thinking { display: inline-flex; align-items: center; gap: 6px; }
+.sas-asst__changes { display: flex; flex-direction: column; gap: var(--space-3); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+.sas-asst__changes-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.sas-asst__changes-head .sas-label { margin: 0; }
+.sas-asst-card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface-raised); }
+.sas-asst-card[data-risk="money"], .sas-asst-card[data-risk="legal"] { border-color: var(--warning); }
+.sas-asst-card:not([data-status="proposed"]) { background: var(--surface); }
+.sas-asst-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.sas-asst-card__area { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sas-asst-card__summary { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sas-asst-card__evidence { margin: 0; overflow-wrap: anywhere; }
+.sas-asst-risk { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-pill); font: 500 12px/16px var(--font-sans); }
+.sas-asst-risk svg { width: 12px; height: 12px; }
+.sas-asst-risk--money, .sas-asst-risk--legal { background: var(--warning-soft); color: var(--warning); }
+.sas-asst-risk--plain { background: var(--success-soft); color: var(--success); }
+.sas-asst-diff { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.sas-asst-diff th, .sas-asst-diff td { text-align: start; vertical-align: top; padding: 4px 6px; border-block-end: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sas-asst-diff thead th { color: var(--ink-muted); font-weight: 500; font-size: 12px; }
+.sas-asst-diff tbody th { font-weight: 500; width: 32%; }
+.sas-asst-diff tr[data-changed] .sas-asst-diff__old { color: var(--ink-muted); text-decoration: line-through; }
+.sas-asst-diff tr[data-changed] .sas-asst-diff__new { font-weight: 600; }
+.sas-asst-card__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.sas-asst-card__form { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.sas-asst-card__result { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; font-size: 13px; }
+.sas-asst-card__result span { display: inline-flex; align-items: center; gap: 6px; }
+.sas-asst__composer { display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.sas-asst__input { flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 44px; max-height: 200px; }
+.sas-asst__mic:empty { display: none; }
+
+/* "Talk to change this" in a page header */
+.sas-talk-btn { white-space: nowrap; }
+.sas-talk-btn svg { color: var(--agent); }
+
+/* The fixed nav entry */
+.sas-nav__talk { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--agent-soft); color: var(--agent); font-weight: 600; font-size: 13px; text-decoration: none; }
+.sas-nav__talk:hover { filter: brightness(0.97); }
+
+/* Setup start: two equal big choices */
+.sas-start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.sas-start__title { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.sas-start__choice { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); text-decoration: none; min-height: 150px; }
+.sas-start__choice:hover { border-color: var(--line-strong); }
+.sas-start__choice--talk { border: 2px solid var(--agent); }
+.sas-start__icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface-sunken); }
+.sas-start__choice--talk .sas-start__icon { background: var(--agent-soft); color: var(--agent); }
+.sas-start__name { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.sas-start__tag { font: 500 12px/16px var(--font-sans); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--agent-soft); color: var(--agent); }
+.sas-start__go { margin-block-start: auto; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--primary); }
+
+@media (max-width: 767px) {
+  .sas-asst { width: 100vw; border-inline-start: 0; }
+  .sas-start { grid-template-columns: minmax(0, 1fr); }
+  .sas-start__choice { min-height: 0; padding: var(--space-4); }
+}

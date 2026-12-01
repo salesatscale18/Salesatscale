@@ -13,12 +13,15 @@ import { liveVersion } from "@/lib/agent/service";
 import { currentLegal, getOrderFormSettings } from "@/lib/orders/settings";
 import { ensureHomeMarket, setMarketStatus } from "@/lib/markets/service";
 import { writeAudit, type Actor } from "./audit";
+import { homePriceListLive } from "./home-prices";
 import { whatsappReadiness } from "@/lib/channels/connections";
 import { whatsappStatus, type OpenerStatus } from "@/lib/channels/rules";
 
 export type GoLiveInput = {
   company: { legalName: string | null; companyId: string | null; supportContact: string | null };
   catalog: { version: number; activeItems: number } | null;
+  /** The home market sells from a price list with a live version (lib/accounts/home-prices.ts). */
+  homePricesLive: boolean;
   liveAgentVersion: number | null;
   approvedFacts: number;
   /** Selling languages of the account. */
@@ -31,7 +34,7 @@ export type GoLiveInput = {
   whatsapp?: { numbers: number; approvedOpener: boolean; opener?: OpenerStatus };
 };
 
-export type GoLiveCheckId = "company" | "catalog" | "agent" | "knowledge" | "legal" | "payments" | "test_lab" | "whatsapp";
+export type GoLiveCheckId = "company" | "catalog" | "prices" | "agent" | "knowledge" | "legal" | "payments" | "test_lab" | "whatsapp";
 
 export type GoLiveCheck = {
   id: GoLiveCheckId;
@@ -68,6 +71,8 @@ export function goLiveChecks(input: GoLiveInput): GoLiveResult {
   const checks: GoLiveCheck[] = [
     check("company", missingCompany.length === 0, "/setup/company", { missing: missingCompany.join(", ") }),
     check("catalog", !!input.catalog && input.catalog.activeItems > 0, "/setup/catalog", { version: input.catalog?.version ?? 0, products: input.catalog?.activeItems ?? 0 }),
+    // Without a live price list the agent cannot quote: checked here too, not only in setup progress.
+    check("prices", input.homePricesLive, "/setup/price-lists"),
     check("agent", input.liveAgentVersion !== null, "/setup/playbook", { version: input.liveAgentVersion ?? 0 }),
     check("knowledge", input.approvedFacts > 0, "/setup/knowledge", { count: input.approvedFacts }),
     check("legal", input.languages.length > 0 && missingLegal.length === 0, "/setup/order-form", { missing: missingLegal.map((l) => l.toUpperCase()).join(", ") }),
@@ -98,7 +103,7 @@ export function goLiveChecks(input: GoLiveInput): GoLiveResult {
 
 /** Gathers the checklist input from real data for one account. */
 export async function loadGoLiveInput(db: Db, account: SellerAccount): Promise<GoLiveInput> {
-  const [catalog, live, [{ facts }], legal, settings, [{ tests }], wa] = await Promise.all([
+  const [catalog, live, [{ facts }], legal, settings, [{ tests }], wa, homePricesLive] = await Promise.all([
     publishedCatalog(db, account.id),
     liveVersion(db, account.id),
     db.select({ facts: count() }).from(knowledgeFacts).where(and(eq(knowledgeFacts.accountId, account.id), eq(knowledgeFacts.status, "approved"))),
@@ -107,10 +112,12 @@ export async function loadGoLiveInput(db: Db, account: SellerAccount): Promise<G
     // Simulation room sessions (lib/practice) are not tests of the agent.
     db.select({ tests: count() }).from(conversations).where(and(eq(conversations.accountId, account.id), eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL))),
     whatsappReadiness(db, account.id),
+    homePriceListLive(db, account.id),
   ]);
   return {
     company: { legalName: account.legalName, companyId: account.companyId, supportContact: account.supportContact },
     catalog: catalog ? { version: catalog.version.version, activeItems: catalog.items.filter((i) => i.active).length } : null,
+    homePricesLive,
     liveAgentVersion: live?.version ?? null,
     approvedFacts: Number(facts),
     languages: account.languages,

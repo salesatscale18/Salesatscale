@@ -12,11 +12,13 @@
  * in plain words (never a number, never "attempt" or "rung"). The `## Open objection` block at call start and the
  * stage block's "Paused" line use the same plain words. Pure except loadObjectionCard (reads the lead's latest quote).
  * Concessions last (owner-approved, 1 Dec 2026; live: on "too expensive, we only have 4,000" the agent went straight to
- * a discount): every move of the call card carries its kind (understand, answer or concession: STEP_KINDS for the
- * default cards, a keyword match for a seller's own moves), and the card says whether concessions are open
- * (concessionsOpen): only once a move to understand and a move to answer this objection are done, or the buyer asked
- * for a discount or a smaller option, or no answers are left. While closed, the price offer line says it is not
- * available yet. The chat card (chatObjectionCard and the rest below) is unchanged.
+ * a discount): every move of a default call card carries its kind (understand, answer or concession: STEP_KINDS), and
+ * the card says whether concessions are open (concessionsOpen): only once a move to understand and a move to answer
+ * this objection are done, or the buyer asked for a discount or a smaller option, or no answers are left. While
+ * closed, the price offer line says it is not available yet. The company decides (owner, 1 Dec 2026: "we have a
+ * default, but the company decides"): a play the seller edited in the Playbook (effectivePlay own) is followed in the
+ * seller's order with no kinds and no gate, and its price offer line is the one it had before the gate. The chat card
+ * (chatObjectionCard and the rest below) is unchanged.
  */
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -204,23 +206,11 @@ export const STEP_KINDS: Partial<Record<PlayKey, readonly StepKind[]>> = {
   locked_in: ["understand", "answer", "concession", "concession"],
 };
 
-/** A seller's own move that offers something: a discount or offer, a follow-up or come back, a call back. */
-const CONCESSION_WORDS = /\b(discounts?|offers?|offering|check_offer|follow[- ]?ups?|schedule_follow_up|come back|call ?backs?|request_callback)\b|הנחה|הנחות|מבצע|הצעה|מעקב|לחזור|נחזור/i;
-
-/** A seller's own move: "concession" when it mentions a discount, an offer, a follow-up or a call back; else "answer". */
-export function ownStepKind(text: string): StepKind {
-  return CONCESSION_WORDS.test(text) ? "concession" : "answer";
-}
-
 /**
- * The kind of move `n` (1-based) of a card. A default card: STEP_KINDS. A seller's own card: a move copied word for
- * word from the default card takes that move's kind; any other, ownStepKind.
+ * The kind of move `n` (1-based) of a default card (STEP_KINDS). A seller's own (edited) card has no kinds: the
+ * company decides how its objections are handled, so its moves are followed in its own order.
  */
-export function stepKindOf(play: PlayKey, n: number, own: boolean, text: string): StepKind {
-  if (own) {
-    const at = (DEFAULT_PLAYS[play].do as readonly string[]).indexOf(text);
-    return at >= 0 ? STEP_KINDS[play]?.[at] ?? "answer" : ownStepKind(text);
-  }
+export function stepKindOf(play: PlayKey, n: number): StepKind {
   return STEP_KINDS[play]?.[n - 1] ?? "answer";
 }
 
@@ -270,14 +260,15 @@ export type CallObjectionCard = {
   /**
    * Every move of the card, in order: its number (what update_deal_state objection.step takes), what it does (call
    * wording, a default card's quoted questions as descriptions), when it fits (a default card; null for a seller's own
-   * card), and whether it was taken already.
+   * card), its kind (a default card only; absent on a seller's own card), and whether it was taken already.
    */
-  steps: { step: number; move: string; when: string | null; kind: StepKind; done: boolean }[];
+  steps: { step: number; move: string; when: string | null; kind?: StepKind; done: boolean }[];
   /**
-   * Whether the concession moves (and the price offer) may be used now (concessionsOpen), and why, as data.
+   * Whether the concession moves (and the price offer) may be used now (concessionsOpen), and why, as data. A default
+   * card only: absent on a seller's own card (followed in the seller's order, no gate).
    */
-  concessions_open: boolean;
-  concessions_reason: string;
+  concessions_open?: boolean;
+  concessions_reason?: string;
   /**
    * W2 (test calls): a default card's example and "not this" as descriptions (lib/voice-guarded/wording.ts), no
    * quotable sentence; a seller's own card gives its own `example` and `not_this` instead.
@@ -314,21 +305,22 @@ export function callObjectionCard(i: ObjectionCardInput): CallObjectionCard {
   // it copied from the default word for word is the default's sentence and is described (as W2's example / not this).
   const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
   const steps = moves.map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
-  const kinds = moves.map((s, n) => stepKindOf(i.play, n + 1, own, s));
-  const gate = concessionsOpen({ kinds, done: i.done, words: i.words, attempts: i.attempts, max, overLimit: i.overLimit });
+  // Concessions last on a default card only; a seller's own card is followed in its order (a move copied word for word
+  // from the default card does not bring the gate back).
+  const kinds = own ? null : moves.map((_, n) => stepKindOf(i.play, n + 1));
+  const gate = kinds ? concessionsOpen({ kinds, done: i.done, words: i.words, attempts: i.attempts, max, overLimit: i.overLimit }) : null;
   return {
     concern: DEFAULT_PLAYS[i.play].title,
     buyer_words: i.words,
     steps: steps.map((move, n) => {
       const when = stepWhen(i.play, n + 1, own);
-      return { step: n + 1, move, when: when === null ? null : plainStep(when, role), kind: kinds[n], done: i.done.includes(n + 1) };
+      return { step: n + 1, move, when: when === null ? null : plainStep(when, role), ...(kinds ? { kind: kinds[n] } : {}), done: i.done.includes(n + 1) };
     }),
-    concessions_open: gate.open,
-    concessions_reason: gate.reason,
+    ...(gate ? { concessions_open: gate.open, concessions_reason: gate.reason } : {}),
     ...(described ?? { example: plainStep(raw.example, role), not_this: plainStep(raw.notThis, role) }),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
-    price_offer: priceOfferLine(i.play, i.quote, gate.open),
+    price_offer: priceOfferLine(i.play, i.quote, gate?.open ?? true),
     answers_left: triesLeftWords(i.attempts, max, role, i.overLimit),
     after_last: `Offer a time to come back to it; if they decline, offer a short call with ${role}.`,
     when_it_ends: "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends.",
@@ -379,9 +371,12 @@ export function openObjectionPlain(raw: readonly StoredObjection[] | null | unde
     if (open.play) {
       const c = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
       lines.push(`${c.concern}${open.words ? `, in the buyer's words: "${open.words}"` : ""}.`);
-      lines.push("Its moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done.");
-      for (const m of c.steps) lines.push(`- ${m.done ? "Done already: " : ""}${m.move}${m.when ? ` (When: ${m.when})` : ""} (Kind: ${m.kind})`);
-      lines.push(`Concessions open: ${c.concessions_open ? "yes" : "no"} (${c.concessions_reason}).`);
+      const gated = c.concessions_open !== undefined;
+      lines.push(gated
+        ? "Its moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done."
+        : "Its moves, each with when it fits: take the one that fits what the buyer says now, never one already done.");
+      for (const m of c.steps) lines.push(`- ${m.done ? "Done already: " : ""}${m.move}${m.when ? ` (When: ${m.when})` : ""}${m.kind ? ` (Kind: ${m.kind})` : ""}`);
+      if (gated) lines.push(`Concessions open: ${c.concessions_open ? "yes" : "no"} (${c.concessions_reason}).`);
       if (c.seller_facts) lines.push(`This seller's facts: ${c.seller_facts}`);
       if (c.approved_answers?.length) lines.push(`Approved answers: ${c.approved_answers.map((a) => `"${a.buyer_says}" -> ${a.answer}`).join(" ")}`);
       lines.push(`Price offer: ${c.price_offer}`);

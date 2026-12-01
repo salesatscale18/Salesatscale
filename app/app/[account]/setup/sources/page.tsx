@@ -20,6 +20,7 @@ import { deleteSourceAction, rereadWebsiteAction } from "./actions";
 import { CallForm, NoteForm, PanelSubmit, RefreshWhileProcessing, UploadForm, WebsiteForm } from "./forms";
 import { KIND_ICON, SourceIcon, detailLine, languageWords, plural } from "./view";
 import { seesPlatformDetails } from "@/lib/auth/display";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 /**
  * Server actions on this page read websites and files, and "Analyze sources"
@@ -100,6 +101,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
             <span className="sas-small">{t("sources.intro")}</span>
           </div>
           <div className="sas-page-head__actions">
+            <TalkButton scope="sources" />
             <a className={buttonClass("secondary")} href={`${base}/setup/knowledge`} data-review-knowledge="">{t("sources.review_knowledge")}</a>
           </div>
         </div>

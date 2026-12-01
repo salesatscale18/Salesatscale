@@ -31,7 +31,7 @@ function Field({
 
 /** The steps, each with the fields it holds (server error keys) and one sentence on what it is. */
 const STEPS = [
-  { id: "business", title: "admin.create.section.business", about: "admin.create.step.business", fields: ["tradeName", "legalName", "companyId"] },
+  { id: "business", title: "admin.create.section.business", about: "admin.create.step.business", fields: ["tradeName", "legalName", "companyId", "website", "industry"] },
   { id: "market", title: "admin.create.section.home_market", about: "admin.create.step.market", fields: ["market", "timezone", "currency", "languages"] },
   { id: "plan", title: "admin.create.section.plan", about: "admin.create.step.plan", fields: ["plan", "monthlySpendCapMinor", "dailyConversationLimit", "retentionMonths", "notes"] },
   { id: "owner", title: "admin.create.section.owner", about: "admin.create.step.owner", fields: ["ownerName", "ownerEmail"] },
@@ -139,6 +139,13 @@ export function CreateAccountForm({ timezones }: { timezones: string[] }) {
         </Field>
         <Field name="companyId" label="admin.create.company_id">
           <input className="sas-input" id="companyId" name="companyId" defaultValue={v("companyId")} />
+        </Field>
+        {/* Optional (setup by talking): one page of the website is read for the setup suggestions; the industry is free text. */}
+        <Field name="website" label="admin.create.website" hint="admin.create.website_hint" error={errors.website}>
+          <input className="sas-input" id="website" name="website" type="url" inputMode="url" placeholder="https://" defaultValue={v("website")} aria-describedby={errors.website ? "website-error" : "website-hint"} {...(errors.website ? { "aria-invalid": true as const } : {})} />
+        </Field>
+        <Field name="industry" label="admin.create.industry" hint="admin.create.industry_hint" error={errors.industry}>
+          <input className="sas-input" id="industry" name="industry" maxLength={200} defaultValue={v("industry")} aria-describedby={errors.industry ? "industry-error" : "industry-hint"} {...(errors.industry ? { "aria-invalid": true as const } : {})} />
         </Field>
       </fieldset>
 
@@ -248,6 +255,8 @@ function summary(d: FormData): [MessageKey, string][] {
     ["admin.create.trade_name", val("tradeName")],
     ["admin.create.legal_name", val("legalName")],
     ["admin.create.company_id", val("companyId")],
+    ["admin.create.website", val("website")],
+    ["admin.create.industry", val("industry")],
     ["admin.create.country", val("market") ? regionName.of(val("market")) ?? val("market") : ""],
     ["admin.create.timezone", val("timezone")],
     ["admin.create.currency", val("currency")],

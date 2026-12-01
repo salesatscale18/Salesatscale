@@ -57,6 +57,9 @@ const { translator } = await import("@/lib/i18n");
 const voiceRoute = await import("@/app/chat/[token]/voice/route");
 const messagesRoute = await import("@/app/chat/[token]/messages/route");
 const { saveVoiceBuyerCallsAction } = await import("@/app/app/[account]/settings/voice-actions");
+const { DEFAULT_MAX_CALL_SEC } = await import("@/lib/voice/settings");
+const { DEPLOYMENT_CALL_CAP_SEC } = await import("@/lib/voice/socket-limits");
+const { callLimitShort } = await import("@/lib/voice/lab");
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 /** Thursday 19 Nov 2026, 11:00 in Jerusalem: inside the default contact hours. */
@@ -305,7 +308,10 @@ describe("starting a call", () => {
     expect((await post("voice", "nope", {}, voiceRoute)).status).toBe(404);
     const ok = await post("voice", b.token, {}, voiceRoute);
     const body = (await ok.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ ok: true, wsUrl: "wss://app.example.com/api/voice/socket", maxSec: 270, mode: "scripted" });
+    // The version sets no Longest call (the default) and the deployment's cap (the route's limit less the margin) is
+    // longer, so the call gets the default.
+    expect(DEFAULT_MAX_CALL_SEC).toBeLessThan(DEPLOYMENT_CALL_CAP_SEC);
+    expect(body).toMatchObject({ ok: true, wsUrl: "wss://app.example.com/api/voice/socket", maxSec: DEFAULT_MAX_CALL_SEC, mode: "scripted" });
     expect(String(body.ticket)).toMatch(/^[A-Za-z0-9_-]{43}$/);
     for (let i = 1; i < BUYER_CALLS_PER_HOUR; i++) expect((await post("voice", b.token, {}, voiceRoute)).status).toBe(200);
     const limited = await post("voice", b.token, {}, voiceRoute);
@@ -689,7 +695,8 @@ describe("Settings › Voice", () => {
     const html = await render({ section: "voice" });
     expect(html).toContain("data-settings-voice");
     expect(html).toContain("Let buyers call the agent");
-    expect(html).toContain("4 min 30 s");
+    // Longest call: the live version's setting (the default), which the deployment's cap no longer shortens.
+    expect(html).toContain(`data-voice-longest="">${callLimitShort(Math.min(DEFAULT_MAX_CALL_SEC, DEPLOYMENT_CALL_CAP_SEC))}<`);
     // No sheet and no opening sentence any more: a call continues the chat.
     expect(html).not.toMatch(/Opening sentence|on the call now/);
     expect(html).toContain("Transcript");

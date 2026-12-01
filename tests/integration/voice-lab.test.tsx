@@ -37,6 +37,9 @@ const { ensureDraftVersion } = await import("@/lib/agent/service");
 const { createVoiceSession, startVoiceTestConversation } = await import("@/lib/voice/service");
 const { endMyVoiceCallAction, startVoiceCallAction, saveVoiceSettingsAction } = await import("@/app/app/[account]/setup/test-lab/voice-actions");
 const { default: TestLabPage } = await import("@/app/app/[account]/setup/test-lab/page");
+const { DEFAULT_MAX_CALL_SEC, MIN_CALL_SEC, PLATFORM_MAX_CALL_SEC } = await import("@/lib/voice/settings");
+const { DEPLOYMENT_CALL_CAP_SEC } = await import("@/lib/voice/socket-limits");
+const { callLimitShort } = await import("@/lib/voice/lab");
 
 type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
 const render = async (sp: Record<string, string> = {}) =>
@@ -102,7 +105,9 @@ describe("startVoiceCallAction", () => {
     as(admin);
     const r = await startVoiceCallAction({ slug, scenario: "ready_buyer", versionId: "not-a-uuid" });
     if (!r.ok) throw new Error(r.reason);
-    expect(r).toMatchObject({ mode: "scripted", wsUrl: "wss://app.example.com/api/voice/socket", maxSec: 270, fx: { currency: "ILS" } });
+    // The draft sets no Longest call: the default, which the deployment's cap (the route's limit less the margin) does not shorten.
+    expect(DEFAULT_MAX_CALL_SEC).toBeLessThan(DEPLOYMENT_CALL_CAP_SEC);
+    expect(r).toMatchObject({ mode: "scripted", wsUrl: "wss://app.example.com/api/voice/socket", maxSec: DEFAULT_MAX_CALL_SEC, fx: { currency: "ILS" } });
     expect(r.ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, r.conversationId));
     expect(conv).toMatchObject({ channel: "voice", isTest: true, scenario: "ready_buyer", language: "en" });
@@ -123,7 +128,7 @@ describe("startVoiceCallAction", () => {
     // The local dev relay: its URL, and no hosting deadline.
     vi.stubEnv("VOICE_WS_URL", "ws://localhost:8787/api/voice/socket");
     const local = await startVoiceCallAction({ slug });
-    expect(local).toMatchObject({ ok: true, wsUrl: "ws://localhost:8787/api/voice/socket", maxSec: 480 });
+    expect(local).toMatchObject({ ok: true, wsUrl: "ws://localhost:8787/api/voice/socket", maxSec: DEFAULT_MAX_CALL_SEC });
     await endMyVoiceCallAction({ slug });
   });
 
@@ -272,7 +277,8 @@ describe("the test lab page", () => {
     expect(html).toContain("Recent test calls");
     expect(html).not.toContain("Test on WhatsApp");
     expect(html).toContain("Buyer language");
-    expect(html).toContain("Calls: up to 4 min 30 s · Voice: Gemini 3.8 Live · Kore · firm, clear · Slower pace");
+    // The draft's stored Longest call (5 min), which the deployment's cap no longer shortens.
+    expect(html).toContain("Calls: up to 5 min · Voice: Gemini 3.8 Live · Kore · firm, clear · Slower pace");
     expect(html).toMatch(/href="[^"]*\?mode=history&amp;kind=call" data-lab-all-history=""/);
     // History: every test chat and call in one list, with a kind filter; no starter and no side column.
     const all = await render({ mode: "history" });
@@ -300,11 +306,14 @@ describe("the test lab page", () => {
     expect(panel).toContain("Conversation style");
     expect(panel.match(/<details class="sas-vs-more"/g)).toHaveLength(2);
     expect(panel).not.toContain("Advanced");
-    // Longest call: only what this deployment allows; the stored 5 min shows as the cap.
-    expect(panel).toContain('<option value="270" selected="">4 min 30 s</option>');
+    // Longest call: this deployment's cap is above the platform's longest call, so every whole minute up to it is
+    // offered and the stored 5 min shows as itself; no odd cap option (as 4 min 30 s was on a 300 s route).
+    expect(DEPLOYMENT_CALL_CAP_SEC).toBeGreaterThanOrEqual(PLATFORM_MAX_CALL_SEC);
+    expect(panel).toContain('<option value="300" selected="">5 min</option>');
     expect(panel).toContain('<option value="240">4 min</option>');
-    // (value="300" is also the 0.3 s pause option now: the longest-call option is checked by its label.)
-    expect(panel).not.toContain('value="300">5 min');
+    expect(panel).toContain(`<option value="${PLATFORM_MAX_CALL_SEC}">${callLimitShort(PLATFORM_MAX_CALL_SEC)}</option>`);
+    const maxOptions = [...(panel.match(/<select[^>]*name="maxCallSec"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? "").matchAll(/value="(\d+)"/g)].map((m) => Number(m[1]));
+    expect(maxOptions).toEqual(Array.from({ length: (PLATFORM_MAX_CALL_SEC - MIN_CALL_SEC) / 60 + 1 }, (_, i) => MIN_CALL_SEC + i * 60));
     expect(panel).toContain("You hear the voice on your next test call.");
   });
 

@@ -17,7 +17,8 @@ import {
 import { ensureDraftVersion } from "@/lib/agent/service";
 import { publishedCatalog } from "@/lib/catalog/service";
 import { PRACTICE_CHANNEL } from "./channel";
-import { buildRecipe, recipeName, type RecipeChoice } from "./recipe";
+import { buildRecipe, GENERIC_PROFILE_ID, recipeName, type RecipeChoice } from "./recipe";
+import { objectionNotes, profilesForSession } from "./profiles";
 import { historyOf, HISTORY_LIMIT, type HistoryItem } from "./autopilot";
 import { V1_CHARACTER } from "./characters";
 import { isRecipe, type PracticeMode, type PracticeSnapshot } from "./types";
@@ -27,7 +28,7 @@ export type LineUsage = { inputTokens: number; outputTokens: number; cacheReadTo
 
 export type StartPracticeResult =
   | { ok: true; sessionId: string; conversationId: string; version: AgentVersion }
-  | { ok: false; reason: "bad_language" | "no_version" | "bad_mode" };
+  | { ok: false; reason: "bad_language" | "no_version" | "bad_mode" | "bad_profile" };
 
 /** A person's scored sessions on this account, newest first (smart autopilot and the coverage strip read them). */
 export async function practiceHistory(db: Db, accountId: string, userId: string | null): Promise<HistoryItem[]> {
@@ -43,13 +44,16 @@ export async function practiceHistory(db: Db, accountId: string, userId: string 
 /**
  * Starts a session: resolves the recipe (lib/practice/recipe.ts: the person's choices, smart autopilot for the rest,
  * seeded by the new session's id) from the tested version's playbook (the draft by default, else the chosen version of
- * this account), the published catalog and the person's history, then writes the test lead, the conversation and the
- * session row in one batch. New sessions are always version 2; `persona_id` holds the character id. No model call:
+ * this account), the published catalog, the person's history, the account's active customer profiles for the
+ * session's language and its objection notes (P2), then writes the test lead, the conversation and the session row in
+ * one batch. A company profile chosen by hand that this session cannot use (archived, written for another language,
+ * not this account's) is refused (`bad_profile`), never swapped for another customer silently; "Practise again"
+ * passes `lenientProfile` so an archived profile falls back to Autopilot. New sessions are always version 2; `persona_id` holds the character id. No model call:
  * the person writes (or calls) first.
  */
 export async function startPracticeSession(
   db: Db, accountId: string, userId: string | null,
-  opts: { language: string; versionId?: string; mode?: PracticeMode; choice?: RecipeChoice; sessionId?: string },
+  opts: { language: string; versionId?: string; mode?: PracticeMode; choice?: RecipeChoice; sessionId?: string; lenientProfile?: boolean },
 ): Promise<StartPracticeResult> {
   const mode = opts.mode ?? "chat";
   // Chat (phase 1) or voice (phase 2: a call on the voice relay, lib/practice/voice-profile.ts).
@@ -63,9 +67,16 @@ export async function startPracticeSession(
   if (!version) return { ok: false, reason: "no_version" };
   const catalog = await publishedCatalog(db, accountId).catch(() => null);
   const sessionId = opts.sessionId ?? randomUUID();
-  const history = await practiceHistory(db, accountId, userId);
+  const [history, profiles, notes] = await Promise.all([
+    practiceHistory(db, accountId, userId), profilesForSession(db, accountId, opts.language), objectionNotes(db, accountId),
+  ]);
+  let choice = opts.choice ?? {};
+  if (choice.profile && choice.profile !== GENERIC_PROFILE_ID && !profiles.some((p) => p.id === choice.profile)) {
+    if (!opts.lenientProfile) return { ok: false, reason: "bad_profile" };
+    choice = { ...choice, profile: null };
+  }
   const persona = buildRecipe({
-    account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language, sessionId, choice: opts.choice ?? {}, history,
+    account, playbook: version.playbook, catalog: catalog?.items ?? null, language: opts.language, sessionId, choice, history, profiles, notes,
   });
   const leadId = randomUUID();
   const conversationId = randomUUID();
@@ -89,8 +100,9 @@ export async function startPracticeSession(
 
 /**
  * "Practise again": the choices that repeat a session. A version 2 session: the same character and difficulty, the
- * same objections when the person chose them (none, one or several; autopilot picks again, still hidden), no Surprise me
- * (the person has seen the recipe on the scorecard). A
+ * same company customer profile (the generic one: Autopilot picks again, as in P1), the same objections when the
+ * person chose them (none, one or several; autopilot picks again, still hidden), no Surprise me (the person has seen
+ * the recipe on the scorecard). A
  * version 1 session: its buyer's character and difficulty, and its objection as a focus (the ready buyer: none).
  */
 export function againChoice(p: PracticeSnapshot): RecipeChoice {
@@ -98,6 +110,7 @@ export function againChoice(p: PracticeSnapshot): RecipeChoice {
     const o = p.objections;
     return {
       character: p.character.id, difficulty: p.difficulty,
+      ...(p.profile.origin !== "generic" ? { profile: p.profile.id } : {}),
       objections: o.mode === "none" ? { mode: "none" } : o.mode === "autopilot" ? { mode: "autopilot" } : { mode: "pick", keys: o.pool.map((e) => e.key) },
     };
   }

@@ -1,6 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { appDb, requireSuperAdmin } from "@/lib/auth/account";
@@ -9,6 +10,8 @@ import { writeAudit } from "@/lib/accounts/audit";
 import { parseCreateAccount, type FieldErrors } from "@/lib/accounts/rules";
 import { createAccount, createInvite, getAccountById, pauseAccount, renewInvite, resumeAccount } from "@/lib/accounts/service";
 import { createDemoAccount, removeDemoAccount } from "@/lib/demo/seed";
+import { parseSignupExtras, startFromSignup } from "@/lib/setup/signup";
+import { readWebsite } from "@/lib/sources/service";
 
 // Every action re-checks super_admin on the server: actions are public endpoints.
 
@@ -23,7 +26,7 @@ async function inviteUrl(token: string): Promise<string> {
 
 export type CreateAccountState =
   | { status: "idle" }
-  | { status: "error"; errors: FieldErrors; values: Record<string, string | string[]> }
+  | { status: "error"; errors: FieldErrors & { website?: string; industry?: string }; values: Record<string, string | string[]> }
   | { status: "created"; accountId: string; link: InviteLink };
 
 /** What the one-time invite-link panel shows. */
@@ -37,8 +40,17 @@ export async function createAccountAction(_prev: CreateAccountState, form: FormD
     raw[key] = key === "languages" ? all : (all[0] ?? "");
   }
   const parsed = parseCreateAccount(raw);
-  if (!parsed.ok) return { status: "error", errors: parsed.errors, values: raw };
+  // Optional: the company's website (one page is read) and its industry in free text.
+  const extras = parseSignupExtras(raw);
+  if (!parsed.ok || !extras.ok) return { status: "error", errors: { ...(parsed.ok ? {} : parsed.errors), ...(extras.ok ? {} : extras.errors) }, values: raw };
   const { account, invite, inviteToken } = await createAccount(appDb, { userId: me.id, actingAs: false }, parsed.value, new Date(), { homeMarket: true });
+  // Added by the platform admin inside the new account, so audited as acting-as.
+  const started = await startFromSignup(appDb, { userId: me.id, actingAs: true }, account.id, extras.value);
+  if (started.websiteSourceId) {
+    const id = started.websiteSourceId;
+    // Reading the one page is free; the paid analysis waits for the owner's "Analyze" (lib/setup/signup.ts).
+    after(() => readWebsite(appDb, account.id, id));
+  }
   revalidatePath("/sadmin/accounts");
   return {
     status: "created",

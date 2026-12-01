@@ -21,6 +21,7 @@ import {
 import {
   addFactAction, answerQuestionsAction, approveAllAction, removeFactAction, resolveContradictionAction, resolveFactConflictAction, setFactStatusAction, updateFactAction,
 } from "./actions";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 const ellipsis: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 };
 
@@ -171,6 +172,7 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
         <div className="sas-page-head">
           <h1 className="sas-title">{t("knowledge.title")}</h1>
           <div className="sas-page-head__actions">
+            <TalkButton scope="knowledge" />
             <Link className={buttonClass("primary")} href={link({ panel: "new" })} scroll={false} data-add-fact=""><Icon name="plus" />{t("knowledge.add")}</Link>
           </div>
         </div>

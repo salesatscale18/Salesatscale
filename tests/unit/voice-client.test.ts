@@ -323,9 +323,9 @@ describe("voice lab helpers", () => {
     // A fresh invocation (about maxDuration left) gives exactly the cap the pages show.
     expect(routeDeadlineSec(new Date(now.getTime() + (ROUTE_MAX_DURATION_SEC - 1) * 1000), now)).toBe(ROUTE_MAX_DURATION_SEC - ROUTE_END_MARGIN_SEC);
     expect(routeDeadlineSec(new Date(now.getTime() + 120_000), now)).toBe(120 - ROUTE_MIN_STORE_SEC);
-    expect(routeDeadlineSec(new Date(now.getTime() + 900_000), now)).toBe(ROUTE_MAX_DURATION_SEC - ROUTE_END_MARGIN_SEC);
+    expect(routeDeadlineSec(new Date(now.getTime() + 1_200_000), now)).toBe(ROUTE_MAX_DURATION_SEC - ROUTE_END_MARGIN_SEC);
     expect(routeDeadlineSec(new Date(now.getTime() + 5_000), now)).toBe(1);
-    expect(deploymentCallLimitSec({})).toBe(270);
+    expect(deploymentCallLimitSec({})).toBe(770);
     expect(deploymentCallLimitSec({ VOICE_WS_URL: "ws://localhost:8787/api/voice/socket" })).toBeNull();
   });
 

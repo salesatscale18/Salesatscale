@@ -52,7 +52,11 @@ const { isSpokenOptOut } = await import("@/lib/voice/safety");
 const { unansweredCallTurn } = await import("@/lib/voice/after-call");
 const { PRACTICE_CALL_MARKER } = await import("@/lib/practice/channel");
 const { toSdkSessionConfig } = await import("@/lib/voice/gateway-realtime");
-const { loadPracticeCallInstructions, PRACTICE_PROFILE, practiceLimitPrompt, practicePickUpPrompt, practiceRecap, practiceVoiceFor } = await import("@/lib/practice/voice-profile");
+const { CHARACTER_VOICES, characterVoiceNames, ELEVEN_CHARACTER_VOICES, loadPracticeCallInstructions, PRACTICE_PROFILE, practiceElevenVoice, practiceLimitPrompt, practicePickUpPrompt, practiceRecap, practiceVoiceFor } = await import("@/lib/practice/voice-profile");
+const { CHARACTERS } = await import("@/lib/practice/characters");
+const { GEMINI_VOICES, OPENAI_VOICES } = await import("@/lib/voice/settings");
+const { ELEVEN_VOICES } = await import("@/lib/voice-rt-eleven/catalog");
+const { ScriptedSpeaker } = await import("@/lib/voice-pipeline/speaker");
 const { buyerSystemPrompt } = await import("@/lib/practice/prompts");
 const { recipePrompt } = await import("@/lib/practice/recipe-prompts");
 const { turnTakingFor } = await import("@/lib/voice/settings");
@@ -166,6 +170,8 @@ async function practiceCall(o: { model?: "scripted" | FakeModel; store?: Instanc
   return { ...v, conversationId, engine: e, clock, model, lines, sent, opener, run, speak, settle, end };
 }
 
+/** The gender sign after a name (GENDER_MARK_PLACEMENT "name"), as a RegExp source. */
+const sign = (id: string, gender: "woman" | "man") => `<svg [^>]*role="img" aria-label="a ${gender}" class="sas-psign sas-buyer--${id} sas-psign--name" data-gender-mark="${gender}"><path d="[^"]+"></path></svg>`;
 describe("prompts and profile", () => {
   it("version 1: the call prompt: 'sales practice call', How you speak instead of How you write; the chat prompt is unchanged", async () => {
     const s = await voiceSession("noa");
@@ -192,7 +198,7 @@ describe("prompts and profile", () => {
     expect(practicePickUpPrompt("he")).toContain('Say only: "הלו?"');
     expect(practiceRecap([{ actor: "human", body: "Hi" }, { actor: "buyer", body: "Hello?" }, { actor: "system", body: "x" }])).toBe("Salesperson: Hi\nYou: Hello?");
     expect(PRACTICE_PROFILE.tools("gemini")).toEqual([]);
-    expect(PRACTICE_PROFILE.rolePlay).toEqual({ micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor });
+    expect(PRACTICE_PROFILE.rolePlay).toEqual({ micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor, elevenVoice: practiceElevenVoice });
     expect(practiceLimitPrompt("he")).toBe("The call is about to end. Say in one short sentence, in Hebrew, in character, that you have to go.");
   });
 
@@ -218,7 +224,7 @@ describe("version 2 (a recipe) on a call: the prompt and the character's voice l
     expect(ctx.instructions.startsWith(PRACTICE_CALL_MARKER)).toBe(true);
     expect(ctx.instructions).toContain("Your name is Omar.");
     expect(ctx.instructions).toContain("How you speak\n- Speak only in English, for the whole call");
-    expect(practiceVoiceFor(conv.id)).toEqual({ pace: "faster", style: "quick" });
+    expect(practiceVoiceFor(conv.id)).toEqual({ pace: "faster", style: "quick", names: { gemini: "Orus", openai: "ash" } });
     // The same recipe hidden (Surprise me) builds the same call.
     await db.update(practiceSessions).set({ persona: { ...recipe, hidden: { character: true, objections: true } } }).where(eq(practiceSessions.id, s.sessionId));
     const hidden = await loadPracticeCallInstructions(db, { account, conv } as unknown as Args[1], { recorded: false } as Args[2]);
@@ -497,9 +503,9 @@ describe("main's voice changes for test calls stay off practice calls", () => {
       expect(cfg.instructions).not.toContain("## Seller playbook");
       expect(cfg.instructions).not.toMatch(/record/i);
       expect(c.lines.some((l) => l.includes("instructions: lean"))).toBe(false);
-      // PIN_VOICE_NAME: the family's named default voice, and still no tools.
-      expect(cfg.voice).toBe("Puck");
-      expect(c.lines.some((l) => l.endsWith("voice sent: Puck (default)"))).toBe(true);
+      // An explicit voice (owner, 1 Dec 2026: the character's, Daniel's on Gemini), and still no tools.
+      expect(cfg.voice).toBe("Charon");
+      expect(c.lines.some((l) => l.endsWith("voice sent: Charon (character)"))).toBe(true);
       expect(cfg.tools).toEqual([]);
       expect(cfg.withoutTools).toBe(true);
       // No recording notice or reminder: only the pick-up was asked for, also after the first line.
@@ -678,13 +684,13 @@ describe("the page", () => {
       delete process.env.VOICE_REALTIME;
       // Calls off: one button, "Start a chat"; a voice start is refused.
       const off = await render();
-      expect(off).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="chat" name="mode">[\s\S]*?Start a chat<\/button><\/div>/);
+      expect(off).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="chat" name="mode">[\s\S]*?Start a chat<\/button><span class="sas-pstart__selects">/);
       expect(off).not.toContain('value="voice" name="mode"');
       expect(await redirected(actions.startPracticeAction(form({ character: "maya", language: "en", mode: "voice" })))).toContain("error=voice_off");
       process.env.VOICE_REALTIME = "scripted";
       const start = await render();
       // Calls on: one primary button "Start a call" (voice, the default), "Chat instead" the secondary action.
-      expect(start).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="voice" name="mode">[\s\S]*?Start a call<\/button><button type="submit" class="sas-btn sas-btn--secondary" value="chat" name="mode">[\s\S]*?Chat instead<\/button><\/div>/);
+      expect(start).toMatch(/data-practice-buttons=""><button type="submit" class="sas-btn sas-btn--primary" value="voice" name="mode">[\s\S]*?Start a call<\/button><button type="submit" class="sas-btn sas-btn--secondary" value="chat" name="mode">[\s\S]*?Chat instead<\/button><span class="sas-pstart__selects">/);
       expect(start).toContain("data-practice-voice-intro");
       const url = await redirected(actions.startPracticeAction(form({ character: "maya", objections: "none", language: "en", mode: "voice" })));
       const sessionId = new URL(url, "http://x").searchParams.get("s")!;
@@ -693,7 +699,7 @@ describe("the page", () => {
       expect(view).toContain("data-practice-call");
       // The voice room: the buyer's stage (name, face, "Ready when you are" and Start call), the brief and the transcript.
       expect(view).toContain('data-practice-stage=""');
-      expect(view).toContain('<h2 id="practice-call-h" class="sas-display">Maya</h2>');
+      expect(view).toMatch(new RegExp(`<h2 id="practice-call-h" class="sas-display">Maya${sign("maya", "woman")}</h2>`));
       expect(view).toContain('data-buyer-avatar="maya"');
       expect(view).toContain("<span>Polite and reserved. Says little, avoids saying no, agrees to be pleasant.</span>");
       expect(view).toContain("Ready when you are");
@@ -920,5 +926,161 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
       expect(labCfg.semanticVad).toEqual({ eagerness: "high" });
       expect(labCfg.reasoningEffort).toBe("low");
     });
+  });
+
+  describe("the character's voice (owner, 1 Dec 2026): the women speak with a female voice", () => {
+    const WANT: Record<CharacterId, { gemini: string; openai: string }> = {
+      maya: { gemini: "Leda", openai: "shimmer" }, priya: { gemini: "Kore", openai: "coral" }, noa: { gemini: "Aoede", openai: "sage" },
+      tom: { gemini: "Puck", openai: "verse" }, daniel: { gemini: "Charon", openai: "cedar" }, omar: { gemini: "Orus", openai: "ash" },
+    };
+
+    it("the table: the designer's names, each in its family's list", () => {
+      expect(CHARACTER_VOICES).toEqual(WANT);
+      for (const id of Object.keys(WANT) as CharacterId[]) {
+        expect((GEMINI_VOICES as readonly string[]).includes(WANT[id].gemini), id).toBe(true);
+        expect((OPENAI_VOICES as readonly string[]).includes(WANT[id].openai), id).toBe(true);
+        expect(characterVoiceNames(id)).toEqual(WANT[id]);
+      }
+      // ElevenLabs speech: a woman's and a man's voice from the catalog, by its own gender labels.
+      expect(ELEVEN_VOICES.find((v) => v.id === ELEVEN_CHARACTER_VOICES.woman)).toMatchObject({ name: "Rachel", gender: "female" });
+      expect(ELEVEN_VOICES.find((v) => v.id === ELEVEN_CHARACTER_VOICES.man)).toMatchObject({ name: "Roger", gender: "male" });
+    });
+
+    for (const [family, modelId] of [["gemini", "google/gemini-3.8-live"], ["openai", "openai/gpt-realtime-2.1"]] as const) {
+      it(`${family}: every character's voice on the first connection, a reconnect and the safe retry, over the version's chosen voice`, async () => {
+        await withVersionSettings({ model: modelId, voice: family === "gemini" ? "Fenrir" : "alloy" }, async () => {
+          for (const id of Object.keys(WANT) as CharacterId[]) {
+            const fake = new FakeModel(modelId);
+            const c = await practiceCall({ model: fake, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession(id)).conversationId });
+            const want = WANT[id][family];
+            expect(fake.conns[0].cfg.voice, id).toBe(want);
+            expect(toSdkSessionConfig(fake.conns[0].cfg, modelId).voice, id).toBe(want);
+            expect(c.lines.filter((l) => l.endsWith(`voice sent: ${want} (character)`)), id).toHaveLength(1);
+            // A reconnect (the provider's going-away).
+            fake.conns[0].emit({ type: "going-away" });
+            await c.run(1_000);
+            expect(fake.conns[1]?.cfg.voice, id).toBe(want);
+            // The safe retry after an early close: the same voice in the proven frame (GPT-Realtime first retries
+            // without the transcription hint, with the same voice, then safe).
+            fake.conns[1].emit({ type: "closed", code: 1008, reason: "WebSocket transform rejected frame" });
+            await c.run(1_000);
+            if (family === "openai") {
+              expect(fake.conns[2].cfg.voice, id).toBe(want);
+              fake.conns[2].emit({ type: "closed", code: 1008, reason: "WebSocket transform rejected frame" });
+              await c.run(1_000);
+            }
+            const retry = fake.conns[fake.conns.length - 1].cfg;
+            expect(retry.safe, id).toBe(true);
+            expect(retry.voice, id).toBe(want);
+            expect(toSdkSessionConfig(retry, modelId).voice, id).toBe(want);
+            await c.end();
+            // The session snapshot (the call card) shows the voice actually sent.
+            expect(((await sessionRow(c.sessionId)).settings as { voice?: string }).voice, id).toBe(want);
+          }
+        });
+      });
+    }
+
+    it("a selling test-lab call on the same version still sends the version's voice; a version 1 session keeps it too", async () => {
+      for (const [modelId, voice] of [["google/gemini-3.8-live", "Fenrir"], ["openai/gpt-realtime-2.1", "echo"]] as const) {
+        await withVersionSettings({ model: modelId, voice }, async () => {
+          const maya = new FakeModel(modelId);
+          const c = await practiceCall({ model: maya, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession("maya")).conversationId });
+          expect(maya.conns[0].cfg.voice).toBe(WANT.maya[modelId.startsWith("google") ? "gemini" : "openai"]);
+          await c.end();
+          const lab = await labFirstConfig(new FakeModel(modelId));
+          expect(lab.voice).toBe(voice);
+          const old = await voiceSession("noa");
+          await asVersion1(db, old.sessionId, "not_now");
+          const v1 = new FakeModel(modelId);
+          const o = await practiceCall({ model: v1, limits: { oneVoiceQueue: false }, conversationId: old.conversationId });
+          expect(v1.conns[0].cfg.voice).toBe(voice);
+          expect(o.lines.some((l) => l.endsWith(`voice sent: ${voice} (chosen)`))).toBe(true);
+          await o.end();
+        });
+      }
+    });
+
+    it("the scripted model and ElevenLabs Realtime: no character voice (the version's, as before)", async () => {
+      const c = await practiceCall({ conversationId: (await voiceSession("maya")).conversationId });
+      expect((c.model as InstanceType<typeof ScriptedRealtime>).connections[0].cfg.voice).toBeUndefined();
+      await c.end();
+      const eleven = new FakeModel("elevenlabs/eleven-realtime-v1-mini");
+      const e = await practiceCall({ model: eleven, limits: { oneVoiceQueue: false }, conversationId: (await voiceSession("maya")).conversationId });
+      expect(eleven.conns[0].cfg.voice).toBeUndefined();
+      await e.end();
+    });
+
+    it("ElevenLabs speech: the relay builds the speaker with the character's ElevenLabs voice (Rachel for a woman, Roger for a man)", async () => {
+      class Ws extends EventEmitter implements VoiceSocket {
+        bufferedAmount = 0;
+        closed = false;
+        send() {}
+        close(code?: number) { if (!this.closed) { this.closed = true; setImmediate(() => this.emit("close", code, "")); } }
+      }
+      await withVersionSettings({ model: "openai/gpt-realtime-mini", speech: "elevenlabs", maxCallSec: 300 }, async () => {
+        for (const id of ["noa", "tom"] as const) {
+          await db.update(voiceSessions).set({ status: "ended" }).where(eq(voiceSessions.accountId, account.id));
+          const s = await voiceSession(id);
+          const v = await createVoiceSession(db, { accountId: account.id, conversationId: s.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED });
+          if (!v.ok) throw new Error(v.reason);
+          const ws = new Ws();
+          const clock = new ManualClock();
+          const { lines, log } = memLog();
+          const settle = async () => { for (let i = 0; i < 6; i++) { await flushAsync(4); await new Promise((r) => setTimeout(r, 5)); } };
+          const done = handleVoiceSocket(ws, { db, deadlineSec: null, env: SCRIPTED, clock, model: new ScriptedRealtime({ clock }), rtSpeaker: new ScriptedSpeaker(), limits: QUIET, log });
+          ws.emit("message", Buffer.from(JSON.stringify({ t: "auth", sessionId: v.sessionId, ticket: v.ticket, waitAudio: true })), false);
+          await settle();
+          ws.emit("message", Buffer.from(JSON.stringify({ t: "ready" })), false);
+          await clock.advance(3_000, settle);
+          ws.emit("message", Buffer.from(JSON.stringify({ t: "end" })), false);
+          await clock.advance(100, settle);
+          await done;
+          const voice = ELEVEN_CHARACTER_VOICES[CHARACTERS[id].gender];
+          const name = id === "noa" ? "Rachel" : "Roger";
+          expect(lines.some((l) => l.endsWith(`eleven voice: ${name} (ElevenLabs) (character)`)), id).toBe(true);
+          expect(((await sessionRow(v.sessionId)).settings as { elevenApplied?: { chosen?: { voice?: string } } }).elevenApplied?.chosen?.voice, id).toBe(voice);
+        }
+      });
+    });
+  });
+});
+
+describe("a scripted call with a company customer profile (P2)", () => {
+  it("the call's instructions carry the profile and the character's gender line; the character's voice; scored; the scorecard shows who they were", async () => {
+    const { createProfile } = await import("@/lib/practice/profiles");
+    const profile = await createProfile(db, { userId: admin.id, actingAs: false }, account.id, {
+      title: "Small clinic, owner decides", who: "You run a two-room physiotherapy clinic. You decide alone.",
+      situation: "Bookings are kept in a paper diary and you lose a few a week.", answers: { business_type: "Physiotherapy clinic" },
+      readiness: "ready", goodOutcome: "meeting", language: "en",
+    });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en", mode: "voice", choice: { character: "tom", profile: profile.id, difficulty: "medium" } });
+    if (!s.ok) throw new Error(s.reason);
+    const c = await practiceCall({ conversationId: s.conversationId });
+    const instructions = (c.model as InstanceType<typeof ScriptedRealtime>).connections[0].cfg.instructions;
+    // The gender line and the voice come from the character, whatever the customer profile.
+    expect(instructions).toContain("Your name is Tom. You are a man. You run a two-room physiotherapy clinic. You decide alone. Bookings are kept in a paper diary and you lose a few a week.");
+    expect(practiceVoiceFor(s.conversationId)).toEqual({ ...CHARACTERS.tom.voice, names: characterVoiceNames("tom") });
+    expect(practiceVoiceFor(s.conversationId)?.names).toEqual(CHARACTER_VOICES.tom);
+    expect(await practiceElevenVoice(db, account.id, s.conversationId)).toBe(ELEVEN_CHARACTER_VOICES.man);
+    expect(instructions).toContain("- Business type: Physiotherapy clinic");
+    expect(instructions).toContain("- Number of sites: not written down; decide on a plausible answer for your business the first time it comes up (Whole number), and keep to it");
+    expect(instructions).toContain("You have a clear, current need and want to sort this out soon.");
+    await c.run(2_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.end();
+    const llm = new ScriptedLlm([() => ({ content: [{ type: "tool_use", id: "tu1", name: "submit_scorecard", input: scorecardInputV2({ questions_covered: [] }) }], usage: { inputTokens: 3000, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: "claude-sonnet-5-5" })]);
+    expect((await scorePracticeSession(db, llm, { accountId: account.id, sessionId: s.sessionId })).status).toBe("scored");
+    // The judge's sheet has the customer.
+    expect(JSON.stringify(llm.requests[0])).toContain("Customer: Small clinic, owner decides. You run a two-room physiotherapy clinic.");
+    holder.access = { account, user: admin, actingAs: true, role: "platform_admin" };
+    type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<import("react").ReactElement>;
+    const view = renderToStaticMarkup(await (PracticePage as unknown as Page)({ params: Promise.resolve({ account: account.slug }), searchParams: Promise.resolve({ s: s.sessionId }) }));
+    expect(view).toContain(`data-practice-reveal-profile="${profile.id}"`);
+    expect(view).toContain("Customer: Small clinic, owner decides");
+    expect(view).toContain("You run a two-room physiotherapy clinic. You decide alone. Bookings are kept in a paper diary and you lose a few a week.");
   });
 });

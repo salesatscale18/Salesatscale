@@ -1,6 +1,8 @@
 import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PracticeMode, PracticeScorecard, PracticeSnapshot, PracticeStatus } from "../lib/practice/types";
+import type {
+  PracticeGoodOutcome, PracticeMode, PracticeProfileOrigin, PracticeProfileStatus, PracticeScorecard, PracticeSnapshot, PracticeStatus, Readiness,
+} from "../lib/practice/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -2026,3 +2028,175 @@ export const practiceSessions = pgTable(
 );
 
 export type PracticeSession = typeof practiceSessions.$inferSelect;
+
+/**
+ * Simulation room customer profiles (docs/practice-design.md, section 4; lib/practice/profiles.ts): the kinds of
+ * business a company's buyers represent, written by hand on the room's "Customers and objections" page (origin
+ * "manual") or, later, proposed by the source analysis and approved (origin "analysis", with evidence). A session
+ * copies the profile into its recipe snapshot, so editing or archiving one never changes a stored session.
+ */
+export const practiceProfiles = pgTable(
+  "practice_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    /** What a salesperson sees ("Small clinic, owner decides"). */
+    title: text("title").notNull(),
+    /** Who they are, in two sentences (the buyer prompt's "Who you are"). */
+    who: text("who").notNull(),
+    /** Why they got in touch and how they handle the matter today; empty: the prompt's default line. */
+    situation: text("situation").notNull().default(""),
+    /** Playbook field key -> this customer's true answer. */
+    answers: jsonb("answers").$type<Record<string, string>>().notNull().default({}),
+    readiness: text("readiness").$type<Readiness>().notNull(),
+    goodOutcome: text("good_outcome").$type<PracticeGoodOutcome>().notNull(),
+    /** A profile written for one session language; null: any. */
+    language: text("language"),
+    origin: text("origin").$type<PracticeProfileOrigin>().notNull().default("manual"),
+    /** Where an analysis profile comes from (empty for a manual one). */
+    evidence: jsonb("evidence").$type<SuggestionEvidence[]>().notNull().default([]),
+    status: text("status").$type<PracticeProfileStatus>().notNull().default("active"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("practice_profiles_account_status_idx").on(t.accountId, t.status)],
+);
+
+export type PracticeProfile = typeof practiceProfiles.$inferSelect;
+
+/**
+ * A company's notes on the Simulation room's objection catalogue (docs/practice-design.md, section 5): per catalogue
+ * key (`play:<key>` or `pb:<hash>`, lib/practice/objections.ts), what is usually behind it (replaces the platform or
+ * fallback reason at session start) and whether it is offered for practice. No row: on, no note.
+ */
+export const practiceObjectionNotes = pgTable(
+  "practice_objection_notes",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    objectionKey: text("objection_key").notNull(),
+    behind: text("behind"),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "practice_objection_notes_pk", columns: [t.accountId, t.objectionKey] })],
+);
+
+export type PracticeObjectionNote = typeof practiceObjectionNotes.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Setup assistant ("Set up by talking", design note sections 2, 3, 5, 6; lib/assistant)
+// ---------------------------------------------------------------------------
+
+export const ASSISTANT_SCOPES = [
+  "all", "company", "sources", "knowledge", "catalog", "prices", "playbook", "order-form", "go-live", "settings", "markets", "lead-pages", "voice",
+] as const;
+/** The page the panel was opened from ("all": the main navigation, no page). */
+export type AssistantScope = (typeof ASSISTANT_SCOPES)[number];
+export type AssistantConversationStatus = "open" | "closed";
+export type AssistantMessageRole = "user" | "assistant" | "tool";
+/** Model usage of one assistant model call: paid by the platform (decision D2), never counted against the account's spend cap. */
+export type AssistantUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+export const ASSISTANT_AREAS = ["company", "delivery", "knowledge", "prices", "playbook", "plays", "catalog"] as const;
+export type AssistantArea = (typeof ASSISTANT_AREAS)[number];
+export const CHANGE_RISKS = ["money", "legal", "plain"] as const;
+export type ChangeRisk = (typeof CHANGE_RISKS)[number];
+export const PENDING_CHANGE_STATUSES = ["proposed", "confirmed", "discarded", "failed", "superseded"] as const;
+export type PendingChangeStatus = (typeof PENDING_CHANGE_STATUSES)[number];
+/** Where a proposed value comes from: the owner's own words in the conversation, or a quote in one of the account's sources. */
+export type ChangeEvidence =
+  | { from: "owner"; quote: string }
+  | { from: "source"; quote: string; sourceId: string; locator?: string | null };
+/** A card's view of one side of a change: label → value as text (null: not set). */
+export type ChangeView = Record<string, string | null>;
+
+/** One conversation with the setup assistant: one person, one account, opened from one page. */
+export const assistantConversations = pgTable(
+  "assistant_conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    scope: text("scope").$type<AssistantScope>().notNull().default("all"),
+    status: text("status").$type<AssistantConversationStatus>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("assistant_conversations_account_user_idx").on(t.accountId, t.userId, t.updatedAt)],
+);
+
+/**
+ * Messages of an assistant conversation. `tool_calls`: the assistant's content blocks as the model sent them (tool
+ * calls included); `tool_results`: the tool results sent back (role "tool"). `usage`: the model call's tokens,
+ * counted in the platform's AI budget only (lib/ai/usage.ts), never in the account's spend cap (D2).
+ */
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => assistantConversations.id, { onDelete: "cascade" }),
+    role: text("role").$type<AssistantMessageRole>().notNull(),
+    content: text("content").notNull().default(""),
+    toolCalls: jsonb("tool_calls").$type<unknown[]>(),
+    toolResults: jsonb("tool_results").$type<unknown[]>(),
+    usage: jsonb("usage").$type<AssistantUsage>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("assistant_messages_conversation_idx").on(t.conversationId, t.createdAt),
+    index("assistant_messages_created_idx").on(t.createdAt),
+  ],
+);
+
+/**
+ * A change the assistant proposed (design note principle 1): nothing is saved until the owner confirms it; Confirm
+ * applies `change` through the area's existing save function. `before` is the touched setting as it was when proposed
+ * (a different value at confirm: superseded), `after` what it becomes. Both are views for the card.
+ */
+export const assistantChanges = pgTable(
+  "assistant_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => assistantConversations.id, { onDelete: "cascade" }),
+    area: text("area").$type<AssistantArea>().notNull(),
+    /** What the change touches inside the area, e.g. "lineage:<id>/sku:SENS-1", "fact:<id>", "play:too_expensive". */
+    targetRef: text("target_ref").notNull(),
+    summary: text("summary").notNull(),
+    /** The typed operation Confirm applies (lib/assistant/areas.ts). */
+    change: jsonb("change").$type<Record<string, unknown>>().notNull(),
+    before: jsonb("before").$type<ChangeView>(),
+    after: jsonb("after").$type<ChangeView>().notNull(),
+    risk: text("risk").$type<ChangeRisk>().notNull(),
+    evidence: jsonb("evidence").$type<ChangeEvidence>(),
+    status: text("status").$type<PendingChangeStatus>().notNull().default("proposed"),
+    confirmedByUserId: uuid("confirmed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("assistant_changes_conversation_idx").on(t.conversationId, t.createdAt),
+    index("assistant_changes_account_status_idx").on(t.accountId, t.status),
+  ],
+);
+
+export type AssistantConversation = typeof assistantConversations.$inferSelect;
+export type AssistantMessage = typeof assistantMessages.$inferSelect;
+export type AssistantChange = typeof assistantChanges.$inferSelect;

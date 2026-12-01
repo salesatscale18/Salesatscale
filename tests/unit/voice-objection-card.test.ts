@@ -14,7 +14,7 @@ import { CARD_STEP_WHEN } from "@/lib/agent/v2/card-steps";
 import { buildVoiceInstructions as classicInstructions, expectedCallLanguages } from "@/lib/voice-classic/instructions";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import {
-  asksForConcession, callCardForSave, callObjectionCard, CARD_PLAYS, concessionsOpen, matchingAnswers, NOT_YET, ownStepKind, STEP_KINDS, stepKindOf, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
+  asksForConcession, callCardForSave, callObjectionCard, CARD_PLAYS, concessionsOpen, matchingAnswers, NOT_YET, STEP_KINDS, stepKindOf, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
   plainPausedLine, priceOfferLine, SAFETY_PLAYS, triesLeftWords, withObjectionCard, withPlainOpenObjection,
 } from "@/lib/voice-guarded/objection-card";
 
@@ -121,15 +121,16 @@ describe("B1: the card a save gives", () => {
     expect(over.answers_left).toBe("Do not argue this concern again: offer a time to come back to it; if they decline, offer a short call with a member of our team.");
   });
 
-  it("a seller's own card keeps its own steps (in call wording), with no when", () => {
+  it("a seller's own card keeps its own steps (in call wording), with no when, no kind and no gate", () => {
     const own = pb({ callRole: "our sales manager", plays: { need_to_think: { own: { when: "w", do: ["Ask who else decides.", "Offer a call with <role>."], example: "Who else decides?", notThis: "n" } } } as never });
     const c = callObjectionCard({ play: "need_to_think", words: "my partner decides", done: [1], attempts: 0, playbook: own, quote: null });
     expect(c.steps).toEqual([
-      { step: 1, move: "Ask who else decides.", when: null, kind: "answer", done: true },
-      { step: 2, move: "Offer a call with our sales manager.", when: null, kind: "concession", done: false },
+      { step: 1, move: "Ask who else decides.", when: null, done: true },
+      { step: 2, move: "Offer a call with our sales manager.", when: null, done: false },
     ]);
-    // A card with no move to understand: one answer done opens the concessions.
-    expect(c).toMatchObject({ concessions_open: true });
+    expect(c).not.toHaveProperty("concessions_open");
+    expect(c).not.toHaveProperty("concessions_reason");
+    expect(c.price_offer).toBe("No price offer for this concern. A smaller first step or other terms only from approved information.");
     expect(c).toMatchObject({ example: "Who else decides?", not_this: "n" });
   });
 
@@ -191,15 +192,8 @@ describe("concessions last (owner-approved, 1 Dec 2026): every objection card's 
         if (/check_offer with|schedule_follow_up|Last rungs?:|approval request/.test(step)) expect(STEP_KINDS[play]![n], `${play} ${n + 1}`).toBe("concession");
       });
     }
-    expect(stepKindOf("too_expensive", 4, false, "")).toBe("concession");
-    expect(stepKindOf("handoff", 1, false, "")).toBe("answer");
-  });
-
-  it("a seller's own moves: answer unless they mention a discount, an offer, a follow-up or a call back; a copied default move keeps its kind", () => {
-    for (const t of ["Offer 10% off for a two-year term.", "Give a discount if they sign this week.", "Set a follow-up for next week.", "Agree when to come back to it.", "Offer a call back from our sales manager.", "Call request_callback.", "להציע הנחה קטנה."]) expect(ownStepKind(t), t).toBe("concession");
-    for (const t of ["Ask what the budget is.", "Explain the warranty.", "Show what is included.", "שאל מה התקציב."]) expect(ownStepKind(t), t).toBe("answer");
-    expect(stepKindOf("too_expensive", 1, true, DEFAULT_PLAYS.too_expensive.do[0])).toBe("understand");
-    expect(stepKindOf("too_expensive", 2, true, "Ask what the budget is.")).toBe("answer");
+    expect(stepKindOf("too_expensive", 4)).toBe("concession");
+    expect(stepKindOf("handoff", 1)).toBe("answer");
   });
 
   it("the buyer's own ask for a discount or a smaller option (keyword match); a price complaint alone is not one", () => {
@@ -261,6 +255,41 @@ describe("concessions last (owner-approved, 1 Dec 2026): every objection card's 
       expect(c.concessions_open, play).toBe(false);
       expect(JSON.stringify(c), play).not.toMatch(RULE_TALK);
     }
+  });
+});
+
+describe("the company decides (owner, 1 Dec 2026): a play the seller edited is followed in the seller's order, no gate", () => {
+  // The seller's too_expensive leads with a discount; its second move is the default's first move, word for word.
+  const edited = pb({ plays: { too_expensive: { own: { when: "w", do: ["Offer 10% off for a two-year term.", DEFAULT_PLAYS.too_expensive.do[0], "Explain what is included."], example: "e", notThis: "n" } } } as never });
+  const quote = { number: "Q-1005", status: "ready" } as const;
+
+  it("too_expensive that leads with a discount: no kinds, no gate, the check_offer line on the first save, the seller's order", () => {
+    const c = callObjectionCard({ play: "too_expensive", words: "too expensive, we only have 4,000", done: [], attempts: 0, playbook: edited, quote });
+    expect(c.steps.map((s) => s.step)).toEqual([1, 2, 3]);
+    expect(c.steps[0]).toEqual({ step: 1, move: "Offer 10% off for a two-year term.", when: null, done: false });
+    expect(c.steps[2].move).toBe("Explain what is included.");
+    // A move copied from the default card does not bring the kind or the gate back.
+    for (const s of c.steps) expect(s).not.toHaveProperty("kind");
+    expect(c).not.toHaveProperty("concessions_open");
+    expect(c).not.toHaveProperty("concessions_reason");
+    expect(c.price_offer).toBe(priceOfferLine("too_expensive", quote));
+    expect(c.price_offer).toMatch(/^You may now call check_offer for Q-1005/);
+    expect(callObjectionCard({ play: "too_expensive", words: "too much", done: [], attempts: 0, playbook: edited, quote: null }).price_offer).toBe("No quote yet: make the quote first, with no discount (the first quote never has one).");
+    expect(callObjectionCard({ play: "too_expensive", words: "too much", done: [], attempts: 0, playbook: edited, quote: { number: "Q-1005", status: "awaiting_approval" } }).price_offer).toBe("The team is checking a price on Q-1005: offer nothing else on it now.");
+    // From a save: the same.
+    const save = { objection_recorded: { play: "too_expensive", status: "open", steps_used: [1], attempts: 0 } };
+    const saved = callCardForSave(save, { step: 1, words: "too expensive" }, edited, quote)!;
+    expect(saved).not.toHaveProperty("concessions_open");
+    expect(saved.price_offer).toMatch(/^You may now call check_offer for Q-1005/);
+    // The same seller's plays left at the default keep the gate.
+    expect(callObjectionCard({ play: "need_to_think", words: "hmm", done: [], attempts: 0, playbook: edited, quote: null }).concessions_open).toBe(false);
+  });
+
+  it("the Open objection block for an edited play: no Kind or Concessions lines, the pre-gate wording", () => {
+    const plain = openObjectionPlain([{ play: "too_expensive", words: "too much", steps: [], status: "open", attempts: 0 }], edited, quote);
+    expect(plain).toContain("\nIts moves, each with when it fits: take the one that fits what the buyer says now, never one already done.\n- Offer 10% off for a two-year term.\n");
+    expect(plain).not.toMatch(/Kind:|Concessions open/);
+    expect(plain).toContain("\nPrice offer: You may now call check_offer for Q-1005");
   });
 });
 

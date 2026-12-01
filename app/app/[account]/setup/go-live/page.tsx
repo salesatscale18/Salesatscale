@@ -12,6 +12,9 @@ import type { WhatsappStatus } from "@/lib/channels/rules";
 import { CheckIcon, checkStateWord, WhatsAppStatusPill } from "../../settings/whatsapp-status";
 import "./go-live.css";
 import { checkTitle, goLiveSummary } from "./summary";
+import { essentialsOf, ESSENTIAL_MINUTES } from "@/lib/accounts/essentials";
+import { EssentialsSummary } from "./essentials";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -22,6 +25,7 @@ function detail(c: GoLiveCheck): string {
   switch (c.id) {
     case "company": return ok ? t("golive.check.company.ok") : t("golive.check.company.fail", { missing: String(d.missing) });
     case "catalog": return ok ? t("golive.check.catalog.ok", { version: d.version, count: d.products }) : t("golive.check.catalog.fail");
+    case "prices": return ok ? t("golive.check.prices.ok") : t("golive.check.prices.fail");
     case "agent": return ok ? t("golive.check.agent.ok", { version: d.version }) : t("golive.check.agent.fail");
     case "knowledge": return ok ? t("golive.check.knowledge.ok", { count: d.count }) : t("golive.check.knowledge.fail");
     case "legal": return ok ? t("golive.check.legal.ok") : t("golive.check.legal.fail", { missing: String(d.missing) || "-" });
@@ -41,7 +45,8 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
   const { account: slug } = await params;
   const sp = await searchParams;
   const { account } = await requireAccount(slug);
-  const [result, marketList] = await Promise.all([loadGoLive(appDb, account), listMarkets(appDb, account.id)]);
+  const [result, marketList, progress] = await Promise.all([loadGoLive(appDb, account), listMarkets(appDb, account.id), setupProgress(appDb, account)]);
+  const essentials = essentialsOf(result, { sourcesDone: progress.has("sources") });
   const marketViews = (await Promise.all(marketList.map((m) => getMarketView(appDb, account.id, m.id)))).filter((v) => v !== null);
   const base = `/app/${account.slug}`;
   const pct = result.total === 0 ? 0 : Math.round((result.passed / result.total) * 100);
@@ -55,6 +60,7 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
       <header className="sas-stack-2">
         <div className="sas-page-head">
           <h1 className="sas-title">{t("golive.title")}</h1>
+          <TalkButton scope="go-live" />
           {/* On a phone the live status sits under the title, start-aligned (go-live.css). */}
           <div className="sas-page-head__actions gl-head-status">
             {account.status === "live" && liveSince ? (
@@ -78,7 +84,7 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
         <span className="sas-small">
           {goLiveSummary(account.status, result.passed, result.total, result.ready, marketViews.map(({ market, checks }) => ({ name: market.name, ...checkCount(checks) })))}
         </span>
-        <SetupSteps basePath={`/app/${account.slug}`} current="go-live" completed={await setupProgress(appDb, account)} />
+        <SetupSteps basePath={`/app/${account.slug}`} current="go-live" completed={progress} />
       </header>
       {sp.live ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("golive.went_live")}</span></div> : null}
       {sp.rollout ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("golive.rollout.saved")}</span></div> : null}
@@ -93,6 +99,7 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
         <section className="sas-panel sas-split__main" aria-labelledby="ck-h" style={{ gap: 0, overflow: "hidden" }}>
           <div className="sas-panel__body sas-stack-2">
             <h2 id="ck-h" className="sas-heading">{t("golive.checklist")}</h2>
+            {account.status === "setting_up" ? <EssentialsSummary essentials={essentials} base={base} showOpen={false} /> : null}
             <div role="progressbar" aria-valuemin={0} aria-valuemax={result.total} aria-valuenow={result.passed} aria-label={t("golive.progress_label", { passed: result.passed, total: result.total })}
               style={{ height: 8, borderRadius: 4, background: "var(--surface-sunken)" }}>
               <div style={{ width: `${pct}%`, height: "100%", borderRadius: 4, background: "var(--success)" }} />
@@ -109,7 +116,10 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
                 <span style={{ flex: "1 1 240px", minWidth: 0 }}>
                   <strong>{checkTitle(c)}</strong>
                   <span className="sas-sr"> · {c.state === "later" ? t("golive.state.later") : checkStateWord(c.state)}</span>
-                  <span className="sas-small" style={{ display: "block" }}>{detail(c)}</span>
+                  <span className="sas-small" style={{ display: "block" }}>
+                    {detail(c)}
+                    {c.blocking && c.state === "fail" && account.status === "setting_up" ? <span data-minutes=""> · {t("essentials.minutes", { n: ESSENTIAL_MINUTES[c.id as keyof typeof ESSENTIAL_MINUTES] ?? 5 })}</span> : null}
+                  </span>
                 </span>
                 {/* Payments pass in test mode: the check stays green, test mode is a neutral note (R4 E3). */}
                 {c.id === "payments" && c.state === "pass" ? <span className="sas-pill" data-test-mode=""><Icon name="info" />{t("golive.check.payments.test_mode")}</span> : null}
@@ -117,7 +127,10 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
                   <a className={buttonClass("secondary", "sm")} href={`${base}${c.fixPath}`}>{t(`golive.fix.${c.id}` as MessageKey)}</a>
                 ) : null}
                 {c.id === "whatsapp" && typeof c.data.channel === "string" ? (
-                  <WhatsAppStatusPill status={c.data.channel as WhatsappStatus} />
+                  <>
+                    <WhatsAppStatusPill status={c.data.channel as WhatsappStatus} />
+                    {c.state !== "pass" ? <span className="sas-pill" data-later-fine=""><Icon name="clock" />{t("essentials.later_fine")}</span> : null}
+                  </>
                 ) : !c.blocking && c.state !== "pass" ? (
                   <span className="sas-pill">{t("golive.not_blocking")}</span>
                 ) : null}

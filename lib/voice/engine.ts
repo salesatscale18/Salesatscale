@@ -263,7 +263,16 @@ export type VoiceProfile = {
      * The practice character's voice levers for this conversation (pace, turn-taking style) over the version's own;
      * read where the session config resolves pace and turn-taking. Absent, or null: the version's, as before.
      */
-    voice?: (conversationId: string) => { pace?: ReturnType<typeof resolveVoiceSettings>["pace"]; style?: ReturnType<typeof resolveVoiceSettings>["style"] } | null;
+    voice?: (conversationId: string) => {
+      pace?: ReturnType<typeof resolveVoiceSettings>["pace"]; style?: ReturnType<typeof resolveVoiceSettings>["style"];
+      /** The practice character's voice per model family: replaces the version's voice on every connection (voiceSent). */
+      names?: { gemini?: string; openai?: string };
+    } | null;
+    /**
+     * ElevenLabs speech on a practice call: the character's ElevenLabs voice, read by the relay (lib/voice/socket.ts)
+     * before it builds the speaker; null: the version's.
+     */
+    elevenVoice?: (db: Db, accountId: string, conversationId: string) => Promise<import("@/lib/voice-rt-eleven/catalog").ElevenVoiceId | null>;
   };
 };
 
@@ -1898,8 +1907,8 @@ export class VoiceEngine {
     return this.voiceSent()?.name ?? null;
   }
 
-  /** The voice sent and whether the seller chose it (null: no voice field sent). */
-  private voiceSent(): { name: string; chosen: boolean } | null {
+  /** The voice sent and whether the seller chose it, or the practice character's (null: no voice field sent). */
+  private voiceSent(): { name: string; chosen: boolean; character?: true } | null {
     // Text output: the model has no voice; ours is the speaker's.
     if (this.speaker) return null;
     const chosen = resolveVoiceSettings(this.loaded!.version.voiceSettings).voice;
@@ -1909,6 +1918,10 @@ export class VoiceEngine {
       const v = elevenRealtimeVoice(chosen);
       return v ? { name: v, chosen: true } : null;
     }
+    // Simulation room (rolePlay only): the practice character's voice for this model family over the version's, on
+    // every connection. Any other call, or no character voice for this family: as before.
+    const character = this.characterVoice();
+    if (character) return { name: character, chosen: true, character: true };
     if (chosen) return { name: chosen, chosen: true };
     if (!PIN_VOICE_NAME && (schemaFamilyOf(this.model.modelId) === "gemini" || this.safeConfig)) return null;
     const def = callVoice(null, this.model.modelId);
@@ -1919,7 +1932,18 @@ export class VoiceEngine {
   private logVoiceSent(): void {
     if (this.speaker) return;
     const v = this.voiceSent();
-    this.log.info(voiceLine(this.sessionId, v ? `voice sent: ${v.name} (${v.chosen ? "chosen" : "default"})` : "voice sent: none (provider default)"));
+    this.log.info(voiceLine(this.sessionId, v ? `voice sent: ${v.name} (${v.character ? "character" : v.chosen ? "chosen" : "default"})` : "voice sent: none (provider default)"));
+  }
+
+  /**
+   * Simulation room (rolePlay only): the practice character's voice name for this call's model family (GPT-Realtime or
+   * Gemini Live; never ElevenLabs Realtime or the scripted model). Null without rolePlay or without a name.
+   */
+  private characterVoice(): string | null {
+    const names = this.rolePlay?.voice?.(this.loaded!.conv.id)?.names;
+    if (!names) return null;
+    const family = this.turnLogFamily();
+    return (family === "gpt" ? names.openai : family === "gemini" ? names.gemini : null) ?? null;
   }
 
   /**

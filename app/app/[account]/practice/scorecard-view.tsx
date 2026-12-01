@@ -5,7 +5,7 @@
  * level, the customer, the goal, each objection with what was behind it), one row per objection the buyer raised,
  * the "adapting" criterion and the stance timeline next to the key moments.
  */
-import { BuyerAvatar } from "@/components/sas/practice/buyer-avatar";
+import { CharacterFace, GENDER_MARK_PLACEMENT, NameMark } from "@/components/sas/practice/buyer-avatar";
 import { Icon } from "@/components/sas/icon";
 import { dir, t } from "@/lib/i18n";
 import { CHARACTERS } from "@/lib/practice/characters";
@@ -87,7 +87,13 @@ function RecipeReveal({ card, recipe, locale }: { card: PracticeScorecardV2; rec
           {t("practice.card.recipe.level", { level: t(`practice.level.${recipe.character.level}`), stance: t(`practice.stance.${recipeStart(recipe)}`) })}
           {" · "}{t(`practice.difficulty.${recipe.difficulty}`)}
         </p>
-        <p className="sas-small" style={{ margin: 0 }}>{t("practice.card.recipe.customer", { title: recipe.profile.title })}</p>
+        <p className="sas-small" style={{ margin: 0 }} data-practice-reveal-profile={recipe.profile.id}>{t("practice.card.recipe.customer", { title: recipe.profile.title })}</p>
+        {/* A company profile (P2): who they were and their situation, as the company wrote them. */}
+        {recipe.profile.origin !== "generic" ? (
+          <p className="sas-small" style={{ margin: 0 }} dir={textDir} lang={locale} data-practice-reveal-profile-sheet="">
+            {recipe.profile.who}{recipe.profile.situation ? ` ${recipe.profile.situation}` : ""}
+          </p>
+        ) : null}
         <p className="sas-small" style={{ margin: 0 }}>{t("practice.card.recipe.goal", { goal: t(`practice.goal.${recipe.goal}`) })}</p>
       </div>
       <div className="sas-stack-2">
@@ -138,8 +144,10 @@ export function Scorecard({ card, questionsTotal, locale, buyer, recipe }: {
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <h2 id="practice-card-h" className="sas-heading">{t("practice.card.title")}</h2>
           <span className="sas-pwho" data-practice-card-buyer="">
-            <BuyerAvatar personaId={buyer.personaId} size={32} />
-            <span>{v2 ? buyer.name : t("practice.card.buyer", { name: buyer.name, type: buyer.type })}</span>
+            <CharacterFace personaId={buyer.personaId} size={40} />
+            <span>{v2 ? <>{buyer.name}<NameMark personaId={buyer.personaId} /></>
+              : GENDER_MARK_PLACEMENT === "name" ? <>{buyer.name}<NameMark personaId={buyer.personaId} />{`, ${buyer.type}`}</>
+                : t("practice.card.buyer", { name: buyer.name, type: buyer.type })}</span>
           </span>
           <span className="sas-title sas-num" data-practice-overall={card.overall ?? ""}>
             {card.overall === null ? t("practice.card.no_overall") : t("practice.card.overall_value", { score: card.overall })}

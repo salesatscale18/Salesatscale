@@ -57,7 +57,8 @@ export async function startPracticeAction(form: FormData) {
     }),
   });
   revalidatePath(base);
-  redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);
+  // A customer profile chosen by hand that this session cannot use (archived meanwhile, or written for another language).
+  redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=${r.reason === "bad_profile" ? "profile" : "start"}`);
 }
 
 /**
@@ -73,7 +74,7 @@ export async function practiseAgainAction(form: FormData) {
   if (!found) redirect(base);
   if (await spendCapped(appDb, a.account.id)) redirect(`${base}?s=${sessionId}&error=spend_cap`);
   const r = await startPracticeSession(appDb, a.account.id, a.user.id, {
-    language: found.session.language, versionId: found.conversation.agentVersionId, mode: found.session.mode, choice: againChoice(found.session.persona),
+    language: found.session.language, versionId: found.conversation.agentVersionId, mode: found.session.mode, choice: againChoice(found.session.persona), lenientProfile: true,
   });
   revalidatePath(base);
   redirect(r.ok ? `${base}?s=${r.sessionId}` : `${base}?error=start`);

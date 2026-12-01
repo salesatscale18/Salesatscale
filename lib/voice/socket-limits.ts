@@ -3,13 +3,14 @@
  * lib/voice/socket.ts so pages and actions can read it without loading the engine.
  */
 
-/** The route's maxDuration (the Hobby plan's longest function). */
-export const ROUTE_MAX_DURATION_SEC = 300;
+/** The route's maxDuration (Vercel Pro with Fluid compute allows up to 800 s; owner, 1 Dec 2026). */
+export const ROUTE_MAX_DURATION_SEC = 800;
 /** The engine ends the call this long before the function's deadline, so the call is stored first. */
 export const ROUTE_END_MARGIN_SEC = 30;
 
 /**
- * The longest call this deployment allows: the route's function limit less the margin (270 s today).
+ * The longest call this deployment allows: the route's function limit less the margin (770 s today,
+ * above PLATFORM_MAX_CALL_SEC, so each version's Longest call setting is what limits a call).
  * The one constant to change when the Vercel plan allows longer functions: raise ROUTE_MAX_DURATION_SEC
  * here AND `maxDuration` in the voice route (route segment config must be a literal there).
  */

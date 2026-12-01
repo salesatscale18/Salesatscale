@@ -7,8 +7,10 @@
  *    wording.
  * 2. The company's own objections: every entry of the session version's `playbook.objections` (key `pb:<hash of the
  *    normalised objection text>`): `says` is the objection as written, `settles` the fixed company line, `behind` a
- *    reason from the matching platform sheet (matched by words), else the fixed fallback. (P2 adds the company's own
- *    notes and on/off switches.) A company objection's must-raise timing is the "all others" line.
+ *    reason from the matching platform sheet (matched by words), else the fixed fallback. A company objection's
+ *    must-raise timing is the "all others" line.
+ * 3. The company's notes (P2, `practice_objection_notes`, applyObjectionNotes): per entry, of either source, a "what is
+ *    usually behind it" note that replaces the reasons, and an on/off switch.
  *
  * At session start (lib/practice/recipe.ts) ONE `behind` is chosen per pool entry with a generator seeded by the
  * session id, and stored in the snapshot, so the judge knows what the salesperson could have found. Pure.
@@ -260,7 +262,7 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
 
 /**
  * Every catalogue entry a session can draw from: the eleven platform sheets, then the playbook's objections (empty
- * ones left out, a repeated text once). P2 leaves out the ones the company switched off.
+ * ones left out, a repeated text once). The company's notes and switches are applied on top (applyObjectionNotes).
  */
 export function objectionCatalogue(playbook: Pick<Playbook, "objections"> | null | undefined): CatalogueEntry[] {
   const platform: CatalogueEntry[] = PLATFORM_OBJECTION_KEYS.map((k) => ({
@@ -281,6 +283,33 @@ export function objectionCatalogue(playbook: Pick<Playbook, "objections"> | null
     });
   }
   return [...platform, ...company];
+}
+
+// ---------------------------------------------------------------------------
+// The company's notes (P2, practice_objection_notes)
+// ---------------------------------------------------------------------------
+
+/** A company's note on one catalogue entry: what is usually behind it (null: none) and whether it is offered for practice. */
+export type ObjectionNote = { key: string; behind: string | null; enabled: boolean };
+
+/** Most characters of a company's "what is usually behind it" note (one sentence). */
+export const NOTE_BEHIND_MAX = 200;
+
+/**
+ * The catalogue with the company's notes applied (design section 5): an entry with a note uses the note as its only
+ * `behind` (so the session's generator still draws once per entry and the picks stay in step), and an entry the
+ * company switched off is left out. A note never changes a snapshot already stored: this runs at session start only.
+ * Should every entry be off (the page never allows it, but the playbook can change under the notes, or a session can
+ * start on another version), the switches are ignored rather than leave a session with no catalogue.
+ */
+export function applyObjectionNotes(catalogue: readonly CatalogueEntry[], notes: ReadonlyMap<string, ObjectionNote> | null | undefined): CatalogueEntry[] {
+  if (!notes?.size) return [...catalogue];
+  const noted = catalogue.map((e) => {
+    const behind = notes.get(e.key)?.behind?.trim();
+    return behind ? { ...e, behind: [behind] } : e;
+  });
+  const enabled = noted.filter((e) => notes.get(e.key)?.enabled !== false);
+  return enabled.length ? enabled : noted;
 }
 
 /** A catalogue entry resolved for one session: one `behind`, chosen with the session's generator. */

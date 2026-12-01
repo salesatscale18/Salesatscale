@@ -27,6 +27,7 @@ import { PracticeRoomSection } from "./practice";
 import { VoiceSection } from "./voice";
 import { voiceMode } from "@/lib/voice/settings";
 import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 async function baseUrl() {
   const configured = process.env.APP_URL?.replace(/\/+$/, "");
@@ -80,7 +81,10 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const spendText = spend ? spendTexts(spend) : null;
   return (
     <main className="sas-shell__content">
-      <h1 className="sas-title">{t("settings.title")}</h1>
+      <div className="sas-page-head">
+        <h1 className="sas-title">{t("settings.title")}</h1>
+        <div className="sas-page-head__actions"><TalkButton scope="settings" /></div>
+      </div>
       {spend && spendText ? (
         <section aria-label={t("admin.accounts.ai_usage")} className="sas-stack-2" style={{ gap: 2 }}>
           <strong data-spend-state={spend.state}>
