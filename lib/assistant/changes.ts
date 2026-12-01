@@ -7,6 +7,9 @@
  *   existing save function; a refusal → `failed` with the form's message. Audited with source "assistant".
  *   Money and legal changes are confirmed one by one; plain ones may be confirmed together.
  * - discardChange: the owner's Discard.
+ * - proposePublishAfter: "Publish now?" on a confirmed draft change: the publish card for its draft, made by code.
+ * Publish cards (owner decision 1 Dec) go through the same propose → confirm. Their "after" is the draft as it is;
+ * at Confirm it is read again too, so a draft that changed since the card was made is never published unseen.
  * Every function is scoped by account id.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -19,7 +22,7 @@ import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import type { AccountAccess } from "@/lib/accounts/service";
 import { isUuid } from "@/lib/security/ids";
 import { sameJson } from "@/lib/agent/playbook-save";
-import { AREAS, numbersIn } from "./areas";
+import { AREAS, numbersIn, publishChangeFor } from "./areas";
 import { RESULT_TEXT } from "./wording";
 
 /** Only the account's own members (owners and admins: every member is a seller admin) confirm; platform staff view. */
@@ -78,7 +81,8 @@ export async function proposeChange(db: Db, accountId: string, conversationId: s
   if (sameJson(before, prepared.after)) return { ok: false, error: RESULT_TEXT.noChange };
   const evidence = await verifiedEvidence(db, accountId, conversationId, input.evidence);
   // Principle 4: money (and legal) values only from the owner's own words or a quote in a source; never guessed.
-  if (prepared.risk !== "plain") {
+  // A publish card sets no new value: it shows the draft the owner already confirmed (and is confirmed on its own).
+  if (prepared.risk !== "plain" && !prepared.noEvidence) {
     if (!evidence) return { ok: false, error: RESULT_TEXT.moneyNeedsEvidence };
     const said = numbersIn(evidence.quote);
     const missing = prepared.moneyValues.filter((v) => !said.some((n) => Math.abs(n - v) < 1e-9));
@@ -126,7 +130,13 @@ export async function confirmChange(
   const adapter = AREAS[c.area];
   // Stale "before": the setting changed since the proposal (a form save, another card) → superseded, ask again.
   const now_ = await adapter.view(db, account, c.change);
-  if (("ok" in now_ && now_.ok === false) || !sameJson(now_, c.before)) {
+  let stale = ("ok" in now_ && now_.ok === false) || !sameJson(now_, c.before);
+  // A publish card: what goes live (the draft) must still be what the card shows.
+  if (!stale && adapter.publishKind?.(c.change)) {
+    const again = await adapter.prepare(db, account, c.change, now_ as ChangeView);
+    stale = !again.ok || !sameJson(again.after, c.after);
+  }
+  if (stale) {
     const row = await setStatus(db, c, { status: "superseded", error: RESULT_TEXT.stale }, now);
     return { ok: false, reason: "stale", error: RESULT_TEXT.stale, change: row };
   }
@@ -157,6 +167,22 @@ export async function confirmChanges(
   const results: ConfirmResult[] = [];
   for (const id of ids) results.push(await confirmChange(db, access, accountId, id, now));
   return { ok: true, results };
+}
+
+/**
+ * "Publish now?" after the owner confirmed a draft change: the publish card for that draft (prices: its list; the
+ * catalog; the agent's draft version), in the same conversation. Made by code, not by the model; confirmed like any
+ * card. Members only (canConfirm), as Confirm is.
+ */
+export async function proposePublishAfter(
+  db: Db, access: Pick<AccountAccess, "role" | "actingAs">, accountId: string, changeId: string, now = new Date(),
+): Promise<ProposeResult> {
+  if (!canConfirm(access)) return { ok: false, error: RESULT_TEXT.viewOnly };
+  const c = await openChange(db, accountId, changeId);
+  if (!c) return { ok: false, error: RESULT_TEXT.notFound };
+  const next = c.status === "confirmed" ? publishChangeFor(c.area, c.change) : null;
+  if (!next) return { ok: false, error: RESULT_TEXT.notPublishable };
+  return proposeChange(db, accountId, c.conversationId, next, now);
 }
 
 /** The owner's Discard (any member; platform staff view only). */

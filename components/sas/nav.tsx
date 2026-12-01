@@ -5,7 +5,6 @@
 import { t, type MessageKey } from "@/lib/i18n";
 import { Icon, type IconName } from "./icon";
 import { Avatar } from "./primitives";
-import { TALK_PARAM } from "@/lib/assistant/types";
 
 /**
  * `hidden`: the route exists (a "not built yet" placeholder) but the nav does not list it.
@@ -112,13 +111,6 @@ export function SideNav({
           <Icon name="chevrons-up-down" />
         </div>
       )}
-      {/* Always there (design note section 3): the setup assistant with no page scope; the panel opens on "?talk=all". */}
-      {mode === "seller" ? (
-        <a className="sas-nav__talk" href={`?${TALK_PARAM}=all`} data-talk="all" aria-haspopup="dialog">
-          <Icon name="message-square" />
-          <span className="sas-nav__label">{t("assistant.nav")}</span>
-        </a>
-      ) : null}
       {groups.map((g, gi) => g.items.some((it) => navItemShown(it, { features })) ? (
         <div key={gi}>
           {g.label ? <div className="sas-label sas-nav__group-label">{t(g.label)}</div> : null}

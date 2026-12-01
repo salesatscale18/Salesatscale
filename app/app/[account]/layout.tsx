@@ -16,6 +16,7 @@ import { resumeAccountAction } from "@/app/sadmin/accounts/actions";
 import { ViewerZoneCookie } from "@/components/sas/viewer-zone-cookie";
 import { practiceRoomOn } from "@/lib/practice/access";
 import { AssistantPanel } from "@/components/sas/assistant/panel";
+import { AssistantLauncher } from "@/components/sas/assistant/launcher";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -99,7 +100,8 @@ export default async function AccountLayout({ children, params }: { children: Re
         </div>
       </div>
       <AnalysisNotice base={`/app/${account.slug}`} running={!!analysis} />
-      {/* The setup assistant's side panel: open while the URL has ?talk=<scope> (every "Talk" entry point is a link). */}
+      {/* The assistant: one small launcher on every page, and its panel, open while the URL has ?talk=<scope>. */}
+      <Suspense fallback={null}><AssistantLauncher slug={account.slug} /></Suspense>
       <Suspense fallback={null}><AssistantPanel slug={account.slug} /></Suspense>
     </SasRoot>
   );

@@ -14,7 +14,6 @@ import "./go-live.css";
 import { checkTitle, goLiveSummary } from "./summary";
 import { essentialsOf, ESSENTIAL_MINUTES } from "@/lib/accounts/essentials";
 import { EssentialsSummary } from "./essentials";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -60,7 +59,6 @@ export default async function GoLivePage({ params, searchParams }: { params: Pro
       <header className="sas-stack-2">
         <div className="sas-page-head">
           <h1 className="sas-title">{t("golive.title")}</h1>
-          <TalkButton scope="go-live" />
           {/* On a phone the live status sits under the title, start-aligned (go-live.css). */}
           <div className="sas-page-head__actions gl-head-status">
             {account.status === "live" && liveSince ? (
