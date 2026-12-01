@@ -27,7 +27,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // The Hobby plan's longest function (ROUTE_MAX_DURATION_SEC). The engine ends the call
 // ROUTE_END_MARGIN_SEC before the deadline, so the call is stored before the function is stopped.
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 export async function GET(req: Request) {
   if (voiceMode() === "off") return new Response("Voice calls are off.", { status: 404 });
