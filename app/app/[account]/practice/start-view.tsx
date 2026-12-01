@@ -2,8 +2,9 @@
  * The Simulation room's start view (docs/practice-design.md, section 11): the character cards first (an Autopilot card
  * and the six characters with their temperament, one radio group; a scroll row on a phone) with "Surprise me" under
  * them, then the language and the playbook version, then the folded "Customise" panel with three parts, each on
- * Autopilot by default: Customer, Objections (Autopilot, None, or a checklist of the catalogue: one ticked is a focus,
- * several a pool) and Difficulty; then one primary button "Start a call" (voice is the default; "Chat instead" is the
+ * Autopilot by default: Customer (Autopilot, the company's active profiles for the chosen language, the generic one, and
+ * a link to the "Customers and objections" page), Objections (Autopilot, None, or a checklist of the catalogue without
+ * the entries the company switched off: one ticked is a focus, several a pool) and Difficulty; then one primary button "Start a call" (voice is the default; "Chat instead" is the
  * secondary action). Then "Your practice": the coverage strip. A plain server-rendered form (native radios and
  * checkboxes; the only client code brings the selected card into view in the phone row); the action checks everything
  * again.
@@ -16,7 +17,7 @@ import { languageName } from "@/lib/agent/core/names";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { AgentVersion } from "@/db/schema";
 import { characters } from "@/lib/practice/characters";
-import { objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { applyObjectionNotes, objectionCatalogue, platformKeyOf, type ObjectionNote } from "@/lib/practice/objections";
 import { objectionLabel } from "@/lib/practice/labels";
 import { GENERIC_PROFILE_ID, GENERIC_PROFILE_TITLE } from "@/lib/practice/recipe";
 import type { PracticeCoverage } from "@/lib/practice/autopilot";
@@ -33,16 +34,21 @@ function AutoChoice({ name, hint }: { name: string; hint: MessageKey }) {
   );
 }
 
-export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded }: {
+export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded, profiles = [], notes = null }: {
   slug: string;
   languages: readonly string[];
   versions: readonly Pick<AgentVersion, "id" | "version" | "status" | "playbook">[];
   voiceOn: boolean;
   recorded: boolean;
+  /** The company's active customer profiles (P2); one written for a language shows only while it is chosen. */
+  profiles?: readonly { id: string; title: string; language: string | null }[];
+  /** The company's objection notes and switches (P2): switched-off entries are not offered. */
+  notes?: ReadonlyMap<string, ObjectionNote> | null;
 }) {
   const draft = versions.find((v) => v.status === "draft");
   // The checklist shows the default version's catalogue (the draft's, else the newest); a key another version lacks is dropped at start.
-  const catalogue = objectionCatalogue((draft ?? versions[0])?.playbook);
+  const catalogue = applyObjectionNotes(objectionCatalogue((draft ?? versions[0])?.playbook), notes);
+  const profileLangs = [...new Set(profiles.map((p) => p.language).filter((l): l is string => !!l && languages.includes(l) && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(l)))];
   const platform = catalogue.filter((e) => e.source === "platform");
   const company = catalogue.filter((e) => e.source === "company");
   const objectionBox = (e: (typeof catalogue)[number]) => (
@@ -108,13 +114,25 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
 
           <fieldset className="sas-ppart" data-practice-part="customer">
             <legend className="sas-input-label">{t("practice.part.customer")}</legend>
+            {/* A profile written for one language shows only while that language is chosen (CSS :has; the server refuses a mismatch too). */}
+            {profileLangs.length ? <style>{profileLangs.map((l) => `[data-practice-start]:has(#practice-lang option[value=${l}]:checked) [data-profile-lang]:not([data-profile-lang=${l}]){display:none}`).join("\n")}</style> : null}
             <div className="sas-pchoices">
               <AutoChoice name="profile" hint="practice.part.customer.auto" />
-              <label className="sas-pchoice">
+              {profiles.map((p) => (
+                <label key={p.id} className="sas-pchoice" data-practice-profile={p.id} {...(p.language ? { "data-profile-lang": p.language } : {})}>
+                  <input type="radio" name="profile" value={p.id} />
+                  <span className="sas-pchoice__text">
+                    {p.title}
+                    {p.language ? <span className="sas-small">{t("practice.setup.only_language", { language: languageName(p.language) })}</span> : null}
+                  </span>
+                </label>
+              ))}
+              <label className="sas-pchoice" data-practice-profile={GENERIC_PROFILE_ID}>
                 <input type="radio" name="profile" value={GENERIC_PROFILE_ID} />
                 <span className="sas-pchoice__text">{GENERIC_PROFILE_TITLE}</span>
               </label>
             </div>
+            <a className="sas-small" href={`/app/${slug}/practice/setup`} data-practice-setup-link="">{t("practice.setup.link")}</a>
           </fieldset>
 
           <fieldset className="sas-ppart" data-practice-part="objections">
@@ -168,7 +186,10 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
   );
 }
 
-/** "Your practice": characters and objections practised, with the average score of each; "Not yet practised" for the rest. */
+/**
+ * "Your practice": characters, customers (when the account has company profiles) and objections practised, with the
+ * average score of each; "Not yet practised" for the rest.
+ */
 export function PracticeCoverageStrip({ coverage, labels }: { coverage: PracticeCoverage; labels: Map<string, string> }) {
   const line = (x: { average: number | null; n: number }) =>
     x.n === 0 ? t("practice.coverage.not_yet") : x.average === null ? t("practice.coverage.no_avg", { n: x.n }) : t("practice.coverage.avg", { score: x.average, n: x.n });
@@ -191,6 +212,19 @@ export function PracticeCoverageStrip({ coverage, labels }: { coverage: Practice
             ))}
           </ul>
         </div>
+        {/* Customers practised (P2): only when the account has company profiles. */}
+        {coverage.profiles.length ? (
+          <div className="sas-stack-2" data-practice-coverage-customers="">
+            <h3 className="sas-group-label" style={{ padding: 0 }}>{t("practice.coverage.customers")}</h3>
+            <ul className="sas-pcover">
+              {coverage.profiles.map((p) => (
+                <li key={p.id} className={`sas-pcover__item${p.sessions ? "" : " sas-pcover__item--new"}`} data-coverage-profile={p.id}>
+                  <span className="sas-pcover__text"><strong>{p.title}</strong><span className="sas-small">{line({ average: p.average, n: p.sessions })}</span></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="sas-stack-2">
           <h3 className="sas-group-label" style={{ padding: 0 }}>{t("practice.coverage.objections")}</h3>
           <ul className="sas-pcover">

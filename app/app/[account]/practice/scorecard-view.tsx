@@ -87,7 +87,13 @@ function RecipeReveal({ card, recipe, locale }: { card: PracticeScorecardV2; rec
           {t("practice.card.recipe.level", { level: t(`practice.level.${recipe.character.level}`), stance: t(`practice.stance.${recipeStart(recipe)}`) })}
           {" · "}{t(`practice.difficulty.${recipe.difficulty}`)}
         </p>
-        <p className="sas-small" style={{ margin: 0 }}>{t("practice.card.recipe.customer", { title: recipe.profile.title })}</p>
+        <p className="sas-small" style={{ margin: 0 }} data-practice-reveal-profile={recipe.profile.id}>{t("practice.card.recipe.customer", { title: recipe.profile.title })}</p>
+        {/* A company profile (P2): who they were and their situation, as the company wrote them. */}
+        {recipe.profile.origin !== "generic" ? (
+          <p className="sas-small" style={{ margin: 0 }} dir={textDir} lang={locale} data-practice-reveal-profile-sheet="">
+            {recipe.profile.who}{recipe.profile.situation ? ` ${recipe.profile.situation}` : ""}
+          </p>
+        ) : null}
         <p className="sas-small" style={{ margin: 0 }}>{t("practice.card.recipe.goal", { goal: t(`practice.goal.${recipe.goal}`) })}</p>
       </div>
       <div className="sas-stack-2">

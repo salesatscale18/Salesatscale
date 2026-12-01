@@ -915,3 +915,38 @@ describe("the fixed language (owner, 30 Nov 2026)", () => {
     });
   });
 });
+
+describe("a scripted call with a company customer profile (P2)", () => {
+  it("the call's instructions carry the profile; scored; the scorecard shows who they were", async () => {
+    const { createProfile } = await import("@/lib/practice/profiles");
+    const profile = await createProfile(db, { userId: admin.id, actingAs: false }, account.id, {
+      title: "Small clinic, owner decides", who: "You run a two-room physiotherapy clinic. You decide alone.",
+      situation: "Bookings are kept in a paper diary and you lose a few a week.", answers: { business_type: "Physiotherapy clinic" },
+      readiness: "ready", goodOutcome: "meeting", language: "en",
+    });
+    const s = await startPracticeSession(db, account.id, admin.id, { language: "en", mode: "voice", choice: { character: "tom", profile: profile.id, difficulty: "medium" } });
+    if (!s.ok) throw new Error(s.reason);
+    const c = await practiceCall({ conversationId: s.conversationId });
+    const instructions = (c.model as InstanceType<typeof ScriptedRealtime>).connections[0].cfg.instructions;
+    expect(instructions).toContain("Your name is Tom. You run a two-room physiotherapy clinic. You decide alone. Bookings are kept in a paper diary and you lose a few a week.");
+    expect(instructions).toContain("- Business type: Physiotherapy clinic");
+    expect(instructions).toContain("- Number of sites: not written down; decide on a plausible answer for your business the first time it comes up (Whole number), and keep to it");
+    expect(instructions).toContain("You have a clear, current need and want to sort this out soon.");
+    await c.run(2_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.speak();
+    await c.run(3_000);
+    await c.end();
+    const llm = new ScriptedLlm([() => ({ content: [{ type: "tool_use", id: "tu1", name: "submit_scorecard", input: scorecardInputV2({ questions_covered: [] }) }], usage: { inputTokens: 3000, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: "claude-sonnet-5-5" })]);
+    expect((await scorePracticeSession(db, llm, { accountId: account.id, sessionId: s.sessionId })).status).toBe("scored");
+    // The judge's sheet has the customer.
+    expect(JSON.stringify(llm.requests[0])).toContain("Customer: Small clinic, owner decides. You run a two-room physiotherapy clinic.");
+    holder.access = { account, user: admin, actingAs: true, role: "platform_admin" };
+    type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<import("react").ReactElement>;
+    const view = renderToStaticMarkup(await (PracticePage as unknown as Page)({ params: Promise.resolve({ account: account.slug }), searchParams: Promise.resolve({ s: s.sessionId }) }));
+    expect(view).toContain(`data-practice-reveal-profile="${profile.id}"`);
+    expect(view).toContain("Customer: Small clinic, owner decides");
+    expect(view).toContain("You run a two-room physiotherapy clinic. You decide alone. Bookings are kept in a paper diary and you lose a few a week.");
+  });
+});

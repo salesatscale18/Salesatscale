@@ -18,7 +18,9 @@ import { BriefParts } from "@/components/sas/practice/voice-stage";
 import { listPracticeSessions, loadPracticeSession, practiceHistory, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { isRecipe, type PracticePersona } from "@/lib/practice/types";
 import { practiceCoverage } from "@/lib/practice/autopilot";
-import { objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { applyObjectionNotes, objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { listProfiles, objectionNotes } from "@/lib/practice/profiles";
+import { GENERIC_PROFILE_ID, GENERIC_PROFILE_TITLE } from "@/lib/practice/recipe";
 import { objectionLabel } from "@/lib/practice/labels";
 import { sessionBuyer } from "@/lib/practice/view";
 import type { PracticeSession } from "@/db/schema";
@@ -47,6 +49,7 @@ const ERRORS: Record<string, { key: MessageKey; tone: "danger" | "warning" }> = 
   score_failed: { key: "practice.err.score_failed", tone: "danger" },
   not_open: { key: "practice.err.not_open", tone: "warning" },
   start: { key: "practice.err.start", tone: "danger" },
+  profile: { key: "practice.err.profile", tone: "warning" },
   in_call: { key: "practice.err.in_call", tone: "warning" },
   voice_off: { key: "practice.voice.off", tone: "warning" },
 };
@@ -91,28 +94,38 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const head = (
     <header className="sas-page-head">
       <h1 className="sas-title">{t("practice.title")}</h1>
-      {found ? <div className="sas-page-head__actions"><a className={buttonClass("secondary")} href={base}><Icon name="chevron-left" />{t("practice.back")}</a></div> : null}
+      <div className="sas-page-head__actions">
+        {found ? <a className={buttonClass("secondary")} href={base}><Icon name="chevron-left" />{t("practice.back")}</a> : null}
+        <a className={buttonClass("ghost")} href={`${base}/setup`} data-practice-setup-head=""><Icon name="sliders" />{t("practice.setup.title")}</a>
+      </div>
     </header>
   );
 
   if (!found) {
-    const [sessions, history] = await Promise.all([
+    const [sessions, history, profiles, notes] = await Promise.all([
       listPracticeSessions(appDb, account.id, 50, seesAllPracticeSessions(user) ? {} : { userId: user.id }),
       // The coverage strip is the viewer's own practice (a super admin too).
       practiceHistory(appDb, account.id, user.id),
+      listProfiles(appDb, account.id, { status: "active" }),
+      objectionNotes(appDb, account.id),
     ]);
     const draft = versions.find((v) => v.status === "draft");
-    const catalogue = objectionCatalogue((draft ?? versions[0])?.playbook);
+    const catalogue = applyObjectionNotes(objectionCatalogue((draft ?? versions[0])?.playbook), notes);
     const labels = new Map(catalogue.map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })]));
+    // Customers practised: listed only when the company has profiles of its own (then with the generic one).
+    const customers = profiles.length ? [...profiles.map((p) => ({ id: p.id, title: p.title })), { id: GENERIC_PROFILE_ID, title: GENERIC_PROFILE_TITLE }] : [];
     const now = new Date();
     return (
       <main className="sas-shell__content" data-practice-view="start">
         {head}
         {banners}
         <section className="sas-panel" aria-labelledby="practice-new-h">
-          <PracticeStartForm slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded} />
+          <PracticeStartForm
+            slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded}
+            profiles={profiles.map((p) => ({ id: p.id, title: p.title, language: p.language }))} notes={notes}
+          />
         </section>
-        <PracticeCoverageStrip coverage={practiceCoverage(history, catalogue.map((e) => e.key))} labels={labels} />
+        <PracticeCoverageStrip coverage={practiceCoverage(history, catalogue.map((e) => e.key), customers)} labels={labels} />
         <section className="sas-panel" aria-labelledby="practice-hist-h" data-practice-history="">
           <div className="sas-panel__head"><h2 id="practice-hist-h" className="sas-heading">{t("practice.history")}</h2></div>
           {sessions.length === 0 ? (

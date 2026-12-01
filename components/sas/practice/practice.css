@@ -179,6 +179,19 @@
   .sas-pstage { padding: var(--space-4) var(--space-4) var(--space-6); border-radius: 18px; }
   .sas-pstage__face { width: 200px; height: 200px; }
 }
+/* "Customers and objections" (P2): the profile rows and the objection rows (switch, note, save). */
+.sas-prows { list-style: none; margin: 0; padding: 0; }
+.sas-prow { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.sas-prow:first-child { border-block-start: 0; }
+.sas-prow__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.sas-prow__pills { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.sas-prow__actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.sas-prow__actions form { display: contents; }
+.sas-prow--saved { background: var(--surface-sunken); }
+.sas-prow--obj { align-items: flex-start; flex-direction: column; }
+.sas-pnote { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; width: 100%; }
+.sas-pnote__field { flex: 1 1 260px; min-width: 0; }
+.sas-prow--off .sas-prow__text strong { color: var(--ink-muted); }
 @media (prefers-reduced-motion: reduce) {
   .sas-pcard, .sas-pchoice, .sas-pcustom__chev { transition: none; }
   .sas-pstage--speaking .sas-pstage__ring, .sas-psound--on i { animation: none; }
