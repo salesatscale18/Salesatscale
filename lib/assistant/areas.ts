@@ -295,20 +295,16 @@ async function shownList(db: Db, accountId: string, lineageId: string) {
 const partText = (charged: boolean, minor: number | null, currency: string, period?: "month" | "year" | null) =>
   !charged ? "not charged" : minor === null ? "price missing" : formatMoney(minor, currency, period ? { period } : {});
 
-function entryView(e: { oneTimeCharged: boolean; oneTimeMinor: number | null; recurringCharged: boolean; recurringMinor: number | null; recurringPeriod: "month" | "year" | null } | null, currency: string): ChangeView {
-  if (!e) return { "One-time price": "not sold", "Recurring price": "not sold" };
+type EntryShape = { oneTimeCharged: boolean; oneTimeMinor: number | null; recurringCharged: boolean; recurringMinor: number | null; recurringPeriod?: "month" | "year" | null };
+
+/** One SKU's prices as card rows, one row per part: "SENS-1 · one-time" ₪1,200.00, "SENS-1 · recurring" not charged. */
+function entryView(sku: string, e: EntryShape | null, currency: string): ChangeView {
+  if (!e) return { [`${sku} · one-time`]: "not sold", [`${sku} · recurring`]: "not sold" };
   return {
-    "One-time price": partText(e.oneTimeCharged, e.oneTimeMinor, currency),
-    "Recurring price": partText(e.recurringCharged, e.recurringMinor, currency, e.recurringPeriod ?? "month"),
+    [`${sku} · one-time`]: partText(e.oneTimeCharged, e.oneTimeMinor, currency),
+    [`${sku} · recurring`]: partText(e.recurringCharged, e.recurringMinor, currency, e.recurringPeriod ?? "month"),
   };
 }
-
-type EntryShape = { oneTimeCharged: boolean; oneTimeMinor: number | null; recurringCharged: boolean; recurringMinor: number | null; recurringPeriod?: "month" | "year" | null };
-const entryLine = (e: EntryShape | null, currency: string) => {
-  if (!e) return "not sold";
-  const parts = Object.values(entryView({ ...e, recurringPeriod: e.recurringPeriod ?? null }, currency)).filter((x) => x !== "not charged");
-  return parts.join(" · ") || "not charged";
-};
 
 /** Each SKU's prices with the owner's percent applied by code (the same exact integer math as "Copy and adjust"). */
 async function adjustedEntries(db: Db, accountId: string, op: Op): Promise<{ ok: true; inputs: EntryInput[]; currency: string } | Fail> {
@@ -422,26 +418,26 @@ const prices: AreaAdapter = {
     if (op.action === "copy_adjust") {
       const src = await priceListVersion(db, account.id, op.sourceListId as string);
       if (!src) return fail("This price list was not found.");
-      return Object.fromEntries([["Copied from", `${src.list.name} (version ${src.list.version})`], ...src.entries.map((e) => [e.sku, Object.values(entryView(e, src.list.currency)).join(" · ")])]);
+      return Object.fromEntries([["Copied from", `${src.list.name} (version ${src.list.version})`], ...src.entries.flatMap((e) => Object.entries(entryView(e.sku, e, src.list.currency)))]);
     }
     const list = await shownList(db, account.id, op.lineageId as string);
     if (!list) return fail("This price list was not found.");
-    if (op.action === "set_valid_from") return { "Price list": list.shown.name, "Valid from": list.shown.validFrom ?? null };
+    if (op.action === "set_valid_from") return { [`Valid from (${list.shown.name})`]: list.shown.validFrom ?? null };
     if (op.action === "adjust_entries") {
       const entries = await entriesOf(db, account.id, list.shown.id);
-      return { "Price list": list.shown.name, ...Object.fromEntries((op.skus as string[]).map((sku) => [sku, entryLine(entries.find((e) => e.sku === sku) ?? null, list.shown.currency)])) };
+      return Object.fromEntries((op.skus as string[]).flatMap((sku) => Object.entries(entryView(sku, entries.find((e) => e.sku === sku) ?? null, list.shown.currency))));
     }
     const e = (await entriesOf(db, account.id, list.shown.id)).find((x) => x.sku === op.sku) ?? null;
-    return { "Price list": list.shown.name, Item: op.sku as string, ...entryView(e, list.shown.currency) };
+    return entryView(op.sku as string, e, list.shown.currency);
   },
   async prepare(db, account, op, before) {
-    if (op.action === "set_valid_from") return { ok: true, after: { ...before, "Valid from": (op.validFrom as string | null) ?? null }, risk: "money", moneyValues: [] };
+    if (op.action === "set_valid_from") return { ok: true, after: Object.fromEntries(Object.keys(before).map((k) => [k, (op.validFrom as string | null) ?? null])), risk: "money", moneyValues: [] };
     if (op.action === "adjust_entries") {
       const r = await adjustedEntries(db, account.id, op);
       if (isFail(r)) return r;
       return {
         ok: true, risk: "money", moneyValues: [Math.abs(readNumber(op.percent as string) ?? NaN)].filter(Number.isFinite),
-        after: { ...before, ...Object.fromEntries(r.inputs.map((e) => [e.sku, entryLine(e, r.currency)])) },
+        after: { ...before, ...Object.fromEntries(r.inputs.flatMap((e) => Object.entries(entryView(e.sku, e, r.currency)))) },
         notes: r.inputs.flatMap((e) => { const n = normalizeEntry(e); return n.ok ? entryProblems(n.value).map((x) => x.message) : [n.error]; }),
       };
     }
@@ -460,7 +456,7 @@ const prices: AreaAdapter = {
     const n = normalizeEntry(r.input);
     if (!n.ok) return fail(n.error);
     return {
-      ok: true, after: { ...before, ...entryView(n.value, r.currency) }, risk: "money", moneyValues: r.values,
+      ok: true, after: { ...before, ...entryView(n.value.sku, n.value, r.currency) }, risk: "money", moneyValues: r.values,
       notes: entryProblems(n.value).map((p) => p.message),
     };
   },

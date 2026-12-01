@@ -21,7 +21,8 @@ const k = (key: string) => key as MessageKey;
 function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit }: {
   c: ChangeCardView; canConfirm: boolean; busy: boolean; onConfirm: () => void; onDiscard: () => void; onEdit: () => void;
 }) {
-  const labels = [...new Set([...Object.keys(c.before ?? {}), ...Object.keys(c.after)])];
+  // Stored as jsonb, whose key order is not the order written: rows sorted by label, so one item's rows stay together.
+  const labels = [...new Set([...Object.keys(c.before ?? {}), ...Object.keys(c.after)])].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const open = c.status === "proposed";
   return (
     <article className="sas-asst-card" data-change={c.id} data-status={c.status} data-risk={c.risk} aria-label={c.summary}>

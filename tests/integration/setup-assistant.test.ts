@@ -130,8 +130,8 @@ describe("setup assistant", () => {
       const r = await proposeChange(db, acc, conv, { area: "prices", summary: "Door sensor ₪1,200 → ₪1,300", change: { action: "set_entry", lineageId, sku: "SENS-1", oneTime: { charged: true, price: "1300" } }, evidence: { from: "owner", quote: "door sensor is now 1,300 shekels" } });
       if (!r.ok) throw new Error(r.error);
       expect(r.change.risk).toBe("money");
-      expect(r.change.before?.["One-time price"]).toBe("₪1,200.00");
-      expect(r.change.after["One-time price"]).toBe("₪1,300.00");
+      expect(r.change.before).toEqual({ "SENS-1 · one-time": "₪1,200.00", "SENS-1 · recurring": "not charged" });
+      expect(r.change.after).toEqual({ "SENS-1 · one-time": "₪1,300.00", "SENS-1 · recurring": "not charged" });
       const c = await confirmChange(db, owns(), acc, r.change.id);
       expect(c.ok).toBe(true);
       const versions = await db.select().from(priceLists).where(eq(priceLists.lineageId, lineageId));
@@ -146,7 +146,9 @@ describe("setup assistant", () => {
       const conv = await talk("Raise both sensors by 5% from January");
       const r = await proposeChange(db, acc, conv, { area: "prices", change: { action: "adjust_entries", lineageId, skus: ["SENS-1", "SENS-2"], percent: "5", rounding: "whole" }, evidence: { from: "owner", quote: "Raise both sensors by 5%" } });
       if (!r.ok) throw new Error(r.error);
-      expect(r.change.after).toMatchObject({ "SENS-1": expect.stringContaining("₪1,365.00"), "SENS-2": expect.stringContaining("₪1,575.00") });
+      expect(r.change.after).toEqual({
+        "SENS-1 · one-time": "₪1,365.00", "SENS-1 · recurring": "not charged", "SENS-2 · one-time": "₪1,575.00", "SENS-2 · recurring": "not charged",
+      });
       expect((await confirmChange(db, owns(), acc, r.change.id)).ok).toBe(true);
     });
 
