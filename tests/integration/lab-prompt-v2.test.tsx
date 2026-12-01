@@ -81,6 +81,30 @@ describe("test lab: a V2 chat for super admins", () => {
     expect(await page(id)).toContain("data-prompt-v2-pill");
   });
 
+  it("the trace shows what the model read on a V2 turn (context and each result's V2 view), to platform staff only", async () => {
+    as(admin, "seller_admin");
+    const url = await go(startChatAction(form({ slug: account.slug, language: "en", promptV2: "1" })));
+    const id = /c=([0-9a-f-]{36})/.exec(url)![1];
+    const { ScriptedLlm } = await import("@/lib/agent/llm");
+    const { runBuyerTurn } = await import("@/lib/agent/turn");
+    const { use, say, deal } = await import("../helpers/agent-lean");
+    const llm = new ScriptedLlm([
+      () => ({ content: [use("lv-1", "update_deal_state", deal(true, { updates: [{ key: "sites", value: "2", provenance: "buyer" }] }))] }),
+      () => ({ content: [say("Thanks. How do you check the fridges today?")] }),
+    ]);
+    expect((await runBuyerTurn(db, llm, { accountId: account.id, conversationId: id, text: "We have 2 sites.", trigger: "test lab" })).status).toBe("replied");
+    const html = await page(id);
+    expect(html).toContain("What the model read: turn context (V2)");
+    expect(html).toContain("What the model read (V2)");
+    expect(html).toContain("## Already done");
+    // The stored result shows as before, next to it.
+    expect(html).toContain("Show raw");
+    as(owner, "seller_admin");
+    const sellerHtml = await page(id);
+    expect(sellerHtml).toContain("Show raw");
+    expect(sellerHtml).not.toContain("What the model read");
+  });
+
   it("without the toggle: no marker, no tag", async () => {
     as(admin, "seller_admin");
     const url = await go(startChatAction(form({ slug: account.slug, language: "en" })));

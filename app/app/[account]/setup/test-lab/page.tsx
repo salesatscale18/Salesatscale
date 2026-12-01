@@ -20,6 +20,7 @@ import { conversationView } from "@/lib/agent/conversation";
 import { nextBuyerText, SCENARIOS, scenarioById } from "@/lib/agent/scenarios";
 import { conversationScenarioCheck } from "@/lib/agent/scenario-results";
 import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
+import { v2ViewsOf, type V2TurnView } from "@/lib/agent/v2/trace";
 import { getLead } from "@/lib/leads/service";
 import { formatDayMonthIn, formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
@@ -120,6 +121,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // A test chat that runs on the lean prompt (its marker; lib/agent/v2/switch.ts) shows a "V2" tag. Not a voice call:
   // every voice test call is lean (VOICE_LEAN_FOR_TEST_CALLS, lib/voice/settings.ts), so the tag would tell nothing.
   const promptV2 = conv?.isTest && conv.channel === "testlab" ? await hasPromptV2Marker(appDb, account.id, conv) : false;
+  // V2: what the model actually read each turn (the per-turn context and each result's V2 view; lib/agent/v2/trace.ts),
+  // shown next to the stored results. Platform details: only for whoever sees them.
+  const v2Views = promptV2 && conv && seesPlatformDetails(access) ? await v2ViewsOf(appDb, account.id, conv) : new Map<string, V2TurnView>();
   const scenarios = SCENARIOS.filter((s) => account.languages.includes(s.language));
   // Chat or Voice call (tabs): the URL's ?mode=, else the open conversation's channel. Voice only for whoever may call.
   const modeParam = one(sp.mode);
@@ -236,11 +240,22 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         const usage = m.usage as { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number } | null;
         const before = pendingMarkers.filter((mk) => mk.at.getTime() <= m.createdAt.getTime());
         pendingMarkers = pendingMarkers.slice(before.length);
+        // V2: what the model read in this turn (stored with the reply), by the call's sequence.
+        const v2View = v2Views.get(m.id);
+        const v2Result = (sequence: number) => v2View?.results.find((r) => r.sequence === sequence);
         return (
           <Fragment key={m.id}>
             {before.map((mk, i) => markerNode(mk, `mk-${m.id}-${i}`))}
-            {calls.length && showSteps ? (
+            {(calls.length || v2View) && showSteps ? (
               <ol className="sas-stack-2" aria-label={t("lab.trace")} style={{ margin: 0, paddingInlineStart: 0, listStyle: "none", alignSelf: "flex-end", maxWidth: "78%", width: "100%" }}>
+                {v2View ? (
+                  <li className="sas-stack-2" style={{ background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 12px" }}>
+                    <details>
+                      <summary className="sas-small">{t("lab.v2_context")}</summary>
+                      <pre className="sas-code" dir="ltr" style={{ whiteSpace: "pre-wrap" }}>{v2View.context}</pre>
+                    </details>
+                  </li>
+                ) : null}
                 {calls.map((c) => {
                   const d = describeCall(c.name, c.input, c.result, c.outcome);
                   return (
@@ -255,6 +270,12 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                         <summary className="sas-small">{t("lab.show_raw")}</summary>
                         <pre className="sas-code" dir="ltr">{json({ input: c.input, result: c.result })}</pre>
                       </details>
+                      {v2Result(c.sequence) ? (
+                        <details>
+                          <summary className="sas-small">{t("lab.v2_result")}</summary>
+                          <pre className="sas-code" dir="ltr">{v2Result(c.sequence)!.view === null ? t("lab.v2_result_none") : typeof v2Result(c.sequence)!.view === "string" ? String(v2Result(c.sequence)!.view) : json(v2Result(c.sequence)!.view)}</pre>
+                        </details>
+                      ) : null}
                     </li>
                   );
                 })}

@@ -87,10 +87,12 @@ export const v2MessageFields = (): Record<string, Record<string, unknown>> => (m
   "Make the quote first with create_quote, without a discount. An offer is made against a quote the buyer has.": { needs: "a quote of this buyer (create_quote, no discount)" },
   "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer again. Otherwise offer nothing.": { needs: "a saved price objection (update_deal_state objection, play too_expensive, status open)" },
   "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer. Otherwise quote without a discount.": { needs: "a saved price objection (update_deal_state objection, play too_expensive, status open)" },
+  // Owner "go", 1 Dec 2026: the held exception as data; the exception is not in these prices.
   [HELD_EXCEPTION_MESSAGE]: {
     buyer_sees: "no prices yet: the team is checking",
     prices_final: false,
-    exception: "not in the prices yet: the team confirms the updated price",
+    price_includes_exception: false,
+    waits_for: "seller approval",
     conversation: "goes on; the app tells the buyer the team's decision",
   },
   "The seller must approve this quote. Tell the buyer you have asked the team to approve that price, and keep going: the conversation does not pause. The app tells the buyer the team's decision. Do not give totals.": {

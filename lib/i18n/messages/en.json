@@ -5040,5 +5040,8 @@
   "practice.card.stance.end": "Ended {stance}",
   "practice.card.stance.up": "Opened up",
   "practice.card.stance.down": "Closed up",
-  "practice.criterion.adapting": "Adapting to the buyer"
+  "practice.criterion.adapting": "Adapting to the buyer",
+  "lab.v2_context": "What the model read: turn context (V2)",
+  "lab.v2_result": "What the model read (V2)",
+  "lab.v2_result_none": "Nothing: an app step the model did not read."
 }

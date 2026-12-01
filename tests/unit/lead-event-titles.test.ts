@@ -73,7 +73,9 @@ describe("lead event titles", () => {
   });
 
   it("hidden events are internal only and stay out of the timeline", () => {
-    expect([...HIDDEN_LEAD_EVENTS]).toEqual([SMS_EVENTS.status]);
+    // testlab.v2_view: what a lean (V2) test-lab turn read, for the test lab trace (lib/agent/v2/trace.ts).
+    expect([...HIDDEN_LEAD_EVENTS]).toEqual([SMS_EVENTS.status, "testlab.v2_view"]);
+    expect(isTimelineEvent("testlab.v2_view")).toBe(false);
     expect(isTimelineEvent(SMS_EVENTS.status)).toBe(false);
     expect(isTimelineEvent(SMS_EVENTS.sent)).toBe(true);
   });

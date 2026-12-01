@@ -81,8 +81,11 @@ export const LEAD_EVENT_ICON: Readonly<Record<string, IconName>> = {
  * Internal lead events that never show in the seller's timeline (lead page and
  * Overview Recent activity): `sms.status` is a delivery update of an SMS that
  * is already on the timeline (its card in the thread shows the state).
+ * `testlab.v2_view` is what the model of a lean (V2) test-lab turn read, for the test lab's trace
+ * (lib/agent/v2/trace.ts).
  */
-export const HIDDEN_LEAD_EVENTS: readonly string[] = [SMS_EVENTS.status];
+export const V2_VIEW_EVENT = "testlab.v2_view";
+export const HIDDEN_LEAD_EVENTS: readonly string[] = [SMS_EVENTS.status, V2_VIEW_EVENT];
 
 /** True when an event belongs in the seller's timeline. */
 export const isTimelineEvent = (type: string) => !HIDDEN_LEAD_EVENTS.includes(type);
