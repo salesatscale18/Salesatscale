@@ -45,6 +45,10 @@ Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out li
   `score_failed`; `scoring` while the judge runs), `ended_at` (the last end or scoring attempt, so also the scoring
   claim's time), `scorecard`, `scored_at`. Migrations `drizzle/0022_practice_sessions.sql` (the table) and
   `drizzle/0023_practice_room_switch.sql` (`seller_accounts.practice_room_off`, default false).
+- P2 (migration `drizzle/0024_practice_profiles.sql`): `practice_profiles` (a company's customer profiles) and
+  `practice_objection_notes` (per catalogue key: a "what is usually behind it" note and an on/off switch); see
+  "Customer profiles and objection notes (P2)" below. A session copies what it uses into its snapshot, so neither
+  table is read for a stored session.
 
 ## Session recipes (version 2, P1 as built)
 
@@ -67,7 +71,7 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   words match, else the fixed fallback; timing: the "all others" line). The must-raise entry is first in the pool and
   the prompt says "You raise the first of these at a natural moment: {when}" ("You raise this…" with one entry). One
   `behind` per pool entry is drawn at start with a generator seeded by `<session id>:behind` and stored.
-- **Customer profile**: P1 has the generic profile only (`lib/practice/recipe.ts genericProfile`): title "A small
+- **Customer profile**: the generic profile, or one of the company's (P2, below). The generic one (`lib/practice/recipe.ts genericProfile`): title "A small
   business, the owner decides", the design's `who`, no situation (the prompt's default line with the opening topic),
   the playbook's chat questions without answers (`facts`, each with key, label and hint), readiness `considering`, the
   good outcome from the playbook's outcomes (order form → order, else meeting, else follow-up).
@@ -79,7 +83,8 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   asks one practical question).
 - **Smart autopilot** (`lib/practice/autopilot.ts`): over the person's scored sessions on the account (newest 200):
   weight 3 never practised, 2 average under 60, else 1, ×0.3 when used in either of the last two sessions; for
-  characters (average overall), the profile (P1: only the generic one) and objections (each raised objection's 1-5
+  characters (average overall), the profile (the company's active profiles for the session's language and the generic
+  one, which has weight 1 beside company profiles; alone, the usual weights) and objections (each raised objection's 1-5
   score on 0-100; company objections ×1.5; "used" = raised or must-raise). Difficulty: easy for the first two sessions,
   then medium, hard when the last five average 75 or more. Version 1 sessions count toward the session count and the
   overall average only. Picks in a fixed order (character, profile, must-raise objection) on the generator seeded by the
@@ -124,7 +129,7 @@ while the room is off). The session view (`?s=`) is not a tab: its back link ret
 (`room`, `progress`; the Past sessions rows add `from=sessions`), else to Past sessions.
 
 - **Simulation room** (tab 1): only the new-practice card (below). The history list and the coverage strip are gone
-  from it.
+  from it. The page header carries "Customers and objections" (the P2 page) on all three tabs.
 - **Your practice** (tab 2, `progress-view.tsx`, figures from `lib/practice/progress.ts` over the rows of
   `lib/practice/progress-data.ts`; the viewer's own sessions on this account, a super admin's own too; no schema
   change): four figures: sessions scored (started; calls and chats), the average score of 100 (with at least six
@@ -138,12 +143,17 @@ while the room is off). The session view (`?s=`) is not a tab: its back link ret
   summarises it; a `<title>` per point; "Show as table" with the same numbers; under two scored sessions a short empty
   state). "What Autopilot picks next": the real picker (`buildRecipe` with every part on Autopilot) run with a stable
   seed (`previewSeed`: the person and their number of scored sessions), so it shows the character, the must-raise
-  objection and the difficulty smart autopilot gives now, each with its reason; "Start this call" (voice when calls
-  are on, else "Start this chat") posts exactly those picks to the start action as explicit choices. "By character"
-  (version 2 sessions, as autopilot counts them), "By objection" (each concern met: its 1-5 average, how often what was
+  objection and the difficulty smart autopilot gives now, each with its reason; when the account has company customer
+  profiles (P2) also the customer it would pick (by title, drawn as a session in the preview's language draws: that
+  language's active profiles and the generic one, with the objection notes applied; the reason: not sold to yet, the
+  weakest so far, due again, or "the general customer, now and then beside your own"). "Start this call" (voice when
+  calls are on, else "Start this chat") posts exactly those picks, the customer included, to the start action as
+  explicit choices. "By character" (version 2 sessions, as autopilot counts them), "By customer" (P2, only when the
+  account has company profiles: `customerRows`, the account's active company profiles the person has scored sessions
+  with, by title, then the generic one; the same bars as By character), "By objection" (each concern met: its 1-5 average, how often what was
   behind it was found; then the catalogue entries not yet practised) and "By skill" (the criteria averaged over every
   scorecard where they applied, the concerns as "Objections": version 2's mean and version 1's criterion), strongest
-  first. Bars: one colour (the primary) on a sunken track, 4px rounded ends, values in the text tokens with tabular
+  first; the catalogue is the one sessions draw from (the company's switched-off entries left out). Bars: one colour (the primary) on a sunken track, 4px rounded ends, values in the text tokens with tabular
   figures, a title and a screen-reader line per row. This replaces the coverage strip.
 - **Past sessions** (tab 3, `sessions-view.tsx`): the sessions the person may see (their own; a super admin all of the
   account's, as before), newest first: buyer (face, name, the short label; a character hidden by Autopilot or Surprise
@@ -165,7 +175,10 @@ while the room is off). The session view (`?s=`) is not a tab: its back link ret
   customer's title; Objections: Autopilot, None, the ticked objection's name, or "{n} picked"; Difficulty: Autopilot or
   the level) and, at its end, the Customise control: the `<summary>` of the Customise `<details>`, styled as a button
   and placed in the strip (native open and close), whose panel opens under the strip with its three parts as before
-  (Customer, Objections, Difficulty, each on Autopilot by default). The line is server-rendered with the defaults and
+  (Customer, Objections, Difficulty, each on Autopilot by default; Customer: Autopilot, the company's active profiles,
+  the generic profile and a link to "Customers and objections", a profile written for one language shown only while
+  that language is chosen; each Customer radio names its title with `data-summary`, so the strip reads e.g. "Customer
+  Small clinic, owner decides" without the "… only" note). The line is server-rendered with the defaults and
   kept in step by a small client component (`components/sas/practice/choice-summary.tsx`, `readChoiceSummary` reads the
   form as `parseRecipeChoice` does; an input may name itself for the line with `data-summary`). Then the bottom row:
   "Start a call" (mode voice) and "Chat instead", with Language and Playbook version as two small labelled selects at
@@ -188,11 +201,56 @@ while the room is off). The session view (`?s=`) is not a tab: its back link ret
   hidden, the difficulty). The brief (beside the stage on a call, under the header in a chat) shows the customer and
   the chosen objections, or "Read the buyer: the scorecard will show who they were."
 - **Scorecard** (`scorecard-view.tsx`): version 2 reveals the recipe ("Who they were": character, temperament, level,
-  starting stance, difficulty, customer, best realistic result), one row per objection (the must-raise and the raised
+  starting stance, difficulty, customer, a company profile's who and situation, best realistic result), one row per objection (the must-raise and the raised
   ones: score, found what was behind it, what was behind it, evidence and advice; the rest of the pool folded away),
   the criteria with "Adapting to the buyer", and the stance timeline next to the key moments. Version 1 scorecards
   render as before.
-- **Practise again** (version 2): the same character, difficulty and chosen objections (Autopilot picks again).
+- **Practise again** (version 2): the same character, difficulty, company customer profile and chosen objections
+  (Autopilot picks again; a profile archived since: Autopilot).
+
+### Customer profiles and objection notes (P2)
+
+Design sections 4, 5, 7 and 10; differences in `docs/practice-design.md` "P2 as built". Code: `lib/practice/profiles.ts`
+(validation, queries, audit), `lib/practice/recipe.ts` (`companyProfileSnapshot`, the pick), `lib/practice/objections.ts`
+(`applyObjectionNotes`), the page `app/app/[account]/practice/setup/**`.
+
+- **Tables** (migration 0024): `practice_profiles` (`account_id` cascade, `title`, `who`, `situation` (empty: the
+  prompt's default line), `answers` jsonb (playbook field key → answer), `readiness`, `good_outcome`, `language` (null:
+  any), `origin` `manual` | `analysis`, `evidence` jsonb (`SuggestionEvidence[]`, empty for manual), `status` `active` |
+  `archived`, `created_by_user_id` set null, timestamps; index (account_id, status)) and `practice_objection_notes`
+  (primary key (account_id, objection_key) with the catalogue's `play:<key>` / `pb:<hash>` keys, `behind` nullable,
+  `enabled` default true, `updated_at`). No row: on, no note.
+- **A session's profile**: the start reads the account's active profiles for the session's language (any-language ones
+  and that language's) and builds the snapshot the way the generic one is built: the profile's title, who and
+  situation, the session version's chat questions each with the profile's answer (none: null, so the prompt keeps "not
+  written down; decide on a plausible answer…"; answers to questions that version does not ask are left out), its
+  readiness and good outcome (the goal limits it to the playbook's outcomes, as for the generic one). Easy with a
+  `ready` profile on Autopilot now gives no objection. No prompt text changed: only what feeds the template.
+- **The pick**: a chosen profile wins when the session can use it; otherwise smart autopilot over the company's profiles
+  for the language and the generic one (weight 1 beside company profiles). The generator always draws for the profile,
+  so the later picks never depend on the choice, and an account without profiles gets exactly P1's recipes. A profile
+  chosen by hand that the session cannot use (archived meanwhile, written for another language, another account's) is
+  refused (`error=profile`, "That customer is not available for this language…"), never swapped silently; "Practise
+  again" falls back to Autopilot instead.
+- **Objection notes**: at session start the catalogue gets the company's notes: an entry with a note has the note as its
+  only `behind` (still one draw per entry, so the other picks stay in step), an entry switched off is left out (for
+  Autopilot, ticks, the start view's checklist and the "Your practice" tab's catalogue). Should every entry be off (the page never allows
+  it; a playbook change or another version could), the switches are ignored. A stored snapshot is never touched.
+- **The page** "Customers and objections" (`/app/<slug>/practice/setup`, linked from the room's header and the Customer
+  row): access is the room's rule (`requireAccount` + `practiceAccess`; any member; the switch off: notFound and every
+  action refuses). Customer profiles: active and archived lists (title, readiness, good outcome, language, status,
+  origin), add and edit in a side panel (`?panel=new`, `?panel=edit&profile=<id>`, the setup pages' pattern) with one
+  input per question of the draft playbook (else the live one, else the newest); archive and restore. The server checks
+  everything (`parseProfileInput`: title ≤ 80 and who ≤ 600 required, situation ≤ 600, each answer ≤ 300, readiness and
+  good outcome from their lists, the language one of the account's or any; too long is an error, never cut) and errors
+  come back field by field with the values. An edit keeps answers to questions the form did not show. Objections for
+  practice: the playbook's own objections first, then the eleven common ones, each with an on/off switch (submits on
+  change; Save without JS) and a "What is usually behind it" note (one line, ≤ 200 characters) whose placeholder is the
+  reasons that apply today. Switching off the last entry that is on is refused ("At least one objection must stay on").
+- **Audit**: `practice.profile_created`, `practice.profile_updated`, `practice.profile_archived`,
+  `practice.profile_restored` (target `practice_profile`, details title, readiness, good outcome, language, origin) and
+  `practice.objection_note_changed` (target `practice_objection`, the key; details enabled, whether there is a note,
+  what changed). Saving an unchanged entry writes nothing.
 
 ### Voice levers
 
@@ -327,6 +385,20 @@ scripted model `ScriptedLlm`, the start view and Customise panel, Autopilot hidd
 the version 2 scorecard, version 1 sessions continued and scored with the version 1 prompt and judge, usage counted, refusals, account isolation, the agent kept off, the page and actions
 for a member and a super admin, the switch on and off). `tests/integration/practice-tabs.test.tsx`: the three tabs (active state, count, access and the switch on each), every figure and breakdown of Your practice against seeded sessions (version 1, unscored, someone else's; a person with none), time practised, the autopilot preview against the real picker and what Start this call starts, the filters and paging of Past sessions and the session view's back link. The actions get their model from `lib/practice/model.ts`, which the integration
 test replaces with `ScriptedLlm`.
+
+P2: `tests/unit/practice-profiles.test.tsx` (a company profile's snapshot and prompt: answers as labelled facts, the
+fallback line, readiness and the goal limited by the playbook; easy with a ready profile; an unusable choice; language;
+autopilot weights over profiles and determinism, P1 recipes unchanged without profiles; notes replacing `behind`,
+switched-off entries out of the catalogue, a stored snapshot untouched, never an empty catalogue; the page's rows;
+validation; the start form's choice; Practise again; By customer and the autopilot preview's customer; a company
+profile session gets the character's gender lines) and `tests/integration/practice-profiles.test.tsx`
+(the page and its actions on PGlite: add, edit, archive and restore with validation errors, audit rows and account
+isolation; notes and switches, the last one kept on; the room's switch; the Customer row, its summary text, the header link on every tab and By customer; language
+refusal; notes at session start and a stored session after a switch; a whole chat session with a company profile,
+scored, the profile on the scorecard, Practise again; version 1 and generic version 2 sessions). A scripted call with a
+company profile (the character's gender line and voice), scored, is in `tests/integration/practice-voice.test.ts`;
+`tests/integration/practice-tabs.test.tsx` checks the preview's customer against the real picker, that Start this call
+starts with it, and By customer.
 
 ## Voice practice (phase 2)
 

@@ -9,7 +9,11 @@
  * Shots: start-auto (with the tab row), start-priya (Priya chosen), start-custom (Omar chosen, Customise open, two objections ticked: the
  * summary line is filled by the client component's own readChoiceSummary, run in the page, since the static page is
  * not hydrated), tab-progress and tab-progress-empty ("Your practice" with 14 sample sessions, and with none),
- * tab-sessions (Past sessions), scorecard, room (Priya), room-hidden; by default each at 1440px light and dark (the content
+ * tab-sessions (Past sessions), scorecard, room (Priya), room-hidden; P2: start-customer (the tab row, Customise open, a
+ * company customer profile chosen: the summary strip reads its title), tab-progress-customers ("Your practice" for an
+ * account with company profiles: the customer in "What Autopilot picks next" and "By customer"), setup ("Customers and
+ * objections": two profiles, the objections with one note and one switched off), setup-edit (the same page with the
+ * edit form open; the side panel is fixed to the window, so this one is the window only); by default each at 1440px light and dark (the content
  * as wide as beside the 232px side navigation), 1100px light and dark, 390px light. Each line logs the page's
  * scrollWidth (it must equal the width: the page never scrolls sideways) and the card row's.
  */
@@ -21,6 +25,20 @@ import type { ReactElement } from "react";
 import { chromium } from "playwright";
 
 vi.mock("@/app/app/[account]/practice/actions", () => ({ startPracticeAction: async () => {}, practiseAgainAction: async () => {} }));
+vi.mock("@/app/app/[account]/practice/setup/actions", () => ({ saveProfileAction: async () => ({ status: "idle" }), setProfileStatusAction: async () => {}, saveObjectionNoteAction: async () => {} }));
+// The "Customers and objections" page is a server component: its account and rows come from these stand-ins.
+const setupData = vi.hoisted(() => ({ profiles: [] as unknown[], notes: new Map(), playbook: null as unknown }));
+vi.mock("@/lib/auth/account", () => ({
+  appDb: null,
+  requireAccount: async () => ({ account: { id: "acc", slug: "northwind", languages: ["en", "he"], practiceRoomOff: false }, user: { id: "u1", role: "user" }, actingAs: false }),
+}));
+vi.mock("@/lib/practice/profiles", async (orig) => ({
+  ...(await orig<typeof import("@/lib/practice/profiles")>()),
+  listProfiles: async () => setupData.profiles,
+  objectionNotes: async () => setupData.notes,
+  practicePlaybook: async () => setupData.playbook,
+  getProfile: async (_db: unknown, _acc: string, id: string) => (setupData.profiles as { id: string }[]).find((p) => p.id === id) ?? null,
+}));
 
 const { PracticeStartForm } = await import("@/app/app/[account]/practice/start-view");
 const { PracticeTabs } = await import("@/app/app/[account]/practice/tabs");
@@ -38,6 +56,11 @@ const { sessionBuyer } = await import("@/lib/practice/view");
 const { INITIAL_SNAPSHOT } = await import("@/lib/voice/client/state");
 const { t } = await import("@/lib/i18n");
 const { readChoiceSummary } = await import("@/components/sas/practice/choice-summary");
+const { buttonClass } = await import("@/components/sas/primitives");
+const { Icon } = await import("@/components/sas/icon");
+const { default: PracticeSetupPage } = await import("@/app/app/[account]/practice/setup/page");
+const { profileInput } = await import("@/lib/practice/profiles");
+const { applyObjectionNotes } = await import("@/lib/practice/objections");
 
 const OUT = process.env.SHOTS_DIR || path.resolve("test-results/practice-shots");
 fs.mkdirSync(OUT, { recursive: true });
@@ -101,7 +124,14 @@ const sampleTimes = {
 const sampleHistory = historyOf(sample);
 const tabHead = (active: "room" | "progress" | "sessions", body: ReactElement) => (
   <>
-    <header className="sas-page-head sas-ptabs-head"><h1 className="sas-title">Simulation room</h1><PracticeTabs base="/app/northwind/practice" active={active} sessions={sample.length} /></header>
+    {/* As the page renders it (page.tsx): the title and "Customers and objections", then the tab row. */}
+    <header className="sas-page-head sas-ptabs-head">
+      <div className="sas-ptabs-head__top">
+        <h1 className="sas-title">Simulation room</h1>
+        <div className="sas-page-head__actions"><a className={buttonClass("ghost")} href="/app/northwind/practice/setup"><Icon name="sliders" />{t("practice.setup.title")}</a></div>
+      </div>
+      <PracticeTabs base="/app/northwind/practice" active={active} sessions={sample.length} />
+    </header>
     <div style={{ marginBlockStart: 16 }}>{body}</div>
   </>
 );
@@ -116,6 +146,47 @@ const progressEmpty = tabHead("progress", <PracticeProgress
   p={practiceProgress({ sessions: [], history: [], times: { calls: new Map(), chats: new Map() }, catalogueKeys: catalogue.map((e) => e.key), now: NOW, tz: "Asia/Jerusalem" })}
   preview={autopilotPreview([], { account, playbook, catalog: null, language: "en" }, previewSeed("u1", []))}
   slug="northwind" voiceOn language="en" versionId="" tz="Asia/Jerusalem" objectionName={(k) => labels.get(k) ?? k} />);
+
+// P2: two company customer profiles (neutral sample businesses), a note on one objection and another switched off.
+const profileRow = (id: string, o: { title: string; who: string; situation: string; answers: Record<string, string>; readiness: "ready" | "considering" | "cold"; goodOutcome: "order" | "meeting" | "follow_up"; language: string | null }) => ({
+  id, accountId: "acc", ...o, origin: "manual" as const, evidence: [], status: "active" as const, createdByUserId: null, createdAt: NOW, updatedAt: NOW,
+});
+const PROFILES = [
+  profileRow("aaaaaaaa-0000-4000-8000-000000000001", {
+    title: "Small clinic, owner decides", who: "You run a two-room physiotherapy clinic. You decide alone.",
+    situation: "Bookings live in a paper diary and two therapists double-book a few times a month.", answers: { team_size: "3", today: "A paper diary at the front desk" },
+    readiness: "considering", goodOutcome: "meeting", language: null,
+  }),
+  profileRow("aaaaaaaa-0000-4000-8000-000000000002", {
+    title: "Design agency, two partners decide", who: "You are one of two partners of a small design agency. You decide together.",
+    situation: "", answers: { team_size: "9" }, readiness: "cold", goodOutcome: "follow_up", language: "en",
+  }),
+];
+const NOTES = new Map([
+  [companyKeys[0], { key: companyKeys[0], behind: "you built the spreadsheet yourself and are proud of it", enabled: true }],
+  ["play:locked_in", { key: "play:locked_in", behind: null, enabled: false }],
+]);
+setupData.profiles = PROFILES;
+setupData.notes = NOTES;
+setupData.playbook = playbook;
+const customersInput = { account, playbook, catalog: null, language: "en", profiles: PROFILES.map(profileInput), notes: NOTES };
+const notedCatalogue = applyObjectionNotes(catalogue, NOTES);
+// The sample's sessions with the clinic and the generic customer (the agency not practised yet).
+const sampleP2 = sample.map((s, i) => (i % 3 === 0 ? { ...s, persona: { ...s.persona, profile: { ...s.persona.profile, id: PROFILES[0].id, title: PROFILES[0].title } } } : s));
+const historyP2 = historyOf(sampleP2);
+const progressCustomers = tabHead("progress", <PracticeProgress
+  p={practiceProgress({ sessions: sampleP2, history: historyP2, times: sampleTimes, catalogueKeys: notedCatalogue.map((e) => e.key), now: NOW, tz: "Asia/Jerusalem", profiles: PROFILES })}
+  preview={autopilotPreview(historyP2, customersInput, previewSeed("u1", historyP2))} customers
+  slug="northwind" voiceOn language="en" versionId="" tz="Asia/Jerusalem" objectionName={(k) => labels.get(k) ?? k} />);
+const startCustomer = tabHead("room",
+  <section className="sas-panel" aria-labelledby="practice-new-h">
+    <PracticeStartForm slug="northwind" languages={["en", "he"]} versions={[{ id: "00000000-0000-4000-8000-000000000001", version: 4, status: "draft", playbook }]} voiceOn recorded={false}
+      profiles={PROFILES.map((p) => ({ id: p.id, title: p.title, language: p.language }))} notes={NOTES} />
+  </section>,
+);
+type SetupPage = (p: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
+const setupEl = await (PracticeSetupPage as unknown as SetupPage)({ params: Promise.resolve({ account: "northwind" }), searchParams: Promise.resolve({}) });
+const setupEditEl = await (PracticeSetupPage as unknown as SetupPage)({ params: Promise.resolve({ account: "northwind" }), searchParams: Promise.resolve({ panel: "edit", profile: PROFILES[0].id }) });
 
 const built = buildRecipe({ account, playbook, catalog, language: "en", sessionId: "shot-scorecard", choice: { character: "omar", difficulty: "hard", objections: { mode: "pick", keys: [companyKeys[1], "play:proof", "play:locked_in"] } }, history: [] });
 // The sample's must-raise entry is the budget objection (first), whatever the seed picked.
@@ -163,6 +234,10 @@ const SCREENS: Record<string, ReactElement> = {
   "tab-sessions": sessionsEl,
   scorecard: <Scorecard card={card} questionsTotal={2} locale="en" buyer={sessionBuyer(recipe, "omar", { revealed: true })} recipe={recipe} />,
   room: <PracticeVoiceStage s={liveSnap} now={42_000} buyer={sessionBuyer(priya, "priya")} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,
+  "start-customer": startCustomer,
+  "tab-progress-customers": progressCustomers,
+  setup: setupEl,
+  "setup-edit": setupEditEl,
   "room-hidden": <PracticeVoiceStage s={liveSnap} now={42_000} buyer={stageBuyer} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,
 };
 
@@ -186,12 +261,20 @@ it("takes the shots", async () => {
           const words = { autopilot: t("practice.autopilot"), none: t("practice.summary.none"), picked: t("practice.summary.picked") };
           await p.evaluate(`(() => { const read = (${readChoiceSummary.toString()}); const v = read(document.querySelector("form"), ${JSON.stringify(words)}); for (const k of Object.keys(v)) document.querySelector('[data-practice-summary="' + k + '"]').textContent = v[k]; })()`);
         }
+        if (name === "start-customer") {
+          await p.click('label[data-character="maya"]');
+          await p.click("[data-practice-customise] summary");
+          await p.check(`input[name="profile"][value="${PROFILES[0].id}"]`);
+          await p.check('input[name="difficulty"][value="medium"]');
+          const words = { autopilot: t("practice.autopilot"), none: t("practice.summary.none"), picked: t("practice.summary.picked") };
+          await p.evaluate(`(() => { const read = (${readChoiceSummary.toString()}); const v = read(document.querySelector("form"), ${JSON.stringify(words)}); for (const k of Object.keys(v)) document.querySelector('[data-practice-summary="' + k + '"]').textContent = v[k]; })()`);
+        }
         if (name === "start-priya") await p.click('label[data-character="priya"]');
         // Let the cards' 120ms transitions finish.
         await p.waitForTimeout(300);
         const scroll = await p.evaluate("document.documentElement.scrollWidth");
         const row = await p.evaluate(`(() => { const r = document.querySelector("[data-practice-cards]"); if (!r) return ""; const h = [...r.querySelectorAll(".sas-pcard")].map((c) => Math.round(c.getBoundingClientRect().height)); return " · cards " + r.clientWidth + "/" + r.scrollWidth + " scrollLeft " + Math.round(r.scrollLeft) + " heights " + [...new Set(h)].join(","); })()`);
-        await p.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}${process.env.SHOTS_SUFFIX ?? ""}.png`), fullPage: true });
+        await p.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}${process.env.SHOTS_SUFFIX ?? ""}.png`), fullPage: name !== "setup-edit" });
         console.log(`${name}-${width}-${theme}: scrollWidth ${scroll}${row}`);
         await p.close();
       }

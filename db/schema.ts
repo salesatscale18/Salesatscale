@@ -1,6 +1,8 @@
 import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PracticeMode, PracticeScorecard, PracticeSnapshot, PracticeStatus } from "../lib/practice/types";
+import type {
+  PracticeGoodOutcome, PracticeMode, PracticeProfileOrigin, PracticeProfileStatus, PracticeScorecard, PracticeSnapshot, PracticeStatus, Readiness,
+} from "../lib/practice/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -2026,3 +2028,62 @@ export const practiceSessions = pgTable(
 );
 
 export type PracticeSession = typeof practiceSessions.$inferSelect;
+
+/**
+ * Simulation room customer profiles (docs/practice-design.md, section 4; lib/practice/profiles.ts): the kinds of
+ * business a company's buyers represent, written by hand on the room's "Customers and objections" page (origin
+ * "manual") or, later, proposed by the source analysis and approved (origin "analysis", with evidence). A session
+ * copies the profile into its recipe snapshot, so editing or archiving one never changes a stored session.
+ */
+export const practiceProfiles = pgTable(
+  "practice_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    /** What a salesperson sees ("Small clinic, owner decides"). */
+    title: text("title").notNull(),
+    /** Who they are, in two sentences (the buyer prompt's "Who you are"). */
+    who: text("who").notNull(),
+    /** Why they got in touch and how they handle the matter today; empty: the prompt's default line. */
+    situation: text("situation").notNull().default(""),
+    /** Playbook field key -> this customer's true answer. */
+    answers: jsonb("answers").$type<Record<string, string>>().notNull().default({}),
+    readiness: text("readiness").$type<Readiness>().notNull(),
+    goodOutcome: text("good_outcome").$type<PracticeGoodOutcome>().notNull(),
+    /** A profile written for one session language; null: any. */
+    language: text("language"),
+    origin: text("origin").$type<PracticeProfileOrigin>().notNull().default("manual"),
+    /** Where an analysis profile comes from (empty for a manual one). */
+    evidence: jsonb("evidence").$type<SuggestionEvidence[]>().notNull().default([]),
+    status: text("status").$type<PracticeProfileStatus>().notNull().default("active"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("practice_profiles_account_status_idx").on(t.accountId, t.status)],
+);
+
+export type PracticeProfile = typeof practiceProfiles.$inferSelect;
+
+/**
+ * A company's notes on the Simulation room's objection catalogue (docs/practice-design.md, section 5): per catalogue
+ * key (`play:<key>` or `pb:<hash>`, lib/practice/objections.ts), what is usually behind it (replaces the platform or
+ * fallback reason at session start) and whether it is offered for practice. No row: on, no note.
+ */
+export const practiceObjectionNotes = pgTable(
+  "practice_objection_notes",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    objectionKey: text("objection_key").notNull(),
+    behind: text("behind"),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "practice_objection_notes_pk", columns: [t.accountId, t.objectionKey] })],
+);
+
+export type PracticeObjectionNote = typeof practiceObjectionNotes.$inferSelect;

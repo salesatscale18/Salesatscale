@@ -3,8 +3,10 @@
  * 2026): "Who do you want to practise with?" and the character cards (an Autopilot card and the six characters: face,
  * name with the gender mark, a short temperament label and one line; one radio group; a scroll row on a phone), the
  * quiet "Surprise me" line, then the summary strip "Customer … · Objections … · Difficulty …" with the Customise
- * control at its end (the folded panel opens under it, with three parts, each on Autopilot by default: Customer,
- * Objections (Autopilot, None, or a checklist of the catalogue: one ticked is a focus, several a pool) and Difficulty);
+ * control at its end (the folded panel opens under it, with three parts, each on Autopilot by default: Customer
+ * (Autopilot, the company's active profiles for the chosen language, the generic one, and a link to the "Customers and
+ * objections" page), Objections (Autopilot, None, or a checklist of the catalogue without the entries the company
+ * switched off: one ticked is a focus, several a pool) and Difficulty);
  * then the bottom row: "Start a call" (voice is the default; "Chat instead" is the secondary action) and the language
  * and playbook version selects at its end. A plain server-rendered form
  * (native radios and checkboxes); the client code only brings the selected card into view in the phone row and keeps
@@ -19,7 +21,7 @@ import { languageName } from "@/lib/agent/core/names";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { AgentVersion } from "@/db/schema";
 import { characters } from "@/lib/practice/characters";
-import { objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { applyObjectionNotes, objectionCatalogue, platformKeyOf, type ObjectionNote } from "@/lib/practice/objections";
 import { objectionLabel } from "@/lib/practice/labels";
 import { GENERIC_PROFILE_ID, GENERIC_PROFILE_TITLE } from "@/lib/practice/recipe";
 import { PRACTICE_DIFFICULTIES } from "@/lib/practice/types";
@@ -35,16 +37,21 @@ function AutoChoice({ name, hint }: { name: string; hint: MessageKey }) {
   );
 }
 
-export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded }: {
+export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded, profiles = [], notes = null }: {
   slug: string;
   languages: readonly string[];
   versions: readonly Pick<AgentVersion, "id" | "version" | "status" | "playbook">[];
   voiceOn: boolean;
   recorded: boolean;
+  /** The company's active customer profiles (P2); one written for a language shows only while it is chosen. */
+  profiles?: readonly { id: string; title: string; language: string | null }[];
+  /** The company's objection notes and switches (P2): switched-off entries are not offered. */
+  notes?: ReadonlyMap<string, ObjectionNote> | null;
 }) {
   const draft = versions.find((v) => v.status === "draft");
   // The checklist shows the default version's catalogue (the draft's, else the newest); a key another version lacks is dropped at start.
-  const catalogue = objectionCatalogue((draft ?? versions[0])?.playbook);
+  const catalogue = applyObjectionNotes(objectionCatalogue((draft ?? versions[0])?.playbook), notes);
+  const profileLangs = [...new Set(profiles.map((p) => p.language).filter((l): l is string => !!l && languages.includes(l) && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(l)))];
   const platform = catalogue.filter((e) => e.source === "platform");
   const company = catalogue.filter((e) => e.source === "company");
   const objectionBox = (e: (typeof catalogue)[number]) => (
@@ -103,13 +110,26 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
 
           <fieldset className="sas-ppart" data-practice-part="customer">
             <legend className="sas-input-label">{t("practice.part.customer")}</legend>
+            {/* A profile written for one language shows only while that language is chosen (CSS :has; the server refuses a mismatch too).
+                Each radio names itself for the summary strip (`data-summary`): the title, without the "only" note. */}
+            {profileLangs.length ? <style>{profileLangs.map((l) => `[data-practice-start]:has(#practice-lang option[value=${l}]:checked) [data-profile-lang]:not([data-profile-lang=${l}]){display:none}`).join("\n")}</style> : null}
             <div className="sas-pchoices">
               <AutoChoice name="profile" hint="practice.part.customer.auto" />
-              <label className="sas-pchoice">
-                <input type="radio" name="profile" value={GENERIC_PROFILE_ID} />
+              {profiles.map((p) => (
+                <label key={p.id} className="sas-pchoice" data-practice-profile={p.id} {...(p.language ? { "data-profile-lang": p.language } : {})}>
+                  <input type="radio" name="profile" value={p.id} data-summary={p.title} />
+                  <span className="sas-pchoice__text">
+                    {p.title}
+                    {p.language ? <span className="sas-small">{t("practice.setup.only_language", { language: languageName(p.language) })}</span> : null}
+                  </span>
+                </label>
+              ))}
+              <label className="sas-pchoice" data-practice-profile={GENERIC_PROFILE_ID}>
+                <input type="radio" name="profile" value={GENERIC_PROFILE_ID} data-summary={GENERIC_PROFILE_TITLE} />
                 <span className="sas-pchoice__text">{GENERIC_PROFILE_TITLE}</span>
               </label>
             </div>
+            <a className="sas-small" href={`/app/${slug}/practice/setup`} data-practice-setup-link="">{t("practice.setup.link")}</a>
           </fieldset>
 
           <fieldset className="sas-ppart" data-practice-part="objections">

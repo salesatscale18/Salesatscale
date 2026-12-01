@@ -1,8 +1,8 @@
 /**
  * The Simulation room's "Your practice" tab (owner-approved, 1 Dec 2026): four figures, the score per session (an
  * inline SVG line chart with a "Show as table" disclosure), what Autopilot picks next (with "Start this call", which
- * posts exactly those picks to the start action), and the breakdowns by character, objection and skill as single-colour
- * bars. Everything comes from lib/practice/progress.ts; server-rendered, no client code.
+ * posts exactly those picks to the start action), and the breakdowns by character, customer (P2: only when the account
+ * has company profiles), objection and skill as single-colour bars. Everything comes from lib/practice/progress.ts; server-rendered, no client code.
  */
 import { Button } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
@@ -63,9 +63,11 @@ export function ScoreChart({ points, tz }: { points: readonly ScorePoint[]; tz: 
   );
 }
 
-export function PracticeProgress({ p, preview, slug, voiceOn, language, versionId, tz, objectionName }: {
+export function PracticeProgress({ p, preview, customers = false, slug, voiceOn, language, versionId, tz, objectionName }: {
   p: Progress;
   preview: AutopilotPreview;
+  /** The account has company profiles (P2): the preview names the customer, and "By customer" shows. */
+  customers?: boolean;
   slug: string;
   voiceOn: boolean;
   language: string;
@@ -120,6 +122,11 @@ export function PracticeProgress({ p, preview, slug, voiceOn, language, versionI
               <CharacterFace personaId={preview.character} size={44} />
               <span className="sas-pnext__text"><strong data-practice-next-character={preview.character}>{c.name}<NameMark personaId={preview.character} /></strong><span className="sas-small">{characterWhy}</span></span>
             </div>
+            {customers ? (
+              <p className="sas-small sas-pnext__line" data-practice-next-profile={preview.profile.id}>
+                <strong>{preview.profile.title}</strong> · {t(`practice.progress.next.customer.${preview.profile.why.key}` as MessageKey, preview.profile.why.vars)}
+              </p>
+            ) : null}
             {preview.objection && preview.objectionWhy ? (
               <p className="sas-small sas-pnext__line" data-practice-next-objection={preview.objection}>
                 <strong>{objectionName(preview.objection)}</strong> · {t(`practice.progress.next.objection.${preview.objectionWhy.key}` as MessageKey, preview.objectionWhy.vars)}
@@ -134,7 +141,7 @@ export function PracticeProgress({ p, preview, slug, voiceOn, language, versionI
               <input type="hidden" name="character" value={preview.character} />
               {preview.objection ? <input type="hidden" name="objection" value={preview.objection} /> : <input type="hidden" name="objections" value="none" />}
               <input type="hidden" name="difficulty" value={preview.difficulty} />
-              <input type="hidden" name="profile" value="auto" />
+              <input type="hidden" name="profile" value={preview.profile.id} />
               <input type="hidden" name="language" value={language} />
               <input type="hidden" name="versionId" value={versionId} />
               <input type="hidden" name="mode" value={voiceOn ? "voice" : "chat"} />
@@ -144,7 +151,7 @@ export function PracticeProgress({ p, preview, slug, voiceOn, language, versionI
         </section>
       </div>
 
-      <div className="sas-pgrid">
+      <div className={`sas-pgrid${customers && p.customers.length ? " sas-pgrid--four" : ""}`}>
         <section className="sas-panel" aria-labelledby="practice-by-char-h" data-practice-by="character">
           <div className="sas-panel__body sas-stack-2">
             <h2 id="practice-by-char-h" className="sas-heading">{t("practice.progress.by_character")}</h2>
@@ -159,6 +166,20 @@ export function PracticeProgress({ p, preview, slug, voiceOn, language, versionI
             <p className="sas-small" style={{ margin: 0 }}>{t("practice.progress.character.legend")}</p>
           </div>
         </section>
+
+        {customers && p.customers.length ? (
+          <section className="sas-panel" aria-labelledby="practice-by-customer-h" data-practice-by="customer">
+            <div className="sas-panel__body sas-stack-2">
+              <h2 id="practice-by-customer-h" className="sas-heading">{t("practice.progress.by_customer")}</h2>
+              <ul className="sas-pbars sas-pbars--wide">
+                {p.customers.map((x) => x.sessions === 0 || x.average === null
+                  ? <Bar key={x.id} name={x.title} pct={0} value={t("practice.progress.not_yet")} title={t("practice.progress.customer.none", { name: x.title })} data={{ "data-practice-row": x.id }} />
+                  : <Bar key={x.id} name={x.title} pct={x.average} value={t("practice.progress.character.value", { avg: x.average, n: x.sessions })} title={t("practice.progress.character.tip", { name: x.title, avg: x.average, n: x.sessions })} data={{ "data-practice-row": x.id }} />)}
+              </ul>
+              <p className="sas-small" style={{ margin: 0 }}>{t("practice.progress.customer.legend")}</p>
+            </div>
+          </section>
+        ) : null}
 
         <section className="sas-panel" aria-labelledby="practice-by-obj-h" data-practice-by="objection">
           <div className="sas-panel__body sas-stack-2">

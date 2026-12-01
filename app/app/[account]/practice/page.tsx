@@ -20,7 +20,8 @@ import { loadPracticeSession, practiceHistory, practiceLines, type PracticeLineR
 import { isRecipe, type PracticePersona } from "@/lib/practice/types";
 import { autopilotPreview, filterSessions, parseSessionFilters, practiceProgress, previewSeed, sessionSeconds, shownCount } from "@/lib/practice/progress";
 import { progressSessions, progressTimes } from "@/lib/practice/progress-data";
-import { objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { applyObjectionNotes, objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
+import { listProfiles, objectionNotes, profileFitsLanguage, profileInput } from "@/lib/practice/profiles";
 import { objectionLabel } from "@/lib/practice/labels";
 import { sessionBuyer } from "@/lib/practice/view";
 import type { PracticeSession } from "@/db/schema";
@@ -52,6 +53,7 @@ const ERRORS: Record<string, { key: MessageKey; tone: "danger" | "warning" }> = 
   score_failed: { key: "practice.err.score_failed", tone: "danger" },
   not_open: { key: "practice.err.not_open", tone: "warning" },
   start: { key: "practice.err.start", tone: "danger" },
+  profile: { key: "practice.err.profile", tone: "warning" },
   in_call: { key: "practice.err.in_call", tone: "warning" },
   voice_off: { key: "practice.voice.off", tone: "warning" },
 };
@@ -109,14 +111,21 @@ export default async function PracticePage({ params, searchParams }: { params: P
 
   if (!found) {
     const draft = versions.find((v) => v.status === "draft");
-    const catalogue = objectionCatalogue((draft ?? versions[0])?.playbook);
+    // The account's active company profiles (P2) and its objection notes: the catalogue as sessions draw from it.
+    const [profiles, notes] = await Promise.all([listProfiles(appDb, account.id, { status: "active" }), objectionNotes(appDb, account.id)]);
+    const catalogue = applyObjectionNotes(objectionCatalogue((draft ?? versions[0])?.playbook), notes);
     const catalogueName = new Map(catalogue.map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })]));
     // Past sessions: the person's own (a super admin: all of the account's, as before); the tab row shows the count.
     const listed = await progressSessions(appDb, account.id, seesAllPracticeSessions(user) ? null : user.id);
     const shell = (body: React.ReactNode) => (
       <main className="sas-shell__content" data-practice-view="start" data-practice-tab-view={tab}>
         <header className="sas-page-head sas-ptabs-head">
-          <h1 className="sas-title">{t("practice.title")}</h1>
+          <div className="sas-ptabs-head__top">
+            <h1 className="sas-title">{t("practice.title")}</h1>
+            <div className="sas-page-head__actions">
+              <a className={buttonClass("ghost")} href={`${base}/setup`} data-practice-setup-head=""><Icon name="sliders" />{t("practice.setup.title")}</a>
+            </div>
+          </div>
           <PracticeTabs base={base} active={tab} sessions={listed.length} />
         </header>
         {banners}
@@ -130,13 +139,17 @@ export default async function PracticePage({ params, searchParams }: { params: P
       const keys = catalogue.map((e) => e.key);
       // The preview's version and language: the start form's defaults (the draft, else the newest; the first language).
       const language = account.languages[0] ?? "en";
-      const progress = practiceProgress({ sessions: own, history, times, catalogueKeys: keys, now: new Date(), tz });
-      const preview = autopilotPreview(history, { account, playbook: (draft ?? versions[0])?.playbook ?? defaultPlaybook(account.tradeName, 500), catalog: null, language }, previewSeed(user.id, history));
+      const progress = practiceProgress({ sessions: own, history, times, catalogueKeys: keys, now: new Date(), tz, profiles });
+      // The preview draws as a session in that language does: its active company profiles and the objection notes.
+      const preview = autopilotPreview(history, {
+        account, playbook: (draft ?? versions[0])?.playbook ?? defaultPlaybook(account.tradeName, 500), catalog: null, language,
+        profiles: profiles.filter((p) => profileFitsLanguage(p, language)).map(profileInput), notes,
+      }, previewSeed(user.id, history));
       // A key met in an older session that the current catalogue lacks: the text it was raised with.
       const said = new Map(own.flatMap((s) => (isRecipe(s.persona) ? s.persona.objections.pool : []).map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })] as const)));
       const objectionName = (key: string) => catalogueName.get(key) ?? said.get(key) ?? key;
       return shell(
-        <PracticeProgress p={progress} preview={preview} slug={account.slug} voiceOn={voiceOn} language={language} versionId={draft?.id ?? ""} tz={tz} objectionName={objectionName} />,
+        <PracticeProgress p={progress} preview={preview} customers={profiles.length > 0} slug={account.slug} voiceOn={voiceOn} language={language} versionId={draft?.id ?? ""} tz={tz} objectionName={objectionName} />,
       );
     }
     if (tab === "sessions") {
@@ -150,7 +163,10 @@ export default async function PracticePage({ params, searchParams }: { params: P
     }
     return shell(
       <section className="sas-panel" aria-labelledby="practice-new-h">
-        <PracticeStartForm slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded} />
+        <PracticeStartForm
+          slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded}
+          profiles={profiles.map((p) => ({ id: p.id, title: p.title, language: p.language }))} notes={notes}
+        />
       </section>,
     );
   }
