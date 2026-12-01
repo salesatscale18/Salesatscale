@@ -4,7 +4,7 @@
  * amount phrases, checked before it is spoken; (c) the recording notice marked as said only when it was said.
  */
 import { describe, expect, it } from "vitest";
-import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
+import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, openerWithNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, freeRecordingNoticeFor } from "@/lib/voice/settings";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
@@ -128,6 +128,54 @@ describe("free recording notice (test calls): in the agent's own words, checked 
 
   it("another language: not checked here (null)", () => {
     expect(mentionsRecording("Bonjour, cet appel peut être enregistré.", "fr")).toBeNull();
+  });
+});
+
+describe("notice in the reference opener (recorded test calls, owner-approved 1 Dec 2026)", () => {
+  const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
+  const WITH = "Hi Test, this is Maya, the automated assistant of Polar Demo. Some calls may be recorded for quality review. You asked about monitoring your fridge temperatures. How do you check them today?";
+
+  it("the notice goes right after the opener's first sentence (one sentence: at the end)", () => {
+    expect(openerWithNotice(OPENER, RECORDING_NOTICE.en)).toBe(WITH);
+    expect(openerWithNotice("Hi, this is Maya", RECORDING_NOTICE.en)).toBe(`Hi, this is Maya ${RECORDING_NOTICE.en}`);
+    expect(openerWithNotice("שלום, כאן מאיה. איך אפשר לעזור?", RECORDING_NOTICE.he)).toBe(`שלום, כאן מאיה. ${RECORDING_NOTICE.he} איך אפשר לעזור?`);
+  });
+
+  it("recorded test call: the checklist's reference opener carries the notice; the notice item is required in the first line", () => {
+    const prompt = welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en", free: true, noticeInOpener: true });
+    expect(prompt).toBe([
+      "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
+      "- your name, Maya, and that you are the automated assistant of Polar Demo;",
+      "- right after your name, required in this first line (not later): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence, as in the written opener below;",
+      "- the topic they asked about, as in the written opener below;",
+      "- one opening question.",
+      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${WITH}"`,
+    ].join("\n"));
+    // The notice item comes first after the name.
+    const lines = prompt.split("\n");
+    expect(lines[1]).toMatch(/^- your name/);
+    expect(lines[2]).toMatch(/recorded/);
+  });
+
+  it("unrecorded (or notice already said): no notice in the reference opener", () => {
+    const prompt = welcomePrompt(w, { notice: null, language: "en", free: true, noticeInOpener: true });
+    expect(prompt).toContain(`The written opener, for reference: "${OPENER}"`);
+    expect(prompt).not.toMatch(/recorded/);
+    const text = `Your opening line, which you say first when the call connects: "${OPENER}"\nAfter it...`;
+    expect(welcomeInstructions(text, null)).toBe(welcomeInstructions(text));
+    expect(welcomeInstructions(text)).not.toMatch(/recorded/);
+  });
+
+  it("the instructions' opener line carries it too (the lean tail's welcome reference)", () => {
+    const text = `Your opening line, which you say first when the call connects: "${OPENER}"\nAfter it...\n## This call\nWhen the call connects, say your opening line, then listen.`;
+    expect(welcomeInstructions(text, RECORDING_NOTICE.en)).toBe(
+      `Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): "${WITH}"\nAfter it...\n## This call\nWhen the call connects, say your welcome as the system asks, then listen.`,
+    );
+  });
+
+  it("without noticeInOpener (buyer calls) the checklist is as before", () => {
+    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en" })).toContain(`The written opener, for reference: "${OPENER}"`);
+    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en", free: true })).toContain("- right after your name (required): that calls");
   });
 });
 

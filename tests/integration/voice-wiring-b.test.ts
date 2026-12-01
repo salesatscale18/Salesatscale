@@ -388,10 +388,14 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     const k = await call();
     const prompt = String(k.conn().responses[0]);
     // Free recording notice (test calls): no quoted notice sentence.
-    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\. Say, in your own words and in this order:\n- your name, Maya, and that you are the automated assistant of Polar Demo;\n- right after your name \(required\): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence;\n/);
-    expect(prompt).not.toMatch(/word for word|Some calls may be recorded/);
+    expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\. Say, in your own words and in this order:\n- your name, Maya, and that you are the automated assistant of Polar Demo;\n- right after your name, required in this first line \(not later\): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence, as in the written opener below;\n/);
+    expect(prompt).not.toMatch(/word for word/);
+    // The reference opener carries the notice right after its first sentence (owner-approved, 1 Dec 2026), in the
+    // checklist and in the instructions' opener line (the lean tail's welcome reference).
+    const ref = /The written opener, for reference: "([^"]*)"$/.exec(prompt)?.[1] ?? "";
+    expect(ref).toMatch(/^[^.!?]*[.!?] Some calls may be recorded for quality review\. /);
     expect(prompt).toContain("\n- one opening question.\nNothing else: no offer, no price and no second question. The written opener, for reference: \"");
-    expect(k.conn().cfg.instructions).toContain("Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): \"");
+    expect(k.conn().cfg.instructions).toContain(`Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): "${ref}"`);
     await k.end();
     const b = await call({ buyer: true });
     expect(String(b.conn().responses[0])).toMatch(/^The call has just connected\. Say your opening line now, in your own voice: ".*Some calls may be recorded for quality review\..*" Say all of it\.$/);

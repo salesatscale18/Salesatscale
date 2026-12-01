@@ -218,7 +218,7 @@ export function leanCallInstructions(v2Stable: string, current: string): { text:
 export async function loadCallInstructions(
   db: Db,
   a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
-  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean } = {},
+  opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const ctx = await loadGuardedInstructions(db, a, opts);
   const isTest = opts.isTest ?? false;

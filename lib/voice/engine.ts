@@ -217,7 +217,7 @@ export type VoiceProfile = {
     db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date },
     /** `modelId`: the realtime model the call runs on (a scripted call: the version's model it stands in for); `isTest`: a test-lab call. */
     /** `language`: the language the call speaks now (a reconnect or wake after the buyer switched language), as Current's loader takes it. */
-    opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean },
+    opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean },
   ): Promise<VoiceCallContext>;
   tools(family: SchemaFamily): RealtimeToolDef[];
   /** A transcript as stored and shown (Current: cleanTranscript). */
@@ -1597,7 +1597,7 @@ export class VoiceEngine {
     const recording = await this.startRecording(account);
     this.recorded = recording.on;
     const ctx = this.profile
-      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded, ...this.callModel() })
+      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
       : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded });
     this.continuingCall = ctx.continuing;
     // Once per call: a lean call (a test call on the lean prompt, lib/voice-guarded/lean.ts) and its size.
@@ -1654,7 +1654,7 @@ export class VoiceEngine {
     // Free recording notice (test calls): the notice in the agent's own words, checked by meaning, asked for once after.
     const free = this.wiringV2() && freeRecordingNoticeFor(this.loaded!.session.isTest);
     const openerPrompt = ctx.welcome && this.wiringV2()
-      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage, free }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage, free })
+      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage, free }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage, free, noticeInOpener: this.loaded!.session.isTest })
       : noticeSaid
       ? withRecordingNotice(ctx.openerPrompt, recordingNoticeText(this.spokenLanguage), {
         position: ctx.continuing ? "pickup" : "opener",

@@ -11,6 +11,12 @@
  * Free recording notice (FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, lib/voice/settings.ts; test calls, 29 Nov 2026): the
  * notice item is asked for in the agent's own words (no quoted sentence), the first line counts as having said it when
  * it mentions recording (mentionsRecording), and a first line without it gets one ask after it (lib/voice/engine.ts).
+ * Notice in the reference opener (recorded test calls, owner-approved 1 Dec 2026): live, the model said the written
+ * opener word for word, and that opener had no recording sentence, so the notice came only with the ask after it
+ * (~10 s later). On a recorded test call whose notice is still to be said, the reference opener the model sees (in the
+ * welcome checklist and in the instructions' opener line) carries the notice right after its first sentence
+ * (openerWithNotice), and the checklist's notice item says it is required in the first line. The ask after it and the
+ * meaning check stay as the backup.
  */
 import { t, isLocale } from "@/lib/i18n";
 
@@ -42,22 +48,44 @@ export function topicOf(opener: string, language: string): string | null {
  */
 const FREE_NOTICE = "that calls may be recorded for quality review";
 
+/** The end of the line's first sentence (its greeting and introduction), or -1 when it has only one. */
+function firstSentenceEnd(line: string): number {
+  const m = /[.!?](?=\s+\S)/.exec(line);
+  return m ? m.index + 1 : -1;
+}
+
+/**
+ * The written opener with the recording sentence right after its first sentence (the name and "automated assistant"):
+ * "Hi Test, this is Maya, the automated assistant of Polar Demo. <notice> You asked about…". An opener of one sentence
+ * gets it at the end. Pure.
+ */
+export function openerWithNotice(opener: string, notice: string): string {
+  const cut = firstSentenceEnd(opener);
+  return cut > 0 ? `${opener.slice(0, cut)} ${notice} ${opener.slice(cut).trim()}` : `${opener}${opener ? " " : ""}${notice}`;
+}
+
 /**
  * The fresh call's first prompt: the checklist (`notice`: the recording sentence when it is to be said; `free`: the
- * notice asked for in the agent's own words instead of word for word).
+ * notice asked for in the agent's own words instead of word for word; `noticeInOpener`: a recorded test call, whose
+ * reference opener carries the notice after its first sentence and whose notice item is required in the first line).
  */
-export function welcomePrompt(w: Welcome, o: { notice: string | null; language: string; free?: boolean }): string {
+export function welcomePrompt(w: Welcome, o: { notice: string | null; language: string; free?: boolean; noticeInOpener?: boolean }): string {
   const lang = name(o.language);
+  const inOpener = !!o.notice && !!o.noticeInOpener;
+  const freeItem = inOpener
+    ? `- right after your name, required in this first line (not later): ${FREE_NOTICE}, in your own words, in ${lang}, as one short plain sentence, as in the written opener below;`
+    : `- right after your name (required): ${FREE_NOTICE}, in your own words, in ${lang}, as one short plain sentence;`;
+  const opener = inOpener ? openerWithNotice(w.opener, o.notice!) : w.opener;
   const lines = [
     `The call has just connected. Speak first, in one short turn, in ${lang}. Say, in your own words and in this order:`,
     `- your name, ${w.agent}, and that you are the automated assistant of ${w.seller};`,
-    ...(o.notice && o.free ? [`- right after your name (required): ${FREE_NOTICE}, in your own words, in ${lang}, as one short plain sentence;`] : []),
+    ...(o.notice && o.free ? [freeItem] : []),
     ...(o.notice && !o.free ? [`- this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
     // The topic as the written opener names it is buyer-facing ("monitoring your fridge temperatures"): the model words
     // it itself from the opener (the playbook's topics are written that way too, so there is no neutral source).
     ...(w.topic ? ["- the topic they asked about, as in the written opener below;"] : []),
     "- one opening question.",
-    `Nothing else: no offer, no price and no second question. The written opener, for reference: "${w.opener}"`,
+    `Nothing else: no offer, no price and no second question. The written opener, for reference: "${opener}"`,
   ];
   return lines.join("\n");
 }
@@ -79,8 +107,22 @@ export const OPENER_LINE_TO = "Your written opener, for reference only (when the
 export const CONNECT_LINE_FROM = "When the call connects, say your opening line, then listen.";
 export const CONNECT_LINE_TO = "When the call connects, say your welcome as the system asks, then listen.";
 
-/** The instructions of a fresh test call with the opener named as the reference (pure; other text as it is). */
-export const welcomeInstructions = (text: string) => text.split(OPENER_LINE_FROM).join(OPENER_LINE_TO).split(CONNECT_LINE_FROM).join(CONNECT_LINE_TO);
+/**
+ * The instructions of a fresh test call with the opener named as the reference (pure; other text as it is).
+ * `notice` (a recorded test call whose notice is still to be said): the reference opener carries it after its first
+ * sentence (openerWithNotice).
+ */
+export function welcomeInstructions(text: string, notice?: string | null): string {
+  const out = text.split(OPENER_LINE_FROM).join(OPENER_LINE_TO).split(CONNECT_LINE_FROM).join(CONNECT_LINE_TO);
+  if (!notice) return out;
+  const at = out.indexOf(OPENER_LINE_TO);
+  if (at < 0) return out;
+  const start = at + OPENER_LINE_TO.length;
+  const nl = out.indexOf("\"\n", start);
+  const end = nl >= 0 ? nl : out.lastIndexOf("\"");
+  if (end < start) return out;
+  return `${out.slice(0, start)}${openerWithNotice(out.slice(start, end), notice)}${out.slice(end)}`;
+}
 
 /**
  * The fixed card-number reply worded for a call (sentences.md #8: the chat's "don't send card details here" on a call).
