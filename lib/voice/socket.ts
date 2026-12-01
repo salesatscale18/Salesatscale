@@ -38,7 +38,7 @@ import { elevenAppliedOf } from "@/lib/voice-rt-eleven/speaker";
 import { isPracticeChannel } from "@/lib/practice/channel";
 import { PRACTICE_PROFILE } from "@/lib/practice/voice-profile";
 import { storeElevenApplied } from "@/lib/voice-rt-eleven/applied-store";
-import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFor, type ElevenChoice } from "@/lib/voice-rt-eleven/catalog";
+import { DEFAULT_ELEVEN_CHOICE, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS, elevenSpeedFor, elevenVoiceLabel, type ElevenChoice } from "@/lib/voice-rt-eleven/catalog";
 
 /**
  * What the relay needs from an engine: today's VoiceEngine, the Classic (20 Nov) one a test-lab call picked, or the
@@ -425,6 +425,12 @@ export function handleVoiceSocket(ws: VoiceSocket, opts: VoiceSocketOptions): Pr
     let speaker: Speaker | null = null;
     if (eleven) {
       try {
+        // Simulation room (rolePlay only): the practice character's ElevenLabs voice (by gender) over the version's.
+        const character = practice ? await PRACTICE_PROFILE.rolePlay?.elevenVoice?.(opts.db, session.accountId, session.conversationId) : null;
+        if (character) {
+          choice.voice = character;
+          log.info(voiceLine(session.id, `eleven voice: ${elevenVoiceLabel(character)} (character)`));
+        }
         speaker = await rtElevenSpeakerFor(model.mode, env, opts.rtSpeaker, choice);
         const sp = speaker;
         storeSpeech = () => storeElevenApplied(opts.db, session.id, elevenAppliedOf(sp, choice));

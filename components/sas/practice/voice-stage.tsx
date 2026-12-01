@@ -19,7 +19,7 @@ import { objectionLabel } from "@/lib/practice/labels";
 import type { ObjectionView } from "@/lib/practice/view";
 import { barView, type BarAction, type BarContext } from "@/lib/voice/client/view";
 import { elapsedSec, type VoiceSnapshot } from "@/lib/voice/client/state";
-import { BuyerAvatar, DifficultyPill } from "./buyer-avatar";
+import { CharacterFace, DifficultyPill, NameMark } from "./buyer-avatar";
 
 /**
  * The buyer as the stage shows it (lib/practice/view.ts sessionBuyer): a version 1 buyer's name, type and picker line,
@@ -123,11 +123,11 @@ export function PracticeVoiceStage({
           <span className="sas-pstage__ring" aria-hidden="true" />
           <span className="sas-pstage__ring" aria-hidden="true" />
           <span className="sas-pstage__disc" aria-hidden="true" />
-          <BuyerAvatar personaId={id} size={184} neutral={buyer.neutral} />
+          <CharacterFace personaId={id} size={184} neutral={buyer.neutral} />
         </div>
 
         <div className="sas-pstage__who">
-          <h2 id="practice-call-h" className="sas-display">{buyer.name}</h2>
+          <h2 id="practice-call-h" className="sas-display">{buyer.name}<NameMark personaId={id} /></h2>
           <div className="sas-pstage__type">
             {buyer.type ? <span>{buyer.type}</span> : null}
             <DifficultyPill difficulty={buyer.difficulty} label={t(`practice.difficulty.${buyer.difficulty}`)} />
