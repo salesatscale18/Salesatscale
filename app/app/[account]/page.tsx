@@ -21,6 +21,9 @@ import { inMarket, MARKET_PARAM, marketSelection, switcherReturnTo } from "@/lib
 import { countItemsByGroup, NEEDS_GROUP_ICON, NEEDS_GROUP_LABEL, NEEDS_GROUPS, oldestWaiting, waitingFor, type NeedsGroup } from "@/lib/overview/needs-groups";
 import { MarketCards } from "./market-cards";
 import { setupProgress } from "@/lib/overview/setup";
+import { loadGoLive } from "@/lib/accounts/go-live";
+import { essentialsOf } from "@/lib/accounts/essentials";
+import { EssentialsSummary } from "./setup/go-live/essentials";
 import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -77,7 +80,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const market = selection.selected;
   const homeId = selection.markets.find((m) => m.isHome)?.id ?? selection.markets[0]?.id ?? "";
   const urlMarket = one(sp[MARKET_PARAM]);
-  const [allItems, kpis, realKpis, prevKpis, cardNums, realCardNums, activity, done, agent, spend, openLeads, currency] = await Promise.all([
+  const [allItems, kpis, realKpis, prevKpis, cardNums, realCardNums, activity, done, agent, spend, openLeads, currency, goLive] = await Promise.all([
     needsYouForRequest(appDb, account.id),
     overviewKpis(appDb, account.id, range, { includeSimulated, market }),
     // With simulated data included, the real-only numbers give the "incl. N simulated" lines.
@@ -93,6 +96,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
     openLeadsByMarket(appDb, account.id, homeId, { includeSimulated }),
     // With one market selected, money is in that market's currency (its price list's), even with nothing paid yet (W6).
     market ? marketCurrency(appDb, account.id, market, account.currency) : Promise.resolve(account.currency),
+    // "Minimum to go live" on the setup card: only until the account is live.
+    account.status === "setting_up" ? loadGoLive(appDb, account) : Promise.resolve(null),
   ]);
   const items = allItems.filter((it) => inMarket(it.marketId, market));
   // The account's AI spend at 80% or more of the cap is a "Needs you" item of its own (not about a lead or a market).
@@ -238,6 +243,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
                 <span className="sas-small">{t("overview.setup.count", { done: doneCount, total: SETUP_STEPS.length })}</span>
               </div>
               <ProgressBar done={doneCount} total={SETUP_STEPS.length} />
+              {goLive ? <EssentialsSummary essentials={essentialsOf(goLive, { sourcesDone: (done as ReadonlySet<string>).has("sources") })} base={base} /> : null}
             </div>
             {next ? (
               <a className={buttonClass("primary", "sm")} href={`${base}${next.path}`} data-setup-next={next.id}>

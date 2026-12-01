@@ -253,7 +253,8 @@ describe("P11 seller inputs", () => {
     expect(await editSuggestion(db, actor, acc, byKind("play_card").id, { when: "w", example: "e", notThis: "n", do: "one" })).toEqual({ ok: false, error: "card" });
     expect(await editSuggestion(db, actor, acc, byKind("play_card").id, { when: "They name an alarm company.", example: "An alarm covers doors.", notThis: "Alarms are useless.", do: "Credit the alarm.\nName the gap.\nOffer the sensor." })).toEqual({ ok: true });
     // Accept all in the plays section (play facts); the second play fact is then rejected.
-    expect(await acceptAllSuggestions(db, actor, acc, ["play_content", "play_card"])).toBe(2);
+    // The second play fact names a price (590 ILS): money, so it is never accepted in bulk (approve by risk).
+    expect(await acceptAllSuggestions(db, actor, acc, ["play_content", "play_card"])).toBe(1);
     await decideSuggestion(db, actor, acc, byKind("play_content", 1).id, "rejected");
     await decideSuggestion(db, actor, acc, byKind("opener").id, "accepted");
 

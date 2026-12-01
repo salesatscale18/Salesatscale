@@ -258,11 +258,22 @@ export async function addCall(db: Db, actor: Actor, accountId: string, input: Ca
 // Websites
 // ---------------------------------------------------------------------------
 
+/**
+ * A website source's origin. `singlePage`: read only the start page, no other
+ * page and no linked document (the website given at sign-up, decision D1).
+ * Kept in the origin jsonb, so it needs no column.
+ */
+export type WebsiteOrigin = SourceOrigin & { singlePage?: boolean };
+
+/** The read limits for one page only: the start page, no linked documents. */
+export const SINGLE_PAGE_LIMITS = { maxPages: 1, maxDocs: 0 } as const;
+
 /** Creates the website source (status processing). Call `readWebsite` next, e.g. in `after()`. */
-export async function addWebsite(db: Db, actor: Actor, accountId: string, input: { url: string; paths: string[] }): Promise<Source> {
+export async function addWebsite(db: Db, actor: Actor, accountId: string, input: { url: string; paths: string[]; singlePage?: boolean }): Promise<Source> {
   const url = parsePublicUrl(input.url);
-  const allowedPaths = normalizePaths(input.paths);
-  const id = await insertSource(db, actor, accountId, { kind: "website", title: url.host, origin: { url: url.toString(), allowedPaths } });
+  const allowedPaths = input.singlePage ? [] : normalizePaths(input.paths);
+  const origin: WebsiteOrigin = { url: url.toString(), allowedPaths, ...(input.singlePage ? { singlePage: true } : {}) };
+  const id = await insertSource(db, actor, accountId, { kind: "website", title: url.host, origin });
   return (await getSource(db, accountId, id))!;
 }
 
@@ -273,7 +284,12 @@ export async function readWebsite(
   const src = await getSource(db, accountId, id);
   if (!src || src.kind !== "website" || !src.origin.url) return null;
   try {
-    const result = await crawlWebsite({ url: src.origin.url, allowedPaths: src.origin.allowedPaths ?? [], ...deps });
+    const single = (src.origin as WebsiteOrigin).singlePage === true;
+    const result = await crawlWebsite({
+      url: src.origin.url, allowedPaths: single ? [] : src.origin.allowedPaths ?? [], ...deps,
+      // One page only: the limits allow a single page and no documents, whatever the caller passed.
+      ...(single ? { limits: { ...deps.limits, ...SINGLE_PAGE_LIMITS } } : {}),
+    });
     // The letters decide; the page's lang attribute is the fallback.
     const declared = result.lang?.split("-")[0] ?? null;
     return await saveParse(db, accountId, id, result, { language: guessLanguage(joinSections(result.sections)) ?? declared });
@@ -341,8 +357,11 @@ export async function updateWebsite(db: Db, accountId: string, id: string, input
   if (!current || current.kind !== "website") return null;
   const url = parsePublicUrl(input.url);
   const allowedPaths = normalizePaths(input.paths);
+  // A one-page website (sign-up) stays one page, unless the seller now lists sections to read.
+  const origin: WebsiteOrigin = { ...current.origin, url: url.toString(), allowedPaths };
+  if (allowedPaths.length) delete origin.singlePage;
   await db.update(sources).set({
-    title: url.host, origin: { ...current.origin, url: url.toString(), allowedPaths }, status: "processing", textHash: null,
+    title: url.host, origin, status: "processing", textHash: null,
   }).where(where(accountId, id));
   return getSource(db, accountId, id);
 }

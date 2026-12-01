@@ -51,6 +51,7 @@ import { fileStore, type FileStore } from "@/lib/sources/blob";
 import { FACTS_INSTRUCTION, FACTS_ONE_SOURCE_INSTRUCTION, factsInstruction, KNOWN_FACTS_MAX, knownFactIndex, PROMPT_VERSION as FACTS_VERSION } from "./prompts/facts";
 import { playbookInstruction, PROMPT_VERSION as PLAYBOOK_VERSION, type PlaybookStageData } from "./prompts/playbook";
 import { FACTS_TOOL, PLAYBOOK_TOOL, PROMPT_VERSION as SYSTEM_VERSION } from "./prompts/system";
+import { suggestionRisk } from "./risk";
 import {
   guardCustomerSpecific, limitSetting, noEvidenceCheck, normalizeQuote, normalizeStatement, openerPayloadTopics, parseFactsOutput, parsePlaybookOutput,
   type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
@@ -1170,16 +1171,20 @@ export async function decideSuggestion(db: Db, actor: Actor, accountId: string, 
 }
 
 /**
- * Accepts every open suggestion of the latest run, of one kind group. Limits
- * are never accepted in bulk; catalog item texts are applied one by one.
+ * Accepts every open low-risk suggestion of the latest run, of one kind group
+ * (lib/pipeline/risk.ts). Limits and other money or legal items, and suggested
+ * own play cards, are never accepted in bulk; catalog item texts are applied
+ * one by one. `onlyIds`: accept only these (the list the owner was shown).
  */
-export async function acceptAllSuggestions(db: Db, actor: Actor, accountId: string, kinds: SuggestionPayload["kind"][], now = new Date()): Promise<number> {
+export async function acceptAllSuggestions(db: Db, actor: Actor, accountId: string, kinds: SuggestionPayload["kind"][], now = new Date(), opts: { onlyIds?: string[] } = {}): Promise<number> {
   const { run, items } = await latestSuggestions(db, accountId);
   const allowed = kinds.filter((k) => k !== "limit");
   if (!run || allowed.length === 0) return 0;
+  const only = opts.onlyIds ? new Set(opts.onlyIds) : null;
   const ids: string[] = [];
   for (const s of items) {
     if (s.status !== "suggested" || !(allowed as SuggestionKind[]).includes(s.kind)) continue;
+    if (suggestionRisk(s) !== "low" || (only && !only.has(s.id))) continue;
     if (s.kind === "catalog_item" && !(await applyCatalogItem(db, actor, accountId, s))) continue;
     ids.push(s.id);
   }
@@ -1188,7 +1193,7 @@ export async function acceptAllSuggestions(db: Db, actor: Actor, accountId: stri
     .set({ status: "accepted", decidedByUserId: actor.userId, decidedAt: now })
     .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.runId, run.id), eq(playbookSuggestions.status, "suggested"), inArray(playbookSuggestions.id, ids)))
     .returning({ id: playbookSuggestions.id });
-  if (rows.length) await writeAudit(db, actor, { accountId, action: "playbook.suggestions_accepted", targetType: "pipeline_run", targetId: run.id, details: { n: rows.length, kinds: allowed } });
+  if (rows.length) await writeAudit(db, actor, { accountId, action: "playbook.suggestions_accepted", targetType: "pipeline_run", targetId: run.id, details: { n: rows.length, kinds: allowed, ...(only ? { lowRisk: true } : {}) } });
   return rows.length;
 }
 

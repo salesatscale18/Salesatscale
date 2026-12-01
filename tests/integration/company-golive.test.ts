@@ -213,7 +213,7 @@ describe("company, users, settings and go live", () => {
       // Fresh account: nothing set up.
       const fresh = await loadGoLive(db, (await getAccountById(db, other))!);
       expect(fresh.ready).toBe(false);
-      expect(fresh.checks.filter((c) => c.state === "fail" && c.blocking).map((c) => c.id)).toEqual(["company", "catalog", "agent", "knowledge", "legal", "test_lab"]);
+      expect(fresh.checks.filter((c) => c.state === "fail" && c.blocking).map((c) => c.id)).toEqual(["company", "catalog", "prices", "agent", "knowledge", "legal", "test_lab"]);
       expect(fresh.checks.find((c) => c.id === "payments")!.state).toBe("pass"); // card is on by default
       // No WhatsApp number yet: optional for now, never blocking (live review: not a failure).
       expect(fresh.checks.find((c) => c.id === "whatsapp")).toMatchObject({ state: "optional", blocking: false, fixPath: "/settings?section=whatsapp" });
@@ -241,7 +241,7 @@ describe("company, users, settings and go live", () => {
 
       await db.update(orderFormSettings).set({ bankDetails: "Leumi 800/123456" }).where(eq(orderFormSettings.accountId, acc));
       r = await loadGoLive(db, (await getAccountById(db, acc))!);
-      expect(r).toMatchObject({ ready: true, passed: 7, total: 7 });
+      expect(r).toMatchObject({ ready: true, passed: 8, total: 8 });
       // Other account still not ready: no data leaks across accounts.
       expect((await loadGoLive(db, (await getAccountById(db, other))!)).ready).toBe(false);
       expect((await goLive(db, as(outsider), other)).ok).toBe(false);

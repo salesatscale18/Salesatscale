@@ -6,6 +6,7 @@ import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { isUuid } from "@/lib/security/ids";
 import { acceptAllSuggestions, decideSuggestion, EDITABLE, editSuggestion, saveSuggestionsToDraft } from "@/lib/pipeline/service";
 import { suggestionSection, type SuggestionKind } from "@/lib/pipeline/validate";
+import { LOW_RISK_KINDS } from "@/lib/pipeline/risk";
 
 const str = (form: FormData, k: string) => String(form.get(k) ?? "");
 const KINDS: SuggestionKind[] = ["goal", "field", "objection", "limit", "tone", "never", "discovery_question", "opener", "play_content", "play_card", "catalog_item"];
@@ -58,6 +59,18 @@ export async function acceptAllSuggestionsAction(form: FormData) {
   const kinds = str(form, "kinds").split(",").filter((k): k is SuggestionKind => KINDS.includes(k as SuggestionKind));
   const n = await acceptAllSuggestions(appDb, actorOf(a), a.account.id, kinds);
   back(a.account.slug, "draft", { done: "accepted_all", n: String(n) }, kinds[0] ? `#sg-${suggestionSection(kinds[0])}` : "");
+}
+
+/**
+ * "Approve all low-risk (N)": accepts the low-risk items the owner was shown
+ * (their ids are posted). The server checks each one again: money and legal
+ * items and own play cards are never accepted here (lib/pipeline/risk.ts).
+ */
+export async function acceptLowRiskAction(form: FormData) {
+  const a = await requireAccount(str(form, "slug"));
+  const ids = form.getAll("id").map(String).filter(isUuid);
+  const n = ids.length ? await acceptAllSuggestions(appDb, actorOf(a), a.account.id, [...LOW_RISK_KINDS], new Date(), { onlyIds: ids }) : 0;
+  back(a.account.slug, "draft", { done: "accepted_low", n: String(n) }, "#sg-risk");
 }
 
 /** "Save as agent draft vN": merges the accepted suggestions into the agent's draft playbook. */

@@ -14,6 +14,7 @@ import { APPLIED_ON_APPROVAL } from "@/lib/pipeline/service";
 import { limitSetting, openerPayloadTopics } from "@/lib/pipeline/validate";
 import { VALUE_LINE_INPUT_MAX } from "@/lib/catalog/rules";
 import { decideSuggestionAction, editSuggestionAction } from "./actions";
+import { suggestionRisk } from "@/lib/pipeline/risk";
 
 const STAGE_KEY: Record<string, MessageKey> = {
   before_quote: "playbook.stage.before_quote", before_order_form: "playbook.stage.before_order_form", optional: "playbook.stage.optional",
@@ -229,6 +230,8 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
     </form>
   );
   const p = s.payload;
+  // A text that names money or a legal promise: approved alone, like a limit (lib/pipeline/risk.ts).
+  const moneyText = !limit && s.status === "suggested" && suggestionRisk(s) === "money_legal";
   const pill = <StatusPill object="generated_suggestion" state={decided ? "accepted" : s.status === "rejected" ? "rejected" : "suggested"} />;
   // A suggested own card (canvas: DraftPlays): the default next to the suggested card, with its own three actions.
   if (p.kind === "play_card" && !editing) {
@@ -236,7 +239,7 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
     const playHref = `/app/${slug}/setup/playbook/plays/${p.play}`;
     const origin = cardOrigin(s, links);
     return (
-      <li style={{ padding: "14px 20px", background: s.status === "suggested" ? "var(--agent-soft)" : undefined }} className="sas-stack-2" data-suggestion="play_card">
+      <li id={`sg-i-${s.id}`} style={{ padding: "14px 20px", background: s.status === "suggested" ? "var(--agent-soft)" : undefined }} className="sas-stack-2" data-suggestion="play_card">
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "flex-start" }}>
           <div className="sas-stack-2" style={{ flex: "999 1 420px", minWidth: 0, gap: 4 }}>
             <span className="sas-small">{t("draft.play.kicker_card", { play: d?.title ?? p.play })}</span>
@@ -286,7 +289,7 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
     );
   }
   return (
-    <li style={{ padding: "12px 20px", background: limit && !decided ? "var(--warning-soft)" : undefined }} className="sas-stack-2" data-suggestion={p.kind}>
+    <li id={`sg-i-${s.id}`} style={{ padding: "12px 20px", background: (limit || moneyText) && !decided ? "var(--warning-soft)" : undefined }} className="sas-stack-2" data-suggestion={p.kind} data-risk={suggestionRisk(s)}>
       {editing && !(final && decided) ? <EditForm s={s} slug={slug} back={back} cancelHref={cancelHref} limit={preview} /> : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "center" }}>
           <span style={{ flex: "1 1 280px", minWidth: 0, overflowWrap: "anywhere" }}>
@@ -304,6 +307,7 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
             {he ? <span className="sas-small" style={{ display: "block" }}><span>{t("draft.hebrew")}: </span><span lang="he" dir="rtl">{he}</span></span> : null}
             {limit && preview ? <LimitNote preview={preview} applied={decided} /> : null}
             {limit && !decided ? <span className="sas-small" style={{ display: "block", color: "var(--ink)" }}><Icon name="alert-triangle" /> {t("draft.limit.warning")}</span> : null}
+            {moneyText ? <span className="sas-small" style={{ display: "block", color: "var(--ink)" }} data-money-text=""><Icon name="alert-triangle" /> {t("draft.risk.item_alone")}</span> : null}
           </span>
           <span style={{ flex: "1 1 200px", minWidth: 0 }}><EvidenceLine s={s} links={links} calls={calls} /></span>
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
