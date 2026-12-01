@@ -209,7 +209,7 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect((await sessionRow(c.sessionId)).usage).toMatchObject({ rtEleven: { droppedTexts: 1, medianToolRounds: 1 } });
   });
 
-  it("the guards fire as in guarded: the order form held on a vague yes; a held quote's say_this is the reply spoken", async () => {
+  it("the guards fire as in guarded: the order form held on a vague yes; a held quote's say_exactly is the reply spoken", async () => {
     const c = await rtCall();
     c.engine.onClientMessage({ t: "ready" } as never);
     await c.run(10);
@@ -227,8 +227,9 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "ten percent off", step: 4, attempt: true, status: "open" } });
     expect(await c.tool("o1", "check_offer", { quote: String(first.quote).split(" ")[0], reason: "next", lines: null, sites: null })).toMatchObject({ ok: true });
     const q = await c.tool("q1", "create_quote", { lines: [{ sku: "SENSOR", qty: 6 }], discount_percent: 10, offer: null, sites: null, remove_auto_added: null, exception: null, headline: null, assumed: null });
-    expect(q).toMatchObject({ ok: true, status: "awaiting_seller_approval", quote_held: true, say_this: HELD_QUOTE_SAY.en });
-    await c.respond(String(q.say_this));
+    // A test call (results as data, 1 Dec 2026): the held line as say_exactly.
+    expect(q).toMatchObject({ ok: true, status: "awaiting_seller_approval", quote_held: true, say_exactly: HELD_QUOTE_SAY.en });
+    await c.respond(String(q.say_exactly));
     await c.run(4_000);
     expect(c.speaker.said.map((x) => x.text).join(" ")).toContain("I've asked the team to approve this price.");
     expect((await agentRows(c.conversationId)).at(-1)?.body).toBe(HELD_QUOTE_SAY.en);

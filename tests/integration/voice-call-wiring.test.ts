@@ -17,7 +17,7 @@ import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
-import { fitRefusedMessage, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { fitRefusedMessage, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { quantityNotGiven } from "@/lib/voice/quote-quantities";
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { micPcm, ScriptedRealtime } from "@/lib/voice/scripted-realtime";
@@ -25,6 +25,7 @@ import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
+import { IMPERATIVE_SENTENCE, removalKeepForCall, smallerQuoteHoldForCall } from "@/lib/voice-guarded/results-data";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
 
@@ -351,10 +352,13 @@ describe("A3 (b): the guards' refusals in words the model cannot read aloud or t
       await c.tool("u1", "update_deal_state", { ...basics("2"), price_asked: true });
       await c.buyer(language === "he" ? "זה יותר ממה שתכננו להוציא." : "It is more than we plan to spend.");
       const held = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], { sites: 2, remove_auto_added: ["INST-1"] }));
-      expect(held).toMatchObject({ ok: false, rule: "Removal not asked" });
-      const want = removalKeepLine(["installation"], true, language).message;
-      expect(String(held.message).startsWith(want)).toBe(true);
-      expect(String(held.message)).not.toMatch(/\boffer that option\b/);
+      // Results as data (1 Dec 2026): facts and short labels, the language as a field; no sentence to read aloud.
+      expect(held).toMatchObject({ ok: false, ...removalKeepForCall(["installation"], true) });
+      expect(held.message).toBeUndefined();
+      expect(held.reply_language).toBe(language === "he" ? "he" : undefined);
+      const { stage: _s, ...own } = held;
+      void _s;
+      expect(JSON.stringify(own)).not.toMatch(IMPERATIVE_SENTENCE);
       await c.end();
     }
     const b = await fakeCall({ accountId: accSites, buyer: true });
@@ -380,7 +384,11 @@ describe("A3 (b): the guards' refusals in words the model cannot read aloud or t
       const smaller = await c.tool("q3", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 3 }], { sites: 1 }));
       expect(smaller).toMatchObject({ ok: false, rule: "Smaller quote not asked" });
       const what = "1 site, 3 × Temperature sensor";
-      expect(smaller.message).toBe(buyer ? smallerQuoteNotAsked(what).message : smallerQuoteHold(what, "en").message);
+      if (buyer) expect(smaller.message).toBe(smallerQuoteNotAsked(what).message);
+      else {
+        expect(smaller).toMatchObject(smallerQuoteHoldForCall(what));
+        expect(smaller.message).toBeUndefined();
+      }
       await c.end();
     }
   });

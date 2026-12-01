@@ -76,6 +76,10 @@ import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine
 import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
 import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
+import {
+  callbackForCall, FORM_NOT_AGREED_DATA, formNotSentForCall, guardedQuoteForCall, handoffForCall, HELD_FORM_DATA, HELD_QUOTE_DATA, KEPT_DATA,
+  optOutForCall, orderFormInChatForCall, refusedQuoteForCall, removalKeepForCall, smallerQuoteHoldForCall, TOOL_FAILED_DATA,
+} from "@/lib/voice-guarded/results-data";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
 export type VoiceLimits = {
@@ -618,13 +622,25 @@ const HELD_QUOTE_KEEP = ["ok", "status", "quote", "quote_id", "quote_version", "
  * A held create_quote result as the model gets it on a call (any engine): say_this first, then ids and status, then
  * the message. Totals, lines_for_call, headline, price basis, delivery and approval reasons are left out.
  */
-export function heldQuoteForModel(forModel: Record<string, unknown>, language: "en" | "he", sayIn: string | null): Record<string, unknown> {
+export function heldQuoteForModel(forModel: Record<string, unknown>, language: "en" | "he", sayIn: string | null, o: { asData?: boolean } = {}): Record<string, unknown> {
+  // Results as data (test calls, 1 Dec 2026): the line as say_exactly, the held state as labels, the language a field.
+  if (o.asData) {
+    const out: Record<string, unknown> = { say_exactly: HELD_QUOTE_SAY[language] };
+    for (const k of HELD_QUOTE_KEEP) if (forModel[k] !== undefined && k !== "cannot_remove_message") out[k] = forModel[k];
+    if (Array.isArray(forModel.cannot_remove) && forModel.cannot_remove.length) out.cannot_remove_why = "required";
+    Object.assign(out, HELD_QUOTE_DATA);
+    if (typeof forModel.reply_language === "string") out.reply_language = forModel.reply_language;
+    return out;
+  }
   const out: Record<string, unknown> = { say_this: HELD_QUOTE_SAY[language] };
   for (const k of HELD_QUOTE_KEEP) if (forModel[k] !== undefined) out[k] = forModel[k];
   out.quote_held = true;
   out.message = sayIn ? `${HELD_QUOTE_MESSAGE} ${sayIn}` : HELD_QUOTE_MESSAGE;
   return out;
 }
+
+/** What a tool that threw gives the model (buyer calls; a test call gets TOOL_FAILED_DATA). */
+export const TOOL_FAILED_ERROR = "The tool failed. Tell the buyer you will check and get back to them.";
 
 /** After hand_off_to_human on a call (owner, 22 Nov 2026): the team gets back to the buyer and the call goes on. */
 export const HANDOFF_RESULT_MESSAGE = "Done: the team will get back to the buyer. Say so in one short sentence (to confirm the time, if a call was requested), then ask if there is anything else you can help with. Do not continue selling. The call goes on until the buyer says goodbye: then say a short goodbye and call end_call.";
@@ -3529,9 +3545,10 @@ export class VoiceEngine {
   }
 
   /** A tool call the engine refuses on a call without running it, recorded like any other (the steps view shows it). */
-  private async refuseRecorded(turn: AgentTurn, callId: string, name: string, args: unknown, why: { rule: string; message: string }): Promise<ToolResult> {
+  private async refuseRecorded(turn: AgentTurn, callId: string, name: string, args: unknown, why: { rule: string } & Record<string, unknown>): Promise<ToolResult> {
     await this.stamp();
-    const r: ToolResult = { outcome: "refused", rule: why.rule, result: { ok: false, rule: why.rule, message: why.message } };
+    // A guard's refusal: its rule and its message (results as data on a test call: its labelled facts instead).
+    const r: ToolResult = { outcome: "refused", rule: why.rule, result: { ok: false, ...why } };
     turn.tools.push({ name, input: args, r });
     return r;
   }
@@ -3555,7 +3572,7 @@ export class VoiceEngine {
         r = await runTool(name, args, this.toolCtx(callId, turn.memo));
       } catch (e) {
         (this.log.error ?? this.log.warn).call(this.log, voiceLine(this.sessionId, `tool ${name} failed: ${errorSummary(e)}`));
-        r = { outcome: "failed", result: { ok: false, error: "The tool failed. Tell the buyer you will check and get back to them." } };
+        r = { outcome: "failed", result: { ok: false, error: TOOL_FAILED_ERROR } };
       }
     }
     turn.tools.push({ name, input: args, r });
@@ -3621,6 +3638,8 @@ export class VoiceEngine {
     const args = await this.voiceToolArgs(name, rawArgs).catch(() => rawArgs);
     if (name === "check_fit" || name === "create_quote" || name === "check_offer") this.noteQuoteLines(args);
     const v2 = this.wiringV2();
+    // Results as data (owner, 1 Dec 2026): a test call's results carry facts and short labels, no sentence to repeat.
+    const data = this.asData();
     // B3 (b), W1: a new create_quote replaces the framing of an earlier one (a held or refused quote has none).
     if (name === "create_quote") {
       this.quoteFraming = null;
@@ -3650,13 +3669,13 @@ export class VoiceEngine {
     const qtyRefused = qtyCheck?.refused ?? null;
     if (qtyCheck) this.log.info(voiceLine(this.sessionId, quantityLogLine(qtyRefused)));
     const r = quoteHeld
-      ? await this.refuseRecorded(turn, callId, name, args, { rule: HELD_FORM_RULE, message: HELD_FORM_MESSAGE })
+      ? await this.refuseRecorded(turn, callId, name, args, data ? { rule: HELD_FORM_RULE, ...HELD_FORM_DATA } : { rule: HELD_FORM_RULE, message: HELD_FORM_MESSAGE })
       : formGate === "no"
-        ? await this.refuseRecorded(turn, callId, name, args, FORM_NOT_AGREED)
+        ? await this.refuseRecorded(turn, callId, name, args, data ? FORM_NOT_AGREED_DATA : FORM_NOT_AGREED)
         : removeGate === "no"
-          ? await this.refuseRecorded(turn, callId, name, args, v2 ? await this.removalKeep(removing, lang) : removalNotAsked(removing))
+          ? await this.refuseRecorded(turn, callId, name, args, v2 ? await this.removalKeep(removing, lang, data) : removalNotAsked(removing))
           : smallerGate === "no" && smaller
-            ? await this.refuseRecorded(turn, callId, name, args, v2 ? smallerQuoteHold(smaller.what, lang) : smallerQuoteNotAsked(smaller.what))
+            ? await this.refuseRecorded(turn, callId, name, args, data ? smallerQuoteHoldForCall(smaller.what) : v2 ? smallerQuoteHold(smaller.what, lang) : smallerQuoteNotAsked(smaller.what))
             : qtyRefused && qtyCheck
               ? await this.refuseRecorded(turn, callId, name, args, quantityNotGiven(qtyCheck.item, lang, { v2 }))
               : await this.runRecorded(turn, callId, name, args);
@@ -3673,7 +3692,7 @@ export class VoiceEngine {
     if (formGate === "no") this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the buyer has not agreed to it yet"));
     if (kept.length) {
       this.log.info(voiceLine(this.sessionId, `tool update_deal_state: ${kept.length} lowered number(s) kept as the buyer said`));
-      r.result = { ...r.result, kept_as_buyer_said: kept, kept_message: keptMessage(kept) };
+      r.result = data ? { ...r.result, kept_as_buyer_said: kept, ...KEPT_DATA } : { ...r.result, kept_as_buyer_said: kept, kept_message: keptMessage(kept) };
     }
     if (removeGate === "no") this.log.info(voiceLine(this.sessionId, "tool create_quote held: removes a line the buyer did not ask to remove"));
     // One line per tool call: its name, outcome and time (never its arguments or result).
@@ -3683,7 +3702,9 @@ export class VoiceEngine {
     // saving) are a source the agent may state, so they pass as the tool gives them (no fitForCall, no held shaping).
     let forModel = resultForModel(this.profile ? await this.guardedToolResult(turn, name, args, r, formGate === "no") : await this.currentToolResult(turn, name, r));
     // Held for approval: the held state first, in the call's language, and no figure of the quote (any engine).
-    const sayIn = this.spokenLanguage !== "en" ? this.sayIn() : null;
+    const sayIn = this.spokenLanguage !== "en" && !data ? this.sayIn() : null;
+    // A tool that threw: what happens next as data (its stored row keeps the engine's sentence).
+    if (data && r.outcome === "failed" && r.result.error === TOOL_FAILED_ERROR) forModel = { ...TOOL_FAILED_DATA, ...this.replyLanguageField(name) };
     const noTotals = name === "check_fit";
     if (noTotals) forModel = fitForCall(forModel);
     // Call wiring v2 (test calls): the catalog on a call gives no money; prices come only from create_quote.
@@ -3692,11 +3713,11 @@ export class VoiceEngine {
     if (name === "create_quote" && this.profile && this.wiringV2() && r.result.rule === "Fit check failed" && typeof forModel.message !== "string") {
       forModel = { ...forModel, message: fitRefusedMessage(Array.isArray(r.result.problems) ? r.result.problems.map(String) : []) };
     }
-    if (heldNow) forModel = heldQuoteForModel(forModel, this.spokenLanguage === "he" ? "he" : "en", sayIn);
+    if (heldNow) forModel = heldQuoteForModel(forModel, this.spokenLanguage === "he" ? "he" : "en", sayIn, { asData: data });
     if (quoteHeld) {
       forModel = {
         ok: false, rule: HELD_FORM_RULE, ...(typeof forModel.scheduling === "string" ? { scheduling: forModel.scheduling } : {}),
-        message: sayIn ? `${HELD_FORM_MESSAGE} ${sayIn}` : HELD_FORM_MESSAGE,
+        ...(data ? { ...HELD_FORM_DATA, ...this.replyLanguageField(name) } : { message: sayIn ? `${HELD_FORM_MESSAGE} ${sayIn}` : HELD_FORM_MESSAGE }),
       };
     }
     // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the current step on every result (lib/voice/call-stage.ts).
@@ -3753,6 +3774,19 @@ export class VoiceEngine {
     turn.awaitingContinuation = true;
     this.afterQResult(!plainSave(r.outcome, forModel, r.result));
     this.send({ t: "tool", id: callId, name, label, status: r.outcome });
+  }
+
+  /**
+   * Results as data (owner, 1 Dec 2026): a test call on a profile (call wiring v2) gets its tool results as facts and
+   * short labels (lib/voice-guarded/results-data.ts); buyer calls and the Current engine keep their sentences.
+   */
+  private asData(): boolean {
+    return !!this.profile && this.wiringV2();
+  }
+
+  /** Results as data: the language the model answers in, as a field (never a "Say it in …" sentence); none in English. */
+  private replyLanguageField(name: string): { reply_language?: string } {
+    return this.spokenLanguage !== "en" && name !== "switch_language" ? { reply_language: this.spokenLanguage } : {};
   }
 
   /** Call wiring v2 on this call (test calls; buyer calls when CALL_WIRING_V2_FOR_BUYER_CALLS is on). */
@@ -3814,11 +3848,11 @@ export class VoiceEngine {
   }
 
   /** Call wiring v2: the removal guard's refusal, with the lines as the agent names them and whether each is per site. */
-  private async removalKeep(removing: readonly string[], language: "en" | "he") {
+  private async removalKeep(removing: readonly string[], language: "en" | "he", asData = false): Promise<{ rule: string } & Record<string, unknown>> {
     const q = await this.quantityContext().catch(() => null);
     const names = removing.map((sku) => q?.names.get(sku) ?? sku);
     const perSite = !!q && removing.every((sku) => q.tied.perSite.has(sku));
-    return removalKeepLine(names, perSite, language);
+    return asData ? removalKeepForCall(names, perSite) : removalKeepLine(names, perSite, language);
   }
 
   /** Current: a tool's result as the model gets it on a call, and what the tool's outcome does to the call. */
@@ -3918,12 +3952,16 @@ export class VoiceEngine {
   private async guardedToolResult(turn: AgentTurn, name: string, args: unknown, r: ToolResult, formHeld: boolean): Promise<Record<string, unknown>> {
     const profile = this.profile!;
     let forModel: Record<string, unknown> = r.result;
+    const data = this.asData();
     // K4: no quote, no total.
     if (name === "create_quote" && r.outcome !== "ok" && missingFactsOf(r.result).length) {
-      forModel = { ...r.result, message: refusedQuoteMessage(missingFactsOf(r.result)) };
+      forModel = data ? refusedQuoteForCall(r.result, missingFactsOf(r.result)) : { ...r.result, message: refusedQuoteMessage(missingFactsOf(r.result)) };
     }
-    // K1: the order form held by the guard, in Current's words.
-    if (formHeld) forModel = { ...r.result, message: formNotSentMessage(r.result) };
+    // K1: the order form held by the guard, in Current's words (a test call: as data).
+    if (formHeld) forModel = data ? formNotSentForCall(r.result) : { ...r.result, message: formNotSentMessage(r.result) };
+    // Results as data: any other send_order_form that did not run, and request_callback in every case.
+    if (data && name === "send_order_form" && r.outcome !== "ok" && !formHeld) forModel = formNotSentForCall(r.result);
+    if (data && name === "request_callback") forModel = callbackForCall(r.result, { ok: r.outcome === "ok", cardPosted: this.bookingCardPosted(name, r) });
     await this.announceBookingCard(name, r);
     if (r.outcome === "ok") {
       if (name === "create_quote" && typeof r.result.quote_message_id === "string") this.send({ t: "message", messageId: r.result.quote_message_id });
@@ -3943,7 +3981,9 @@ export class VoiceEngine {
           ? spoken.sayThis
           : await profile.quoteSummary(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, requested, language })
             .catch(() => null);
-        if (summary) forModel = { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
+        if (summary) {
+          forModel = data && !spoken ? guardedQuoteForCall(forModel, summary) : { ...forModel, say_this: summary, message: profile.quoteMessage(String(r.result.quote ?? "")) };
+        }
         // C2: each line's price as fixed phrases, so "how much is each one?" is answered from the quote.
         if (spoken) {
           // B3 (b): the model frames the quote itself around the fixed amount phrases, with no sample sentence (W1 on
@@ -3966,12 +4006,12 @@ export class VoiceEngine {
       }
       if (name === "send_order_form" && typeof r.result.link === "string") {
         await this.putOrderFormInChat(r.result.link);
-        forModel = { ...r.result, link: "shown in the chat", message: ORDER_FORM_IN_CHAT_MESSAGE };
+        forModel = data ? orderFormInChatForCall(r.result) : { ...r.result, link: "shown in the chat", message: ORDER_FORM_IN_CHAT_MESSAGE };
       }
       if (name === "record_opt_out" && OPT_OUT_REPLY[this.spokenLanguage]) {
         // Current's: the reply in the language the call speaks now (the tool gives the conversation's).
         const reply = OPT_OUT_REPLY[this.spokenLanguage];
-        forModel = { ...r.result, reply, message: `The buyer is opted out and will not be contacted again. Say exactly this and nothing else: ${reply}` };
+        forModel = data ? optOutForCall(r.result, reply) : { ...r.result, reply, message: `The buyer is opted out and will not be contacted again. Say exactly this and nothing else: ${reply}` };
       }
       // T1: the full update_deal_state result, the stage in Classic's call wording.
       if (name === "update_deal_state" && typeof r.result.stage === "string") forModel = { ...forModel, stage: profile.stageText(r.result.stage) };
@@ -3981,7 +4021,9 @@ export class VoiceEngine {
     // Current's: on a call in another language than English, guidance the result gives (in English) names the language
     // to answer in. Not the opt-out reply (exact words) nor the quote summary (say_this: said as written).
     // (switch_language's own result names the language already: L.)
-    if (this.spokenLanguage !== "en" && name !== "record_opt_out" && name !== "switch_language" && forModel.say_this === undefined && typeof forModel.message === "string") {
+    // Results as data (test calls): the language as a field on every result instead (reply_language).
+    if (data) forModel = { ...forModel, ...this.replyLanguageField(name) };
+    else if (this.spokenLanguage !== "en" && name !== "record_opt_out" && name !== "switch_language" && forModel.say_this === undefined && typeof forModel.message === "string") {
       forModel = { ...forModel, message: `${forModel.message} ${this.sayIn()}` };
     }
     return profile.shapeResult ? profile.shapeResult(name, forModel, { family: schemaFamilyOf(this.model.modelId) }) : forModel;
@@ -4017,7 +4059,7 @@ export class VoiceEngine {
       // Owner decision (22 Nov 2026): the team gets back to the buyer, and the call goes on until the buyer ends
       // it (or says goodbye and the agent calls end_call). The conversation is held by the team from now on.
       this.handedOffHere = true;
-      return { ...r.result, message: HANDOFF_RESULT_MESSAGE };
+      return this.asData() ? handoffForCall(r.result) : { ...r.result, message: HANDOFF_RESULT_MESSAGE };
     }
     if (name === "end_call") {
       // Goodbye already said before the tool: a short wait for anything the model adds; else the usual grace for the goodbye.

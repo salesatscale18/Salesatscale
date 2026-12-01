@@ -131,10 +131,18 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         expect(lead.status).toBe("opted_out");
         // The model answers by its rules: record_opt_out gives the reply to say, in Hebrew (no English, no hint after it).
         const r = await c.tool("x1", "record_opt_out", { reason: "הסירו אותי" });
-        expect(r.reply).toBe(OPT_OUT_REPLY.he);
-        expect(String(r.message)).toContain(OPT_OUT_REPLY.he);
-        expect(String(r.message)).not.toContain(OPT_OUT_REPLY.en);
-        expect(String(r.message)).not.toContain(HE_HINT);
+        if (profile) {
+          // A test call on the New engine (results as data, 1 Dec 2026): the exact reply as say_exactly, no message.
+          expect(r).toMatchObject({ opted_out: true, say_exactly: OPT_OUT_REPLY.he, say_nothing_else: true });
+          expect(r.message).toBeUndefined();
+          expect(JSON.stringify(r)).not.toContain(OPT_OUT_REPLY.en);
+          expect(JSON.stringify(r)).not.toContain(HE_HINT);
+        } else {
+          expect(r.reply).toBe(OPT_OUT_REPLY.he);
+          expect(String(r.message)).toContain(OPT_OUT_REPLY.he);
+          expect(String(r.message)).not.toContain(OPT_OUT_REPLY.en);
+          expect(String(r.message)).not.toContain(HE_HINT);
+        }
         await c.end();
       });
 
@@ -192,7 +200,11 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         // A refusal's guidance (no quote: nothing the buyer gave yet) ends with the hint.
         const r = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 3 }]));
         expect(r.ok).toBe(false);
-        expect(String(r.message).endsWith(HE_HINT)).toBe(true);
+        // A test call on the New engine (results as data): the language as a field, never the hint sentence.
+        if (profile) {
+          expect(r.reply_language).toBe("he");
+          expect(JSON.stringify(r)).not.toContain(HE_HINT);
+        } else expect(String(r.message).endsWith(HE_HINT)).toBe(true);
         await c.end();
       });
 

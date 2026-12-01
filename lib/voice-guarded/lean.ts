@@ -77,7 +77,7 @@ export const LEAN_VOICE_LINES = {
   prices: "- On a call, state a price, total or discount only from create_quote or check_offer, never before the quote is made.",
   delivery: "- Delivery: only from the estimate check_fit or create_quote gives, always with \"about\"; never promise an exact date.",
   askTeam: "- ask_team runs silently: never tell the buyer you sent a question or that you are waiting for an answer.",
-  callback: "- request_callback (a call with a person): give it a brief (what the buyer wants to cover, what the person should have ready) and the time the buyer named, if any. Then say what its result says and ask if there is anything else you can help with: this call goes on.",
+  callback: "- request_callback (a call with a person): give it a brief (what the buyer wants to cover, what the person should have ready) and the time the buyer named, if any. Then tell the buyer in your own words what its result shows (the booked time, the free times, or the booking card in the chat) and ask if there is anything else you can help with: this call goes on.",
 } as const;
 
 /**

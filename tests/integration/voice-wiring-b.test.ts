@@ -972,7 +972,9 @@ describe("L: the call's language changes only through switch_language (test call
     const q = await k.tool("create_quote", quoteArgs);
     expect(q).toMatchObject({ ok: false, rule: "Quantity not given" });
     expect(String(q.message)).toMatch(/^לא נוצרה הצעת מחיר;/);
-    expect(String(q.message)).toContain("Say it in Hebrew, the language you are speaking with the buyer.");
+    // Results as data (1 Dec 2026): the language as a field, not the "Say it in Hebrew" sentence.
+    expect(q.reply_language).toBe("he");
+    expect(String(q.message)).not.toContain("Say it in Hebrew");
     k.engine.onClientMessage({ t: "text", text: "4111 1111 1111 1111" });
     await k.run(300);
     expect(k.conn().responses.at(-1)).toContain(CALL_CARD_REPLY.he);
