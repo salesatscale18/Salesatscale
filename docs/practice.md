@@ -52,7 +52,9 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
 
 - **Characters** (`lib/practice/characters.ts`): Maya, Tom, Daniel, Priya, Noa and Omar with the design's texts
   (`temperament` for the picker; `behaviour`, `earns`, `loses` for the prompt), starting stance, voice levers (pace,
-  turn style) and level lines (mild / strong). The five old faces live on as characters (ready → maya, price → daniel,
+  turn style) and level lines (mild / strong), and a `gender` (owner, 1 Dec 2026): Maya, Priya and Noa are women; Tom,
+  Daniel and Omar are men. The avatar's accessible name, where it has one (`BuyerAvatar label`), includes it ("Maya, a
+  woman", `characterLabel`). The five old faces live on as characters (ready → maya, price → daniel,
   competitor → priya, partner → tom, not_now → noa: same hair, skin and colour); Omar is new (short dark hair, slate
   blue `#dde5f0` / `#3d5a80`, dark `#18202c` / `#9db8e0`). Looks are keyed by character id (`.sas-buyer--<id>`);
   `lookId` maps a version 1 persona id to its character. Each face has a resting expression that fits the temperament
@@ -82,11 +84,12 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   then medium, hard when the last five average 75 or more. Version 1 sessions count toward the session count and the
   overall average only. Picks in a fixed order (character, profile, must-raise objection) on the generator seeded by the
   session id.
-- **The snapshot** (`PracticeRecipe` in `lib/practice/types.ts`): `{ v: 2, character: { id, level }, profile,
+- **The snapshot** (`PracticeRecipe` in `lib/practice/types.ts`): `{ v: 2, character: { id, level, gender }, profile,
   objections: { mode, max, pool: [{ key, says, behind, settles, when, must }] }, goal, difficulty, hidden: { character,
   objections }, company, topic, products, language }`, built by `buildRecipe` and stored by `startPracticeSession`
   (`persona_id` = the character id, the test lead "Practice buyer · {name}"). The person's history is read by
-  `practiceHistory` (own scored sessions only).
+  `practiceHistory` (own scored sessions only). `character.gender` is stored since 1 Dec 2026; a version 2 snapshot
+  without it uses the character's (`recipeGender`).
 - **Hidden**: Autopilot hides the part it picked (character: temperament and level; objections) until the scorecard;
   "Surprise me" hides chosen ones too. The name and the face always show; the face is neutral while hidden. Hidden mode
   never changes the call or the prompt.
@@ -94,11 +97,14 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   from the snapshot only (byte-stable per session), with the fixed-language lines and channel lines exactly as in
   version 1 (`howYouTalk`, shared), except three channel bullets (version 2 only, designer 1 Dec 2026): the length
   bullet defers to "How you behave" ("unless "How you behave" above says you talk more") and "do not volunteer your
-  facts or your concerns". `sessionBuyerPrompt` picks by the snapshot's version.
+  facts or your concerns". The gender (owner, 1 Dec 2026): "You are a woman." / "You are a man." right after "Your
+  name is {name}." in "Who you are", and, when the session's language is not English, one bullet right after the
+  language bullet of "How you write" / "How you speak": "Refer to yourself in the feminine form." / "…masculine form."
+  `sessionBuyerPrompt` picks by the snapshot's version; version 1 prompts are unchanged.
 - **The judge** (`JUDGE_SYSTEM_V2`, `SCORECARD_TOOL_DEF_V2`, `recipeJudgeInput`): version 1's instructions plus the three
   approved additions; the input is the standard (with the plays of need, fit, value and the pool's platform plays) and
-  the recipe sheet (character, level, start, earns, loses, the customer, the goal and the numbered pool, must-raise or
-  optional). The tool stays strict with no union-typed parameter: `criteria` (opening, discovery, listening,
+  the recipe sheet (the buyer's name with the gender, "Buyer: Maya, a woman (medium).", so the advice uses the right
+  pronoun; character, level, start, earns, loses, the customer, the goal and the numbered pool, must-raise or optional). The tool stays strict with no union-typed parameter: `criteria` (opening, discovery, listening,
   recommendation, price, closing, rules, adapting; 0-5), `objections` (one item per raised concern: `concern` = its
   number in the sheet, `score` 1-5, `found_behind` yes/no, `evidence`, `advice`), `stance` (`start`, `end`, up to 5
   `turns`: message, up/down, note), and the version 1 fields. `parseScorecardV2` maps concern numbers to pool keys, keeps
@@ -142,6 +148,30 @@ session's levers by conversation (version 1 sessions: none) and the engine reads
 pace and turn-taking (`practiceVoice`). Pace applies on every model family (an instruction line); the style changes
 GPT-Realtime's turn detection; on Gemini a practice call still sends no turn-taking block (buyer-call rules), so its
 first setup stays the retry frame. The version's own pause and interruption level still apply.
+
+**The character's voice** (owner, 1 Dec 2026: the women speak with a female voice). The same field carries `names`, the
+character's voice per model family (`CHARACTER_VOICES` in `lib/practice/voice-profile.ts`; a name not in that family's
+list in `lib/voice/settings.ts` is left out). The engine's `voiceSent` puts it in place of the version's chosen voice for
+the whole practice call: the first connection, a reconnect, a wake and the safe retry (the existing "explicit voice on
+every connection" rule), and logs `voice sent: <name> (character)`; the session snapshot (the call card) shows the
+voice actually sent. Not on ElevenLabs Realtime (which voice names it takes is not known: the version's stays) or the
+scripted model (no voices).
+
+| Character | Gemini Live | GPT-Realtime |
+|---|---|---|
+| maya (woman) | Leda | shimmer |
+| priya (woman) | Kore | coral |
+| noa (woman) | Aoede | sage |
+| tom (man) | Puck | verse |
+| daniel (man) | Charon | cedar |
+| omar (man) | Orus | ash |
+
+The designer's assignment: the genders of the provider voices come from memory of the providers' catalogues and are
+not verified by listening (check on the first live practice calls). ElevenLabs speech ("Voice from: ElevenLabs"): the
+relay builds the speaker with `ELEVEN_CHARACTER_VOICES` by the buyer's gender, from the catalog's own gender labels:
+Rachel (female; the default and the only voice verified through the gateway) and Roger (male; not verified through the
+gateway yet: if it fails, the speaker's fallback is Rachel), read through `rolePlay.elevenVoice` and logged `eleven
+voice: <name> (ElevenLabs) (character)`. Version 1 sessions keep the version's voice everywhere.
 
 ## Personas (version 1, `lib/practice/personas.ts`, no model call)
 
@@ -340,9 +370,13 @@ and `tests/integration/voice-guarded.test.ts`, untouched). Under `rolePlay`:
     turn-taking, smart turn ending or thinking effort (below, "Gemini: the first setup…").
 18. `fullSessionConfig` (`practiceVoice`): the practice character's pace and turn style (`rolePlay.voice`) over the
     version's settings; without `rolePlay`, or without levers, the version's settings object unchanged.
+19. `voiceSent` (`characterVoice`): the practice character's voice name for a GPT-Realtime or Gemini model
+    (`rolePlay.voice(…).names`) before the version's choice; the voice line says `(character)`. Without `rolePlay`, or
+    without a name for the family, the same path as before.
 
 Socket: the channel read, then `practice` excludes Classic, the pipeline and the retired rt engines and picks
-`PRACTICE_PROFILE` first. Service: `createVoiceSession` no longer refuses practice conversations;
+`PRACTICE_PROFILE` first; with ElevenLabs speech on a practice call, `PRACTICE_PROFILE.rolePlay.elevenVoice` sets the
+speaker's voice (only when `practice`). Service: `createVoiceSession` no longer refuses practice conversations;
 `runningTestVoiceSession` / `endUserTestVoiceSessions` join the conversation and leave practice calls out (their
 `scope: "practice"` is the Simulation room's own check, `lib/practice/calls.ts`), so a practice call neither blocks a
 test-lab call nor is ended by "End that call", and the reverse. Scripted model: `PRACTICE_SCRIPT` (no tool steps),

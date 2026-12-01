@@ -476,3 +476,19 @@ them now. They stay in git history (commits 38d190d, 00be0fd) for P3.
     always loads the instructions before it builds a session config) and the engine reads them in `fullSessionConfig`.
     The character's style replaces the version's; the version's own pause and interruption settings still apply. On
     Gemini a practice call still sends no turn-taking block (buyer-call rules), so only the pace lever reaches it.
+
+**Gender and the character's voice (owner request, 1 Dec 2026).**
+23. Each character is a woman (Maya, Priya, Noa) or a man (Tom, Daniel, Omar): `Character.gender`, stored in the
+    version 2 snapshot's character block for new sessions (`character.gender`); an older snapshot without it uses the
+    character's. Owner-approved prompt lines, version 2 only (version 1 prompts are byte for byte unchanged): "You are a
+    woman." / "You are a man." right after "Your name is {name}."; in a language other than English, one bullet right
+    after the language bullet of "How you write" / "How you speak": "Refer to yourself in the feminine form." /
+    "…masculine form.". The judge's buyer sheet reads "Buyer: {name}, a {woman|man} ({difficulty})."
+24. A practice call speaks with the character's voice: `rolePlay.voice(conversationId)` also carries `names` (Gemini
+    Live / GPT-Realtime, the designer's table in `lib/practice/voice-profile.ts`, not verified by listening), which the
+    engine's `voiceSent` puts in place of the version's chosen voice on every connection (start, reconnect, wake, safe
+    retry); the log says `voice sent: Leda (character)`. ElevenLabs speech uses the catalog's Rachel (female) or Roger
+    (male) by gender (the relay, through `rolePlay.elevenVoice`). ElevenLabs Realtime keeps the version's voice: its
+    accepted voice names are unknown, and the catalog lists the speech voices, not the realtime model's. The scripted
+    model has no voices.
+25. Screens: no layout change; the avatar's accessible name, where it has one, includes the gender ("Maya, a woman").

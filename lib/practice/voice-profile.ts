@@ -15,9 +15,12 @@ import type { VoiceProfile } from "@/lib/voice/engine";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { cleanTranscript } from "@/lib/voice/transcript-clean";
 import { languageName } from "@/lib/agent/core/names";
+import { GEMINI_VOICES, OPENAI_VOICES } from "@/lib/voice/settings";
+import { isElevenVoice, type ElevenVoiceId } from "@/lib/voice-rt-eleven/catalog";
 import { sessionBuyerPrompt } from "./recipe-prompts";
 import { CHARACTERS } from "./characters";
-import { isRecipe } from "./types";
+import { recipeGender } from "./recipe";
+import { isRecipe, type CharacterGender, type CharacterId, type PracticeRecipe } from "./types";
 import { practiceLines, practiceSessionByConversation } from "./service";
 
 /** What the persona says when it picks up, by session language (others: English, with the language named). */
@@ -79,8 +82,8 @@ export async function loadPracticeCallInstructions(
   // superset of the engine's own recap (opts.recap) on a reconnect or wake.
   const recap = practiceRecap(await practiceLines(db, a.account.id, a.conv.id));
   const instructions = `${sessionBuyerPrompt(session.persona, "call")}\n\n${callBlock(recap)}`;
-  // The character's voice levers (version 2 only), read by the engine for this connection's session config.
-  rememberVoice(a.conv.id, isRecipe(session.persona) ? CHARACTERS[session.persona.character.id].voice : null);
+  // The character's voice levers and voice (version 2 only), read by the engine for this connection's session config.
+  rememberVoice(a.conv.id, isRecipe(session.persona) ? characterCallVoice(session.persona) : null);
   // Owner decision (30 Nov 2026): the session's language is fixed. On every connection (the start, a reconnect, a
   // wake) the instructions, the pick-up and the session's language fields are the session's; the language the engine
   // reports as spoken now (opts.language) is ignored.
@@ -96,8 +99,66 @@ export async function loadPracticeCallInstructions(
   };
 }
 
-/** A character's voice levers (lib/practice/characters.ts): the pace and the turn-taking style of the call. */
-export type PracticeVoice = { pace?: "slower" | "normal" | "faster"; style?: "patient" | "balanced" | "quick" };
+/**
+ * A character's voice levers (lib/practice/characters.ts): the pace and the turn-taking style of the call, and
+ * `names`: the character's voice per realtime model family, which replaces the version's voice for the whole call.
+ */
+export type PracticeVoice = {
+  pace?: "slower" | "normal" | "faster"; style?: "patient" | "balanced" | "quick";
+  names?: { gemini?: string; openai?: string };
+};
+
+/**
+ * The characters' voices on a practice call, per realtime model family (the designer's assignment, owner request of
+ * 1 Dec 2026: the women speak with a female voice). NOT VERIFIED BY LISTENING: which of the providers' preset voices
+ * sound female or male comes from the designer's memory of the providers' catalogues (Google's Gemini Live voices,
+ * OpenAI's realtime voices), not from a check; confirm on the first live practice calls. A name not in that family's
+ * list in lib/voice/settings.ts (GEMINI_VOICES, OPENAI_VOICES) is never sent: the version's voice stays.
+ */
+export const CHARACTER_VOICES: Record<CharacterId, { gemini: string; openai: string }> = {
+  maya: { gemini: "Leda", openai: "shimmer" },
+  priya: { gemini: "Kore", openai: "coral" },
+  noa: { gemini: "Aoede", openai: "sage" },
+  tom: { gemini: "Puck", openai: "verse" },
+  daniel: { gemini: "Charon", openai: "cedar" },
+  omar: { gemini: "Orus", openai: "ash" },
+};
+
+/**
+ * ElevenLabs speech ("Voice from: ElevenLabs") on a practice call: one woman's and one man's voice from the catalog
+ * (lib/voice-rt-eleven/catalog.ts ELEVEN_VOICES, whose `gender` labels follow ElevenLabs' own library): Rachel (female,
+ * the default voice and the only one verified through the gateway) and Roger (male, American like Rachel; not verified
+ * through the gateway yet: the speaker falls back to Rachel if it fails). ElevenLabs Realtime is not covered: which
+ * voice names it accepts is not known (lib/voice/settings.ts elevenRealtimeVoice), so its call keeps the version's.
+ */
+export const ELEVEN_CHARACTER_VOICES: Record<CharacterGender, ElevenVoiceId> = {
+  woman: "21m00Tcm4TlvDq8ikWAM",
+  man: "CwhRBWXzGAHq8TQ4Fs17",
+};
+
+/** The character's voice names that are in their family's list (the others are left out: the version's voice). */
+export function characterVoiceNames(id: CharacterId): NonNullable<PracticeVoice["names"]> {
+  const v = CHARACTER_VOICES[id];
+  return {
+    ...((GEMINI_VOICES as readonly string[]).includes(v.gemini) ? { gemini: v.gemini } : {}),
+    ...((OPENAI_VOICES as readonly string[]).includes(v.openai) ? { openai: v.openai } : {}),
+  };
+}
+
+/** A version 2 session's call voice: the character's pace, style and voice names. */
+export const characterCallVoice = (r: Pick<PracticeRecipe, "character">): PracticeVoice =>
+  ({ ...CHARACTERS[r.character.id].voice, names: characterVoiceNames(r.character.id) });
+
+/**
+ * The ElevenLabs voice of a practice call's speaker (by the buyer's gender; version 2 sessions only, else null: the
+ * version's). Read by the relay (lib/voice/socket.ts) through `rolePlay.elevenVoice` before it builds the speaker.
+ */
+export async function practiceElevenVoice(db: Parameters<VoiceProfile["loadInstructions"]>[0], accountId: string, conversationId: string): Promise<ElevenVoiceId | null> {
+  const session = await practiceSessionByConversation(db, accountId, conversationId);
+  if (!session || !isRecipe(session.persona)) return null;
+  const v = ELEVEN_CHARACTER_VOICES[recipeGender(session.persona)];
+  return isElevenVoice(v) ? v : null;
+}
 
 /**
  * The voice levers of the practice calls this process is running, by conversation id: set by loadPracticeCallInstructions
@@ -127,5 +188,5 @@ export const PRACTICE_PROFILE: VoiceProfile = {
   resultMessage: (text) => text,
   quoteMessage: () => "",
   quoteSummary: async () => null,
-  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor },
+  rolePlay: { micActor: "human", modelActor: "buyer", limitPrompt: practiceLimitPrompt, voice: practiceVoiceFor, elevenVoice: practiceElevenVoice },
 };
