@@ -1,0 +1,239 @@
+/**
+ * The result contract PILOT (owner-approved design, 1 Dec 2026, Parts 1-3; RESULT_CONTRACT_PILOT in
+ * lib/voice/settings.ts; voice TEST calls only). A converted tool result has three parts, always in this order:
+ * - `facts`: what happened and the data, for the model's understanding only (never read out as written);
+ * - `say` (optional): only when the wording or the order matters: the exact words (`exact`) or the order to say things
+ *   in (`order`, `parts`, `then`);
+ * - `next`: the actions open now, as short names; `closed` (optional): an action closed now, with one short reason.
+ * Converted: create_quote (ready and held), update_deal_state (with and without an objection card), request_callback
+ * and schedule_follow_up. Any other result is as before. Live problems it targets: the quote's totals said without its
+ * items; "my partner decides" answered with a call with the team while concessions were closed; the agent continuing
+ * by itself after a plain save. Pure (the engine reads the deal state and the buyer's lines and passes them in).
+ */
+import type { PlayKey, StoredObjection } from "@/db/schema";
+import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
+import { readObjections } from "@/lib/agent/core/objections";
+import { callObjectionCard, STEP_KINDS, type CallObjectionCard, type LatestQuote, type ObjectionCardInput } from "./objection-card";
+import { withoutSentences } from "./results-data";
+
+export type ResultContract = {
+  facts: Record<string, unknown>;
+  say?: Record<string, unknown>;
+  next: string[];
+  closed?: Record<string, string>;
+};
+
+/** The tools whose results the pilot converts. */
+export const CONTRACT_TOOLS: readonly string[] = ["create_quote", "update_deal_state", "request_callback", "schedule_follow_up"];
+
+/** The tools closed while an open objection's concessions are (a default card only). */
+export const GATED_TOOLS: readonly string[] = ["schedule_follow_up", "request_callback"];
+
+/** Why they are closed (one short label). */
+export const CLOSED_REASON = "after understanding the concern";
+
+/** The rule of a refused gated tool (its stored row). */
+export const CONTRACT_CLOSED_RULE = "Not available now";
+
+/** What a plain save opens. */
+export const CONTINUE = "continue the conversation";
+
+/**
+ * Each move of a default card by a short name (lib/agent/core/plays.ts DEFAULT_PLAYS, same order as STEP_KINDS; tests
+ * pin the lengths). A move that names a tool says which.
+ */
+export const STEP_NAMES: Partial<Record<PlayKey, readonly string[]>> = {
+  too_expensive: [
+    "find which kind of price concern it is", "answer that kind", "ask if anything else is in the way", "a discount only as a trade (check_offer)",
+    "an approval request to the team", "a time to come back, then a call",
+  ],
+  need_to_think: [
+    "find what is behind it", "go to the matching concern", "someone else decides: what they will care about, then a short summary",
+    "a smaller or safer start", "a time to come back (schedule_follow_up)", "a call with the other decision-maker (request_callback)",
+  ],
+  not_now: ["ask if it is the timing or the priority", "what waiting costs, once", "come back at a time tied to their reason (schedule_follow_up)", "no follow-up wanted: thank them"],
+  send_info: ["ask what it must answer and who reads it", "answer that now", "the approved item or a short summary", "agree the next step"],
+  existing_solution: ["ask what they would improve", "what you add for the gap they named", "the usual gap, as a question", "start alongside what they have", "never criticise what they have"],
+  competitor: ["ask what matters most in the comparison", "one difference for that point", "no claims about the competitor", "price difference: as too expensive"],
+  proof: ["ask what worries them", "the matching proof", "a small first step", "ask if that answers it"],
+  someone_else_decides: [
+    "ask who decides and what the partner will care about most", "a short summary for that person",
+    "offer a short call with them (request_callback)", "a time to come back (schedule_follow_up)",
+  ],
+  tried_failed: ["ask what went wrong", "what is different on that point", "a small first step or a guarantee", "ask if that changes the picture"],
+  complicated: ["ask what worries them most", "what the seller does and what is left for them", "the smallest start", "ask if that sounds manageable"],
+  locked_in: ["ask what they want to be able to do", "the real terms on that point", "a smaller or shorter start", "a call to discuss terms (request_callback)"],
+};
+
+/** The model's own next strings already on a result (an offer line, a quantities line), as list entries. */
+function nextOf(forModel: Record<string, unknown>): string[] {
+  const n = forModel.next;
+  if (typeof n === "string" && n.trim()) return [n];
+  return Array.isArray(n) ? n.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+}
+
+/** The result's own fields without these keys (and without the engine's `scheduling`, which stays top-level). */
+function without(forModel: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(forModel).filter(([k]) => !keys.includes(k) && k !== "scheduling" && k !== "next"));
+}
+
+/**
+ * The open moves of an objection card as short names (`next`), and the closed tools (`closed`): a default card lists
+ * its moves not done yet, leaving out the concession moves while concessions are closed (then request_callback and
+ * schedule_follow_up are closed too); a seller-edited card (no concessions gate) lists its moves not done, in its own
+ * order, with nothing closed.
+ */
+export function cardNext(card: CallObjectionCard, play: PlayKey | null): { next: string[]; closed?: Record<string, string> } {
+  const gated = card.concessions_open !== undefined && !!play && !!STEP_KINDS[play];
+  const names = gated && play ? STEP_NAMES[play] : undefined;
+  const next = card.steps
+    .filter((s) => !s.done && !(gated && card.concessions_open === false && s.kind === "concession"))
+    .map((s) => `${names?.[s.step - 1] ?? s.move} (step ${s.step})`);
+  const closed = gated && card.concessions_open === false ? Object.fromEntries(GATED_TOOLS.map((t) => [t, CLOSED_REASON])) : undefined;
+  return { next: next.length ? next : [CONTINUE], ...(closed ? { closed } : {}) };
+}
+
+/** A contract with its keys in order (facts, say, next, closed). */
+function contract(facts: Record<string, unknown>, say: Record<string, unknown> | null, next: string[], closed?: Record<string, string>): ResultContract {
+  return { facts, ...(say ? { say } : {}), next, ...(closed && Object.keys(closed).length ? { closed } : {}) };
+}
+
+/** What a ready quote opens. */
+export const QUOTE_NEXT = ["send_order_form when the buyer agrees", "answer a price question from facts.lines", "update_deal_state for an objection"] as const;
+
+/**
+ * create_quote ready (its framed result: say_in_order in the seller's order; or the fallback summary, say_this): the
+ * order and the parts to say, then one closing question.
+ */
+export function readyQuoteContract(forModel: Record<string, unknown>): ResultContract {
+  const parts = Array.isArray(forModel.say_in_order) ? forModel.say_in_order : null;
+  const facts = without(forModel, ["say_in_order", "say_this", "order", "after_quote", "lines_spoken", "item_price_asked_later"]);
+  if (Array.isArray(forModel.lines_spoken)) facts.lines = forModel.lines_spoken;
+  const say = parts
+    ? { order: typeof forModel.order === "string" ? forModel.order : "items, then totals", parts: [...parts], then: "one closing question" }
+    : { exact: forModel.say_this, then: "one closing question" };
+  return contract(facts, say, [...nextOf(forModel), ...QUOTE_NEXT]);
+}
+
+/** What a held quote opens, and what it closes. */
+export const HELD_NEXT = ["answer the buyer's other questions, with no price", "update_deal_state for an objection"] as const;
+export const HELD_CLOSED = { send_order_form: "the quote waits for the team's approval" } as const;
+
+/** create_quote held for the team's approval (heldQuoteForModel as data): the exact line, no price. */
+export function heldQuoteContract(forModel: Record<string, unknown>): ResultContract {
+  return contract(without(forModel, ["say_exactly", "say_this", "message"]), { exact: forModel.say_exactly ?? forModel.say_this }, [...nextOf(forModel), ...HELD_NEXT], { ...HELD_CLOSED });
+}
+
+/**
+ * update_deal_state saved (ok). With an objection card: the card under facts.card, `next` its open moves, `closed` the
+ * two tools while concessions are closed (a default card). Without one: `saved` first, then the rest of the facts,
+ * `next` "continue the conversation", and `reply_needed` (false when the agent already spoke since the buyer's last
+ * line: nothing to add after a plain save; true when its reply still comes).
+ */
+export function dealStateContract(forModel: Record<string, unknown>, o: { replyNeeded: boolean }): ResultContract {
+  const card = forModel.objection_card as CallObjectionCard | undefined;
+  const saved = Array.isArray(forModel.saved) ? forModel.saved : [];
+  const rest = without(forModel, ["saved", "objection_card"]);
+  if (card && typeof card === "object") {
+    const rec = forModel.objection_recorded as { play?: unknown } | undefined;
+    const play = typeof rec?.play === "string" && rec.play in DEFAULT_PLAYS ? (rec.play as PlayKey) : null;
+    const { next, closed } = cardNext(card, play);
+    return contract({ saved, ...rest, card }, null, [...nextOf(forModel), ...next], closed);
+  }
+  return contract({ saved, ...rest, reply_needed: o.replyNeeded }, null, [...nextOf(forModel), CONTINUE]);
+}
+
+/** request_callback (callbackForCall's data): the facts as they are; what comes next by what happened. */
+export function callbackContract(forModel: Record<string, unknown>): ResultContract {
+  const own = nextOf(forModel);
+  const facts = without(forModel, []);
+  const anythingElse = "ask if there is anything else you can help with";
+  const next = own.length ? own
+    : forModel.booked === false && forModel.booking_card_in_chat !== true ? ["what happens next, in one short sentence"]
+      : forModel.booking_in_chat === true ? ["confirm the day and time", anythingElse]
+        : ["the booking card is in the chat: the buyer picks a time there", anythingElse];
+  return contract(facts, null, next);
+}
+
+/** schedule_follow_up: scheduled (the time to confirm), or not (why). Its sentence is dropped. */
+export function followUpContract(forModel: Record<string, unknown>, ok: boolean): ResultContract {
+  const rest = without(withoutSentences(forModel), []);
+  if (!ok) {
+    const why = typeof forModel.rule === "string" ? forModel.rule : typeof forModel.error === "string" ? forModel.error : "it could not be scheduled";
+    return contract({ ...rest, scheduled: false, why }, null, [...nextOf(forModel), "what happens next, in one short sentence"]);
+  }
+  return contract(
+    { ...rest, scheduled: true, buyer_gets_text_message: true, link_back_to_chat: true, call: "goes on" }, null,
+    [...nextOf(forModel), "confirm the time in the buyer's own words (due_local)", "ask if there is anything else you can help with"],
+  );
+}
+
+/** A gated tool that did not run: not available now, why, and what is open instead (the card's open moves). */
+export function notAvailableContract(why: string, next: readonly string[]): ResultContract {
+  return contract({ not_available_now: true, why }, null, next.length ? [...next] : [CONTINUE]);
+}
+
+/**
+ * The contract for a converted result, or null (not converted: another tool, a refused or failed quote, a refused
+ * save). `held`: create_quote held for approval; `ok`: the tool's outcome was ok.
+ */
+export function toContract(name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean }): ResultContract | null {
+  if (name === "create_quote") {
+    if (o.held) return heldQuoteContract(forModel);
+    if (o.ok && (Array.isArray(forModel.say_in_order) || typeof forModel.say_this === "string")) return readyQuoteContract(forModel);
+    return null;
+  }
+  if (name === "update_deal_state") return o.ok ? dealStateContract(forModel, { replyNeeded: o.replyNeeded }) : null;
+  if (name === "request_callback") return callbackContract(forModel);
+  if (name === "schedule_follow_up") return followUpContract(forModel, o.ok);
+  return null;
+}
+
+/** The log line of a converted result. */
+export function contractLogLine(name: string, c: ResultContract): string {
+  return `contract: ${name} next=${c.next.length} closed=${c.closed ? Object.keys(c.closed).join(",") : "-"}`;
+}
+
+/** The log line of a gated tool that did not run. */
+export const notAvailableLogLine = (name: string, why: string) => `contract: ${name} not available now (${why})`;
+
+/**
+ * The buyer asked for a call back, a call with a person, or a time to come back, in their own words (English and
+ * Hebrew; simple keyword match, as asksForConcession).
+ */
+const ASKS_CALL_OR_TIME = new RegExp([
+  String.raw`\b(call me|ring me|phone me)\b`,
+  String.raw`\bcall (me )?back\b`, String.raw`\bcallback\b`,
+  String.raw`\b(can|could|would) (you|someone|somebody|they|your team|the team) (please )?call\b`,
+  String.raw`\b(have|get) (someone|somebody|a person|your team|the team|them) (to )?call\b`,
+  String.raw`\b(talk|speak) (to|with) (someone|somebody|a person|a human|a real person|your team|the team|a manager|a rep)\b`,
+  String.raw`\b(book|schedule|set up|arrange) (a |the )?(call|meeting)\b`,
+  String.raw`\ba call with\b`,
+  String.raw`\b(come|get) back to (me|us)\b`,
+  String.raw`\bfollow up (with (me|us) )?(later|tomorrow|next)\b`,
+  String.raw`\b(talk|speak) (again )?(later|tomorrow|next week|next month|after)\b`,
+  String.raw`\b(remind|contact|reach|text|message) (me|us) (later|tomorrow|next|on|after|in)\b`,
+  String.raw`\b(try|ask) (me|us) again\b`,
+  "תתקשר", "תתקשרו", "שיתקשרו", "תחזור אליי", "תחזרו אליי", "לחזור אליי", "שיחזרו אליי", "תחזור אלי", "תחזרו אלי", "לחזור אלי",
+  "לדבר עם (מישהו|נציג|בן אדם|הצוות)", "לקבוע שיחה", "שיחה עם", "נדבר (מחר|אחר כך|בשבוע הבא|בהמשך)", "תזכיר לי",
+].join("|"), "i");
+
+/** Whether one of the buyer's last lines (the newest few) asks for a call or a time to come back. */
+export function buyerAskedForCallOrTime(lines: readonly { role: string; text: string }[], last = 3): boolean {
+  return lines.filter((l) => l.role === "buyer").slice(-last).some((l) => ASKS_CALL_OR_TIME.test(l.text));
+}
+
+/**
+ * Whether the gated tools are closed now, from the lead's stored objections: an open objection on a default card (not
+ * a safety card, not edited by the seller) whose concessions are closed. Then: why, and the card's open moves.
+ */
+export function gateNow(
+  objections: readonly StoredObjection[] | null | undefined, playbook: ObjectionCardInput["playbook"], quote: LatestQuote,
+): { why: string; next: string[] } | null {
+  const open = readObjections(objections).find((o) => o.status === "open");
+  if (!open?.play || !STEP_KINDS[open.play]) return null;
+  const card = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
+  if (card.concessions_open !== false) return null;
+  return { why: CLOSED_REASON, next: cardNext(card, open.play).next };
+}
+

@@ -527,6 +527,21 @@ export function callWiringV2For(isTest: boolean, forBuyers: boolean = CALL_WIRIN
   return isTest || forBuyers;
 }
 /**
+ * The result contract PILOT (owner-approved design, 1 Dec 2026; voice TEST calls only, the guarded engine with call
+ * wiring v2): create_quote (ready and held), update_deal_state, request_callback and schedule_follow_up give the model
+ * `{ facts, say?, next, closed? }` (lib/voice-guarded/result-contract.ts); while an open objection on a default card has
+ * its concessions closed, request_callback and schedule_follow_up do not run unless the buyer asked for a call or a
+ * time to come back; the tool-results instruction line names the three parts. Buyer calls never. Off: today's results
+ * and instructions exactly.
+ */
+export const RESULT_CONTRACT_PILOT: boolean = true;
+/**
+ * With the pilot (Gemini only): a plain update_deal_state save made after the agent already spoke since the buyer's
+ * last line goes back with scheduling "SILENT", in the result body as the silent probe and the run-once guard send it
+ * (lib/voice-guarded/silent-probe.ts). The after-question guard stays either way. Off: no scheduling field.
+ */
+export const GEMINI_SILENT_SAVES: boolean = true;
+/**
  * One numbered output queue (owner, 29 Nov 2026: "two speakers" in one answer) on BUYER calls. Off: test calls only.
  * Every agent output goes through lib/voice/output-queue.ts (numbered, logged `out #n ...`); a response the engine asks
  * for (a note, a correction, the time-limit warning) never starts while the model speaks, while the browser still

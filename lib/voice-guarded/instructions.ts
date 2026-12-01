@@ -24,7 +24,7 @@ import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
 import { chatOpenerText } from "./chat-opener";
-import { callWiringV2For, freeRecordingNoticeFor, languageLockFor } from "@/lib/voice/settings";
+import { callWiringV2For, freeRecordingNoticeFor, languageLockFor, RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
@@ -83,10 +83,20 @@ export const TOOLS_FIRST_LINE = "- Tools before words: when a buyer's line needs
  */
 export const TOOL_RESULTS_LINE = "- Tool results return the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say_in_order, say_exactly, say_this) are said as written.";
 
-/** The instructions with TOOL_RESULTS_LINE right after the tools-before-words line (or at the end when that line is not there). */
+/**
+ * The result contract pilot (RESULT_CONTRACT_PILOT, test calls): the three parts of a converted result in one line,
+ * then TOOL_RESULTS_LINE's rule for the results not converted yet (its "never quote" sentence word for word).
+ */
+export const CONTRACT_RESULTS_LINE = "- A tool result has facts (for you), say (what to say, when present, in that order) and next (the only actions open now). A result without them returns the information you asked for. Never quote a tool result or its message into the conversation; use it to build your own answer. Only words a result gives you to say (say, say_in_order, say_exactly, say_this) are said as written.";
+
+/** The test call's tool-results line: CONTRACT_RESULTS_LINE with the pilot on, else TOOL_RESULTS_LINE. */
+export const toolResultsLine = (pilot: boolean = RESULT_CONTRACT_PILOT): string => (pilot ? CONTRACT_RESULTS_LINE : TOOL_RESULTS_LINE);
+
+/** The instructions with the tool-results line right after the tools-before-words line (or at the end when that line is not there). */
 export function withToolResultsLine(text: string): string {
   const at = `\n${TOOLS_FIRST_LINE}`;
-  return text.includes(at) ? text.replace(at, `${at}\n${TOOL_RESULTS_LINE}`) : `${text}\n${TOOL_RESULTS_LINE}`;
+  const line = toolResultsLine();
+  return text.includes(at) ? text.replace(at, `${at}\n${line}`) : `${text}\n${line}`;
 }
 
 /** A line of Current's voice block (lib/agent/core/voice.ts), by its start: Current's own wording, never a copy. */

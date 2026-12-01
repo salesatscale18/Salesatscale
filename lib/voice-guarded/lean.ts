@@ -28,7 +28,7 @@ import { callWiringV2For, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import type { TranscriptLine } from "@/lib/voice-classic/instructions";
 import {
-  CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, TOOLS_FIRST_LINE,
+  CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, toolResultsLine, TOOLS_FIRST_LINE,
 } from "./instructions";
 import { applySwaps, type Swap } from "./quote-flow";
 
@@ -193,7 +193,8 @@ export function leanCallInstructions(v2Stable: string, current: string): { text:
   // The up-front part of today's call (its voice block): never the tail, where a buyer's words could start a line.
   const upFront = at < 0 ? current : current.slice(0, at);
   const kept: string[] = [];
-  for (const start of LEAN_KEPT_LINES) {
+  // The tool-results line as the call has it (the result contract pilot's line while RESULT_CONTRACT_PILOT is on).
+  for (const start of LEAN_KEPT_LINES.map((s) => (s === TOOL_RESULTS_LINE ? toolResultsLine() : s))) {
     const line = lineOf(upFront, start);
     if (line) kept.push(line);
     else if (!OPTIONAL_KEPT.has(start)) missing.push(start.slice(0, 50));

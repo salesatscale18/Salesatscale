@@ -12,7 +12,7 @@
  * The later Current texts left out (T2 "tools first, speak once", T3 language notes) are asserted absent. The tools
  * are Classic's plus order_form_status.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { buildVoiceInstructions as classicInstructions, expectedCallLanguages } from "@/lib/voice-classic/instructions";
@@ -28,6 +28,10 @@ import {
 } from "@/lib/voice-guarded/instructions";
 import { voiceCallBlock as classicBlock } from "@/lib/voice-classic/voice-block";
 import { guardedTools } from "@/lib/voice-guarded/profile";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const input = JSON.parse(readFileSync(path.join(__dirname, "../fixtures/voice-classic/input.json"), "utf8"));
 

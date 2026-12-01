@@ -10,6 +10,7 @@
  * not there (another playbook, another version of the text) is simply not swapped; tests pin that every swap applies
  * to the golden inputs. Buyer calls get none of it while the constant is off.
  */
+import { RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
 import { plainPausedLine } from "./objection-card";
 import { describedStage } from "./wording";
 
@@ -46,6 +47,10 @@ export const PRICES_FROM_QUOTE_LINE = "Prices: only from create_quote. State no 
  * sensor?", the agent said it could not break down per unit costs, since search_catalog gives no prices on a call).
  */
 export const PRICES_AFTER_QUOTE_LINE = "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_in_order gives them, or an offer from check_offer. Never work a price out yourself.";
+/** The same line with the result contract pilot on (the quote's fields are facts.lines and say.parts there). */
+export const PRICES_AFTER_QUOTE_LINE_CONTRACT = "Prices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.";
+/** The prices line once a quote exists, by the result contract pilot (RESULT_CONTRACT_PILOT; test calls only reach here). */
+export const pricesAfterQuoteLine = (pilot: boolean = RESULT_CONTRACT_PILOT) => (pilot ? PRICES_AFTER_QUOTE_LINE_CONTRACT : PRICES_AFTER_QUOTE_LINE);
 
 /** The 5 Order form block's prices line, swapped (pure; any other block as it is). */
 export function orderFormPrices(block: string): string {
@@ -54,7 +59,7 @@ export function orderFormPrices(block: string): string {
   const at = block.search(/^## Stage now: 5 Order form\b/m);
   const end = block.indexOf("\n## ", at + 1);
   const stage = block.slice(at, end < 0 ? undefined : end);
-  const swapped = stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_AFTER_QUOTE_LINE : l)).join("\n");
+  const swapped = stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? pricesAfterQuoteLine() : l)).join("\n");
   return `${block.slice(0, at)}${swapped}${end < 0 ? "" : block.slice(end)}`;
 }
 

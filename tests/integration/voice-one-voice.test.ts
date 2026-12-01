@@ -18,7 +18,7 @@
  * another script never changes the call's language; a buyer call is as before.
  * Natural voice (NATURAL_VOICE_FOR_BUYER_CALLS off): the style line on test calls of the models that speak themselves.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentVersions, rateLimits, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -32,6 +32,10 @@ import { ONE_VOICE_QUEUE_FOR_BUYER_CALLS, oneVoiceQueueFor } from "@/lib/voice/s
 import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
 import { quoteTotals } from "../helpers/quote-say";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, deadlineSec: 120 };

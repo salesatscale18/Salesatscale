@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, PIN_VOICE_NAME, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, SEND_GEMINI_TURN_TAKING, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { freeRecordingNoticeFor, languageLockFor, naturalVoiceFor, oneVoiceQueueFor } from "./settings";
+import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, naturalVoiceFor, oneVoiceQueueFor, RESULT_CONTRACT_PILOT } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
@@ -80,6 +80,10 @@ import {
   callbackForCall, FORM_NOT_AGREED_DATA, formNotSentForCall, guardedQuoteForCall, handoffForCall, HELD_FORM_DATA, HELD_QUOTE_DATA, KEPT_DATA,
   optOutForCall, orderFormInChatForCall, refusedQuoteForCall, removalKeepForCall, smallerQuoteHoldForCall, TOOL_FAILED_DATA,
 } from "@/lib/voice-guarded/results-data";
+import {
+  buyerAskedForCallOrTime, CONTRACT_CLOSED_RULE, contractLogLine, GATED_TOOLS, gateNow, notAvailableContract, notAvailableLogLine, toContract,
+} from "@/lib/voice-guarded/result-contract";
+import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
 export type VoiceLimits = {
@@ -415,7 +419,7 @@ export const BOOKKEEPING_TOOLS: readonly string[] = ["update_deal_state"];
  */
 export const AFTER_QUESTION_CONTINUATION_MS = 5_000;
 /** Result fields that ask the model to say something (a guard's message, a kept number, a line to say). */
-export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "say_exactly", "say_in_order", "instruction", "instructions"] as const;
+export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "say_exactly", "say_in_order", "say", "instruction", "instructions"] as const;
 /**
  * A bookkeeping call counts for the after-question guard only as a plain successful save: an ok outcome, and nothing
  * in its result (as sent to the model, or the tool's own) that asks the model to speak (SPEAK_FIELDS). A refusal, a
@@ -2979,7 +2983,8 @@ export class VoiceEngine {
       this.afterQResult(!plainSave("ok", first.result));
       return;
     }
-    const { say_this: _say, say_exactly: _exact, say_in_order: _order, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    const { say_this: _say, say_exactly: _exact, say_in_order: _order, say: _contractSay, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    void _contractSay;
     void _exact;
     void _order;
     void _say;
@@ -3668,6 +3673,14 @@ export class VoiceEngine {
       ? await this.quoteQuantities(args).catch(() => null) : null;
     const qtyRefused = qtyCheck?.refused ?? null;
     if (qtyCheck) this.log.info(voiceLine(this.sessionId, quantityLogLine(qtyRefused)));
+    // The result contract pilot (test calls, RESULT_CONTRACT_PILOT): while an open objection on a default card has its
+    // concessions closed, request_callback and schedule_follow_up do not run (any model: the same tool-side check on
+    // Gemini and GPT-Realtime), unless one of the buyer's last lines asked for a call or a time to come back.
+    const contractOn = this.contractOn();
+    const gate = contractOn && GATED_TOOLS.includes(name) ? await this.contractGate().catch(() => null) : null;
+    const gateAsked = gate ? buyerAskedForCallOrTime(this.lines) : false;
+    const contractBlock = gate && !gateAsked ? gate : null;
+    if (gate && gateAsked) this.log.info(voiceLine(this.sessionId, `contract: ${name} runs: the buyer asked for it`));
     const r = quoteHeld
       ? await this.refuseRecorded(turn, callId, name, args, data ? { rule: HELD_FORM_RULE, ...HELD_FORM_DATA } : { rule: HELD_FORM_RULE, message: HELD_FORM_MESSAGE })
       : formGate === "no"
@@ -3678,7 +3691,9 @@ export class VoiceEngine {
             ? await this.refuseRecorded(turn, callId, name, args, data ? smallerQuoteHoldForCall(smaller.what) : v2 ? smallerQuoteHold(smaller.what, lang) : smallerQuoteNotAsked(smaller.what))
             : qtyRefused && qtyCheck
               ? await this.refuseRecorded(turn, callId, name, args, quantityNotGiven(qtyCheck.item, lang, { v2 }))
-              : await this.runRecorded(turn, callId, name, args);
+              : contractBlock
+                ? await this.refuseRecorded(turn, callId, name, args, { rule: CONTRACT_CLOSED_RULE, why: contractBlock.why })
+                : await this.runRecorded(turn, callId, name, args);
     if (quoteHeld) this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the quote waits for the team's approval"));
     // The conversation's latest quote: held for approval (the order form waits), or ready (the hold is lifted).
     const heldNow = name === "create_quote" && r.outcome === "ok" && isHeldQuoteResult(r.result);
@@ -3721,7 +3736,7 @@ export class VoiceEngine {
       };
     }
     // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the current step on every result (lib/voice/call-stage.ts).
-    const staged = this.profile && this.wiringV2() && (r.outcome === "ok" || r.outcome === "refused") && !STAGE_SKIP_TOOLS.has(name)
+    const staged = this.profile && this.wiringV2() && (r.outcome === "ok" || r.outcome === "refused") && !STAGE_SKIP_TOOLS.has(name) && !contractBlock
       ? await this.callStage(name, forModel).catch((e) => {
         this.log.warn(voiceLine(this.sessionId, `tool ${clip(name, 40)} stage not attached: ${errorSummary(e)}`));
         return null;
@@ -3752,6 +3767,21 @@ export class VoiceEngine {
     // Every call on a profile (guarded): no internal id (create_quote's quote_id / quote_message_id, any uuid) reaches
     // the model; the stored rows and the browser's messages are made from the tool's own result above.
     if (this.profile) forModel = withoutInternalIds(forModel);
+    // A plain save (the after-question guard's bookkeeping), judged on the result before the contract reshapes it.
+    const plain = plainSave(r.outcome, forModel, r.result);
+    // The result contract pilot (test calls): { facts, say?, next, closed? } for the converted tools; a plain save made
+    // after the agent already spoke since the buyer's last line needs no reply (Gemini: scheduling SILENT).
+    if (contractOn) {
+      const c = contractBlock
+        ? notAvailableContract(contractBlock.why, contractBlock.next)
+        : toContract(name, forModel, { ok: r.outcome === "ok", held: heldNow, replyNeeded: !(plain && this.lastSaid.trim()) });
+      if (c) {
+        const silent = name === "update_deal_state" && !contractBlock && plain && c.facts.reply_needed === false && this.geminiSilentSaves();
+        const sched = typeof forModel.scheduling === "string" ? forModel.scheduling : silent ? "SILENT" : null;
+        forModel = { ...c, ...(sched ? { scheduling: sched } : {}) };
+        this.log.info(voiceLine(this.sessionId, contractBlock ? notAvailableLogLine(name, contractBlock.why) : contractLogLine(name, c)));
+      }
+    }
     // The run-once guard answers a duplicate of this call with this result.
     const recent = this.recentCalls.find((c) => c.id === callId);
     if (recent) recent.result = forModel;
@@ -3772,8 +3802,25 @@ export class VoiceEngine {
     }
     this.traceCallAt.delete(callId);
     turn.awaitingContinuation = true;
-    this.afterQResult(!plainSave(r.outcome, forModel, r.result));
+    this.afterQResult(!plain);
     this.send({ t: "tool", id: callId, name, label, status: r.outcome });
+  }
+
+  /** The result contract pilot on this call: test calls on a profile with call wiring v2 (never a buyer call). */
+  private contractOn(): boolean {
+    return RESULT_CONTRACT_PILOT && this.asData() && !!this.loaded?.session.isTest;
+  }
+
+  /** The pilot's silent saves: Gemini only, GEMINI_SILENT_SAVES. */
+  private geminiSilentSaves(): boolean {
+    return GEMINI_SILENT_SAVES && schemaFamilyOf(this.model.modelId) === "gemini";
+  }
+
+  /** Whether request_callback and schedule_follow_up are closed now (the lead's open objection; its card's open moves). */
+  private async contractGate(): Promise<{ why: string; next: string[] } | null> {
+    const { account, conv, version } = this.loaded!;
+    const [deal, quote] = await Promise.all([readDealState(this.db, account.id, conv.leadId), latestQuoteOf(this.db, account.id, conv.leadId).catch(() => null)]);
+    return gateNow(deal?.objections, version.playbook, quote);
   }
 
   /**

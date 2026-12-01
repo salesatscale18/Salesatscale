@@ -6,7 +6,7 @@
  * the engine sends no note in between, the agent answers the buyer's line, and the one correction comes only after
  * that exchange.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { messages, rateLimits, users, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -16,6 +16,10 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { quoteTotals } from "../helpers/quote-say";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, deadlineSec: 270 };

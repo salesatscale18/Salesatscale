@@ -12,7 +12,7 @@
  * - the recording's agent channel holds the spoken audio; the cost counts the speech characters;
  * - the relay runs the engine for an rt_eleven session (text output, the scripted speaker, logs, settings).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
 import { messages, rateLimits, users, voiceSessions, type User } from "@/db/schema";
@@ -35,6 +35,10 @@ import { PIPELINE_VOICE_NAME, SPEAK_MICROS_PER_CHAR } from "@/lib/voice-pipeline
 import { createTestDb, type TestDb } from "../helpers/db";
 import { withOpenerUnprotected } from "../helpers/voice-opener";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
