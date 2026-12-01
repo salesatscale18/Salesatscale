@@ -913,6 +913,8 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
     const lastAgent = rows.filter((m) => m.actor === "agent").at(-1)!;
     expect(lastAgent.body).toBe("Of course. Thanks for your time, goodbye.");
     expect((await calls(c.conversationId)).map((x) => [x.name, x.outcome])).toContainEqual(["end_call", "ok"]);
+    // A test call: neutral data for the model (the goodbye was said with the tool), no sentence to read aloud.
+    expect(c.conn().sent.toolResults.find((r) => r.name === "end_call")!.result).toEqual({ ok: true, call: "ending" });
     expect(c.json().filter((m) => m.t === "tool" && (m as { name: string }).name === "end_call").map((m) => (m as { label: string }).label)).toContain("Ending the call");
     expect(c.json().find((m) => m.t === "ended")).toMatchObject({ reason: "agent_closed" });
     expect((await conv(c.conversationId)).status).toBe("open");

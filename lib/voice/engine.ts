@@ -624,8 +624,16 @@ export const HANDOFF_RESULT_MESSAGE = "Done: the team will get back to the buyer
 /** After send_order_form on a call: the link is in the chat, the agent stays on the line. */
 export const ORDER_FORM_IN_CHAT_MESSAGE = "The order form link is in the chat. Say so in one short sentence, with what the buyer does there (fill in their company details, sign and pay), and say they can fill it in now while you stay on the line. Never read the link aloud. Do not end the call, say goodbye or wind down: stay quiet while they fill it in, and answer only when they speak.";
 
-/** After end_call: the goodbye, then the call ends. */
+/** After end_call: the goodbye, then the call ends (buyer calls: as today). */
 export const END_CALL_RESULT_MESSAGE = "The call ends now. If you have not said goodbye yet, say one short goodbye; say nothing else.";
+/**
+ * After end_call on a TEST call (owner, 1 Dec 2026: a lean Gemini call spoke END_CALL_RESULT_MESSAGE aloud): neutral
+ * data, no sentence the model could repeat. `goodbye_said: false` only when the response that called end_call had no
+ * words yet (the tool description already says to say a short goodbye first).
+ */
+export function endCallResultForTest(goodbyeSaid: boolean): Record<string, unknown> {
+  return goodbyeSaid ? { ok: true, call: "ending" } : { ok: true, call: "ending", goodbye_said: false };
+}
 
 /** A quote line at no charge, as lines_for_call gives it (in the language the call speaks; else English). */
 export const FREE_WORD: Readonly<Record<string, string>> = { en: "free", he: "חינם" };
@@ -3978,8 +3986,10 @@ export class VoiceEngine {
     if (name === "end_call") {
       // Goodbye already said before the tool: a short wait for anything the model adds; else the usual grace for the goodbye.
       // The browser plays out the audio it has before it closes (voice-client onEnded).
-      this.endSoon("agent_closed", turn.text.trim() ? Math.min(END_AFTER_GOODBYE_MS, this.limits.endGraceMs) : this.limits.endGraceMs);
-      return { ...r.result, message: END_CALL_RESULT_MESSAGE };
+      const said = !!turn.text.trim();
+      this.endSoon("agent_closed", said ? Math.min(END_AFTER_GOODBYE_MS, this.limits.endGraceMs) : this.limits.endGraceMs);
+      // Test calls: neutral data (no message to read aloud); buyer calls as today.
+      return this.loaded?.session.isTest ? endCallResultForTest(said) : { ...r.result, message: END_CALL_RESULT_MESSAGE };
     }
     return forModel;
   }

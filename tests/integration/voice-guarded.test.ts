@@ -174,7 +174,7 @@ describe("Classic + guards", () => {
       // (L: Classic's language sentences replaced by the language rule; the call's languages are Acme's, en and he.)
       // (W2: the quoted examples as descriptions: lib/voice-guarded/wording.ts.)
       // (Natural voice, a test call on a model that speaks itself: the style line, NATURAL_VOICE_FOR_BUYER_CALLS off.)
-      conn.cfg.instructions = welcomeInstructions(withNaturalVoice(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} } })));
+      conn.cfg.instructions = welcomeInstructions(withNaturalVoice(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} }, toolResults: true })));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
       expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
