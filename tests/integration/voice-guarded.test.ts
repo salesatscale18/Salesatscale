@@ -9,7 +9,7 @@
  * (d) Transcripts are cleaned as Current does (since 26 Nov 2026; stored as said before).
  * The relay runs the guarded engine for a guarded session (logs engine=guarded, keeps it on the session).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
 import { conversations, messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
@@ -37,6 +37,11 @@ import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
 import type { VoiceLog } from "@/lib/voice/log";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
+// prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
+// is pinned in tests/integration/voice-lean.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };

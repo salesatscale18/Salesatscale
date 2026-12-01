@@ -1,7 +1,8 @@
 /**
- * The test lab's "Prompt: Current / Lean prompt (V2)" select on the Voice call tab (lib/voice-guarded/lean.ts): a
- * super admin's call started on the lean prompt is marked (the same `testlab.prompt_v2` marker as a lean chat) and
- * shows the "V2" pill named "Lean prompt"; a call on Current is not marked. Scripted mode, PGlite; no model call.
+ * The test lab's Voice call tab after the owner's decision of 1 Dec 2026 (VOICE_LEAN_FOR_TEST_CALLS,
+ * lib/voice/settings.ts): every voice test call runs the lean prompt, so the Voice call tab has no "Prompt: Current /
+ * Lean prompt (V2)" select, a call writes no `testlab.prompt_v2` marker and its header shows no "V2" pill. The Chat
+ * tab keeps its own Prompt select. Scripted mode, PGlite; no model call.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -62,31 +63,34 @@ beforeAll(async () => {
 afterAll(async () => tdb.close());
 afterEach(() => vi.unstubAllEnvs());
 
-describe("test lab: a lean voice test call", () => {
-  it("both tabs offer the Prompt select to a super admin", async () => {
+describe("test lab: voice test calls are all lean", () => {
+  it("the Voice call tab has no Prompt select for a super admin; the Chat tab keeps its own", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
-    for (const mode of ["chat", "voice"]) {
-      const html = await page({ mode });
-      expect(html, mode).toContain("id=\"lab-prompt\"");
-      expect(html, mode).toContain(">Current</option>");
-      expect(html, mode).toContain(">Lean prompt (V2)</option>");
-    }
+    const voice = await page({ mode: "voice" });
+    expect(voice).toContain("data-new-call");
+    expect(voice).not.toContain("id=\"lab-prompt\"");
+    expect(voice).not.toContain("data-prompt-v2");
+    expect(voice).not.toContain(">Lean prompt (V2)</option>");
+    const chat = await page({ mode: "chat" });
+    expect(chat).toContain("id=\"lab-prompt\"");
+    expect(chat).toContain("name=\"promptV2\"");
+    expect(chat).toContain(">Current</option>");
+    expect(chat).toContain(">Lean prompt (V2)</option>");
   });
 
-  it("a call started on the lean prompt is marked and shows the V2 pill named Lean prompt; Current is not", async () => {
+  it("a call writes no marker and shows no V2 pill, even when an old client still posts promptV2", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
     vi.stubEnv("VOICE_WS_URL", "");
-    const lean = await startVoiceCallAction({ slug: account.slug, promptV2: true });
-    if (!lean.ok) throw new Error(lean.reason);
-    expect(await markersOf(lean.conversationId)).toHaveLength(1);
-    const html = await page({ c: lean.conversationId });
-    expect(html).toContain("data-prompt-v2-pill");
-    expect(html).toContain("Lean prompt");
+    const plain = await startVoiceCallAction({ slug: account.slug });
+    if (!plain.ok) throw new Error(plain.reason);
+    expect(await markersOf(plain.conversationId)).toHaveLength(0);
+    expect(await page({ c: plain.conversationId })).not.toContain("data-prompt-v2-pill");
     expect(await endMyVoiceCallAction({ slug: account.slug })).toEqual({ ok: true });
-    const current = await startVoiceCallAction({ slug: account.slug });
-    if (!current.ok) throw new Error(current.reason);
-    expect(await markersOf(current.conversationId)).toHaveLength(0);
-    expect(await page({ c: current.conversationId })).not.toContain("data-prompt-v2-pill");
+    // A stale page's request (the field is gone from the action's input): ignored.
+    const stale = await startVoiceCallAction({ slug: account.slug, promptV2: true } as Parameters<typeof startVoiceCallAction>[0]);
+    if (!stale.ok) throw new Error(stale.reason);
+    expect(await markersOf(stale.conversationId)).toHaveLength(0);
+    expect(await page({ c: stale.conversationId })).not.toContain("data-prompt-v2-pill");
     await endMyVoiceCallAction({ slug: account.slug });
   });
 });

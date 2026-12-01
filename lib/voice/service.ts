@@ -262,13 +262,16 @@ export async function startVoiceTestConversation(
 ) {
   const r = await startTestConversation(db, accountId, userId, { language: opts.language ?? "en", scenario: opts.scenario ?? null, versionId: opts.versionId, channel: "voice" });
   if (!r) return null;
-  // The lean prompt (lib/voice-guarded/lean.ts): a super admin's test call only; anyone else's request is ignored.
+  // The lean prompt's marker (lib/voice-guarded/lean.ts): a super admin's test call only; anyone else's request is ignored.
+  // The test lab no longer asks for it (every test call is lean while VOICE_LEAN_FOR_TEST_CALLS is on, lib/voice/settings.ts);
+  // kept for that constant's off position and its tests.
   const promptV2 = opts.promptV2 ? await markVoicePromptV2(db, accountId, r.conversationId, userId) : false;
   return { ...r, promptV2 };
 }
 
 /**
- * Marks a voice test call's conversation as lean (the lean prompt, "Lean prompt (V2)"): the same `testlab.prompt_v2`
+ * Marks a voice test call's conversation as lean (the lean prompt; the Voice call tab's "Lean prompt (V2)" choice until
+ * 1 Dec 2026, decisive only while VOICE_LEAN_FOR_TEST_CALLS is off): the same `testlab.prompt_v2`
  * lead event a lean test-lab chat gets (lib/agent/v2/switch.ts), on the call's own test lead. Only when `userId` is a
  * super admin (read here from the database, never from the caller) and the conversation is a voice test call of a test
  * lead of this account; returns whether it was marked. The voice engine reads it with hasPromptV2Marker at call start.

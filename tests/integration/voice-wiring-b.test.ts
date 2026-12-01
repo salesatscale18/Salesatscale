@@ -3,7 +3,7 @@
  * PGlite and a fake realtime model whose tool calls the test emits by hand. No paid call.
  * B1: objection cards arrive with the save (test calls); the safety cards stay up front; buyer calls unchanged.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { agentVersions, conversations, messages, quotes, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type User } from "@/db/schema";
@@ -21,6 +21,11 @@ import { CLASSIC_LANGUAGE_LINE, CLASSIC_SPEAK_BUYER_LANGUAGE, CLASSIC_THIS_CALL_
 import { CALL_CARD_REPLY } from "@/lib/voice-guarded/welcome";
 import { toSdkSessionConfig } from "@/lib/voice/gateway-realtime";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
+// prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
+// is pinned in tests/integration/voice-lean.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 // Without the one output queue and the language lock (their rollback state): these pin how the notes and the language go
