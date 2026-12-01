@@ -16,7 +16,7 @@ import {
 } from "@/lib/practice/objections";
 import { buildRecipe, genericProfile, goalFor, GENERIC_PROFILE_TITLE, parseRecipeChoice, playbookOutcome, recipeGender, recipeStart, type RecipeChoice } from "@/lib/practice/recipe";
 import {
-  autopilotDifficulty, characterWeights, historyOf, objectionWeights, optionWeight, pickCharacter, practiceCoverage, toHundred, weightedPick, type HistoryItem,
+  autopilotDifficulty, characterWeights, historyOf, objectionWeights, optionWeight, pickCharacter, toHundred, characterStats, objectionStats, weightedPick, type HistoryItem,
 } from "@/lib/practice/autopilot";
 import {
   CRITERIA_V2, JUDGE_ADDITIONS, JUDGE_SYSTEM_V2, recipeJudgeInput, recipePrompt, recipeSheetText, SCORECARD_TOOL_DEF_V2, sessionBuyerPrompt, sessionJudge,
@@ -279,12 +279,11 @@ describe("smart autopilot", () => {
       { version: 2, character: "noa", profile: "generic", objections: [{ key: "play:proof", score: 4 }], must: "play:proof", overall: 64 },
       { version: 1, character: null, profile: null, objections: [], must: null, overall: 30 },
     ]);
-    const cover = practiceCoverage(history, ["play:proof", "play:not_now"]);
-    expect(cover.sessions).toBe(2);
-    expect(cover.average).toBe(47);
-    expect(cover.characters.find((c) => c.id === "noa")).toEqual({ id: "noa", sessions: 1, average: 64 });
-    expect(cover.characters.find((c) => c.id === "daniel")).toEqual({ id: "daniel", sessions: 0, average: null });
-    expect(cover.objections).toEqual([{ key: "play:proof", times: 1, average: 75 }, { key: "play:not_now", times: 0, average: null }]);
+    // Per character and per objection: version 2 sessions only.
+    expect(characterStats(history, "noa")).toEqual({ practised: true, average: 64, sessions: 1 });
+    expect(characterStats(history, "daniel")).toEqual({ practised: false, average: null, sessions: 0 });
+    expect(objectionStats(history, "play:proof")).toEqual({ practised: true, average: 75, times: 1 });
+    expect(objectionStats(history, "play:not_now")).toEqual({ practised: false, average: null, times: 0 });
   });
 });
 

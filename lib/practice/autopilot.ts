@@ -17,6 +17,10 @@ import { isCompanyKey } from "./objections";
 export const HISTORY_LIMIT = 200;
 export const WEAK_AVERAGE = 60;
 export const HARD_AVERAGE = 75;
+/** Easy until this many scored sessions. */
+export const EASY_SESSIONS = 2;
+/** Hard needs this many scored sessions, the last ones averaging HARD_AVERAGE or more. */
+export const HARD_SESSIONS = 5;
 
 /** One scored session as autopilot reads it. `objections`: the concerns raised, each with its 1-5 score. */
 export type HistoryItem = {
@@ -68,13 +72,13 @@ export function weightedPick<T>(options: readonly { value: T; weight: number }[]
 }
 
 /** Per-character practice: sessions and the average overall score (version 2 sessions only). */
-function characterStats(history: readonly HistoryItem[], id: CharacterId) {
+export function characterStats(history: readonly HistoryItem[], id: CharacterId) {
   const mine = history.filter((h) => h.character === id);
   return { practised: mine.length > 0, average: mean(mine.map((h) => h.overall).filter((x): x is number => x !== null)), sessions: mine.length };
 }
 
 /** Per-objection practice: times raised and the average of its scores on 0-100 (version 2 sessions only). */
-function objectionStats(history: readonly HistoryItem[], key: string) {
+export function objectionStats(history: readonly HistoryItem[], key: string) {
   const scores = history.flatMap((h) => h.objections.filter((o) => o.key === key).map((o) => toHundred(o.score)));
   return { practised: scores.length > 0, average: mean(scores), times: scores.length };
 }
@@ -120,32 +124,8 @@ export function pickObjection(keys: readonly string[], history: readonly History
 
 /** Easy for the first two sessions; then medium; hard when the last five scored sessions average 75 or more. */
 export function autopilotDifficulty(history: readonly HistoryItem[]): PracticeDifficulty {
-  if (history.length < 2) return "easy";
-  const lastFive = history.slice(0, 5).map((h) => h.overall).filter((x): x is number => x !== null);
-  if (history.length >= 5 && lastFive.length === 5 && mean(lastFive)! >= HARD_AVERAGE) return "hard";
+  if (history.length < EASY_SESSIONS) return "easy";
+  const lastFive = history.slice(0, HARD_SESSIONS).map((h) => h.overall).filter((x): x is number => x !== null);
+  if (history.length >= HARD_SESSIONS && lastFive.length === HARD_SESSIONS && mean(lastFive)! >= HARD_AVERAGE) return "hard";
   return "medium";
-}
-
-/** The coverage strip ("Your practice"): characters and objections practised, with the average of each. */
-export type PracticeCoverage = {
-  sessions: number;
-  average: number | null;
-  characters: { id: CharacterId; sessions: number; average: number | null }[];
-  objections: { key: string; times: number; average: number | null }[];
-};
-
-export function practiceCoverage(history: readonly HistoryItem[], objectionKeys: readonly string[]): PracticeCoverage {
-  const round = (x: number | null) => (x === null ? null : Math.round(x));
-  return {
-    sessions: history.length,
-    average: round(mean(history.map((h) => h.overall).filter((x): x is number => x !== null))),
-    characters: CHARACTER_IDS.map((id) => {
-      const s = characterStats(history, id);
-      return { id, sessions: s.sessions, average: round(s.average) };
-    }),
-    objections: objectionKeys.map((key) => {
-      const s = objectionStats(history, key);
-      return { key, times: s.times, average: round(s.average) };
-    }),
-  };
 }

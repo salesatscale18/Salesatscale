@@ -6,9 +6,10 @@
  *   SHOTS_DIR=/some/dir [SHOTS_ONLY=start-auto,start-custom] [SHOTS_SIZES=1440-light,1440-dark,390-light] [SHOTS_SUFFIX=-markA] \
  *     npx vitest run --config tests/e2e/practice/vitest.shots.config.ts
  *
- * Shots: start-auto, start-priya (Priya chosen), start-custom (Omar chosen, Customise open, two objections ticked: the
+ * Shots: start-auto (with the tab row), start-priya (Priya chosen), start-custom (Omar chosen, Customise open, two objections ticked: the
  * summary line is filled by the client component's own readChoiceSummary, run in the page, since the static page is
- * not hydrated), coverage, scorecard, room (Priya), room-hidden; by default each at 1440px light and dark (the content
+ * not hydrated), tab-progress and tab-progress-empty ("Your practice" with 14 sample sessions, and with none),
+ * tab-sessions (Past sessions), scorecard, room (Priya), room-hidden; by default each at 1440px light and dark (the content
  * as wide as beside the 232px side navigation), 1100px light and dark, 390px light. Each line logs the page's
  * scrollWidth (it must equal the width: the page never scrolls sideways) and the card row's.
  */
@@ -21,14 +22,18 @@ import { chromium } from "playwright";
 
 vi.mock("@/app/app/[account]/practice/actions", () => ({ startPracticeAction: async () => {}, practiseAgainAction: async () => {} }));
 
-const { PracticeCoverageStrip, PracticeStartForm } = await import("@/app/app/[account]/practice/start-view");
+const { PracticeStartForm } = await import("@/app/app/[account]/practice/start-view");
+const { PracticeTabs } = await import("@/app/app/[account]/practice/tabs");
+const { PracticeProgress } = await import("@/app/app/[account]/practice/progress-view");
+const { PracticeSessions } = await import("@/app/app/[account]/practice/sessions-view");
+const { autopilotPreview, filterSessions, parseSessionFilters, practiceProgress, previewSeed } = await import("@/lib/practice/progress");
 const { Scorecard } = await import("@/app/app/[account]/practice/scorecard-view");
 const { PracticeVoiceStage } = await import("@/components/sas/practice/voice-stage");
 const { defaultPlaybook } = await import("@/lib/agent/playbook");
 const { buildRecipe } = await import("@/lib/practice/recipe");
 const { objectionCatalogue, platformKeyOf } = await import("@/lib/practice/objections");
 const { objectionLabel } = await import("@/lib/practice/labels");
-const { practiceCoverage } = await import("@/lib/practice/autopilot");
+const { historyOf } = await import("@/lib/practice/autopilot");
 const { sessionBuyer } = await import("@/lib/practice/view");
 const { INITIAL_SNAPSHOT } = await import("@/lib/voice/client/state");
 const { t } = await import("@/lib/i18n");
@@ -64,11 +69,53 @@ const startForm = (
   </section>
 );
 const labels = new Map(catalogue.map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })]));
-const h = (character: "tom" | "omar" | "maya" | "daniel", overall: number, objections: { key: string; score: number }[]) => ({ version: 2 as const, character, profile: "generic", objections, must: objections[0]?.key ?? null, overall });
-const coverage = practiceCoverage([
-  h("tom", 72, [{ key: "play:need_to_think", score: 3 }]), h("omar", 48, [{ key: companyKeys[1], score: 2 }, { key: "play:proof", score: 3 }]),
-  h("maya", 85, [{ key: "play:too_expensive", score: 5 }]), { version: 1, character: null, profile: null, objections: [], must: null, overall: 60 },
-], catalogue.map((e) => e.key));
+// Sample practice for the "Your practice" and "Past sessions" tabs: 14 sessions over two weeks, 12 scored (Omar never).
+const NOW = new Date(Date.UTC(2026, 11, 1, 15, 0));
+const CHARS = ["maya", "tom", "daniel", "priya", "noa"] as const;
+const SCORES = [52, 58, 49, 61, 66, 63, 70, 68, 74, 71, 76, 78];
+const OBJ = [companyKeys[1], companyKeys[0], "play:need_to_think", "play:competitor", "play:not_now", "play:too_expensive"];
+const crit = (o: number) => (["opening", "discovery", "listening", "recommendation", "price", "closing", "rules", "adapting"] as const)
+  .map((id, i) => ({ id, score: id === "rules" ? null : Math.max(1, Math.min(5, [4, 3, 4, 3, 2, 4, 0, 4][i] + (o > 70 ? 1 : 0) - (o < 55 ? 1 : 0))), evidence: "", advice: "" }));
+const sample = Array.from({ length: 14 }, (_, i) => {
+  const character = CHARS[i % CHARS.length];
+  const key = OBJ[i % OBJ.length];
+  const persona = buildRecipe({ account, playbook, catalog, language: "en", sessionId: `shot-s${i}`, choice: { character, difficulty: i < 2 ? "easy" : "medium", objections: { mode: "pick", keys: [key] } }, history: [] });
+  const createdAt = new Date(NOW.getTime() - (13 - i) * 26 * 3600_000);
+  const scored = i < 12;
+  const overall = SCORES[i];
+  const card = scored ? {
+    v: 2 as const, overall, outcome: (["next_step", "won", "open", "next_step", "lost"] as const)[i % 5], summary: "", criteria: crit(overall), questionsCovered: [], strengths: [], improvements: [], moments: [], model: "m",
+    objections: [{ key, score: Math.max(1, Math.min(5, Math.round(overall / 20))), foundBehind: overall >= 65, evidence: "", advice: "" }], objectionScore: Math.max(1, Math.min(5, Math.round(overall / 20))),
+    stance: { start: "neutral" as const, end: "neutral" as const, turns: [] },
+  } : null;
+  return {
+    id: `00000000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`, conversationId: `c${i}`, mode: (i % 3 === 2 ? "chat" : "voice") as "chat" | "voice",
+    status: (scored ? "scored" : "open") as "scored" | "open", persona, personaId: character, scorecard: card, createdAt, scoredAt: scored ? new Date(createdAt.getTime() + 600_000) : null,
+    messages: 6 + (i % 5) * 2,
+  };
+}).reverse();
+const sampleTimes = {
+  calls: new Map(sample.filter((s) => s.mode === "voice").map((s, i) => [s.conversationId, [{ sec: 150 + (i * 37) % 160, at: s.createdAt }]])),
+  chats: new Map(sample.filter((s) => s.mode === "chat").map((s, i) => [s.conversationId, { first: s.createdAt, last: new Date(s.createdAt.getTime() + (6 + i * 3) * 60_000) }])),
+};
+const sampleHistory = historyOf(sample);
+const tabHead = (active: "room" | "progress" | "sessions", body: ReactElement) => (
+  <>
+    <header className="sas-page-head sas-ptabs-head"><h1 className="sas-title">Simulation room</h1><PracticeTabs base="/app/northwind/practice" active={active} sessions={sample.length} /></header>
+    <div style={{ marginBlockStart: 16 }}>{body}</div>
+  </>
+);
+const progressEl = tabHead("progress", <PracticeProgress
+  p={practiceProgress({ sessions: sample, history: sampleHistory, times: sampleTimes, catalogueKeys: catalogue.map((e) => e.key), now: NOW, tz: "Asia/Jerusalem" })}
+  preview={autopilotPreview(sampleHistory, { account, playbook, catalog: null, language: "en" }, previewSeed("u1", sampleHistory))}
+  slug="northwind" voiceOn language="en" versionId="" tz="Asia/Jerusalem" objectionName={(k) => labels.get(k) ?? k} />);
+const sessionsEl = tabHead("sessions", <PracticeSessions base="/app/northwind/practice"
+  rows={filterSessions(sample, parseSessionFilters({})).map((s) => ({ ...s, seconds: sampleTimes.calls.get(s.conversationId)?.[0].sec ?? 0 }))}
+  total={sample.length} filters={parseSessionFilters({})} shown={20} tz="Asia/Jerusalem" objectionName={(o) => labels.get(o.key) ?? o.says} />);
+const progressEmpty = tabHead("progress", <PracticeProgress
+  p={practiceProgress({ sessions: [], history: [], times: { calls: new Map(), chats: new Map() }, catalogueKeys: catalogue.map((e) => e.key), now: NOW, tz: "Asia/Jerusalem" })}
+  preview={autopilotPreview([], { account, playbook, catalog: null, language: "en" }, previewSeed("u1", []))}
+  slug="northwind" voiceOn language="en" versionId="" tz="Asia/Jerusalem" objectionName={(k) => labels.get(k) ?? k} />);
 
 const built = buildRecipe({ account, playbook, catalog, language: "en", sessionId: "shot-scorecard", choice: { character: "omar", difficulty: "hard", objections: { mode: "pick", keys: [companyKeys[1], "play:proof", "play:locked_in"] } }, history: [] });
 // The sample's must-raise entry is the budget objection (first), whatever the seed picked.
@@ -108,10 +155,12 @@ const ctx = { audience: "practice" as const, savedNote: t("practice.voice.saved"
 const priya = buildRecipe({ account, playbook, catalog, language: "en", sessionId: "shot-priya", choice: { character: "priya", difficulty: "medium" }, history: [] });
 
 const SCREENS: Record<string, ReactElement> = {
-  "start-auto": startForm,
+  "start-auto": tabHead("room", startForm),
   "start-priya": startForm,
   "start-custom": startForm,
-  coverage: <PracticeCoverageStrip coverage={coverage} labels={labels} />,
+  "tab-progress": progressEl,
+  "tab-progress-empty": progressEmpty,
+  "tab-sessions": sessionsEl,
   scorecard: <Scorecard card={card} questionsTotal={2} locale="en" buyer={sessionBuyer(recipe, "omar", { revealed: true })} recipe={recipe} />,
   room: <PracticeVoiceStage s={liveSnap} now={42_000} buyer={sessionBuyer(priya, "priya")} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,
   "room-hidden": <PracticeVoiceStage s={liveSnap} now={42_000} buyer={stageBuyer} context={ctx} maxSec={480} recorded onAction={noop} onMute={noop} onEnd={noop} onWake={noop} />,

@@ -120,11 +120,73 @@
 .sas-pchoice--check { align-self: flex-start; }
 .sas-pstart { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 
-/* "Your practice": the coverage strip. Not yet practised items are quieter. */
-.sas-pcover { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
-.sas-pcover__item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); min-width: 0; }
-.sas-pcover__item--new { border-style: dashed; color: var(--ink-muted); }
-.sas-pcover__text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+/* The room's three tabs (app/app/[account]/practice/tabs.tsx): under the title; a scroll row when narrow. */
+.sas-ptabs-head { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.sas-ptabs-head > * { min-width: 0; max-inline-size: 100%; }
+.sas-ptabs { overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.sas-ptabs .sas-tab { flex: none; }
+.sas-ptabs__count { font-weight: 400; }
+.sas-ptabs__count .sas-num { font-size: 14px; font-weight: 400; }
+
+/* "Your practice": four figures, the chart beside what Autopilot picks next, the three breakdowns. */
+.sas-pfigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.sas-pfig { display: flex; flex-direction: column; gap: 4px; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); min-width: 0; }
+.sas-pfig__label, .sas-pfig__note { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sas-pfig__value { font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.sas-pfig__unit { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--ink-muted); }
+.sas-prow { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: stretch; }
+.sas-pcol { flex: 1 1 280px; min-width: 0; }
+.sas-pcol--wide { flex: 2 1 420px; }
+.sas-pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); align-items: start; }
+
+/* The score chart: one series in the primary, text in the text tokens, a recessive grid. */
+.sas-pchart { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.sas-pchart__grid { stroke: var(--surface-sunken); stroke-width: 1; }
+.sas-pchart__base { stroke: var(--line); stroke-width: 1; }
+.sas-pchart__level { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 4; }
+.sas-pchart__tick { font-size: 11px; fill: var(--ink-muted); font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.sas-pchart__line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.sas-pchart__dot { fill: var(--primary); stroke: var(--surface-raised); stroke-width: 2; }
+.sas-pchart__last { font-size: 12px; font-weight: 600; fill: var(--ink); font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .sas-pchart__tick { font-size: 19px; }
+  .sas-pchart__last { font-size: 20px; }
+}
+.sas-pchart__table > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--primary); inline-size: fit-content; }
+.sas-pchart__table > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-pchart__table .sas-table { margin-block-start: var(--space-2); }
+
+/* What Autopilot picks next. */
+.sas-pnext > .sas-panel__body { display: flex; flex-direction: column; block-size: 100%; }
+.sas-pnext__who { display: flex; align-items: center; gap: var(--space-3); }
+.sas-pnext__text { display: flex; flex-direction: column; min-width: 0; }
+.sas-pnext__line { margin: 0; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
+.sas-pnext__line strong { color: var(--ink); font-weight: 600; }
+.sas-pnext__start { margin-block-start: auto; padding-block-start: var(--space-2); }
+.sas-pnext__start .sas-btn { inline-size: 100%; justify-content: center; }
+
+/* Single-colour bars: the primary on a sunken track, 4px rounded ends, values in the text tokens. */
+.sas-pbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.sas-pbar { display: grid; grid-template-columns: minmax(76px, 132px) minmax(0, 1fr) minmax(56px, auto); gap: 10px; align-items: center; min-height: 24px; }
+.sas-pbars--wide .sas-pbar { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(76px, auto); }
+.sas-pbar__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sas-pbar__track { display: block; block-size: 10px; border-radius: 4px; background: var(--surface-sunken); overflow: hidden; }
+@media (prefers-color-scheme: dark) { .sas-app:not([data-theme="light"]) .sas-pbar__track { background: var(--line); } }
+.sas-app[data-theme="dark"] .sas-pbar__track { background: var(--line); }
+.sas-pbar__fill { display: block; block-size: 100%; border-radius: 4px; background: var(--primary); }
+.sas-pbar__value { text-align: end; color: var(--ink); white-space: nowrap; }
+
+/* Past sessions: the filters, the table (cards on a phone), the paging line. */
+.sas-psess__filters { padding: var(--space-3) var(--space-4); }
+.sas-psess__filters .sas-pselect .sas-select { block-size: 32px; }
+.sas-psess__count { margin-inline-start: auto; }
+.sas-psess__scroll { overflow-x: auto; }
+.sas-psess { min-width: 760px; }
+.sas-app a.sas-psess__who { color: var(--ink); text-decoration: none; }
+.sas-app a.sas-psess__who:hover strong { text-decoration: underline; }
+.sas-psess__name { display: flex; flex-direction: column; }
+.sas-psess__foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.sas-psess__foot a { font-weight: 600; text-decoration: none; }
 
 /* Version 2 scorecard: the recipe revealed, the objection rows, the stance timeline. */
 .sas-preveal { border-block-start: 1px solid var(--line); }

@@ -388,12 +388,12 @@ describe("the page and actions: every member while the room is on", () => {
     if (!mineS.ok) throw new Error();
     as(admin);
     expect(await render({ s: mineS.sessionId })).toContain('data-practice-view="session"');
-    const list = await render();
+    const list = await render({ tab: "sessions" });
     expect(list).toContain(`data-practice-row="${mineS.sessionId}"`);
     expect(list).toContain(`data-practice-row="${theirs.sessionId}"`);
     // The member's own list has only their own.
     as(seller);
-    const own = await render();
+    const own = await render({ tab: "sessions" });
     expect(own).toContain(`data-practice-row="${mineS.sessionId}"`);
     expect(own).not.toContain(`data-practice-row="${theirs.sessionId}"`);
   });
@@ -485,10 +485,11 @@ describe("the page and actions: every member while the room is on", () => {
     expect(start).toContain("Start a chat");
     expect(start).not.toContain("Start a call");
     expect(start).toContain("Voice calls are off on this deployment, so practice is in chat.");
-    // The coverage strip, before any scored session of this person.
-    expect(start).toContain('data-practice-coverage=""');
-    expect(start).toContain("No scored sessions yet.");
-    expect(start.match(/Not yet practised/g)!.length).toBeGreaterThanOrEqual(17);
+    // Tab 1 holds only the new-practice card: no history list, no coverage strip (they moved to their own tabs).
+    expect(start).toContain('aria-current="page" data-practice-tab="room"');
+    expect(start).not.toContain("data-practice-history");
+    expect(start).not.toContain("data-practice-coverage");
+    expect(start).not.toContain("data-practice-sessions=");
 
     const url = await redirected(actions.startPracticeAction(form({ character: "tom", profile: "auto", objections: "auto", objection: "play:someone_else_decides", difficulty: "medium", mode: "chat", language: "en" })));
     const sessionId = new URL(url, "http://x").searchParams.get("s")!;
@@ -540,14 +541,15 @@ describe("the page and actions: every member while the room is on", () => {
     expect(scored).toContain('href="#msg-2"');
     expect(scored).not.toContain('data-practice-composer=""');
     expect(scored).toContain('data-practice-again=""');
-    const list = await render();
+    const list = await render({ tab: "sessions" });
     expect(list).toContain(`data-practice-row="${sessionId}"`);
-    expect(list).toContain("72/100");
-    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Friendly and talkative. Long answers that drift off topic.</span>');
-    // The coverage strip counts it: Tom 72 once, the objection 50 (3 of 5) once.
-    expect(list).toContain("1 scored sessions · average 72/100");
-    expect(list).toMatch(/data-coverage-character="tom">[\s\S]*?72\/100 · 1×/);
-    expect(list).toMatch(/data-coverage-objection="play:someone_else_decides">[\s\S]*?50\/100 · 1×/);
+    expect(list).toContain('data-practice-score="72">72</td>');
+    expect(list).toContain('<strong>Tom</strong><span class="sas-small">Friendly, talkative</span>');
+    // Your practice counts it: Tom 72 once, the objection 3 of 5 once (not found behind).
+    const progress = await render({ tab: "progress" });
+    expect(progress).toContain('aria-current="page" data-practice-tab="progress"');
+    expect(progress).toMatch(/data-practice-row="tom"[\s\S]*?72 · 1</);
+    expect(progress).toMatch(/data-practice-row="play:someone_else_decides"[\s\S]*?3\.0 · 0 of 1</);
     const again = await redirected(actions.practiseAgainAction(form({ sessionId })));
     const next = new URL(again, "http://x").searchParams.get("s")!;
     expect(next).not.toBe(sessionId);
@@ -573,8 +575,8 @@ describe("the page and actions: every member while the room is on", () => {
     expect(open).not.toContain(CHARACTERS[row.persona.character.id].temperament);
     expect(open).not.toContain("data-practice-level");
     expect(open).toContain("Read the buyer: the scorecard will show who they were.");
-    const list = await render();
-    expect(list).toMatch(new RegExp(`data-practice-row="${sessionId}"[\\s\\S]*?data-buyer-neutral=""[\\s\\S]*?<strong>${name}</strong><span class="sas-pwho__type">Hidden until the scorecard</span>`));
+    const list = await render({ tab: "sessions" });
+    expect(list).toMatch(new RegExp(`data-practice-row="${sessionId}"[\\s\\S]*?data-buyer-neutral=""[\\s\\S]*?<strong>${name}</strong><span class="sas-small">Hidden until the scorecard</span>`));
     holder.llm = new ScriptedLlm([buyer("Yes?"), buyer("Not sure."), judge(scorecardInputV2({ questions_covered: [] }))]);
     await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "Hi" })));
     await redirected(actions.sendPracticeMessageAction(form({ sessionId, text: "How do you plan today?" })));
@@ -618,13 +620,14 @@ describe("the page and actions: every member while the room is on", () => {
     expect(scored).not.toContain('data-criterion="adapting"');
     expect(scored).toMatch(new RegExp(`<span>Tom${sign("tom", "man")}, Needs to think it over with a partner</span>`));
     expect(scored).not.toContain("data-practice-reveal");
-    const list = await render();
-    expect(list).toContain('<strong>Tom</strong><span class="sas-pwho__type">Needs to think it over with a partner</span>');
+    // Past sessions: a version 1 session shows with its mapped character and its objection.
+    const list = await render({ tab: "sessions" });
+    expect(list).toMatch(new RegExp(`data-practice-row="${s.sessionId}"[\\s\\S]*?<strong>Tom</strong><span class="sas-small">Friendly, talkative</span>[\\s\\S]*?data-practice-raised="">Someone else decides<`));
     // A version 1 snapshot stored before buyers had names shows the template's name.
     const { name: _old, ...oldPersona } = row.persona as PracticePersona;
     void _old;
     await db.update(practiceSessions).set({ persona: oldPersona }).where(eq(practiceSessions.id, s.sessionId));
-    expect(await render()).toContain("<strong>Tom</strong>");
+    expect(await render({ tab: "sessions" })).toContain("<strong>Tom</strong>");
     expect(await render({ s: s.sessionId })).toMatch(new RegExp(`Tom${sign("tom", "man")}, Needs to think it over with a partner`));
     // Practise again: a version 2 session with that buyer's character and objection.
     const again = new URL(await redirected(actions.practiseAgainAction(form({ sessionId: s.sessionId }))), "http://x").searchParams.get("s")!;

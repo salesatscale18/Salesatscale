@@ -7,17 +7,19 @@ import { ChatMessage, ChatThread } from "@/components/sas/chat";
 import { appDb, requireAccount } from "@/lib/auth/account";
 import { llmConfigured } from "@/lib/agent/llm";
 import { listVersions } from "@/lib/agent/service";
+import { defaultPlaybook } from "@/lib/agent/playbook";
 import { languageName } from "@/lib/agent/core/names";
-import { formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
+import { formatLocalDateTime, zoneTitle } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
 import { maySeePracticeSession, practiceAccess, seesAllPracticeSessions } from "@/lib/practice/access";
-import { BuyerAvatar, CharacterFace, DifficultyPill, GENDER_MARK_PLACEMENT, NameMark } from "@/components/sas/practice/buyer-avatar";
+import { CharacterFace, DifficultyPill, GENDER_MARK_PLACEMENT, NameMark } from "@/components/sas/practice/buyer-avatar";
 import { BriefParts } from "@/components/sas/practice/voice-stage";
-import { listPracticeSessions, loadPracticeSession, practiceHistory, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
+import { loadPracticeSession, practiceHistory, practiceLines, type PracticeLineRow } from "@/lib/practice/service";
 import { isRecipe, type PracticePersona } from "@/lib/practice/types";
-import { practiceCoverage } from "@/lib/practice/autopilot";
+import { autopilotPreview, filterSessions, parseSessionFilters, practiceProgress, previewSeed, sessionSeconds, shownCount } from "@/lib/practice/progress";
+import { progressSessions, progressTimes } from "@/lib/practice/progress-data";
 import { objectionCatalogue, platformKeyOf } from "@/lib/practice/objections";
 import { objectionLabel } from "@/lib/practice/labels";
 import { sessionBuyer } from "@/lib/practice/view";
@@ -27,7 +29,10 @@ import { resolveRecordingSettings } from "@/lib/voice/recording-settings";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
 import { agentVersions } from "@/db/schema";
 import { practiseAgainAction } from "./actions";
-import { PracticeCoverageStrip, PracticeStartForm } from "./start-view";
+import { PracticeStartForm } from "./start-view";
+import { PracticeTabs, practiceTabHref, practiceTabOf, type PracticeTab } from "./tabs";
+import { PracticeProgress } from "./progress-view";
+import { PracticeSessions } from "./sessions-view";
 import { Scorecard } from "./scorecard-view";
 import { PracticeComposer, PracticeRetry, PracticeScoreButton } from "./composer";
 import { PracticeCall } from "./call";
@@ -58,9 +63,12 @@ const statusTone: Record<PracticeSession["status"], string> = { open: "sas-pill-
  * then gets a scorecard. Every member of the account while the company has the room on (Settings › Simulation
  * room; lib/practice/access.ts): checked here on the server (notFound otherwise) and again in every action. Each person
  * sees only their own sessions; a super admin sees all of the account's.
- * Start view: the start form (start-view.tsx: one button, the Customise panel's four parts on Autopilot), "Your
- * practice" (the coverage strip) and past sessions. Session view (?s=): the call or the thread, the composer while
- * open, End and get scorecard, then the scorecard (scorecard-view.tsx). No model call happens without a click.
+ * Three tabs (`?tab=`, tabs.tsx; owner, 1 Dec 2026): "Simulation room" (the start form, start-view.tsx), "Your
+ * practice" (progress-view.tsx: figures, the score chart, what Autopilot picks next, the breakdowns; the viewer's own
+ * sessions only, a super admin's too) and "Past sessions" (sessions-view.tsx: filters and paging as GET parameters).
+ * Session view (?s=, not a tab; its back link returns to `from`, else Past sessions): the call or the thread, the
+ * composer while open, End and get scorecard, then the scorecard (scorecard-view.tsx). No model call happens without
+ * a click.
  */
 export default async function PracticePage({ params, searchParams }: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug } = await params;
@@ -71,6 +79,10 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const tz = (await readViewerZone()) ?? account.timezone;
   const base = `/app/${account.slug}/practice`;
   const sessionId = one(sp.s);
+  const tab = practiceTabOf(one(sp.tab));
+  // The session view's back link: the tab the person came from (`from`), else Past sessions.
+  const from = one(sp.from);
+  const backTab: PracticeTab = from === "room" || from === "progress" ? from : "sessions";
   const [versions, loaded] = await Promise.all([
     listVersions(appDb, account.id),
     isUuid(sessionId) ? loadPracticeSession(appDb, account.id, sessionId) : Promise.resolve(null),
@@ -91,59 +103,55 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const head = (
     <header className="sas-page-head">
       <h1 className="sas-title">{t("practice.title")}</h1>
-      {found ? <div className="sas-page-head__actions"><a className={buttonClass("secondary")} href={base}><Icon name="chevron-left" />{t("practice.back")}</a></div> : null}
+      {found ? <div className="sas-page-head__actions"><a className={buttonClass("secondary")} href={practiceTabHref(base, backTab)} data-practice-back={backTab}><Icon name="chevron-left" />{t(`practice.back_to.${backTab}`)}</a></div> : null}
     </header>
   );
 
   if (!found) {
-    const [sessions, history] = await Promise.all([
-      listPracticeSessions(appDb, account.id, 50, seesAllPracticeSessions(user) ? {} : { userId: user.id }),
-      // The coverage strip is the viewer's own practice (a super admin too).
-      practiceHistory(appDb, account.id, user.id),
-    ]);
     const draft = versions.find((v) => v.status === "draft");
     const catalogue = objectionCatalogue((draft ?? versions[0])?.playbook);
-    const labels = new Map(catalogue.map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })]));
-    const now = new Date();
-    return (
-      <main className="sas-shell__content" data-practice-view="start">
-        {head}
+    const catalogueName = new Map(catalogue.map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })]));
+    // Past sessions: the person's own (a super admin: all of the account's, as before); the tab row shows the count.
+    const listed = await progressSessions(appDb, account.id, seesAllPracticeSessions(user) ? null : user.id);
+    const shell = (body: React.ReactNode) => (
+      <main className="sas-shell__content" data-practice-view="start" data-practice-tab-view={tab}>
+        <header className="sas-page-head sas-ptabs-head">
+          <h1 className="sas-title">{t("practice.title")}</h1>
+          <PracticeTabs base={base} active={tab} sessions={listed.length} />
+        </header>
         {banners}
-        <section className="sas-panel" aria-labelledby="practice-new-h">
-          <PracticeStartForm slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded} />
-        </section>
-        <PracticeCoverageStrip coverage={practiceCoverage(history, catalogue.map((e) => e.key))} labels={labels} />
-        <section className="sas-panel" aria-labelledby="practice-hist-h" data-practice-history="">
-          <div className="sas-panel__head"><h2 id="practice-hist-h" className="sas-heading">{t("practice.history")}</h2></div>
-          {sessions.length === 0 ? (
-            <p className="sas-panel__body sas-small" style={{ margin: 0 }}>{t("practice.history.empty")}</p>
-          ) : (
-            <ul className="sas-list">
-              {sessions.map((s) => {
-                const b = sessionBuyer(s.persona, s.personaId, { revealed: s.status === "scored" });
-                return (
-                  <li key={s.id}>
-                    <a className="sas-list__row" href={`${base}?s=${s.id}`} data-practice-row={s.id}>
-                      <span className="sas-list__main">
-                        <span className="sas-pwho" data-practice-buyer={b.personaId}>
-                          <BuyerAvatar personaId={b.personaId} size={28} neutral={b.neutral} />
-                          <strong>{b.name}</strong>
-                          <span className="sas-pwho__type">{b.type || t("practice.hidden_type")}</span>
-                        </span>
-                        <span className="sas-small">
-                          {t("practice.history.row", { mode: t(`practice.mode.${s.mode === "voice" ? "voice" : "chat"}`), status: t(`practice.status.${s.status}`), messages: s.messages })} · {languageName(s.language)}
-                        </span>
-                      </span>
-                      {s.scorecard?.overall !== undefined && s.scorecard?.overall !== null ? <span className="sas-pill sas-pill--success sas-num" data-practice-score="">{t("practice.history.score", { score: s.scorecard.overall })}</span> : null}
-                      <time className="sas-small" dateTime={s.createdAt.toISOString()} title={`${formatLocalDateTime(s.createdAt, tz)} · ${zoneTitle(s.createdAt, tz)}`}>{timeAgo(s.createdAt, now, tz)}</time>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        {body}
       </main>
+    );
+    if (tab === "progress") {
+      // Your practice: the viewer's own sessions and scorecards only (a super admin too).
+      const own = seesAllPracticeSessions(user) ? listed.filter((s) => s.userId === user.id) : listed;
+      const [history, times] = await Promise.all([practiceHistory(appDb, account.id, user.id), progressTimes(appDb, account.id, own)]);
+      const keys = catalogue.map((e) => e.key);
+      // The preview's version and language: the start form's defaults (the draft, else the newest; the first language).
+      const language = account.languages[0] ?? "en";
+      const progress = practiceProgress({ sessions: own, history, times, catalogueKeys: keys, now: new Date(), tz });
+      const preview = autopilotPreview(history, { account, playbook: (draft ?? versions[0])?.playbook ?? defaultPlaybook(account.tradeName, 500), catalog: null, language }, previewSeed(user.id, history));
+      // A key met in an older session that the current catalogue lacks: the text it was raised with.
+      const said = new Map(own.flatMap((s) => (isRecipe(s.persona) ? s.persona.objections.pool : []).map((e) => [e.key, objectionLabel({ play: platformKeyOf(e.key), says: e.says })] as const)));
+      const objectionName = (key: string) => catalogueName.get(key) ?? said.get(key) ?? key;
+      return shell(
+        <PracticeProgress p={progress} preview={preview} slug={account.slug} voiceOn={voiceOn} language={language} versionId={draft?.id ?? ""} tz={tz} objectionName={objectionName} />,
+      );
+    }
+    if (tab === "sessions") {
+      const filters = parseSessionFilters({ character: one(sp.character), mode: one(sp.mode), status: one(sp.status) });
+      const rows = filterSessions(listed, filters);
+      const shown = shownCount(one(sp.show));
+      const times = await progressTimes(appDb, account.id, rows.slice(0, shown));
+      const withLength = rows.map((s) => ({ ...s, seconds: sessionSeconds(s, times).sec }));
+      const objectionName = (o: { key: string; says: string }) => catalogueName.get(o.key) ?? (o.says ? objectionLabel({ play: platformKeyOf(o.key), says: o.says }) : o.key);
+      return shell(<PracticeSessions base={base} rows={withLength} total={listed.length} filters={filters} shown={shown} tz={tz} objectionName={objectionName} />);
+    }
+    return shell(
+      <section className="sas-panel" aria-labelledby="practice-new-h">
+        <PracticeStartForm slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded} />
+      </section>,
     );
   }
 

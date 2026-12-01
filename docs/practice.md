@@ -22,10 +22,10 @@ Settings › Simulation room (`seller_accounts.practice_room_off`, an opt-out li
   `lib/practice/access.ts`.
 - **Off**: the page is `notFound()` and every action (start, send, score, practise again, start call, end call)
   refuses, for everyone including super admins: the switch is the control.
-- **Whose sessions**: a person sees and opens only their own (`practice_sessions.user_id`): the history list, the
+- **Whose sessions**: a person sees and opens only their own (`practice_sessions.user_id`): Past sessions, the
   session view, send, score, practise again and start call all check it on the server (`maySeePracticeSession`);
   another person's session id shows the start view and the actions go back to it. A super admin sees all of the
-  account's sessions. One practice call per account at a time; "end my call" ends only the caller's own.
+  account's sessions in Past sessions; "Your practice" is always the viewer's own. One practice call per account at a time; "end my call" ends only the caller's own.
 - **Menu**: Training › Simulation room is a feature item (`feature: "practice"` in `SELLER_NAV`); the layout passes
   the account's enabled features (`features={["practice"]}` while the room is on), for every viewer. Hiding the item
   is not the control.
@@ -114,7 +114,44 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   scored with the version 1 judge and shape; past ones and their scorecards render as before; "Practise again" on one
   starts a version 2 session with its buyer's character and objection (partner → someone else decides; ready → none).
 
-### The start view, the coverage strip, the session and the scorecard
+### The three tabs, the session and the scorecard
+
+The room's main page has three tabs (owner-approved, 1 Dec 2026; `app/app/[account]/practice/tabs.tsx`), real links on
+the same route so `?s=<session>` keeps working: "Simulation room" (`/practice`), "Your practice" (`?tab=progress`) and
+"Past sessions · {count}" (`?tab=sessions`), under the page title, `aria-current="page"` on the active one, a scroll row
+on a narrow screen. The room's switch and the access rules apply to all three on the server (the page is `notFound()`
+while the room is off). The session view (`?s=`) is not a tab: its back link returns to the tab named by `from`
+(`room`, `progress`; the Past sessions rows add `from=sessions`), else to Past sessions.
+
+- **Simulation room** (tab 1): only the new-practice card (below). The history list and the coverage strip are gone
+  from it.
+- **Your practice** (tab 2, `progress-view.tsx`, figures from `lib/practice/progress.ts` over the rows of
+  `lib/practice/progress-data.ts`; the viewer's own sessions on this account, a super admin's own too; no schema
+  change): four figures: sessions scored (started; calls and chats), the average score of 100 (with at least six
+  scored sessions: the last five's average and its change against the first five), time practised in minutes (calls:
+  their voice sessions' `duration_sec`; chats: the first to the last line, at most 30 minutes per session;
+  "this week" from Monday in the viewer's zone) and the level (`autopilotDifficulty`, its note from
+  `EASY_SESSIONS`, `HARD_SESSIONS` and `HARD_AVERAGE` in `lib/practice/autopilot.ts`). "Score per session": the last 12
+  scored sessions, oldest first, as an inline SVG line chart (one series in the primary, a 2px line, round markers with
+  a surface ring, the last point larger and labelled, a recessive grid at 0, 50 and 100 and the dashed level-up line at
+  75 labelled "Hard unlocks at 75", the first and last dates; text in the text tokens; an accessible name that
+  summarises it; a `<title>` per point; "Show as table" with the same numbers; under two scored sessions a short empty
+  state). "What Autopilot picks next": the real picker (`buildRecipe` with every part on Autopilot) run with a stable
+  seed (`previewSeed`: the person and their number of scored sessions), so it shows the character, the must-raise
+  objection and the difficulty smart autopilot gives now, each with its reason; "Start this call" (voice when calls
+  are on, else "Start this chat") posts exactly those picks to the start action as explicit choices. "By character"
+  (version 2 sessions, as autopilot counts them), "By objection" (each concern met: its 1-5 average, how often what was
+  behind it was found; then the catalogue entries not yet practised) and "By skill" (the criteria averaged over every
+  scorecard where they applied, the concerns as "Objections": version 2's mean and version 1's criterion), strongest
+  first. Bars: one colour (the primary) on a sunken track, 4px rounded ends, values in the text tokens with tabular
+  figures, a title and a screen-reader line per row. This replaces the coverage strip.
+- **Past sessions** (tab 3, `sessions-view.tsx`): the sessions the person may see (their own; a super admin all of the
+  account's, as before), newest first: buyer (face, name, the short label; a character hidden by Autopilot or Surprise
+  me stays "Hidden until the scorecard" with the neutral face until it is scored), objections raised (the scorecard's;
+  a version 1 session: its buyer's objection; "None raised yet" before scoring), mode, when, length (the calls'
+  duration, or the person's messages in a chat), result (the outcome as a pill; "Not scored yet") and score. Filters for
+  character (a version 1 session: its mapped character), mode and status as GET parameters (a plain form), 20 per page
+  and "Show more" (`show=40`, …). On a phone the table stacks into cards (`sas-table--stack`).
 
 - **Start** (`app/app/[account]/practice/start-view.tsx`; the owner-approved card redesign of 1 Dec 2026): after the
   intro, "Who do you want to practise with?" (the character fieldset's legend) and seven cards, one radio group posting
@@ -147,8 +184,6 @@ New sessions are always version 2. Every piece is pure code (no model call) and 
   larger: the start cards (84px), the voice room stage (184px; the sign after the name is 20px there), the chat header
   (48px) and the scorecard header (40px, before 32px); hidden mode ("Surprise me") keeps it (the face and name always
   show). Small list avatars (history, coverage) have no mark.
-- **Your practice**: the coverage strip (`practiceCoverage`): the person's scored sessions and average, each character
-  and each catalogue objection with its average (0-100) and count, or "Not yet practised".
 - **Session**: the voice room and the chat header show the character (name, face, the temperament and level unless
   hidden, the difficulty). The brief (beside the stage on a call, under the header in a chat) shows the customer and
   the chosen objections, or "Read the buyer: the scorecard will show who they were."
@@ -284,13 +319,13 @@ runs the practice profile (the AI buyer), never the selling agent (see "Voice pr
 
 No test calls a real API. `tests/unit/practice-recipe.test.tsx` (session recipes: the characters, the catalogue and its
 keys, the seeded generator, the snapshot for every mode, the generic profile and the goal, smart autopilot weights,
-difficulty and determinism, history and coverage, prompt snapshots of six recipes covering every character, every
+difficulty and determinism, history and the per-character and per-objection stats, prompt snapshots of six recipes covering every character, every
 objection mode, every readiness, chat and call, English and Hebrew, the judge v2's instructions, input, tool and
 parsing, the start form's choices, Practise again, what the views show). `tests/unit/practice.test.tsx` (version 1 personas, prompts, the tool and its validation, the
 overall score, access, the menu item) and `tests/integration/practice.test.tsx` (a whole version 2 session on PGlite with the
-scripted model `ScriptedLlm`, the start view and Customise panel, Autopilot hidden then revealed, the coverage strip,
+scripted model `ScriptedLlm`, the start view and Customise panel, Autopilot hidden then revealed, the tabs,
 the version 2 scorecard, version 1 sessions continued and scored with the version 1 prompt and judge, usage counted, refusals, account isolation, the agent kept off, the page and actions
-for a member and a super admin, the switch on and off). The actions get their model from `lib/practice/model.ts`, which the integration
+for a member and a super admin, the switch on and off). `tests/integration/practice-tabs.test.tsx`: the three tabs (active state, count, access and the switch on each), every figure and breakdown of Your practice against seeded sessions (version 1, unscored, someone else's; a person with none), time practised, the autopilot preview against the real picker and what Start this call starts, the filters and paging of Past sessions and the session view's back link. The actions get their model from `lib/practice/model.ts`, which the integration
 test replaces with `ScriptedLlm`.
 
 ## Voice practice (phase 2)
