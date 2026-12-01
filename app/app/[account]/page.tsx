@@ -25,6 +25,7 @@ import { loadGoLive } from "@/lib/accounts/go-live";
 import { essentialsOf } from "@/lib/accounts/essentials";
 import { EssentialsSummary } from "./setup/go-live/essentials";
 import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
+import { talkHref } from "@/components/sas/assistant/talk-button";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 /**
@@ -235,6 +236,30 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       {account.status !== "live" ? (() => {
         const doneCount = SETUP_STEPS.filter((s) => (done as ReadonlySet<string>).has(s.id)).length;
         const next = SETUP_STEPS.find((s) => s.id === firstOpen);
+        // Setup start (design note section 3): two equal big choices; talking is the recommended one.
+        if (doneCount < SETUP_STEPS.length) {
+          return (
+            <section className="sas-start" aria-labelledby="setup-h" data-setup-card="" data-setup-start="">
+              <div className="sas-start__title">
+                <h2 id="setup-h" className="sas-heading">{t("overview.setup.title")}</h2>
+                <span className="sas-small">{t("setup.start.title")} · {t("overview.setup.count", { done: doneCount, total: SETUP_STEPS.length })}</span>
+              </div>
+              <a className="sas-start__choice sas-start__choice--talk" href={talkHref("all")} data-start-talk="" aria-haspopup="dialog">
+                <span className="sas-start__icon"><Icon name="message-square" /></span>
+                <span className="sas-start__name">{t("setup.start.talk")}<span className="sas-start__tag">{t("setup.start.recommended")}</span></span>
+                <span className="sas-small">{t("setup.start.talk_hint")}</span>
+                <span className="sas-start__go">{t("setup.start.talk_go")}<Icon name="arrow-right" /></span>
+              </a>
+              <a className="sas-start__choice" href={`${base}${(next ?? SETUP_STEPS[0]).path}`} data-start-forms="" data-setup-next={next?.id}>
+                <span className="sas-start__icon"><Icon name="file-pen" /></span>
+                <span className="sas-start__name">{t("setup.start.forms")}</span>
+                <span className="sas-small">{t("setup.start.forms_hint")}</span>
+                <ProgressBar done={doneCount} total={SETUP_STEPS.length} />
+                <span className="sas-start__go">{t("setup.start.forms_continue", { step: t((next ?? SETUP_STEPS[0]).label) })}<Icon name="arrow-right" /></span>
+              </a>
+            </section>
+          );
+        }
         return (
           <section className="sas-panel sas-setup-card" aria-labelledby="setup-h" data-setup-card="">
             <div className="sas-setup-card__text">

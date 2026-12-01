@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { SasRoot } from "@/components/sas/root";
 import { SideNavForPath } from "@/components/sas/side-nav-client";
 import { Banner } from "@/components/sas/record";
@@ -15,6 +15,7 @@ import { t } from "@/lib/i18n";
 import { resumeAccountAction } from "@/app/sadmin/accounts/actions";
 import { ViewerZoneCookie } from "@/components/sas/viewer-zone-cookie";
 import { practiceRoomOn } from "@/lib/practice/access";
+import { AssistantPanel } from "@/components/sas/assistant/panel";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -98,6 +99,8 @@ export default async function AccountLayout({ children, params }: { children: Re
         </div>
       </div>
       <AnalysisNotice base={`/app/${account.slug}`} running={!!analysis} />
+      {/* The setup assistant's side panel: open while the URL has ?talk=<scope> (every "Talk" entry point is a link). */}
+      <Suspense fallback={null}><AssistantPanel slug={account.slug} /></Suspense>
     </SasRoot>
   );
 }

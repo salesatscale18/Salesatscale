@@ -14,11 +14,14 @@
  *   replies in conversations that are already open continue).
  * The platform budget (AI_PLATFORM_MONTHLY_BUDGET_USD) is a development guard
  * on total usage across every account: at or over it, every model call refuses.
+ * The setup assistant (`assistant_messages.usage`, lib/assistant) is paid by the
+ * platform (design note D2): it counts in the platform's usage and budget only,
+ * never in an account's usage or spend cap.
  */
 import { cache } from "react";
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
-import { messages, pipelineRuns, sellerAccounts, voiceSessions } from "@/db/schema";
+import { assistantMessages, messages, pipelineRuns, sellerAccounts, voiceSessions } from "@/db/schema";
 import { formatMoney } from "@/lib/domain/money";
 import { estimateCostMicros, priceTable, usdMicrosToMinor, type TokenUsage } from "./models";
 
@@ -72,8 +75,22 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
     .from(pipelineRuns)
     .where(and(isNotNull(pu), gte(pipelineRuns.createdAt, from), accountId ? eq(pipelineRuns.accountId, accountId) : undefined))
     .groupBy(sql`1`);
+  // The setup assistant: platform-paid (D2), so only in the platform rollup (no account id).
+  const au = assistantMessages.usage;
+  const assistantRows = accountId ? [] : await db
+    .select({
+      model: sql<string>`coalesce(${au}->>'model', '')`,
+      calls: sql<string>`count(*)`,
+      input: sql<string>`coalesce(sum((${au}->>'inputTokens')::bigint), 0)`,
+      output: sql<string>`coalesce(sum((${au}->>'outputTokens')::bigint), 0)`,
+      cacheRead: sql<string>`coalesce(sum((${au}->>'cacheReadTokens')::bigint), 0)`,
+      cacheWrite: sql<string>`coalesce(sum((${au}->>'cacheWriteTokens')::bigint), 0)`,
+    })
+    .from(assistantMessages)
+    .where(and(isNotNull(au), gte(assistantMessages.createdAt, from)))
+    .groupBy(sql`1`);
   const merged = new Map<string, { model: string; calls: number; input: number; output: number; cacheRead: number; cacheWrite: number }>();
-  for (const r of [...rows, ...runRows]) {
+  for (const r of [...rows, ...runRows, ...assistantRows]) {
     const m = merged.get(r.model) ?? { model: r.model, calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     m.calls += num(r.calls); m.input += num(r.input); m.output += num(r.output); m.cacheRead += num(r.cacheRead); m.cacheWrite += num(r.cacheWrite);
     merged.set(r.model, m);

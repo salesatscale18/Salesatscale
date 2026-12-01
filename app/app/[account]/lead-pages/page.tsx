@@ -11,6 +11,7 @@ import { firstParam, hrefWith, TRANSIENT_PARAMS } from "@/lib/list-kit";
 import { listMarkets } from "@/lib/markets/service";
 import { DONE, LeadPageDeleteConfirm, LeadPageMenu, WAY_ERROR } from "./page-menu";
 import "./lead-pages.css";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -74,6 +75,7 @@ export default async function LeadPagesList({ params, searchParams }: { params: 
           <span className="sas-small">{t("lead_pages.subtitle")}</span>
         </div>
         <div className="sas-page-head__actions">
+          <TalkButton scope="lead-pages" />
           <a className={buttonClass("primary")} href={addHref}><Icon name="plus" />{t("lead_pages.add")}</a>
         </div>
       </header>

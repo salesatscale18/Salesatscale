@@ -17,6 +17,7 @@ import { removeSectionAction, saveMarketSectionAction, saveSectionAction, saveSe
 import { getMarketView, listMarkets, type MarketView } from "@/lib/markets/service";
 import { headingTitle, marketLegal, type EffectiveSection } from "@/lib/markets/legal";
 import { BuyerPreview } from "./preview";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 const LANG_NAME: Record<string, string> = { en: "English", he: "Hebrew" };
 const langName = (l: string) => LANG_NAME[l] ?? l;
@@ -73,6 +74,7 @@ export default async function OrderFormSetupPage({ params, searchParams }: { par
         <div className="sas-page-head">
           <h1 className="sas-title">{t("ofs.title")}</h1>
           <div className="sas-page-head__actions">
+            <TalkButton scope="order-form" />
             <button type="submit" form="ofs-settings" className={buttonClass("primary")} data-page-save="">{t("ofs.save_page")}</button>
           </div>
         </div>

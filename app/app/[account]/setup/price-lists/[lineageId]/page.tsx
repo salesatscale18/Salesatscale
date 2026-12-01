@@ -21,6 +21,7 @@ import { discardPriceListDraftAction, publishPriceListAction } from "../actions"
 import { EntryForm, EntrySaveBar, EntrySaveScope, MetaForm, MetaSaveButton } from "../forms";
 import { entryFormDefaults } from "../rules";
 import { formatDay } from "../view";
+import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 /** Params a list link never carries over: the open panel, one-off notices. */
 const DROP = ["panel", "tab", "confirm", "page", "sku", "created", "copied", "problems", "published", "discarded", "saved", "publish"] as const;
@@ -127,6 +128,7 @@ export default async function PriceListEditorPage({ params, searchParams }: { pa
           {live ? <StatusPill object="price_list" state="live" /> : null}
           {draft ? <StatusPill object="price_list" state="draft" /> : null}
           <div className="sas-page-head__actions">
+            <TalkButton scope="prices" />
             <a className={buttonClass("secondary")} href={`${base}?copy=${lineageId}`}><Icon name="copy" />{t("price_lists.copy.open")}</a>
           </div>
         </div>
