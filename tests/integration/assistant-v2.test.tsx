@@ -353,7 +353,7 @@ describe("assistant v2", () => {
       expect(html).not.toContain("data-setup-start");
       expect(html).not.toContain("Set up by talking");
       expect(html).not.toContain("Fill in the forms myself");
-      expect(html).toMatch(/data-setup-assistant="">Prefer to talk it through\? <a href="\?talk=all" aria-haspopup="dialog">Ask the assistant<\/a>/);
+      expect(html).toMatch(/data-setup-assistant="">Prefer to talk it through\? <a href="\?talk=all" aria-haspopup="dialog">Ask the AI helper<\/a>/);
       expect(html).toContain('id="setup-h"');
       holder.pathname = `/app/${demo.slug}`;
       holder.search = "";
