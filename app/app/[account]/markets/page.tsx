@@ -23,7 +23,6 @@ import "./markets.css";
 import { HolidaysField } from "./holidays-field";
 import { holidaysText } from "./form";
 import { checkStateWord, WhatsAppStatusPill } from "../settings/whatsapp-status";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 type Search = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -415,7 +414,6 @@ export default async function MarketsPage({ params, searchParams }: { params: Pr
             <span className="sas-small">{t("markets.intro")}</span>
           </div>
           <div className="sas-page-head__actions">
-            <TalkButton scope="markets" />
             <a className={buttonClass("primary")} href={`${here}?add=1`}><Icon name="plus" />{t("markets.add")}</a>
           </div>
         </header>

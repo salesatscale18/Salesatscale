@@ -73,7 +73,7 @@ async function main() {
       // Gemini (the harness's default model): closed, then More options open.
       const p = await formPage(b, h.url);
       // SEND_GEMINI_TURN_TAKING off: Conversation style, Pause before answering and Interruption sensitivity hidden.
-      await commonChecks(p, "Gemini", ["voice", "pace", "fillers", "max", "opener"]);
+      await commonChecks(p, "Gemini", ["voice", "pace", "fillers", "profile", "max", "opener"]);
       check((await p.locator("#vs-speech").count()) === 0, "Gemini: no Voice from");
       check(!(await isOpen(p, "voice")) && !(await isOpen(p, "conversation")), "Gemini: folds closed by default");
       // Keyboard: the summary takes focus and Enter opens it (native details/summary announces expanded/collapsed).
@@ -85,7 +85,7 @@ async function main() {
       await openFolds(p);
       check((await p.locator('[data-vs-more="conversation"] [data-vs-missing]:not([data-vs-not-yet])').innerText()) === "Not on this model: Turn ending, Thinking effort.", "Gemini: Not on this model: Turn ending, Thinking effort.");
       check((await p.locator('[data-vs-more="conversation"] [data-vs-not-yet]').innerText()) === "Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.", "Gemini: the not-yet line, last in the fold");
-      check((await p.locator('[data-vs-section="conversation"] [data-vs-testing]').count()) === 0, "Gemini: no test-only note in Conversation");
+      check((await p.locator('[data-vs-section="conversation"] [data-vs-testing]').count()) === 1, "Gemini: one test-only note in Conversation (the sales profile)");
       await fullPanel(p, "panel-gemini-open.png");
       await p.close();
     }
@@ -93,11 +93,11 @@ async function main() {
       // GPT-Realtime 2.1, own voice: closed, and open.
       const p = await formPage(b, h.url);
       await p.selectOption("#vs-model", GPT);
-      await commonChecks(p, "GPT-Realtime 2.1", ["voice", "pace", "fillers", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"]);
+      await commonChecks(p, "GPT-Realtime 2.1", ["voice", "pace", "fillers", "profile", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"]);
       check((await p.locator("#vs-speech").inputValue()) === "model", "GPT: the model's own voice");
       await fullPanel(p, "panel-gpt21-own-closed.png");
       await openFolds(p);
-      check((await p.locator('[data-vs-more="conversation"] [data-vs-testing]').count()) === 1, "GPT: the test-only note inside the fold (all its controls are there)");
+      check((await p.locator('[data-vs-more="conversation"] [data-vs-testing]').count()) === 0, "GPT: the test-only note at the section's end (the sales profile is outside the fold)");
       await fullPanel(p, "panel-gpt21-own-open.png");
       // A fold open and a "changed" count: two changes in Conversation, then that fold closed; Voice stays open.
       await p.locator('input[name="turnEnd"][value="smart"]').check({ force: true });
@@ -133,7 +133,7 @@ async function main() {
       await p.selectOption("#vs-speech", "elevenlabs");
       await p.selectOption("#vs-eleven-model", TURBO);
       await p.selectOption("#vs-eleven-voice", "EXAVITQu4vr4xnSDxMaL");
-      await commonChecks(p, "mini + v4 Turbo", ["elevenModel", "voice", "pace", "stability", "fillers", "style", "max", "turnEnd", "pause", "interrupt", "opener"]);
+      await commonChecks(p, "mini + v4 Turbo", ["elevenModel", "voice", "pace", "stability", "fillers", "profile", "style", "max", "turnEnd", "pause", "interrupt", "opener"]);
       check((await p.locator("[data-voice-test-voice]").innerText()) === "Sarah · v4 Turbo", "Test calls hear: Sarah · v4 Turbo");
       // The hear lines are the Voice section's last lines, after its fold.
       const after = await p.evaluate(() => {
@@ -162,7 +162,7 @@ async function main() {
       const opts = await p.locator("#vs-model option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
       const eleven = opts.find((id) => id.startsWith("elevenlabs/eleven-realtime"))!;
       await p.selectOption("#vs-model", eleven);
-      await commonChecks(p, "ElevenLabs Realtime", ["voice", "pace", "fillers", "max", "opener"]);
+      await commonChecks(p, "ElevenLabs Realtime", ["voice", "pace", "fillers", "profile", "max", "opener"]);
       check((await p.locator("[data-voice-buyers-hear], #vs-speech").count()) === 0, "ElevenLabs Realtime: no Voice from, no Buyers hear");
       await fullPanel(p, "panel-eleven-realtime.png");
       await p.close();

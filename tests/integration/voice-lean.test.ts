@@ -24,7 +24,7 @@ import { createTestDb, type TestDb } from "../helpers/db";
 const leanSwitch = vi.hoisted(() => ({ forTests: null as boolean | null }));
 vi.mock("@/lib/voice/settings", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/voice/settings")>();
-  return { ...real, get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; } };
+  return { ...real, RESULT_CONTRACT_PILOT: false, get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; } };
 });
 afterEach(() => { leanSwitch.forTests = null; });
 

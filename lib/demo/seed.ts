@@ -218,7 +218,8 @@ export function demoPlaybook(transcriptId: string, at: Date, actorId: string) {
       },
     ],
     maxDiscount: "5",
-    offerMeetingWhen: "The buyer has more than 10 sites, asks to talk to a person, or needs a partner's approval.",
+    // A request for a person and a partner's approval have their own plays (help first, then a call): not meeting triggers (as lib/agent/playbook.ts defaultPlaybook).
+    offerMeetingWhen: "The buyer has more than 10 sites.",
     // The platform's default hand-off rule (lib/agent/playbook.ts defaultPlaybook): a request for a person and a question with no approved answer have their own plays.
     handOffWhen: "The buyer is upset, complains, raises a legal or existing-customer issue, or insists on a person.",
     plays: PLAYS,

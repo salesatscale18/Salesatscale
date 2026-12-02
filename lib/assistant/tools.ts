@@ -1,6 +1,8 @@
 /**
- * The setup assistant's tools. They return facts and data (JSON), never instructions. There is no tool that
- * saves or publishes: propose_change only creates a pending change card (lib/assistant/changes.ts).
+ * The assistant's tools. They return facts and data (JSON), never instructions. No tool saves or publishes:
+ * propose_change only creates a pending change card (lib/assistant/changes.ts), publish cards included. Outside
+ * the settings the tools only read: read_account (the account's own leads, quotes, orders, conversations and team
+ * questions, lib/assistant/account-data.ts) and app_guide (the app's pages and links).
  */
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -18,7 +20,8 @@ import { getOrderFormSettings } from "@/lib/orders/settings";
 import { leadTimeOrNull } from "@/lib/delivery/eta";
 import { formatMoney } from "@/lib/domain/money";
 import { proposeChange } from "./changes";
-import { EXPLAIN, RESULT_TEXT, TOOL_TEXT } from "./wording";
+import { ACCOUNT_READS, isAccountRead, readAccountData } from "./account-data";
+import { APP_PAGES, EXPLAIN, RESULT_TEXT, TOOL_TEXT } from "./wording";
 
 const areaProp = (description: string) => ({ type: "string" as const, enum: [...ASSISTANT_AREAS], description });
 
@@ -56,7 +59,31 @@ export const ASSISTANT_TOOLS: ToolDef[] = [
     description: TOOL_TEXT.explain.description,
     input_schema: { type: "object", properties: { area: areaProp(TOOL_TEXT.explain.area) }, required: ["area"], additionalProperties: false },
   },
+  {
+    name: "read_account",
+    description: TOOL_TEXT.read_account.description,
+    input_schema: {
+      type: "object", properties: { what: { type: "string", enum: [...ACCOUNT_READS], description: TOOL_TEXT.read_account.what } }, required: ["what"], additionalProperties: false,
+    },
+  },
+  {
+    name: "app_guide",
+    description: TOOL_TEXT.app_guide.description,
+    input_schema: {
+      type: "object", properties: { page: { type: "string", enum: Object.keys(APP_PAGES), description: TOOL_TEXT.app_guide.page } }, additionalProperties: false,
+    },
+  },
 ];
+
+/** app_guide: the app's pages with full links (/app/<slug>/...), or one page. */
+export function appGuide(slug: string, page?: unknown) {
+  const entry = (key: string) => {
+    const p = APP_PAGES[key];
+    return { page: key, name: p.name, link: `/app/${slug}${p.path}`, what: p.what };
+  };
+  if (page === undefined || page === null || page === "") return { pages: Object.keys(APP_PAGES).map(entry) };
+  return typeof page === "string" && page in APP_PAGES ? entry(page) : null;
+}
 
 export const ASSISTANT_TOOL_NAMES = ASSISTANT_TOOLS.map((t) => t.name);
 
@@ -189,6 +216,19 @@ export async function runAssistantTool(db: Db, ctx: { accountId: string; convers
     case "explain":
       if (!isArea(args.area)) return { content: RESULT_TEXT.unknownArea, isError: true };
       return { content: EXPLAIN[args.area] };
+    case "read_account": {
+      if (!isAccountRead(args.what)) return { content: RESULT_TEXT.unknownRead, isError: true };
+      // Scoped by the conversation's account: the same account id every page query uses.
+      const [account] = await db.select({ id: sellerAccounts.id, slug: sellerAccounts.slug, tradeName: sellerAccounts.tradeName }).from(sellerAccounts).where(eq(sellerAccounts.id, ctx.accountId));
+      if (!account) return { content: RESULT_TEXT.notFound, isError: true };
+      return { content: json(await readAccountData(db, account, args.what)) };
+    }
+    case "app_guide": {
+      const [account] = await db.select({ slug: sellerAccounts.slug }).from(sellerAccounts).where(eq(sellerAccounts.id, ctx.accountId));
+      if (!account) return { content: RESULT_TEXT.notFound, isError: true };
+      const guide = appGuide(account.slug, args.page);
+      return guide ? { content: json(guide) } : { content: RESULT_TEXT.unknownPage, isError: true };
+    }
     default:
       return { content: `Unknown tool: ${name}.`, isError: true };
   }

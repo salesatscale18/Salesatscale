@@ -30,15 +30,11 @@ import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePr
  * Q (call wiring v2, test calls): "how we present a quote", the seller's setting on the agent version's playbook
  * (`playbook.quotePresentation`, read by lib/agent/quote-presentation.ts quotePresentationOf; absent: items then
  * totals, the order of the owner's 28 Nov call). The one place a call reads it. `order` builds say_this; `note`
- * (the seller's own words, at most 200 characters) goes into the guidance with the quote result, never said verbatim.
+ * (the seller's own words, at most 200 characters) goes on the quote result as data (seller_note, read_aloud false).
  */
 export function quotePresentationForCall(playbook: object | null | undefined): QuotePresentation {
   return quotePresentationOf(playbook);
 }
-
-/** The guidance line carrying the seller's note (null: no note). */
-export const presentationNoteLine = (p: QuotePresentation): string | null =>
-  p.note ? `The seller's own instruction for presenting a quote (follow it in your own words; never read it out): "${p.note}"` : null;
 
 /** Above this many items, each is named with its unit price in shorter words. */
 export const MAX_FULL_ITEMS = 4;
@@ -99,6 +95,24 @@ export type QuoteSpoken = {
    * least one of them said when the seller's order has items (every order does).
    */
   itemValues: number[];
+  /**
+   * Results as data (owner, 1 Dec 2026; test calls): what to say, as ONE list in the seller's order (`say_in_order` on
+   * the model's create_quote result): each item with its unit price, "these prices are before VAT" when the card shows
+   * lines before VAT, and the totals, each a short labelled phrase with its fixed amount phrase as it is. Every
+   * amount phrase of `totals` stands in it word for word (the reply checks are unchanged).
+   */
+  sayInOrder: string[];
+  /** The order `sayInOrder` follows, as a short label ("items, then totals"). */
+  orderLabel: string;
+  /** The delivery phrase in the call's language ("by about 15 December"), or null when none is set. */
+  deliveryBy: string | null;
+};
+
+/** The order labels of `sayInOrder` (the order actually used: monthly_first with nothing monthly is items first). */
+export const ORDER_LABEL: Readonly<Record<QuoteOrder, string>> = {
+  items_then_totals: "items, then totals",
+  totals_then_items: "totals, then items",
+  monthly_first: "monthly total, then items, then the total today",
 };
 
 /** An item: the lines of one SKU (one-time and recurring together), in the quote's order. */
@@ -220,6 +234,26 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const free = he ? "זה ללא עלות." : "That's free of charge.";
   const totalsSay = nothingToPay ? "" : `${[oneTimePart ? todayWords : "", monthWords].filter(Boolean).join(he ? " ו" : " and ")}${incl}`;
   const sum = nothingToPay ? free : `${thats} ${totalsSay}.`;
+  // Results as data: the same content as one ordered list of short labelled phrases (no sentence to read out).
+  const discountWords = discount ? (he ? "אחרי ההנחה, " : "with the discount, ") : "";
+  const todayEntry = oneTimePart && !nothingToPay ? (he ? `סך הכול היום: ${today}${incl}` : `the total today: ${today}${incl}`) : null;
+  const monthEntry = recurring
+    ? (he ? `סך הכול ${perWord}: ${recurring} ${perWord}${incl}` : `the ${q.period === "year" ? "yearly" : "monthly"} total: ${recurring} ${perWord}${incl}`)
+    : null;
+  const vatEntry = beforeVat ? (he ? "המחירים ליחידה לפני מע״מ" : "these prices are before VAT") : null;
+  const freeEntry = he ? "ללא עלות" : "free of charge";
+  const firstWithDiscount = (xs: (string | null)[]) => {
+    const out = xs.filter((x): x is string => !!x);
+    const at = out.findIndex((x) => x === todayEntry || x === monthEntry);
+    if (discountWords && at >= 0) out[at] = `${discountWords}${out[at]}`;
+    return out;
+  };
+  const used: QuoteOrder = order === "totals_then_items" && !nothingToPay ? order : order === "monthly_first" && recurring && !nothingToPay ? order : "items_then_totals";
+  const sayInOrder = used === "totals_then_items"
+    ? firstWithDiscount([todayEntry, monthEntry, ...said, vatEntry])
+    : used === "monthly_first"
+      ? firstWithDiscount([monthEntry, ...said, vatEntry, todayEntry])
+      : firstWithDiscount([...said, vatEntry, ...(nothingToPay ? [freeEntry] : [todayEntry, monthEntry])]);
   let parts: string[];
   if (order === "totals_then_items" && !nothingToPay) {
     parts = [sum, he ? `פירוט: ${itemsLine}` : `Item by item: ${join(said)}.`, vatLine];
@@ -238,7 +272,10 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const allowed = [...new Set([...phrases, ...lineTotals])];
   const values = (ps: string[]) => [...new Set(ps.flatMap((p) => [...(valueOf.get(p) ?? [])]))];
   const itemValues = [...new Set(all.filter((i) => !isFree(i)).flatMap((i) => [i.oneUnit, i.recUnit]).filter((m): m is number => m !== null && m > 0).map((m) => m / scale))];
-  return { sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed, allowedValues: values(allowed), totalValues: values(totals), itemValues };
+  return {
+    sayThis: text, linesSpoken, linesBasis, sayExactly: phrases, totals, totalsSay, allowed, allowedValues: values(allowed), totalValues: values(totals), itemValues,
+    sayInOrder, orderLabel: ORDER_LABEL[used], deliveryBy: q.deliveryBy,
+  };
 }
 
 /**

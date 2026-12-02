@@ -7,7 +7,7 @@
  *   a `scheduling` field on every result (SILENT for update_deal_state, WHEN_IDLE otherwise), logged per result.
  * - guarded_silent on OpenAI: exactly guarded.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { asc, eq } from "drizzle-orm";
 import { rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
@@ -22,6 +22,10 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import { handleVoiceSocket, type VoiceSocket } from "@/lib/voice/socket";
 import type { VoiceLog } from "@/lib/voice/log";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };

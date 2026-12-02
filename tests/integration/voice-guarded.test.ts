@@ -18,13 +18,21 @@ import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, readDealState, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { ClassicVoiceEngine } from "@/lib/voice-classic/engine";
-import { formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, LINES_SPOKEN_LINE, refusedQuoteMessage, removalKeepLine, searchForCall, smallerQuoteHold, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { FORM_NOT_AGREED, formNotSentMessage, HANDOFF_RESULT_MESSAGE, HELD_FORM_MESSAGE, HELD_FORM_RULE, HELD_QUOTE_MESSAGE, HELD_QUOTE_SAY, refusedQuoteMessage, searchForCall, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { GUARDED_PROFILE, GUARDED_SILENT_PROFILE, guardedQuoteMessage } from "@/lib/voice-guarded/profile";
 import { guardedCallStage } from "@/lib/voice-guarded/stage-hints";
 import { PRICES_AFTER_QUOTE_LINE } from "@/lib/voice-guarded/quote-flow";
 import { guardedInstructions, withNaturalVoice } from "@/lib/voice-guarded/instructions";
 import { welcomeInstructions } from "@/lib/voice-guarded/welcome";
-import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { framedQuoteForModel } from "@/lib/voice-guarded/quote-framing";
+import { FORM_NOT_AGREED_DATA, HELD_FORM_DATA, HELD_QUOTE_DATA, IMPERATIVE_SENTENCE, KEPT_DATA, orderFormInChatForCall, removalKeepForCall, smallerQuoteHoldForCall } from "@/lib/voice-guarded/results-data";
+/** A test call's result as the model gets it, without its stage block (instructions by design): no imperative sentence. */
+const noSentence = (r: Record<string, unknown>) => {
+  const { stage: _s, ...own } = r;
+  void _s;
+  expect(JSON.stringify(own)).not.toMatch(IMPERATIVE_SENTENCE);
+};
+
 import { realtimeTools as currentTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { micPcm, SCRIPTED_MARKER, ScriptedRealtime, type ScriptedConnection } from "@/lib/voice/scripted-realtime";
@@ -41,7 +49,7 @@ import { seedCatalog, seedPricing } from "../helpers/pricing";
 // These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
 // prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
 // is pinned in tests/integration/voice-lean.test.ts.
-vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false }));
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false, RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -190,13 +198,16 @@ describe("Classic + guards", () => {
       for (const r of conn.toolResults) {
         // 3. create_quote, a ready quote: the spoken summary (say_this) and the message asking to say it (K5/K6).
         // (A test call, C1/C2: say_this item by item, totals last; lines_spoken and its line in the message.)
-        // (W1, an audio-out model on a test call: no say_this; the amount phrases and the framing message.)
+        // (W1, an audio-out model on a test call: no say_this. Results as data, 1 Dec 2026: no message and no up-front
+        // totals; say_in_order in the seller's order, short labels, lines_spoken.)
         if (r.name === "create_quote") {
-          r.result = {
-            ...r.result, say_exactly: gq.say_exactly, message: `${framedQuoteMessage(String(r.result.quote))} ${LINES_SPOKEN_LINE}`, lines_spoken: gq.lines_spoken,
-            ...(gq.lines_basis ? { lines_basis: gq.lines_basis } : {}),
-          };
+          r.result = framedQuoteForModel(r.result, {
+            sayInOrder: gq.say_in_order as string[], orderLabel: String(gq.order), linesSpoken: gq.lines_spoken as unknown[],
+            linesBasis: typeof gq.lines_basis === "string" ? gq.lines_basis : null, deliveryBy: String(gq.delivery),
+          });
         }
+        // (Results as data, a test call: the order form in the chat as facts and labels, no message.)
+        if (r.name === "send_order_form") r.result = orderFormInChatForCall(r.result);
         // 4. Every result (since 27 Nov 2026, every call): no internal id (create_quote's quote_id, quote_message_id).
         if (r.name === "create_quote") {
           delete r.result.quote_id;
@@ -229,7 +240,7 @@ describe("Classic + guards", () => {
     // A test call (call wiring v2, C1; W1 on an audio-out model): no say_this, the amount phrases, the totals last; the
     // scripted model said them as given, so the check after its reply passed and no correction went out.
     expect(gq.say_this).toBeUndefined();
-    expect((gq.say_exactly as string[]).at(-1)).toBe("one hundred shekels");
+    expect((gq.say_in_order as string[]).at(-1)).toBe("the total today: one hundred shekels, including VAT");
     expect(guarded.lines.some((l) => l.endsWith("quote framing: ok (audio)"))).toBe(true);
     // The stored threads have the same shape.
     const shape = async (id: string) => (await thread(id)).map((m) => `${m.actor}${m.voiceSessionId ? ":call" : ""}`);
@@ -304,13 +315,16 @@ describe("Classic + guards", () => {
       await c.buyer("Yeah, I guess so. I need a solution.");
       const held = await c.tool("f1", "send_order_form", { quote: "Q-1" });
       expect(held).toMatchObject({ ok: false, rule: "Not agreed yet" });
-      expect(held.message).toBe(formNotSentMessage({ rule: "Not agreed yet", message: "The buyer has not agreed to the order form. Offer it in one short sentence and wait for their yes; if they raised the price or another concern, answer that first." }));
+      // A test call (results as data, 1 Dec 2026): the refusal as facts and labels, never a success.
+      expect(held).toMatchObject({ ...FORM_NOT_AGREED_DATA, form_sent: false, form_in_chat: false });
+      expect(held.message).toBeUndefined();
+      noSentence(held);
       expect(c.logs.some((l) => l.endsWith("tool send_order_form held: the buyer has not agreed to it yet"))).toBe(true);
       // Silent otherwise: the buyer asks for it; the tool runs (its own result, unchanged: no quote yet here).
       await c.buyer("Please send me the order form.");
       const ran = await c.tool("f2", "send_order_form", { quote: "Q-1" });
       expect(ran.rule).not.toBe("Not agreed yet");
-      expect(String(ran.message ?? "")).not.toContain("The order form was NOT sent");
+      expect(ran.why).not.toBe(FORM_NOT_AGREED_DATA.why);
       await c.end();
       // Both calls are recorded with the call's line; the held one as refused.
       const rows = await db.select().from(toolCalls).where(eq(toolCalls.conversationId, c.conversationId)).orderBy(asc(toolCalls.createdAt), asc(toolCalls.sequence));
@@ -329,11 +343,23 @@ describe("Classic + guards", () => {
           if (he && profile) expect(await c.tool("l1", "switch_language", { language: "he" })).toMatchObject({ ok: true, language: "he" });
           await offersFirst(c, [{ sku: "SENSOR", qty: 6 }]);
           const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }], { discount_percent: 10 }));
-          expect(Object.keys(q)[0]).toBe("say_this");
-          expect(q.say_this).toBe(HELD_QUOTE_SAY[he ? "he" : "en"]);
           expect(q).toMatchObject({ ok: true, status: "awaiting_seller_approval", quote_held: true });
-          expect(String(q.message).startsWith(HELD_QUOTE_MESSAGE)).toBe(true);
-          if (he) expect(String(q.message)).toContain("Hebrew");
+          if (profile) {
+            // A test call on a profile (results as data, 1 Dec 2026): the exact line as say_exactly first, the held
+            // state as labels, the language as a field; no message.
+            expect(Object.keys(q)[0]).toBe("say_exactly");
+            expect(q.say_exactly).toBe(HELD_QUOTE_SAY[he ? "he" : "en"]);
+            expect(q).toMatchObject({ ...HELD_QUOTE_DATA });
+            expect(q.say_this).toBeUndefined();
+            expect(q.message).toBeUndefined();
+            expect(q.reply_language).toBe(he ? "he" : undefined);
+            noSentence(q);
+          } else {
+            expect(Object.keys(q)[0]).toBe("say_this");
+            expect(q.say_this).toBe(HELD_QUOTE_SAY[he ? "he" : "en"]);
+            expect(String(q.message).startsWith(HELD_QUOTE_MESSAGE)).toBe(true);
+            if (he) expect(String(q.message)).toContain("Hebrew");
+          }
           for (const k of ["totals", "lines_for_call", "headline", "price_basis", "delivery", "delivery_by", "approval_reasons", "valid_until"]) expect(q[k]).toBeUndefined();
           // No figure of the quote anywhere: only its reference, version and ids carry digits (and, on a test call on a
           // profile, the step's number: "4 Quote and close", trimmed to its title and "Moves on when" next to say_this).
@@ -347,7 +373,11 @@ describe("Classic + guards", () => {
           await c.buyer(he ? "כן, תשלח לי את טופס ההזמנה" : "Yes, send me the order form please.");
           const f = await c.tool("f1", "send_order_form", { quote: String(q.quote) });
           expect(f).toMatchObject({ ok: false, rule: HELD_FORM_RULE });
-          expect(String(f.message).startsWith(HELD_FORM_MESSAGE)).toBe(true);
+          if (profile) {
+            expect(f).toMatchObject({ ...HELD_FORM_DATA });
+            expect(f.message).toBeUndefined();
+            noSentence(f);
+          } else expect(String(f.message).startsWith(HELD_FORM_MESSAGE)).toBe(true);
           expect(c.logs.some((l) => l.endsWith("tool send_order_form held: the quote waits for the team's approval"))).toBe(true);
           expect((await thread(c.conversationId)).some((m) => /order form:/i.test(m.body))).toBe(false);
           // A later ready quote lifts the hold.
@@ -355,6 +385,7 @@ describe("Classic + guards", () => {
           const ready = await c.tool("q2", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
           expect(ready, JSON.stringify(ready)).toMatchObject({ ok: true, status: "ready" });
           expect(ready.say_this).not.toBe(HELD_QUOTE_SAY[he ? "he" : "en"]);
+          expect(ready.say_exactly).toBeUndefined();
           await c.buyer(he ? "כן, תשלח לי את טופס ההזמנה" : "Yes, send me the order form please.");
           const f2 = await c.tool("f2", "send_order_form", { quote: String(ready.quote) });
           expect(f2.rule).not.toBe(HELD_FORM_RULE);
@@ -461,7 +492,9 @@ describe("Classic + guards", () => {
       const held = await upd("u2", "1");
       expect(await sites()).toBe("2");
       expect(held.kept_as_buyer_said).toEqual([{ key: "sites", label: "Number of sites", value: "2" }]);
-      expect(String(held.kept_message)).toContain("Number of sites stays 2");
+      // A test call (results as data): the kept number as data, no sentence.
+      expect(held.kept_message).toBeUndefined();
+      expect(held).toMatchObject({ ...KEPT_DATA });
       // T1: the full result, with Classic's stage block.
       expect(String(held.stage)).toMatch(/^## Stage now: /);
       await c.buyer("OK, let's start with one site.");
@@ -479,13 +512,18 @@ describe("Classic + guards", () => {
       // K4: no quote yet (facts missing): what is missing, and no total (Current's message).
       const refused = await c.tool("q0", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 2 }]));
       expect(refused).toMatchObject({ ok: false, rule: "Before-quote fields missing" });
-      expect(refused.message).toBe(refusedQuoteMessage(["Business type", "Number of sites"]));
+      // A test call (results as data): what is missing and what comes next as labels; no total, no sentence.
+      expect(refused).toMatchObject({ refused: "quote", missing: ["Business type", "Number of sites"], prices_to_say: "none until create_quote makes a quote" });
+      expect(refused.message).toBeUndefined();
+      noSentence(refused);
       await c.tool("u1", "update_deal_state", { ...noUpdate, updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] });
       await c.buyer("It is more than we plan to spend.");
       const held = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 2 }], { remove_auto_added: ["INST-1"] }));
       expect(held).toMatchObject({ ok: false, rule: "Removal not asked" });
       // A test call (call wiring v2): keep the line; nothing to offer, nothing to mention (INST-1 is not in this catalog).
-      expect(held.message).toBe(removalKeepLine(["INST-1"], false, "en").message);
+      expect(held).toMatchObject(removalKeepForCall(["INST-1"], false));
+      expect(held.message).toBeUndefined();
+      noSentence(held);
       expect(c.logs.some((l) => l.endsWith("tool create_quote held: removes a line the buyer did not ask to remove"))).toBe(true);
       await c.buyer("Can we do it without the installation?");
       const ran = await c.tool("q2", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 2 }], { remove_auto_added: ["INST-1"] }));
@@ -541,12 +579,20 @@ describe("Classic + guards", () => {
         expect(q).toMatchObject({ ok: true, status: "ready" });
         // W1 (an audio-out model, Gemini): no say_this script; the amount phrases, item prices first, the totals last.
         expect(q.say_this).toBeUndefined();
-        const phrases = q.say_exactly as string[];
+        // Results as data (1 Dec 2026): ONE ordered list, items first, the totals last, every amount as its fixed phrase.
+        const phrases = q.say_in_order as string[];
+        expect(q.say_exactly).toBeUndefined();
+        expect(q.message).toBeUndefined();
+        expect(q.order).toBe("items, then totals");
         if (!he) {
-          expect(phrases).toEqual(["four hundred and fifty shekels", "eighteen shekels", "nine hundred shekels", "four thousand five hundred shekels", "one hundred and six shekels"]);
+          expect(phrases).toEqual([
+            "six Temperature sensors at four hundred and fifty shekels each, one time, plus eighteen shekels a month each",
+            "two kitchen hubs at nine hundred shekels each, one time",
+            "the total today: four thousand five hundred shekels, including VAT",
+            "the monthly total: one hundred and six shekels a month, including VAT",
+          ]);
         } else {
-          expect(phrases).toEqual(["ארבע מאות וחמישים שקלים", "שמונה עשר שקלים", "תשע מאות שקלים", "ארבעת אלפים וחמש מאות שקלים", "מאה ושישה שקלים"]);
-          expect(String(q.message)).toContain("Tell the buyer, in your own words: each item with its price first, then the totals last");
+          expect(phrases.slice(-2)).toEqual(["סך הכול היום: ארבעת אלפים וחמש מאות שקלים, כולל מע״מ", "סך הכול לחודש: מאה ושישה שקלים לחודש, כולל מע״מ"]);
         }
         expect(phrases.join(" ")).not.toMatch(/\d/);
         // C2: each line's price as fixed phrases, and the message says to answer per-item prices from them.
@@ -555,7 +601,7 @@ describe("Classic + guards", () => {
             { item: "Temperature sensor", qty: 6, unit_price_say: "four hundred and fifty shekels each, one time, plus eighteen shekels a month each", total_say: "two thousand seven hundred shekels one time, plus one hundred and six shekels a month" },
             { item: "kitchen hub", qty: 2, unit_price_say: "nine hundred shekels each, one time", total_say: "one thousand eight hundred shekels, one time" },
           ]);
-          expect(q.message).toBe(`${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}`);
+          expect(q.item_price_asked_later).toBe("from lines_spoken, as written");
         } else {
           expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
         }
@@ -592,10 +638,12 @@ describe("Classic + guards", () => {
         await c.said(he ? "יעזור להתחיל עם סניף אחד?" : "Would starting with one site help?");
         await c.buyer(he ? "כן, נראה לי. אני צריך פתרון." : "Yeah, I guess so. I need a solution.");
         const held = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 1 }], { sites: 1 }));
-        // Hebrew: Current's language hint after the guidance (the New engine keeps it since 26 Nov 2026).
-        const hint = he ? " Say it in Hebrew, the language you are speaking with the buyer." : "";
-        // A test call (call wiring v2): the hold in its own language, no offer of its own.
-        expect(held).toMatchObject({ ok: false, rule: "Smaller quote not asked", message: `${smallerQuoteHold("1 site", he ? "he" : "en").message}${hint}` });
+        // A test call (results as data, 1 Dec 2026): the hold as labels, no offer of its own; Hebrew: the language as a
+        // field (reply_language), not a "Say it in Hebrew" sentence.
+        expect(held).toMatchObject({ ok: false, ...smallerQuoteHoldForCall("1 site") });
+        expect(held.message).toBeUndefined();
+        expect(held.reply_language).toBe(he ? "he" : undefined);
+        noSentence(held);
         expect(c.logs.some((l) => l.endsWith("tool create_quote held: a smaller quote the buyer did not ask for"))).toBe(true);
         await c.said(he ? "להכין הצעת מחיר לסניף אחד?" : "Shall I prepare a quote for one site?");
         await c.buyer(he ? "כן בבקשה" : "yes please");
@@ -617,7 +665,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results).toHaveLength(2);
-      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(1);
+      expect(results.filter((r) => Array.isArray(r.say_in_order))).toHaveLength(1);
       expect(results[0]).toMatchObject({ ok: true, status: "ready", scheduling: "WHEN_IDLE" });
       expect(results[1]).toMatchObject({ ok: true, status: "ready", duplicate_of: "q1", scheduling: "SILENT", quote: results[0].quote });
       expect(results[1]).not.toHaveProperty("message");
@@ -646,7 +694,7 @@ describe("Classic + guards", () => {
       await c.run(500);
       const results = c.model.conns.at(-1)!.results.filter((r) => r.name === "create_quote").map((r) => r.result);
       expect(results.map((r) => r.duplicate_of)).toEqual([undefined, undefined, undefined]);
-      expect(results.filter((r) => Array.isArray(r.say_exactly))).toHaveLength(3);
+      expect(results.filter((r) => Array.isArray(r.say_in_order))).toHaveLength(3);
       expect(c.logs.some((l) => /duplicate of/.test(l))).toBe(false);
       await c.end();
       const g = await fakeCall();
@@ -664,7 +712,10 @@ describe("Classic + guards", () => {
       expect(c.model.conns[0].cfg.instructions).not.toContain("the call ends there");
       await c.buyer("This is not working for me. Get me a person.");
       const r = await c.tool("h1", "hand_off_to_human", { reason: "upset", summary: "The buyer wants a person.", suggested_reply: "" });
-      expect(r.message).toBe(HANDOFF_RESULT_MESSAGE);
+      // A test call (results as data, 1 Dec 2026): the hand-off as facts and labels, the call goes on.
+      expect(r).toMatchObject({ ok: true, handed_off: true, buyer_told: false, call: "goes on until the buyer says goodbye" });
+      expect(r.message).toBeUndefined();
+      noSentence(r);
       await c.said("Someone from the team will get back to you. Is there anything else I can help with?");
       await c.run(10_000);
       expect(c.engine.isEnded).toBe(false);
@@ -672,6 +723,24 @@ describe("Classic + guards", () => {
       expect(c.engine.isEnded).toBe(false);
       const [conv] = await db.select({ status: conversations.status }).from(conversations).where(eq(conversations.id, c.conversationId));
       expect(conv.status).toBe("human");
+      await c.end();
+    });
+
+    it("results as data are for test calls only: a buyer call keeps the sentence results (hand-off, order form not agreed, refused quote)", async () => {
+      const c = await fakeCall([], { buyer: true });
+      await c.startNow();
+      await c.buyer("A restaurant. How much do two seats cost?");
+      const refused = await c.tool("q0", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 2 }]));
+      expect(refused.message).toBe(refusedQuoteMessage(["Business type", "Number of sites"]));
+      await c.said("If the price worked, is anything else in the way?");
+      await c.buyer("Yeah, I guess so. I need a solution.");
+      const held = await c.tool("f1", "send_order_form", { quote: "Q-1" });
+      expect(held.message).toBe(formNotSentMessage({ rule: "Not agreed yet", message: FORM_NOT_AGREED.message }));
+      expect(held.form_sent).toBeUndefined();
+      await c.buyer("Get me a person.");
+      const r = await c.tool("h1", "hand_off_to_human", { reason: "upset", summary: "The buyer wants a person.", suggested_reply: "" });
+      expect(r.message).toBe(HANDOFF_RESULT_MESSAGE);
+      expect(r.handed_off).toBeUndefined();
       await c.end();
     });
 

@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
+import { InfoTip } from "@/components/sas/info-tip";
 import { t } from "@/lib/i18n";
 import {
   callLimitShort, CONVERSATION_FOLD, CONVERSATION_ROWS, defaultVoiceOf, limitOptions, moreOptionsCount, notSentYetRows, panelRows, ROW_LABEL, rowChanged, setAsideRows, speechAfterModelSwitch, testOnlyRows, VOICE_FOLD,
@@ -13,6 +14,7 @@ import {
   type ResolvedVoiceSettings, type ThinkingLevel, type VoiceSettingsErrors, type VoiceSpeech,
 } from "@/lib/voice/settings";
 import type { VoiceModelChoice } from "@/lib/voice/model-choices";
+import { isSalesProfile, SALES_PROFILE_IDS, salesProfileFormValues, type SalesProfileId } from "@/lib/voice/sales-profile";
 import {
   DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_STABILITY, DEFAULT_ELEVEN_VOICE, ELEVEN_LANGUAGE_SUBSTITUTE, ELEVEN_MODELS, ELEVEN_STABILITIES, elevenChoiceText, elevenLanguageLine,
   elevenModelInfo, elevenModelLanguages, elevenModelOptionLabel, elevenModelSpeaks, elevenVoiceGroups, elevenVoiceLine, languageName, sampleLanguagesFor, type ElevenModelId, type ElevenStability, type ElevenVoiceId, type SampleLanguage,
@@ -179,7 +181,8 @@ const listText = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0
  * 2. "Voice": [with ElevenLabs: the speaking model and its language line], the voice, Play sample (ElevenLabs), the
  *    speaking pace; More options: Steadiness (ElevenLabs dialogue models), Filler phrases; then, as the section's last
  *    lines, "Test calls hear" / "Buyers hear" (ElevenLabs).
- * 3. "Conversation": conversation style, longest call; More options: pause before answering, interruption
+ * 3. "Conversation": sales profile (every model; picking one sets the speaking pace and the voice to its suggestions),
+ *    conversation style, longest call; More options: pause before answering, interruption
  *    sensitivity, turn ending (GPT-Realtime), thinking effort (GPT-Realtime 2.1), protect the opening line (every model).
  * Each section has exactly one "More options" fold (MoreOptions). Controls that run on test calls only for now get ONE
  * note per section. Switching the model (or "Voice from") sets aside the values of controls the new choice does not
@@ -243,6 +246,8 @@ export function VoiceSettingsForm({
     setSwitched(true);
     setV((x) => ({ ...x, model: next.id as ResolvedVoiceSettings["model"], voice: x.voice && next.caps.voices.includes(x.voice) ? x.voice : null, speech: sp.speech }));
   };
+  // The sales profile just picked in this panel: one line under its select says what it set.
+  const [profileSet, setProfileSet] = useState<SalesProfileId | null>(null);
   const speechOffered = isOpenAiVoiceModel(model.id);
   const eleven = speechOffered && v.speech === "elevenlabs";
   // ElevenLabs Realtime (its own family; test calls only, buyer calls use the platform default model).
@@ -314,7 +319,8 @@ export function VoiceSettingsForm({
     <div className="sas-input-group" data-vs-row="max">
       <label className="sas-input-label" htmlFor="vs-max">{t("voice.settings.max")}</label>
       <select className="sas-select sas-vs-max" id="vs-max" name="maxCallSec" value={v.maxCallSec} onChange={(ev) => set("maxCallSec", Number(ev.target.value))} aria-invalid={e.maxCallSec ? true : undefined}>
-        {options_.map((sec) => <option key={sec} value={sec}>{callLimitShort(sec)}</option>)}
+        {/* A stored length that is not a whole-minute choice (an older 4 min 30 s) stays a choice: otherwise the select shows and saves its first option (1 min). */}
+        {[...new Set([...options_, v.maxCallSec])].sort((a, b) => a - b).map((sec) => <option key={sec} value={sec}>{callLimitShort(sec)}</option>)}
       </select>
       {cap ? <span className="sas-small">{t("voice.settings.max_hint", { limit: callLimitShort(cap) })}</span> : null}
       {e.maxCallSec ? <span className="sas-small sas-vs-err" role="alert">{e.maxCallSec}</span> : null}
@@ -392,6 +398,39 @@ export function VoiceSettingsForm({
     </>
   ) : null;
 
+  // Sales profile: picking one sets the speaking pace and (the model's own voice only) the voice to its suggestions.
+  const pickProfile = (raw: string) => {
+    if (!isSalesProfile(raw)) {
+      setProfileSet(null);
+      set("salesProfile", null);
+      return;
+    }
+    const sug = salesProfileFormValues(raw, voiceFamilyOf(model.id), options, defaultVoiceOf(caps));
+    setVoiceNote(null);
+    setProfileSet(raw);
+    setV((x) => ({
+      ...x, salesProfile: raw, ...(caps.pace ? { pace: sug.pace } : {}),
+      ...(!eleven && sug.voice !== null ? { voice: sug.voice || null } : {}),
+    }));
+  };
+  const profileRow = (
+    <div className="sas-input-group" data-vs-row="profile" data-info-scope="">
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+        <label className="sas-input-label" htmlFor="vs-profile">{t("voice.settings.profile")}</label>
+        <InfoTip label={t("voice.settings.profile")} wide>
+          <span style={{ display: "block" }}>{t("voice.settings.profile_info")}</span>
+          {SALES_PROFILE_IDS.map((id) => <span key={id} style={{ display: "block", marginTop: 4 }}>{t(`voice.settings.profile_info.${id}`)}</span>)}
+        </InfoTip>
+      </span>
+      <select className="sas-select" id="vs-profile" name="salesProfile" value={v.salesProfile ?? ""} onChange={(ev) => pickProfile(ev.target.value)} aria-invalid={e.salesProfile ? true : undefined}>
+        <option value="">{t("voice.settings.profile.default")}</option>
+        {SALES_PROFILE_IDS.map((id) => <option key={id} value={id}>{t(`voice.settings.profile.${id}`)}</option>)}
+      </select>
+      {profileSet ? <span className="sas-small" role="status" data-vs-profile-set="">{t("voice.settings.profile_set", { profile: t(`voice.settings.profile.${profileSet}`) })}</span> : null}
+      {e.salesProfile ? <span className="sas-small sas-vs-err" role="alert">{e.salesProfile}</span> : null}
+    </div>
+  );
+
   const testNote = (rows: string[]) => rows.length
     ? <p className="sas-small sas-muted sas-vs-testing" data-vs-testing="">{t("voice.settings.testing_note", { list: rows.join(", ") })}</p>
     : null;
@@ -454,6 +493,7 @@ export function VoiceSettingsForm({
           {hearLines}
         </Section>
         <Section id="conversation" title={t("voice.settings.section.conversation")}>
+          {profileRow}
           {shown.has("style") ? (
             <div className="sas-stack-2" data-vs-row="style">
               <Segmented name="style" label={t("voice.settings.style")} value={v.style} onChange={(x) => set("style", x)} describedBy="vs-style-hint"
@@ -526,7 +566,7 @@ export function VoiceSettingsForm({
         <div className="sas-vs-actions">
           <button type="submit" className={buttonClass("primary")} disabled={pending} data-voice-save="">{pending ? t("voice.settings.saving") : t("voice.settings.save")}</button>
           <a className={buttonClass("ghost")} href={closeHref}>{t("voice.settings.cancel")}</a>
-          <button type="button" className={`${buttonClass("ghost")} sas-vs-reset`} onClick={() => setV(clampMax({ ...DEFAULT_VOICE_SETTINGS, model: v.model }))}>{t("voice.settings.reset")}</button>
+          <button type="button" className={`${buttonClass("ghost")} sas-vs-reset`} onClick={() => { setProfileSet(null); setV(clampMax({ ...DEFAULT_VOICE_SETTINGS, model: v.model })); }}>{t("voice.settings.reset")}</button>
         </div>
       </div>
     </form>

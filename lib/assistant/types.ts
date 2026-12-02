@@ -21,10 +21,21 @@ export type ChangeCardView = {
   evidence: ChangeEvidence | null;
   error: string | null;
   formHref: string;
-  /** A draft area (prices, catalog, agent): where the owner publishes after confirming (decision D5). */
+  /** A draft area (prices, catalog, agent): the page where it is published after confirming. */
   publishHref: string | null;
   appliedAt: string | null;
+  /**
+   * A publish card (owner decision 1 Dec, reverses D5): where the version live now is kept.
+   * `rollback`: "agent" (it can be made live again from the test lab), "history" (kept in the price list's history),
+   * "archived" (the catalog keeps it archived). Null for every other card.
+   */
+  publish: { kind: PublishKind; pageHref: string; rollback: "agent" | "history" | "archived" } | null;
+  /** A confirmed change in a draft area that is not published yet: the owner may ask for a publish card ("Publish now?"). */
+  canPublishNext: boolean;
 };
+
+/** What a publish card publishes. */
+export type PublishKind = "prices" | "catalog" | "agent";
 
 /** Everything the panel shows for one conversation. */
 export type AssistantView = {
@@ -34,6 +45,11 @@ export type AssistantView = {
   changes: ChangeCardView[];
   /** False for platform staff acting as the account: they view, they do not confirm. */
   canConfirm: boolean;
+  /**
+   * While the account is in setup: a greeting built by code (no model call) naming the next missing item. Shown as
+   * the panel's first assistant line in place of the page's opening line. Null when nothing is missing, or live.
+   */
+  greeting: string | null;
 };
 
 /**
@@ -53,7 +69,11 @@ export type ChatResult = { ok: true; view: AssistantView } | { ok: false; error:
 export type TurnDone = Extract<TurnEvent, { type: "done" | "error" }>;
 
 /** Options of one turn: its language, a cancel signal (the owner interrupts) and the streamed events. */
-export type SendOptions = { language?: string; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void };
+export type SendOptions = {
+  language?: string; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void;
+  /** The app page the owner is on (its path, e.g. /app/<slug>/leads): the assistant can explain it. */
+  page?: string;
+};
 
 /**
  * The typed chat API (lib/assistant/client.ts; see lib/assistant/README.md). `send` is one turn: it streams
@@ -67,6 +87,8 @@ export type AssistantChatApi = {
   confirm(changeId: string): Promise<ChatResult>;
   confirmAll(changeIds: string[]): Promise<ChatResult>;
   discard(changeId: string): Promise<ChatResult>;
+  /** "Publish now?" after a confirmed draft change: a publish card made by code (no model call), confirmed as usual. */
+  proposePublish(changeId: string): Promise<ChatResult>;
 };
 
 export const PAGE_SCOPE_PATHS: Record<Exclude<AssistantScope, "all">, string> = {
@@ -87,6 +109,28 @@ export const PAGE_SCOPE_PATHS: Record<Exclude<AssistantScope, "all">, string> = 
 /** The URL parameter that opens the panel ("?talk=prices"); "all" opens it with no page scope. */
 export const TALK_PARAM = "talk";
 
+/** A link that opens the panel on the current page. */
+export const talkHref = (scope: AssistantScope) => `?${TALK_PARAM}=${scope}`;
+
+/** Route prefixes (under /app/<slug>) and the panel scope each opens; the longest match wins, anything else is "all". */
+const ROUTE_SCOPES: [string, Exclude<AssistantScope, "all">][] = [
+  ["/setup/company", "company"], ["/setup/sources", "sources"], ["/setup/knowledge", "knowledge"], ["/setup/catalog", "catalog"],
+  ["/setup/price-lists", "prices"], ["/setup/playbook", "playbook"], ["/setup/order-form", "order-form"], ["/setup/go-live", "go-live"],
+  ["/settings", "settings"], ["/markets", "markets"], ["/lead-pages", "lead-pages"],
+];
+
+/** The launcher's scope for a page: the settings area the route belongs to, else "all" (Overview, Leads, Orders, ...). */
+export function scopeForPath(pathname: string, slug: string): AssistantScope {
+  const base = `/app/${slug}`;
+  if (pathname !== base && !pathname.startsWith(`${base}/`)) return "all";
+  const rest = pathname.slice(base.length) || "/";
+  let best: AssistantScope = "all";
+  let len = -1;
+  for (const [prefix, scope] of ROUTE_SCOPES) {
+    if ((rest === prefix || rest.startsWith(`${prefix}/`)) && prefix.length > len) { best = scope; len = prefix.length; }
+  }
+  return best;
+}
 export function isAssistantScope(v: unknown): v is AssistantScope {
   return typeof v === "string" && (v === "all" || v in PAGE_SCOPE_PATHS);
 }

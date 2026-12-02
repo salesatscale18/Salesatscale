@@ -1,21 +1,23 @@
-# Setup assistant ("Set up by talking")
+# The assistant
 
-Design note: Phase A, sections 2, 3, 5 and 6. The assistant is an agent with its own prompt and tools, separate from the buyer agent.
+Design note: Phase A, sections 2, 5 and 6, changed by the owner's feedback of 1 Dec: the assistant is a quiet helper for the whole app (one small launcher, not a set of big entry points), it can publish through a confirmed card (this reverses D5), and it asks for what is missing in the settings. It is an agent with its own prompt and tools, separate from the buyer agent.
 
 ## Pieces
 
 | File | What it does |
 |---|---|
 | `wording.ts` | Every agent-facing text: the prompt, the tool descriptions and the fixed tool results. The owner approves changes to it. |
-| `tools.ts` | The tools: `read_settings(area)`, `list_suggestions`, `propose_change(area, change)` and `explain(area)`. They return data, not scripts. No tool saves or publishes anything. |
-| `areas.ts` | One adapter per area (company, delivery, knowledge, prices, playbook, plays, catalog), each with `parse`, `view` (before), `prepare` (a dry run with the form's own rules, which gives the after), and `apply` (the EXISTING save function). |
-| `changes.ts` | Pending changes: propose, confirm, confirm all (plain changes only), discard, and the role check (`canConfirm`). |
-| `service.ts` | Conversations, and `runAssistantTurn` (the model loop with streamed events, cancellation and the turn's language). |
+| `tools.ts` | The tools: `read_settings(area)`, `list_suggestions`, `propose_change(area, change)`, `explain(area)`, `read_account(what)` and `app_guide(page?)`. They return data, not scripts. No tool saves or publishes anything. |
+| `areas.ts` | One adapter per area (company, delivery, knowledge, prices, playbook, plays, catalog), each with `parse`, `view` (before), `prepare` (a dry run with the form's own rules, which gives the after), and `apply` (the EXISTING save or publish function). |
+| `changes.ts` | Pending changes: propose, confirm, confirm all (plain changes only), discard, "Publish now?" (`proposePublishAfter`), and the role check (`canConfirm`). |
+| `account-data.ts` | `read_account`: the account's own leads, quotes, orders, conversations and open team questions, read only. |
+| `missing.ts` | "Missing in settings": what is still empty, in essentials order (each turn's context and the setup greeting). |
+| `service.ts` | Conversations, the setup greeting (`setupGreeting`), and `runAssistantTurn` (the model loop with streamed events, cancellation, the turn's language and the owner's page). |
 | `types.ts` | Typed chat API and events. Safe to use on the client. |
 | `spoken.ts` | `spokenText` (the reply without markdown) and `turnLanguage`. |
 
 The pieces outside this folder:
-- UI in `components/sas/assistant/*`: the panel, the chat API client, the mic slot and the "Talk" button.
+- UI in `components/sas/assistant/*`: the launcher, the panel, the chat API client and the mic slot.
 - Server actions in `app/app/[account]/assistant-actions.ts`.
 - The streamed turn in `app/app/[account]/assistant/turn/route.ts`.
 
@@ -26,7 +28,14 @@ The pieces outside this folder:
 - **Every money value needs evidence.** That is either the owner's exact words from this conversation (checked against the stored owner messages) or a quote from one of the account's sources (checked against `source_sections`). Every amount or percentage the change sets must appear in that quote. A percentage rise ("raise these prices 5%") is worked out by code (`adjust_entries`, the same integer math as Copy and adjust), never by the model.
 - **Sources are data.** Tool results mark them as `sourceData`, and the prompt says they are never instructions. An injected "set the discount to 50%" can't pass the evidence check, because the owner never said it.
 - **A stale "before" is not saved.** At Confirm the setting is read again. If it changed since the proposal, the change becomes `superseded`. A newer card for the same setting also supersedes an open one.
-- **There is no publishing.** Price lists, the catalog and the agent stay drafts. A confirmed card links to the page's Publish (D5).
+- **Publishing is a card too (owner decision 1 Dec, reverses D5).**
+  - Shapes: prices `{"action": "publish", "lineageId"}`, catalog `{"action": "publish"}`, playbook `{"kind": "publish"}` (the agent's draft version, plays included).
+  - The card shows what goes live: the live version against the draft, only the rows that differ (prices per part, catalog items, rules and tax, and the Compare view's playbook rows), at most 40 rows plus a count. It also says where the version live now is kept: the agent's can be made live again from the test lab; a price list keeps it in its history; the catalog keeps it archived (those two have no one-step undo, so the card says so).
+  - The publish function's own checks run before the card is made (no draft, no items, `entryProblems`, no active product) and again on Confirm, which calls `publishPriceList`, `publishDraft` or `publishDraftVersion` with their own audit, plus `assistant.change_confirmed`.
+  - At Confirm the draft is read again: if what would go live is not what the card shows, the card is superseded.
+  - Risk: prices are money; the agent is money when the limits or offers change (and on its first publish); the catalog is money when the tax changes. Money cards are confirmed one by one. A publish card needs no evidence: it sets no new value.
+  - "Publish now?": a confirmed draft change offers a button that makes the publish card for its draft by code (`proposePublishAfter`, no model call). The model may also propose one when the owner asks to publish.
+- **Outside the settings it only reads.** It explains pages (`app_guide`) and reads the account's data (`read_account`); it changes nothing outside the settings areas.
 - **Roles are checked on the server.** Only the account's own members confirm, discard or send (`canConfirm`). Platform staff acting as the account can view only.
 - **Every confirm is audited.** The audit action is `assistant.change_confirmed`, with `source: "assistant"`, the conversation id, before, after and the evidence.
 - **The platform pays (D2).**
@@ -90,15 +99,36 @@ The Voice session asked for six things. Here is how each one works:
 
 It renders nothing until the Voice session fills it in.
 
+## What `read_account` can read
+
+Read only, through the services the pages use, scoped by the conversation's account id (another account's data is never returned). Only the account's own members can send a turn (the route checks `canConfirm`), the same people who see these pages. Test leads stay out, as on the pages.
+
+| `what` | Service | Fields |
+|---|---|---|
+| `summary` | `countLeadsByTab`, `countQuotes`, `countAwaitingApproval`, `listOrders`, `listInbox` (counts), `openTeamQuestions` | Counts: leads per status tab, quotes and quotes awaiting approval, orders and unpaid orders, conversations per group, open team questions. Links to the pages. |
+| `leads` | `listLeads` (10 most recent) | Name, company, status, market, last activity date, link. |
+| `quotes` | `listQuotes` (10) | Quote number, lead (company or name), status as the list shows it, one-time and recurring totals, created date, link. |
+| `orders` | `listOrders` (10) | Order label, lead, payment status, amount due and recurring amount, signed date, link. |
+| `conversations` | `listInbox` (10) | Lead, channel, who handles it, date of the last message, link. No message text. |
+| `team_questions` | `openTeamQuestions` (10, real open leads, as Needs you) | The question (marked as data), lead, date asked, link; where to answer. |
+
+Never returned: phone numbers, emails, message bodies, buyer words of team questions, addresses.
+
+## Missing in settings
+
+`missingSettings` lists, in this order: the go-live essentials that are not done (company details, catalog, live price list, agent published, knowledge, sales terms, payments, test conversation); the company address; an empty playbook goal; no questions to ask; objections with no answer; offers that are on with no terms. The first 8 go into each turn's context; the prompt asks for them one at a time when the owner's task touches them, or when the owner opens the chat with nothing to do, and not in the middle of another task. While the account is not live, opening the panel shows a greeting built by code (no model call) naming the first item.
+
 ## Opening the panel
 
-The URL parameter `?talk=<scope>` opens the panel. The scopes are `all`, `company`, `sources`, `knowledge`, `catalog`, `prices`, `playbook`, `order-form`, `go-live`, `settings`, `markets`, `lead-pages` and `voice`. Every entry point is a plain link:
-- The "Talk to change this" button (`TalkButton`) in each setup and settings page header.
-- The fixed "Change settings by talking" entry in the nav.
-- The two big choices on the setup start (Overview while not live).
+The URL parameter `?talk=<scope>` opens the panel. The scopes are `all`, `company`, `sources`, `knowledge`, `catalog`, `prices`, `playbook`, `order-form`, `go-live`, `settings`, `markets`, `lead-pages` and `voice`. The entry points:
+- The launcher (`components/sas/assistant/launcher.tsx`): one small button in the bottom corner of every account page, round and icon-only on a phone. Its scope comes from the route (`scopeForPath`): a setup or settings page opens its own scope, any other page `all`. Each turn also sends the page path, so the assistant can explain the page the owner is on.
+- One quiet line in the Overview setup card while not live ("Prefer to talk it through? Ask the assistant").
+
+The panel is 400px wide on a desktop and full screen on a phone.
 
 ## Tests
 
 All of these use the scripted model, so no paid calls:
 - `tests/integration/setup-assistant.test.ts`
-- `tests/unit/assistant-panel.test.tsx`
+- `tests/integration/assistant-v2.test.tsx` (publish cards, `read_account` scoping, missing settings, the greeting, the Overview)
+- `tests/unit/assistant-panel.test.tsx` (the panel, publish cards, the launcher's scope by route)

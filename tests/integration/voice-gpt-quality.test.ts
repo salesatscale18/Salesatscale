@@ -11,7 +11,7 @@
  * - the session: GPT tool rules at the top of the instructions (2.1 and mini), parallel tool calls asked for on 2.1
  *   only, the provider's session-updated logged; on a buyer call the GPT tool rules only (26 Nov).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { messages, quotes, rateLimits, users, voiceSessions, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
@@ -28,6 +28,10 @@ import { rtElevenProfile } from "@/lib/voice-rt-eleven/profile";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };

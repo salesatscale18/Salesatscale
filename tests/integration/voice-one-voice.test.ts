@@ -18,7 +18,7 @@
  * another script never changes the call's language; a buyer call is as before.
  * Natural voice (NATURAL_VOICE_FOR_BUYER_CALLS off): the style line on test calls of the models that speak themselves.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentVersions, rateLimits, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -30,7 +30,12 @@ import { NATURAL_VOICE_LINE } from "@/lib/voice-guarded/instructions";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
 import { ONE_VOICE_QUEUE_FOR_BUYER_CALLS, oneVoiceQueueFor } from "@/lib/voice/settings";
 import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
+import { quoteTotals } from "../helpers/quote-say";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, deadlineSec: 120 };
@@ -243,8 +248,8 @@ describe.each(FAMILIES)("the one output queue on $name (test call)", (f) => {
     await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
     await k.tool("update_deal_state", facts);
     const q = await k.tool("create_quote", quoteArgs);
-    const say = q.say_exactly as string[];
-    await k.reply(`All in, ${say[4]} today and ${say[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    const say = quoteTotals(q);
+    await k.reply(`All in, ${say.today} today and ${say.monthly} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
     await k.run(2_000);
     expect(k.outs()).toContain("out q1 kind=note:quote items queued (waits: played)");
     await k.buyerSays("Yes please.");
@@ -257,24 +262,24 @@ describe.each(FAMILIES)("the one output queue on $name (test call)", (f) => {
 
 describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test call): no note over the buyer's answer", (f) => {
   /** A test call up to the quote's reply (`said`: what it says, from the quote's amount phrases). */
-  async function quoted(said: (say: string[]) => string) {
+  async function quoted(said: (say: ReturnType<typeof quoteTotals>) => string) {
     const k = await call(f);
     await k.reply("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
     await k.played();
     await k.buyerSays("Paper. We have two sites and twelve fridges. How much?");
     await k.tool("update_deal_state", facts);
     const q = await k.tool("create_quote", quoteArgs);
-    const say = q.say_exactly as string[];
+    const say = quoteTotals(q);
     await k.reply(said(say));
     // Gemini: the check waits for the late transcript.
     await k.run(2_000);
-    return { k, say, totals: `${say[4]} today and ${say[5]} a month, including VAT` };
+    return { k, say, totals: `${say.today} today and ${say.monthly} a month, including VAT` };
   }
   const notes = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => /^You (did not|said|left)/.test(String(r)));
   const quoteLog = (k: Awaited<ReturnType<typeof call>>, line: string) => k.logs.some((l) => l.endsWith(line));
 
   it("a wrong amount: nothing right after the quote; the buyer's answer is answered; the correction after that exchange", async () => {
-    const { k, totals } = await quoted((s) => `All in, ${s[4]} today and two hundred shekels a month. Shall I send the order form?`);
+    const { k, totals } = await quoted((s) => `All in, ${s.today} today and two hundred shekels a month. Shall I send the order form?`);
     expect(quoteLog(k, "quote correction: held until after the buyer's turn")).toBe(true);
     // The quote's reply plays out: no note queued or sent (the buyer answers now).
     await k.played();
@@ -294,11 +299,11 @@ describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test 
   });
 
   it("dropped when the reply to the buyer's turn said the quote's totals", async () => {
-    const { k, say } = await quoted((s) => `Twelve wireless fridge sensors at ${s[0]} each and two kitchen hubs at ${s[1]} each. Shall I send the order form?`);
+    const { k, say } = await quoted((s) => `Twelve wireless fridge sensors at ${s.units[0]} each and two kitchen hubs at ${s.units[1]} each. Shall I send the order form?`);
     expect(quoteLog(k, "quote correction: held until after the buyer's turn")).toBe(true);
     await k.played();
     await k.buyerSays("And what is the total?");
-    await k.reply(`All in, ${say[4]} today and ${say[5]} a month, including VAT. Shall I send the order form?`);
+    await k.reply(`All in, ${say.today} today and ${say.monthly} a month, including VAT. Shall I send the order form?`);
     await k.run(2_000);
     await k.played();
     expect(quoteLog(k, "quote correction: dropped (said meanwhile)")).toBe(true);
@@ -307,7 +312,7 @@ describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test 
   });
 
   it("the item-price reminder is never sent (the check still logged)", async () => {
-    const { k } = await quoted((s) => `All in, ${s[4]} today and ${s[5]} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
+    const { k } = await quoted((s) => `All in, ${s.today} today and ${s.monthly} a month, including VAT. The exact figures are in the chat. Shall I send the order form?`);
     expect(quoteLog(k, "quote framing: items missing (not reminded)")).toBe(true);
     await k.played();
     await k.buyerSays("Yes please.");

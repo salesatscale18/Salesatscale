@@ -10,7 +10,7 @@
  * 4. Transcripts cleaned (markers never stored).
  * 5. The order form's note: never mid-call on Gemini, in the instructions of every later connection.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { leads, messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
@@ -25,6 +25,10 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import type { VoiceLog } from "@/lib/voice/log";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -131,10 +135,18 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         expect(lead.status).toBe("opted_out");
         // The model answers by its rules: record_opt_out gives the reply to say, in Hebrew (no English, no hint after it).
         const r = await c.tool("x1", "record_opt_out", { reason: "הסירו אותי" });
-        expect(r.reply).toBe(OPT_OUT_REPLY.he);
-        expect(String(r.message)).toContain(OPT_OUT_REPLY.he);
-        expect(String(r.message)).not.toContain(OPT_OUT_REPLY.en);
-        expect(String(r.message)).not.toContain(HE_HINT);
+        if (profile) {
+          // A test call on the New engine (results as data, 1 Dec 2026): the exact reply as say_exactly, no message.
+          expect(r).toMatchObject({ opted_out: true, say_exactly: OPT_OUT_REPLY.he, say_nothing_else: true });
+          expect(r.message).toBeUndefined();
+          expect(JSON.stringify(r)).not.toContain(OPT_OUT_REPLY.en);
+          expect(JSON.stringify(r)).not.toContain(HE_HINT);
+        } else {
+          expect(r.reply).toBe(OPT_OUT_REPLY.he);
+          expect(String(r.message)).toContain(OPT_OUT_REPLY.he);
+          expect(String(r.message)).not.toContain(OPT_OUT_REPLY.en);
+          expect(String(r.message)).not.toContain(HE_HINT);
+        }
         await c.end();
       });
 
@@ -192,7 +204,11 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         // A refusal's guidance (no quote: nothing the buyer gave yet) ends with the hint.
         const r = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SEAT-M", qty: 3 }]));
         expect(r.ok).toBe(false);
-        expect(String(r.message).endsWith(HE_HINT)).toBe(true);
+        // A test call on the New engine (results as data): the language as a field, never the hint sentence.
+        if (profile) {
+          expect(r.reply_language).toBe("he");
+          expect(JSON.stringify(r)).not.toContain(HE_HINT);
+        } else expect(String(r.message).endsWith(HE_HINT)).toBe(true);
         await c.end();
       });
 

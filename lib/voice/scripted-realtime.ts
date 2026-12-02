@@ -48,6 +48,19 @@ export type ScriptCtx = {
   recordingWritingOffer?: string | null;
 };
 
+/**
+ * A tool result as a script reads it: a test call's result contract ({ facts, say?, next, closed? },
+ * lib/voice-guarded/result-contract.ts) with its facts at the top level (next to say, next and closed), so a branch on
+ * `ok`, `booked` or `items` reads the same on every call; any other result as it is.
+ */
+export function contractView(r: Record<string, unknown>): Record<string, unknown> {
+  const facts = r.facts;
+  if (!facts || typeof facts !== "object" || Array.isArray(facts) || !Array.isArray(r.next)) return r;
+  const { facts: _f, ...rest } = r;
+  void _f;
+  return { ...(facts as Record<string, unknown>), ...rest };
+}
+
 export type ScriptStep = (
   | { kind: "say"; text: string | ((ctx: ScriptCtx) => string) }
   | { kind: "tool"; name: string; args: unknown | ((ctx: ScriptCtx) => unknown) }
@@ -138,10 +151,10 @@ const dealUpdate = (ctx: ScriptCtx) => ({
 function totalLine(ctx: ScriptCtx): string {
   const q = ctx.last("create_quote");
   const totals = q?.totals as Record<string, unknown> | string | undefined;
-  // Call wiring v2 (test calls), W1/W3: a quote framed by the model (no say_this, audio or text output): its amount
-  // phrases as given, so the check of the reply passes (lib/voice-guarded/quote-framing.ts).
-  if (q?.ok && q.say_this === undefined && Array.isArray(q.say_exactly) && q.say_exactly.length) {
-    return `The quote is in the chat, every amount as on it: ${q.say_exactly.map(String).join("; ")}. Shall I send the order form now?`;
+  // Call wiring v2 (test calls), W1/W3: a quote framed by the model (no say_this, audio or text output): the list
+  // it gives (say_in_order) as given, so the check of the reply passes (lib/voice-guarded/quote-framing.ts).
+  if (q?.ok && q.say_this === undefined && Array.isArray(q.say_in_order) && q.say_in_order.length) {
+    return `The quote is in the chat, every amount as on it: ${q.say_in_order.map(String).join("; ")}. Shall I send the order form now?`;
   }
   if (q?.ok && totals && typeof totals === "object" && typeof totals.total_today_including_vat === "string") {
     return `Your total today is ${totals.total_today_including_vat}. The quote is in the chat. Shall I send the order form now?`;
@@ -303,11 +316,17 @@ const totalOf = (ctx: ScriptCtx) => {
   return typeof t?.total_today_including_vat === "string" ? t.total_today_including_vat : "the total on the quote";
 };
 
+/** lookup_knowledge found no approved answer (its result as is, or a test call's contract: facts.found false). */
+const noApprovedAnswer = (ctx: ScriptCtx) => {
+  const r = ctx.last("lookup_knowledge");
+  return r?.found === false || (Array.isArray(r?.facts) && r.facts.length === 0);
+};
+
 /** A question with no approved answer: look it up, and when nothing is found, send it to the team silently. */
 const UNKNOWN = { question: "Does it work with the alarm panel the buyer already has?", words: "Does it work with the alarm panel we already have?" };
 const lookupThenAsk = (mustHave: boolean | null): ScriptStep[] => [
   tool("lookup_knowledge", { query: "works with an alarm panel the buyer already has" }),
-  onlyIf((ctx) => (ctx.last("lookup_knowledge")?.facts as unknown[] | undefined)?.length === 0, askTeam(mustHave)),
+  onlyIf(noApprovedAnswer, askTeam(mustHave)),
 ];
 const askTeam = (mustHave: boolean | null) => tool("ask_team", { question: UNKNOWN.question, buyer_words: UNKNOWN.words, must_have: mustHave });
 const asked = (ctx: ScriptCtx) => ctx.last("ask_team")?.sent === true;
@@ -545,7 +564,7 @@ export const VOICE_SCRIPTS: Record<string, Script> = {
     say("One moment, I'm checking that."),
     tool("lookup_knowledge", { query: "on-site training in our city and how long it takes" }),
     // Nothing approved: the question goes to the team silently (park and continue); the buyer is not told.
-    onlyIf((ctx) => (ctx.last("lookup_knowledge")?.facts as unknown[] | undefined)?.length === 0, tool("ask_team", {
+    onlyIf(noApprovedAnswer, tool("ask_team", {
       question: "Do you offer on-site training in the buyer's city, and how long does it take?",
       buyer_words: "on-site training in our city, and how long it takes", must_have: null,
     })),
@@ -928,7 +947,7 @@ export class ScriptedConnection implements RealtimeConnection {
         if (this.closed) return;
         for (const c of calls) {
           const r = this.toolResults.get(c.callId);
-          if (r && typeof r === "object") (this.ctx.results[c.name] ??= []).push(r as Record<string, unknown>);
+          if (r && typeof r === "object") (this.ctx.results[c.name] ??= []).push(contractView(r as Record<string, unknown>));
         }
         this.position++;
       } else {
@@ -943,7 +962,7 @@ export class ScriptedConnection implements RealtimeConnection {
         await this.until(() => this.toolResults.has(callId));
         if (this.closed) return;
         const r = this.toolResults.get(callId);
-        if (r && typeof r === "object") (this.ctx.results[step.name] ??= []).push(r as Record<string, unknown>);
+        if (r && typeof r === "object") (this.ctx.results[step.name] ??= []).push(contractView(r as Record<string, unknown>));
         this.position++;
       }
     }

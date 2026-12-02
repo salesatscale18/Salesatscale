@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, openerWithNotice, pickUpPrompt, topicOf, welcomeInstructions, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { FREE_RECORDING_NOTICE_FOR_BUYER_CALLS, freeRecordingNoticeFor } from "@/lib/voice/settings";
-import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
+import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteForModel } from "@/lib/voice-guarded/quote-framing";
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
 import { RECORDING_ASKED_REPLY, RECORDING_NOTICE } from "@/lib/voice/recording-settings";
 import { CARD_REPLY } from "@/lib/agent/safety";
@@ -225,10 +225,12 @@ describe("B3 (b): a quote framed in the model's own words, checked before it is 
     expect(fallbackLine("That's ₪9,346 in total.", q.sayThis)).toBe(q.sayThis);
   });
 
-  it("W1/W3, audio and text output: no sample sentence in the message; the one corrective note names the totals as one phrase", () => {
-    expect(framedQuoteMessage("Q-1005 v1")).toBe(
-      "The quote Q-1005 v1 is in the chat. Tell the buyer, in your own words: each item with its price first, then the totals last, then the delivery and that the exact figures are in the chat; then add only your closing question. Say every amount only as written in say_exactly, word for word (never worked out again from digits), and no other amount.",
-    );
+  it("W1/W3, audio and text output: no sample sentence in the result (data and labels only); the one corrective note names the totals as one phrase", () => {
+    const r = framedQuoteForModel({ ok: true, quote: "Q-1005 v1", status: "ready", message: "The quote message was sent to the buyer by the app. Do not repeat the lines or totals.", totals: { total_today_including_vat: "₪9,346.00" }, price_basis: "x", delivery: "estimate", delivery_by: "by about 3 Dec" }, q);
+    expect(r).toMatchObject({ ok: true, quote: "Q-1005 v1", status: "ready", quote_in_chat: true, order: "items, then totals", amounts: "say as written", exact_figures: "in the chat", say_in_order: q.sayInOrder });
+    for (const k of ["message", "totals", "price_basis", "delivery_by", "say_this", "say_exactly"]) expect(r).not.toHaveProperty(k);
+    expect(JSON.stringify(r)).not.toMatch(/Tell the buyer|\bSay |Offer this/);
+    expect(JSON.stringify(r)).not.toContain(q.sayThis);
     expect(q.totalsSay).toBe("nine thousand three hundred and forty-six shekels today and two hundred and twelve shekels a month, including VAT");
     expect(q.sayThis).toContain(`That's ${q.totalsSay}.`);
     expect(audioCorrectionNote(q.totalsSay, "amount not from the quote")).toBe(

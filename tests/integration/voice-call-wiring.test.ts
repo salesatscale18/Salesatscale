@@ -10,24 +10,28 @@
  *    create_quote checks the fit and says why when it does not.
  * Buyer calls: everything but A1 exactly as before.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { messages, quotes, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
-import { fitRefusedMessage, LINES_SPOKEN_LINE, removalKeepLine, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteHold, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
+import { fitRefusedMessage, removalNotAsked, SEARCH_PRICES_FOR_CALL, smallerQuoteNotAsked, VoiceEngine, type VoiceLimits, type VoiceProfile } from "@/lib/voice/engine";
 import { quantityNotGiven } from "@/lib/voice/quote-quantities";
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { micPcm, ScriptedRealtime } from "@/lib/voice/scripted-realtime";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
-import { framedQuoteMessage } from "@/lib/voice-guarded/quote-framing";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import type { VoiceLog } from "@/lib/voice/log";
+import { IMPERATIVE_SENTENCE, removalKeepForCall, smallerQuoteHoldForCall } from "@/lib/voice-guarded/results-data";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -161,7 +165,7 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(String(q.quote)).toMatch(/^Q-\d+ v1$/);
         // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script.
         if (buyer) expect(typeof q.say_this).toBe("string");
-        else expect(Array.isArray(q.say_exactly) && q.say_this === undefined).toBe(true);
+        else expect(Array.isArray(q.say_in_order) && q.say_this === undefined && q.say_exactly === undefined).toBe(true);
         await c.said("That is the quote. Shall I send the order form?");
         await c.buyer("That's a bit much, can you do anything on the price?");
         await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "a bit much", step: 4, attempt: true, status: "open" } });
@@ -229,12 +233,13 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
       // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", message: `${framedQuoteMessage(String(q.quote))} ${LINES_SPOKEN_LINE}` });
+      expect(q).toMatchObject({ ok: true, status: "ready", quote_in_chat: true, order: "items, then totals", amounts: "say as written" });
+      expect(q.message).toBeUndefined();
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);
-      expect(keys.indexOf("message")).toBeLessThan(keys.indexOf("stage"));
-      expect(keys.indexOf("say_this")).toBeLessThan(keys.indexOf("stage"));
+      expect(keys.indexOf("say_in_order")).toBeLessThan(keys.indexOf("stage"));
+      expect(keys.indexOf("say_in_order")).toBeGreaterThan(-1);
       expect(keys.at(-1)).toBe("stage");
       await c.said("That is the quote. Shall I send the order form?");
       await c.buyer("That's a bit much, can you do anything on the price?");
@@ -351,10 +356,13 @@ describe("A3 (b): the guards' refusals in words the model cannot read aloud or t
       await c.tool("u1", "update_deal_state", { ...basics("2"), price_asked: true });
       await c.buyer(language === "he" ? "זה יותר ממה שתכננו להוציא." : "It is more than we plan to spend.");
       const held = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SNS-200", qty: 12 }, { sku: "GW-10", qty: 2 }], { sites: 2, remove_auto_added: ["INST-1"] }));
-      expect(held).toMatchObject({ ok: false, rule: "Removal not asked" });
-      const want = removalKeepLine(["installation"], true, language).message;
-      expect(String(held.message).startsWith(want)).toBe(true);
-      expect(String(held.message)).not.toMatch(/\boffer that option\b/);
+      // Results as data (1 Dec 2026): facts and short labels, the language as a field; no sentence to read aloud.
+      expect(held).toMatchObject({ ok: false, ...removalKeepForCall(["installation"], true) });
+      expect(held.message).toBeUndefined();
+      expect(held.reply_language).toBe(language === "he" ? "he" : undefined);
+      const { stage: _s, ...own } = held;
+      void _s;
+      expect(JSON.stringify(own)).not.toMatch(IMPERATIVE_SENTENCE);
       await c.end();
     }
     const b = await fakeCall({ accountId: accSites, buyer: true });
@@ -380,7 +388,11 @@ describe("A3 (b): the guards' refusals in words the model cannot read aloud or t
       const smaller = await c.tool("q3", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 3 }], { sites: 1 }));
       expect(smaller).toMatchObject({ ok: false, rule: "Smaller quote not asked" });
       const what = "1 site, 3 × Temperature sensor";
-      expect(smaller.message).toBe(buyer ? smallerQuoteNotAsked(what).message : smallerQuoteHold(what, "en").message);
+      if (buyer) expect(smaller.message).toBe(smallerQuoteNotAsked(what).message);
+      else {
+        expect(smaller).toMatchObject(smallerQuoteHoldForCall(what));
+        expect(smaller.message).toBeUndefined();
+      }
       await c.end();
     }
   });

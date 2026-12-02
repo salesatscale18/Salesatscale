@@ -3,7 +3,7 @@
  * create_quote. Pure parts: search_catalog with no money, the stage block swaps and lines, the up-front sentence
  * swaps (every one found in the golden inputs), and buyer calls' instructions unchanged.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { deriveStage, NO_STAGE_FACTS } from "@/lib/agent/core/stage";
@@ -14,6 +14,10 @@ import {
 } from "@/lib/voice-guarded/quote-flow";
 import { fitRefusedMessage, searchForCall, SEARCH_PRICES_FOR_CALL } from "@/lib/voice/engine";
 import { callWiringV2For } from "@/lib/voice/settings";
+
+// These tests pin today's prices line (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot's line is pinned in tests/unit/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const input = JSON.parse(readFileSync(path.join(__dirname, "../fixtures/voice-classic/input.json"), "utf8"));
 const playbook = { fields: [{ key: "sites", label: "Number of sites", stage: "before_quote" }, { key: "biz", label: "Business type", stage: "before_quote" }], outcomes: { orderForm: true, meeting: false }, questionBudget: 3 } as never;
@@ -86,14 +90,14 @@ describe("A4 (b): the stage block on a call", () => {
     expect(quoteFlowStage(b)).toEqual({ block: b, lines: [] });
   });
 
-  it("C2: a quote made (5 Order form): prices only from the quote result (lines_spoken, say_exactly) or check_offer", () => {
+  it("C2: a quote made (5 Order form): prices only from the quote result (lines_spoken, say_in_order) or check_offer", () => {
     const b = block({ sites: { value: "2" }, biz: { value: "x" } }, "ready");
     expect(b).toMatch(/^## Stage now: 5 Order form/);
     expect(b).toContain(`\n${PRICES_ALLOWED_LINE}`);
     const out = quoteFlowStage(b);
     expect(out).toEqual({ block: b.replace(PRICES_ALLOWED_LINE, PRICES_AFTER_QUOTE_LINE), lines: [] });
     expect(PRICES_AFTER_QUOTE_LINE).toBe(
-      "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_exactly gives them, or an offer from check_offer. Never work a price out yourself.",
+      "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_in_order gives them, or an offer from check_offer. Never work a price out yourself.",
     );
     // Only inside the 5 Order form block.
     expect(orderFormPrices(`${PRICES_ALLOWED_LINE}\n${b}\n## Next\n${PRICES_ALLOWED_LINE}`))

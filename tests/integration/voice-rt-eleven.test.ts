@@ -12,7 +12,7 @@
  * - the recording's agent channel holds the spoken audio; the cost counts the speech characters;
  * - the relay runs the engine for an rt_eleven session (text output, the scripted speaker, logs, settings).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { and, asc, eq } from "drizzle-orm";
 import { messages, rateLimits, users, voiceSessions, type User } from "@/db/schema";
@@ -35,6 +35,10 @@ import { PIPELINE_VOICE_NAME, SPEAK_MICROS_PER_CHAR } from "@/lib/voice-pipeline
 import { createTestDb, type TestDb } from "../helpers/db";
 import { withOpenerUnprotected } from "../helpers/voice-opener";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -209,7 +213,7 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     expect((await sessionRow(c.sessionId)).usage).toMatchObject({ rtEleven: { droppedTexts: 1, medianToolRounds: 1 } });
   });
 
-  it("the guards fire as in guarded: the order form held on a vague yes; a held quote's say_this is the reply spoken", async () => {
+  it("the guards fire as in guarded: the order form held on a vague yes; a held quote's say_exactly is the reply spoken", async () => {
     const c = await rtCall();
     c.engine.onClientMessage({ t: "ready" } as never);
     await c.run(10);
@@ -227,8 +231,9 @@ describe("realtime + ElevenLabs (rt_eleven)", () => {
     await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "ten percent off", step: 4, attempt: true, status: "open" } });
     expect(await c.tool("o1", "check_offer", { quote: String(first.quote).split(" ")[0], reason: "next", lines: null, sites: null })).toMatchObject({ ok: true });
     const q = await c.tool("q1", "create_quote", { lines: [{ sku: "SENSOR", qty: 6 }], discount_percent: 10, offer: null, sites: null, remove_auto_added: null, exception: null, headline: null, assumed: null });
-    expect(q).toMatchObject({ ok: true, status: "awaiting_seller_approval", quote_held: true, say_this: HELD_QUOTE_SAY.en });
-    await c.respond(String(q.say_this));
+    // A test call (results as data, 1 Dec 2026): the held line as say_exactly.
+    expect(q).toMatchObject({ ok: true, status: "awaiting_seller_approval", quote_held: true, say_exactly: HELD_QUOTE_SAY.en });
+    await c.respond(String(q.say_exactly));
     await c.run(4_000);
     expect(c.speaker.said.map((x) => x.text).join(" ")).toContain("I've asked the team to approve this price.");
     expect((await agentRows(c.conversationId)).at(-1)?.body).toBe(HELD_QUOTE_SAY.en);

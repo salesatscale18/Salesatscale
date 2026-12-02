@@ -22,6 +22,10 @@ import type { ContactHours } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
 
+// These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
+// the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
+
 const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown }));
 vi.mock("@clerk/nextjs/server", () => ({
   auth: async () => ({ userId: null }),
