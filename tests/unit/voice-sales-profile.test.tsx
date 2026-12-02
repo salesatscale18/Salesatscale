@@ -161,7 +161,7 @@ describe("the panel", () => {
       ["", "Default (no profile)"], ["consultative", "Consultative advisor"], ["closer", "Confident closer"], ["energetic", "Energetic seller"], ["calm_expert", "Calm expert"],
     ]);
     expect(row).toContain('aria-label="About: Sales profile"');
-    expect(row).toContain("Changes only how the agent sounds. The selling steps, rules and facts stay the same.");
+    expect(row).toContain("Changes the agent&#x27;s manner: tone, pace and voice. The selling steps, rules and facts stay the same.");
     expect(row).toContain("Confident closer: direct, short replies, no small talk. For ready, busy buyers.");
     expect(conv).toContain("Used in test calls only for now: Sales profile. Buyer calls work as before.");
   });

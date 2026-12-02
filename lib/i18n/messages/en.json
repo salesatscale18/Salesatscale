@@ -3169,7 +3169,7 @@
   "voice.settings.profile.closer": "Confident closer",
   "voice.settings.profile.energetic": "Energetic seller",
   "voice.settings.profile.calm_expert": "Calm expert",
-  "voice.settings.profile_info": "Changes only how the agent sounds. The selling steps, rules and facts stay the same.",
+  "voice.settings.profile_info": "Changes the agent's manner: tone, pace and voice. The selling steps, rules and facts stay the same.",
   "voice.settings.profile_info.consultative": "Consultative advisor: warm, calm, a little small talk. For considered purchases.",
   "voice.settings.profile_info.closer": "Confident closer: direct, short replies, no small talk. For ready, busy buyers.",
   "voice.settings.profile_info.energetic": "Energetic seller: warm, lively, casual, light humour, faster pace.",
