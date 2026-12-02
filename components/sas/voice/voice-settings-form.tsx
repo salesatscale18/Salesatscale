@@ -319,7 +319,8 @@ export function VoiceSettingsForm({
     <div className="sas-input-group" data-vs-row="max">
       <label className="sas-input-label" htmlFor="vs-max">{t("voice.settings.max")}</label>
       <select className="sas-select sas-vs-max" id="vs-max" name="maxCallSec" value={v.maxCallSec} onChange={(ev) => set("maxCallSec", Number(ev.target.value))} aria-invalid={e.maxCallSec ? true : undefined}>
-        {options_.map((sec) => <option key={sec} value={sec}>{callLimitShort(sec)}</option>)}
+        {/* A stored length that is not a whole-minute choice (an older 4 min 30 s) stays a choice: otherwise the select shows and saves its first option (1 min). */}
+        {[...new Set([...options_, v.maxCallSec])].sort((a, b) => a - b).map((sec) => <option key={sec} value={sec}>{callLimitShort(sec)}</option>)}
       </select>
       {cap ? <span className="sas-small">{t("voice.settings.max_hint", { limit: callLimitShort(cap) })}</span> : null}
       {e.maxCallSec ? <span className="sas-small sas-vs-err" role="alert">{e.maxCallSec}</span> : null}

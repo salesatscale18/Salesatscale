@@ -193,3 +193,17 @@ describe("strings", () => {
     expect(Object.keys(en).filter((k) => k.startsWith("voice.settings.advanced"))).toEqual([]);
   });
 });
+
+describe("Longest call keeps a stored length that is not a whole minute", () => {
+  it("4 min 30 s stays selected (a save never turns it into 1 min); whole minutes as before", () => {
+    const h = render({ maxCallSec: 270 });
+    const sel = between(h, 'id="vs-max"', "</select>");
+    expect(sel).toContain('<option value="270" selected="">4 min 30 s</option>');
+    expect(sel).not.toContain('<option value="60" selected="">');
+    expect(sel.indexOf('value="240"')).toBeLessThan(sel.indexOf('value="270"'));
+    expect(sel.indexOf('value="270"')).toBeLessThan(sel.indexOf('value="300"'));
+    const whole = between(render({ maxCallSec: 480 }), 'id="vs-max"', "</select>");
+    expect(whole).toContain('<option value="480" selected="">8 min</option>');
+    expect(whole).not.toContain('value="270"');
+  });
+});
