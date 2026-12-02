@@ -2,6 +2,7 @@ import { t } from "@/lib/i18n";
 import { answerSpeedText, callClock } from "@/lib/voice/lab";
 import { costText, endReasonText, errorText, type CostFormat } from "@/lib/voice/client/view";
 import { voiceModelLabel, type CallVoiceInfo } from "@/lib/voice/settings";
+import { salesProfileLabel } from "@/lib/voice/sales-profile";
 import { thinkModelLabel, type PipelineCallInfo } from "@/lib/voice-pipeline/summary";
 import { rtSpeakText, type RtElevenCallInfo } from "@/lib/voice-rt-eleven/summary";
 import { languageName } from "@/lib/voice-rt-eleven/catalog";
@@ -119,6 +120,8 @@ export function VoiceCallStats({
         ) : null}
         {engine ? <><dt>{t("voice.stats.engine")}</dt><dd data-voice-engine="">{engine}</dd></> : null}
         {voiceUsed ? <><dt>{t("voice.stats.fillers")}</dt><dd data-voice-fillers="">{callFillersText(voiceUsed.fillers)}</dd></> : null}
+        {/* The sales profile the call ran with (test calls; lib/voice/sales-profile.ts). Default (no profile): no row. */}
+        {salesProfileLabel(voiceUsed?.salesProfile) ? <><dt>{t("voice.stats.sales_profile")}</dt><dd data-voice-sales-profile={voiceUsed!.salesProfile!}>{salesProfileLabel(voiceUsed?.salesProfile)}</dd></> : null}
         {rtEleven ? (
           <>
             <dt>{t("voice.stats.pipeline_median")}</dt>

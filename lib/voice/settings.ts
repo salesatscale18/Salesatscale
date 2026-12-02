@@ -9,6 +9,7 @@ import {
   DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_STABILITY, DEFAULT_ELEVEN_VOICE, isElevenModel, isElevenStability, isElevenVoice,
   type ElevenModelId, type ElevenStability, type ElevenVoiceId,
 } from "@/lib/voice-rt-eleven/catalog";
+import { isSalesProfile, type SalesProfileId } from "./sales-profile";
 
 /**
  * A version's voice settings (agent_versions.voice_settings JSON) with `speech` ("Voice from", see VOICE_SPEECH).
@@ -32,6 +33,11 @@ export type VoiceSettings = StoredVoiceSettings & {
   turnEnd?: "pause" | "smart";
   thinking?: Exclude<ThinkingLevel, "default">;
   openerProtected?: boolean;
+  /**
+   * Voice settings › Conversation › Sales profile (JSON only, no migration; test calls only: lib/voice/sales-profile.ts
+   * SALES_PROFILE_FOR_BUYER_CALLS). No key: "Default (no profile)".
+   */
+  salesProfile?: SalesProfileId;
 };
 
 /** The valid ElevenLabs fields of a version's settings JSON (anything not in the catalog is left out). */
@@ -272,19 +278,23 @@ export const MODEL_DEFAULT_VOICE = "model default";
  * `voice` the preset name, "default" (none sent), or null when the call did not record it (older calls); `fillers`
  * on/off, or null when not recorded.
  */
-export type CallVoiceInfo = { voice: string | "default" | null; fillers: boolean | null };
+export type CallVoiceInfo = {
+  voice: string | "default" | null; fillers: boolean | null;
+  /** The sales profile the call ran with (test calls; lib/voice/sales-profile.ts). Missing or null: none. */
+  salesProfile?: SalesProfileId | null;
+};
 
 export function callVoiceInfo(settings: unknown): CallVoiceInfo {
-  const s = settings && typeof settings === "object" ? (settings as { voice?: unknown; fillers?: unknown }) : {};
+  const s = settings && typeof settings === "object" ? (settings as { voice?: unknown; fillers?: unknown; salesProfile?: unknown }) : {};
   const voice = typeof s.voice === "string" && s.voice.trim() ? (s.voice.trim() === MODEL_DEFAULT_VOICE ? "default" : s.voice.trim().slice(0, 40)) : null;
-  return { voice, fillers: typeof s.fillers === "boolean" ? s.fillers : null };
+  return { voice, fillers: typeof s.fillers === "boolean" ? s.fillers : null, ...(isSalesProfile(s.salesProfile) ? { salesProfile: s.salesProfile } : {}) };
 }
 
 /**
  * `model` null: the platform default (VOICE_MODEL, else Gemini). `pauseMs` / `interrupt` null: the style's values.
  * `speech`: "elevenlabs" only with a GPT-Realtime model (else "model").
  */
-export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected">> & {
+export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected" | "salesProfile">> & {
   voice: string | null; model: VoiceModelId | null; pauseMs: number | null; interrupt: NonNullable<VoiceSettings["interrupt"]> | null;
   /** Always set by resolveVoiceSettings; optional in the type so the frozen Classic settings (lib/voice-classic) still build. */
   speech?: VoiceSpeech;
@@ -296,12 +306,14 @@ export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "mode
   turnEnd?: TurnEnd;
   thinking?: ThinkingLevel;
   openerProtected?: boolean;
+  /** The sales profile (null: none). Optional for the same reason. */
+  salesProfile?: SalesProfileId | null;
 };
 
 export const DEFAULT_VOICE_SETTINGS: ResolvedVoiceSettings = {
   voice: null, pace: "normal", style: "balanced", fillers: true, maxCallSec: DEFAULT_MAX_CALL_SEC, model: null, pauseMs: null, interrupt: null, speech: "model",
   elevenModel: DEFAULT_ELEVEN_MODEL, elevenVoice: DEFAULT_ELEVEN_VOICE, elevenStability: DEFAULT_ELEVEN_STABILITY,
-  turnEnd: "pause", thinking: "default", openerProtected: true,
+  turnEnd: "pause", thinking: "default", openerProtected: true, salesProfile: null,
 };
 
 /** The silence before answering a seller may set, in ms (models with tunable turn detection). */
@@ -342,6 +354,7 @@ export function resolveVoiceSettings(s: VoiceSettings | null | undefined, modelI
     thinking: s?.thinking && (THINKING_LEVELS as readonly string[]).includes(s.thinking) ? s.thinking : "default",
     // A version that never stored it: on (UX review, 25 Nov). Buyer calls too since 26 Nov (OPENER_PROTECTION_FOR_BUYER_CALLS).
     openerProtected: s?.openerProtected !== false,
+    salesProfile: isSalesProfile(s?.salesProfile) ? s.salesProfile : null,
   };
 }
 
@@ -457,6 +470,11 @@ export function validateVoiceSettings(
     if (typeof o.openerProtected !== "boolean") errors.openerProtected = "Protect the opening line is on or off.";
     else if (!o.openerProtected) value.openerProtected = false;
   } else if (opts.storedOpenerProtected === false) value.openerProtected = false;
+  // "Sales profile" (every model): only a profile is stored (no key = Default, no profile).
+  if (posted(o.salesProfile)) {
+    if (!isSalesProfile(o.salesProfile)) errors.salesProfile = "Pick one of the sales profiles offered.";
+    else value.salesProfile = o.salesProfile;
+  }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -704,12 +722,14 @@ export const OPENER_PROTECT_CAP_MS = 20_000;
  * is a checkbox with a marker field (`openerProtectedShown`), so an unchecked box posts "off" and a form without it
  * keeps the version's value.
  */
-export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean } {
+export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean; salesProfile?: string } {
   const str = (k: string) => { const v = form.get(k); return typeof v === "string" && v ? v : undefined; };
   return {
     ...(str("turnEnd") ? { turnEnd: str("turnEnd") } : {}),
     ...(str("thinking") ? { thinking: str("thinking") } : {}),
     ...(str("openerProtectedShown") ? { openerProtected: form.get("openerProtected") === "on" } : {}),
+    // "Sales profile": "" (Default) is not posted on, so nothing is stored.
+    ...(str("salesProfile") ? { salesProfile: str("salesProfile") } : {}),
   };
 }
 

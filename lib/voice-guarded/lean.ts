@@ -31,6 +31,7 @@ import {
   CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, toolResultsLine, TOOLS_FIRST_LINE,
 } from "./instructions";
 import { applySwaps, type Swap } from "./quote-flow";
+import { salesProfileFor, withSalesProfile } from "@/lib/voice/sales-profile";
 
 /** A chat-only sentence of the V2 stable prompt in its call form. `find` is literal unless it is a RegExp. */
 export type LeanSwap = { readonly label: string; readonly find: string | RegExp; readonly to: string };
@@ -223,12 +224,19 @@ export async function loadCallInstructions(
 ): Promise<VoiceCallContext> {
   const ctx = await loadGuardedInstructions(db, a, opts);
   const isTest = opts.isTest ?? false;
-  if (!callWiringV2For(isTest)) return ctx;
+  // The sales profile (test calls only: lib/voice/sales-profile.ts): one "How you sound" block. None: unchanged.
+  const profile = salesProfileFor(a.version.voiceSettings, isTest);
+  const profiled = (c: VoiceCallContext): VoiceCallContext => {
+    if (!profile) return c;
+    const instructions = withSalesProfile(c.instructions, profile, LEAN_VOICE_HEAD);
+    return { ...c, instructions, salesProfile: profile, ...(c.lean ? { lean: { ...c.lean, chars: instructions.length } } : {}) };
+  };
+  if (!callWiringV2For(isTest)) return profiled(ctx);
   // The marker is read only when it decides anything: with VOICE_LEAN_FOR_TEST_CALLS on, every test call is lean.
   const marked = isTest && !VOICE_LEAN_FOR_TEST_CALLS ? await hasPromptV2Marker(db, a.account.id, a.conv).catch(() => false) : false;
-  if (!voiceLeanFor(isTest, marked, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, VOICE_LEAN_FOR_TEST_CALLS)) return ctx;
+  if (!voiceLeanFor(isTest, marked, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, VOICE_LEAN_FOR_TEST_CALLS)) return profiled(ctx);
   const contact = await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null);
   const v2 = stableSystemPromptV2(a.version.playbook, { tradeName: a.account.tradeName, currency: a.account.currency, languages: contact?.languages ?? a.account.languages ?? [] });
   const lean = leanCallInstructions(v2, ctx.instructions);
-  return { ...ctx, instructions: lean.text, lean: { chars: lean.text.length, missing: lean.missing } };
+  return profiled({ ...ctx, instructions: lean.text, lean: { chars: lean.text.length, missing: lean.missing } });
 }

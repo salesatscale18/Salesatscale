@@ -43,6 +43,7 @@ import {
 } from "./settings";
 import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, naturalVoiceFor, oneVoiceQueueFor, RESULT_CONTRACT_PILOT } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
+import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
@@ -1013,6 +1014,8 @@ export class VoiceEngine {
   private notStarted = false;
   /** The call continues a chat (a pick-up line instead of an opener). */
   private continuingCall = false;
+  /** The sales profile in this call's instructions (test calls; lib/voice/sales-profile.ts), or null: the snapshot and the log say it. */
+  private salesProfile: SalesProfileId | null = null;
   /** This call stored its first agent line (the pick-up line, on a continuing call). */
   private firstLineStored = false;
   /** Tool calls the model cancelled (RealtimeEvent "tool-cancelled"). */
@@ -1638,6 +1641,9 @@ export class VoiceEngine {
     this.continuingCall = ctx.continuing;
     // Once per call: a lean call (a test call on the lean prompt, lib/voice-guarded/lean.ts) and its size.
     if (ctx.lean) this.log.info(voiceLine(this.sessionId, `instructions: lean (V2) chars=${ctx.lean.chars}${ctx.lean.missing.length ? ` missing=${ctx.lean.missing.join("|")}` : ""}`));
+    // Once per call: the sales profile whose "How you sound" block is in the instructions (none: no line).
+    this.salesProfile = ctx.salesProfile ?? null;
+    if (this.salesProfile) this.log.info(voiceLine(this.sessionId, `sales profile: ${salesProfileLabel(this.salesProfile)} (${this.salesProfile})`));
     // Once per call: a conversation with no agent message gets the opener spoken (the hand-over's "Talk now"); one that
     // already has it (or more) gets the pick-up line.
     this.log.info(voiceLine(this.sessionId, ctx.continuing ? "opener: pick-up (continuing)" : "opener: spoken (fresh conversation)"));
@@ -1990,7 +1996,8 @@ export class VoiceEngine {
     const rtModel = this.model.mode === "live" ? this.model.modelId : this.loaded!.session.model;
     // The model in the snapshot: the one this call ran on (live), or its version's (a scripted stand-in).
     return {
-      ...version.voiceSettings, voice, fillers: this.speaker ? false : resolveVoiceSettings(version.voiceSettings).fillers, maxCallSec: this.maxSec,
+      // The sales profile: the one that ran (a buyer call, or default: none), never just the version's stored one.
+      ...version.voiceSettings, salesProfile: this.salesProfile ?? undefined, voice, fillers: this.speaker ? false : resolveVoiceSettings(version.voiceSettings).fillers, maxCallSec: this.maxSec,
       model: this.speaker ? rtModel : this.model.mode === "live" ? this.model.modelId : versionModelId(version.voiceSettings),
       // Another engine's model side: its name stays on the session (the test lab shows it; Call again keeps it).
       ...(this.profile ? { engine: this.profile.engine } : {}),
