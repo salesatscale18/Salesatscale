@@ -93,7 +93,7 @@ describe("assistant panel", () => {
     const h = html(props({ ...view, greeting: "Before you can go live, this is missing: a live price list." }, { greeting: "Before you can go live, this is missing: a live price list." }));
     expect(h).toContain("Before you can go live, this is missing: a live price list.");
     expect(h).not.toContain("What do you want to change in your prices?");
-    expect(h).toMatch(/<h2[^>]*>Assistant<\/h2>/);
+    expect(h).toMatch(/<h2[^>]*>AI helper<\/h2>/);
   });
 
   it("platform staff see the cards but cannot confirm or type", () => {
@@ -130,7 +130,7 @@ describe("the launcher (the one entry point)", () => {
     nav.pathname = "/app/polar/orders"; nav.search = "tab=orders";
     const h = renderToStaticMarkup(<AssistantLauncher slug="polar" />);
     expect(h).toMatch(/<a class="sas-asst-launch" href="\/app\/polar\/orders\?tab=orders&amp;talk=all"[^>]*data-launcher="all"/);
-    expect(h).toContain(">Assistant</span>");
+    expect(h).toContain(">AI helper</span>");
     nav.search = "talk=all";
     expect(renderToStaticMarkup(<AssistantLauncher slug="polar" />)).toBe("");
     nav.pathname = "/app/polar"; nav.search = "";
