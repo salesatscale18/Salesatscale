@@ -72,7 +72,7 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
 
 /** The lean call's own lines (the rules today's test call has elsewhere, said once and short). */
 export const LEAN_VOICE_LINES = {
-  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four), matching the buyer's length. Spoken words only: no lists, no Markdown, no emoji; never read links, URLs, SKUs or product codes aloud. Say numbers in words, as a person says them; say a total once.",
+  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four; a quote: every part its result gives you to say, in that order), matching the buyer's length. Spoken words only: no lists, no Markdown, no emoji; never read links, URLs, SKUs or product codes aloud. Say numbers in words, as a person says them; say a total once.",
   plainNames: "- Say products by their plain names (plain_name from the lookups, \"Products in plain words\"); SKUs and product codes are for tool calls and the quote only.",
   catalog: "- Before you recommend products, look them up with search_catalog (it gives no prices on a call); create_quote checks combinations itself.",
   prices: "- On a call, state a price, total or discount only from create_quote or check_offer, never before the quote is made.",
