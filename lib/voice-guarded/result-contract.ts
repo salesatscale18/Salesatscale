@@ -12,7 +12,7 @@
  */
 import type { PlayKey, StoredObjection } from "@/db/schema";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
-import { readObjections } from "@/lib/agent/core/objections";
+import { applyObjection, objectionAttemptsOf, parseObjectionInput, readObjections } from "@/lib/agent/core/objections";
 import { callObjectionCard, STEP_KINDS, type CallObjectionCard, type LatestQuote, type ObjectionCardInput } from "./objection-card";
 import { withoutSentences } from "./results-data";
 
@@ -101,6 +101,20 @@ function contract(facts: Record<string, unknown>, say: Record<string, unknown> |
 /** What a ready quote opens. */
 export const QUOTE_NEXT = ["send_order_form when the buyer agrees", "answer a price question from facts.lines", "update_deal_state for an objection"] as const;
 
+/** The stage lines a ready quote's facts keep: its title, what moves it on, where prices come from, the latest quote. */
+const QUOTE_STAGE_KEEP = /^(## Stage now:|Moves on when:|Prices:|Latest quote )/;
+
+/**
+ * The stage block on a ready quote's facts without its "Do:" and "If …" lines: they sat (about 700 characters) ahead
+ * of `say` in the payload and asked for words of their own (the close, the order form) while `say` gives the words and
+ * `next` the actions. The block comes whole again on the next result.
+ */
+export function quoteStage(block: string): string {
+  // Only a whole block is cut (a short "unchanged: …" or title-only stage stays as it is).
+  if (!block.startsWith("## Stage now:")) return block;
+  return block.split("\n").filter((l) => QUOTE_STAGE_KEEP.test(l)).join("\n");
+}
+
 /**
  * create_quote ready (its framed result: say_in_order in the seller's order; or the fallback summary, say_this): the
  * order and the parts to say, then one closing question.
@@ -109,6 +123,7 @@ export function readyQuoteContract(forModel: Record<string, unknown>): ResultCon
   const parts = Array.isArray(forModel.say_in_order) ? forModel.say_in_order : null;
   const facts = without(forModel, ["say_in_order", "say_this", "order", "after_quote", "lines_spoken", "item_price_asked_later"]);
   if (Array.isArray(forModel.lines_spoken)) facts.lines = forModel.lines_spoken;
+  if (typeof facts.stage === "string") facts.stage = quoteStage(facts.stage);
   const say = parts
     ? { order: typeof forModel.order === "string" ? forModel.order : "items, then totals", parts: [...parts], then: "one closing question" }
     : { exact: forModel.say_this, then: "one closing question" };
@@ -201,12 +216,21 @@ export const notAvailableLogLine = (name: string, why: string) => `contract: ${n
  * The buyer asked for a call back, a call with a person, or a time to come back, in their own words (English and
  * Hebrew; simple keyword match, as asksForConcession).
  */
+/** The parts of ASKS_CALL_OR_TIME that ask for a person (someone from the team), as written there. */
+const PERSON_PARTS = [
+  String.raw`\b(have|get) (someone|somebody|a person|your team|the team|them) (to )?call\b`,
+  String.raw`\b(talk|speak) (to|with) (someone|somebody|a person|a human|a real person|your team|the team|a manager|a rep)\b`,
+  "לדבר עם (מישהו|נציג|בן אדם|הצוות)",
+];
+
+/** The buyer asked for a person (the person parts of ASKS_CALL_OR_TIME). */
+export const ASKS_FOR_PERSON = new RegExp(PERSON_PARTS.join("|"), "i");
+
 const ASKS_CALL_OR_TIME = new RegExp([
+  ...PERSON_PARTS,
   String.raw`\b(call me|ring me|phone me)\b`,
   String.raw`\bcall (me )?back\b`, String.raw`\bcallback\b`,
   String.raw`\b(can|could|would) (you|someone|somebody|they|your team|the team) (please )?call\b`,
-  String.raw`\b(have|get) (someone|somebody|a person|your team|the team|them) (to )?call\b`,
-  String.raw`\b(talk|speak) (to|with) (someone|somebody|a person|a human|a real person|your team|the team|a manager|a rep)\b`,
   String.raw`\b(book|schedule|set up|arrange) (a |the )?(call|meeting)\b`,
   String.raw`\ba call with\b`,
   String.raw`\b(come|get) back to (me|us)\b`,
@@ -215,7 +239,7 @@ const ASKS_CALL_OR_TIME = new RegExp([
   String.raw`\b(remind|contact|reach|text|message) (me|us) (later|tomorrow|next|on|after|in)\b`,
   String.raw`\b(try|ask) (me|us) again\b`,
   "תתקשר", "תתקשרו", "שיתקשרו", "תחזור אליי", "תחזרו אליי", "לחזור אליי", "שיחזרו אליי", "תחזור אלי", "תחזרו אלי", "לחזור אלי",
-  "לדבר עם (מישהו|נציג|בן אדם|הצוות)", "לקבוע שיחה", "שיחה עם", "נדבר (מחר|אחר כך|בשבוע הבא|בהמשך)", "תזכיר לי",
+  "לקבוע שיחה", "שיחה עם", "נדבר (מחר|אחר כך|בשבוע הבא|בהמשך)", "תזכיר לי",
 ].join("|"), "i");
 
 /** Whether one of the buyer's last lines (the newest few) asks for a call or a time to come back. */
@@ -229,11 +253,32 @@ export function buyerAskedForCallOrTime(lines: readonly { role: string; text: st
  */
 export function gateNow(
   objections: readonly StoredObjection[] | null | undefined, playbook: ObjectionCardInput["playbook"], quote: LatestQuote,
+  pending: readonly unknown[] = [],
 ): { why: string; next: string[] } | null {
-  const open = readObjections(objections).find((o) => o.status === "open");
+  const open = readObjections(withPendingObjections(objections, pending, playbook)).find((o) => o.status === "open");
   if (!open?.play || !STEP_KINDS[open.play]) return null;
   const card = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
   if (card.concessions_open !== false) return null;
   return { why: CLOSED_REASON, next: cardNext(card, open.play).next };
 }
 
+
+/**
+ * The stored objections with the `objection` inputs of update_deal_state calls the model made in the same batch (or
+ * since the buyer's last line) applied on top, whether those calls already ran, failed or wait their turn: the gate
+ * reads the objection the model just raised, not only the stored one. A step the tool would refuse (0, out of range)
+ * counts as none; an input with an unknown play or status is skipped. Pure.
+ */
+export function withPendingObjections(
+  objections: readonly StoredObjection[] | null | undefined, pending: readonly unknown[], playbook: ObjectionCardInput["playbook"],
+): readonly StoredObjection[] | null | undefined {
+  let out = objections;
+  for (const raw of pending) {
+    if (!raw || typeof raw !== "object") continue;
+    let parsed = parseObjectionInput(raw, playbook);
+    if (!parsed.ok) parsed = parseObjectionInput({ ...(raw as Record<string, unknown>), step: null, attempt: false }, playbook);
+    if (!parsed.ok) continue;
+    out = applyObjection(out, parsed.value, objectionAttemptsOf(playbook)).objections;
+  }
+  return out;
+}

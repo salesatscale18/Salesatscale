@@ -40,8 +40,12 @@ const QUOTE_NEEDS = /^Before create_quote: [^\n]*$/m;
 export function callStageKey(block: string): string {
   const missing = MISSING.exec(block)?.[1]?.trim() ?? "";
   const needs = QUOTE_NEEDS.exec(block)?.[0] ?? "";
-  return `${stageTitleOf(block) ?? block}|${missing}${needs ? `|${needs}` : ""}`;
+  const quote = LATEST_QUOTE.exec(block)?.[0] ?? "";
+  return `${stageTitleOf(block) ?? block}|${missing}${needs ? `|${needs}` : ""}${quote ? `|${quote}` : ""}`;
 }
+
+/** The latest quote's lines a test call's block carries (lib/voice-guarded/stage-hints.ts latestQuoteLine): a new quote is a new block. */
+const LATEST_QUOTE = /^Latest quote [^\n]*$/m;
 
 /**
  * What a quote still needs on this call (call wiring v2), from the quote-quantities guard's own checks: `known`, the

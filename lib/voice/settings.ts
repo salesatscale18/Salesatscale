@@ -540,7 +540,8 @@ export const RESULT_CONTRACT_PILOT: boolean = true;
  * last line goes back with scheduling "SILENT", in the result body as the silent probe and the run-once guard send it
  * (lib/voice-guarded/silent-probe.ts). The after-question guard stays either way. Off: no scheduling field.
  */
-export const GEMINI_SILENT_SAVES: boolean = true;
+// Off (1 Dec 2026): scheduling is a FunctionResponse field for NON_BLOCKING tools only, but our Gateway function-call-output carries just callId/name/output (the body) and our tools are BLOCKING, so it can never take effect.
+export const GEMINI_SILENT_SAVES: boolean = false;
 /**
  * One numbered output queue (owner, 29 Nov 2026: "two speakers" in one answer) on BUYER calls. Off: test calls only.
  * Every agent output goes through lib/voice/output-queue.ts (numbered, logged `out #n ...`); a response the engine asks

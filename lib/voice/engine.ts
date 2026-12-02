@@ -11,7 +11,7 @@
  * All database work runs through one serial queue, so messages keep their order.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, exists, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, ne, notInArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
@@ -81,9 +81,10 @@ import {
   optOutForCall, orderFormInChatForCall, refusedQuoteForCall, removalKeepForCall, smallerQuoteHoldForCall, TOOL_FAILED_DATA,
 } from "@/lib/voice-guarded/results-data";
 import {
-  buyerAskedForCallOrTime, CONTRACT_CLOSED_RULE, contractLogLine, GATED_TOOLS, gateNow, notAvailableContract, notAvailableLogLine, toContract,
+  ASKS_FOR_PERSON, buyerAskedForCallOrTime, CONTRACT_CLOSED_RULE, contractLogLine, GATED_TOOLS, gateNow, notAvailableContract, notAvailableLogLine, toContract,
 } from "@/lib/voice-guarded/result-contract";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
+import { latestQuoteLine, type LatestQuoteLines } from "@/lib/voice-guarded/stage-hints";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
 export type VoiceLimits = {
@@ -923,6 +924,12 @@ export class VoiceEngine {
   private qtyRefusedAt: number | null = null;
   /** This call's agent handed the conversation to the team (hand_off_to_human): the call itself goes on. */
   private handedOffHere = false;
+  /** Test calls: the index of the buyer's line when the model recorded a request for a person (asks_for_person); -1: none. */
+  private personAskedAt = -1;
+  /** The number of call lines when a hand-off (or a booked call with the team) last ran; -1: none. */
+  private personCoveredAt = -1;
+  /** Test calls: the app ran the promised hand-off at the end of the call (once). */
+  private autoHandOffDone = false;
   /** Counts of the relay's diagnostics (RealtimeEvent "diagnostic"), logged when the call ends. */
   private readonly diagnostics = new Map<string, number>();
   private endBy: VoiceEndBy | null = null;
@@ -2213,6 +2220,8 @@ export class VoiceEngine {
 
   private onModelEvent(e: RealtimeEvent, gen: number) {
     if (this.ended || gen !== this.gen) return;
+    // A batch of tool calls ends at the model's next event of another kind: queued before that event's own work.
+    if (this.toolBatch.length && e.type !== "tool-call" && e.type !== "trace") this.flushToolBatch();
     switch (e.type) {
       case "session":
         this.providerSessionId = e.providerSessionId;
@@ -2361,12 +2370,14 @@ export class VoiceEngine {
         if (this.speaker) this.rt.responseTools.push(e.name);
         const dup = this.duplicateOf(e.callId, e.name, e.args);
         this.trace(`tool call received name=${clip(e.name, 40)} id=${clip(e.callId, 200).slice(-8)} r=${r ? r.n : "-"} afterSpeech=${r ? `yes sinceAudioMs=${Math.round(this.clock.now() - r.at)}` : "no"}${dup ? " dup=yes" : ""}`);
+        // Test calls: the objection an update_deal_state carries counts for the gate from now on (until the buyer's next line).
+        if (e.name === "update_deal_state" && this.testCallFixes()) this.noteRaisedObjection(e.args);
         if (dup) {
           this.log.info(voiceLine(this.sessionId, `tool ${clip(e.name, 40)} duplicate of ${clip(dup.id, 200).slice(-8)}: not run again`));
-          void this.enqueue(async () => this.answerDuplicate(e.callId, e.name, dup));
+          this.runToolJob(e.name, async () => this.answerDuplicate(e.callId, e.name, dup));
           return;
         }
-        void this.enqueue(() => this.handleTool(e.callId, e.name, e.args));
+        this.runToolJob(e.name, () => this.handleTool(e.callId, e.name, e.args));
         return;
       }
       case "tool-cancelled":
@@ -2956,6 +2967,56 @@ export class VoiceEngine {
 
   /** Tool calls received in this call, for the run-once guard (a profile with dedupeToolCallsMs): newest last. */
   private recentCalls: RecentToolCall[] = [];
+
+  /** Test calls: the tool calls of the model's current batch (one response's calls, received together), not queued yet. */
+  private toolBatch: { name: string; run: () => Promise<void> }[] = [];
+  /**
+   * Test calls: the `objection` inputs of update_deal_state calls since the buyer's last line, with the index of that
+   * line when each came: the gate reads them whether the save ran, failed or waits its turn.
+   */
+  private raisedObjections: { afterLine: number; objection: unknown }[] = [];
+
+  /**
+   * A tool call's work. Buyer calls: queued at once, as received. Test calls: held with the rest of its batch (the
+   * calls received in the same tick, until the model's next event of another kind), then queued with the
+   * update_deal_state calls first, each keeping its own call id: a request_callback sent before the save of the
+   * objection it answers (live Gemini, 1 Dec 2026) is checked against that objection.
+   */
+  private runToolJob(name: string, run: () => Promise<void>) {
+    if (!this.testCallFixes()) {
+      void this.enqueue(run);
+      return;
+    }
+    this.toolBatch.push({ name, run });
+    if (this.toolBatch.length === 1) queueMicrotask(() => this.flushToolBatch());
+  }
+
+  /** Queues the held batch, update_deal_state first (otherwise in the order received). */
+  private flushToolBatch() {
+    const batch = this.toolBatch;
+    this.toolBatch = [];
+    if (!batch.length) return;
+    const ordered = [...batch.filter((b) => b.name === "update_deal_state"), ...batch.filter((b) => b.name !== "update_deal_state")];
+    if (ordered.some((b, i) => b !== batch[i])) {
+      this.log.info(voiceLine(this.sessionId, `tools: batch of ${batch.length} reordered: update_deal_state first (${ordered.map((b) => clip(b.name, 40)).join(", ")})`));
+    }
+    for (const b of ordered) void this.enqueue(b.run);
+  }
+
+  /** Test calls: an update_deal_state's objection input, kept for the gate until the buyer's next line. */
+  private noteRaisedObjection(args: unknown) {
+    const objection = args && typeof args === "object" ? (args as { objection?: unknown }).objection : null;
+    if (!objection || typeof objection !== "object") return;
+    this.raisedObjections.push({ afterLine: this.lines.findLastIndex((l) => l.role === "buyer"), objection });
+    // The buyer asked for a person in their own words, as the card records it: the call's end checks a hand-off ran.
+    if ((objection as { play?: unknown }).play === "asks_for_person") this.personAskedAt = Math.max(this.personAskedAt, this.lines.findLastIndex((l) => l.role === "buyer"));
+  }
+
+  /** The objection inputs raised since the buyer's last line. */
+  private objectionsSinceBuyer(): unknown[] {
+    const last = this.lines.findLastIndex((l) => l.role === "buyer");
+    return this.raisedObjections.filter((o) => o.afterLine === last).map((o) => o.objection);
+  }
 
   /**
    * The run-once guard for identical tool calls (Google's client-side dedupe for non-blocking tools; the silent probe
@@ -3581,7 +3642,49 @@ export class VoiceEngine {
       }
     }
     turn.tools.push({ name, input: args, r });
+    // The buyer's request for a person is answered once the team has the conversation (or a call with them is booked).
+    if (r.outcome === "ok" && (name === "hand_off_to_human" || (name === "request_callback" && r.result.booked === true))) this.personCoveredAt = this.lines.length;
     return r;
+  }
+
+  /**
+   * Test calls: the buyer asked for a person on this call (in their own words, ASKS_FOR_PERSON, or as the card records
+   * it, asks_for_person) and nothing handed the conversation to the team after that request: at the end of the call
+   * (end_call, the buyer hanging up, a dropped socket) the engine runs hand_off_to_human itself, once, through the
+   * recorded-tool path (the test lab's steps and the team see it), with a short factual brief. Live Gemini, 1 Dec 2026:
+   * "someone from our team will be in touch", then end_call, and no hand-off.
+   */
+  private async handOffPromised() {
+    if (this.autoHandOffDone || !this.loaded || this.rolePlay || this.optedOut || !this.testCallFixes()) return;
+    const byWords = this.lines.findLastIndex((l) => l.role === "buyer" && ASKS_FOR_PERSON.test(l.text));
+    const asked = Math.max(byWords, this.personAskedAt);
+    if (asked < 0 || this.personCoveredAt > asked) return;
+    this.autoHandOffDone = true;
+    // Already with the team (a person took the call over, or an earlier hand-off): nothing to hand.
+    const [conv] = await this.db.select({ status: conversations.status }).from(conversations)
+      .where(and(eq(conversations.id, this.loaded.conv.id), eq(conversations.accountId, this.loaded.account.id)));
+    if (conv?.status === "human") return;
+    const words = this.lines[byWords >= 0 ? byWords : asked]?.text ?? "";
+    const stage = await this.stageTitleNow().catch(() => null);
+    const args = {
+      reason: "The buyer asked for a person on the call; the call ended without a hand-off",
+      summary: `The buyer asked: "${clip(words, 200)}".${stage ? ` Deal stage: ${stage}.` : ""} Handed off by the app when the call ended.`,
+      suggested_reply: "",
+    };
+    const callId = `auto_handoff_${this.sessionId}`;
+    const turn = this.ensureAgentTurn();
+    const r = await this.runRecorded(turn, callId, "hand_off_to_human", args);
+    if (r.outcome === "ok") this.handedOffHere = true;
+    this.log.info(voiceLine(this.sessionId, `tool hand_off_to_human ${r.outcome}: run by the app at the end of the call (the buyer asked for a person)`));
+    this.send({ t: "tool", id: callId, name: "hand_off_to_human", label: toolLabel("hand_off_to_human"), status: r.outcome });
+  }
+
+  /** The deal's stage now, by its title ("5 Order form"), as update_deal_state derives it. */
+  private async stageTitleNow(): Promise<string> {
+    const { account, conv, version } = this.loaded!;
+    const [facts, deal] = await Promise.all([loadStageFacts(this.db, account.id, conv.leadId), readDealState(this.db, account.id, conv.leadId)]);
+    const st = deriveStage({ ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages() });
+    return STAGE_TITLE[st.stage];
   }
 
   private async handleTool(callId: string, name: string, args: unknown) {
@@ -3621,6 +3724,11 @@ export class VoiceEngine {
     }
     // N1: a realtime model may send time as "null" or "" instead of null (no time named: only the booking card).
     if (name === "request_callback" && typeof a.time === "string" && /^\s*(null|none|undefined)?\s*$/i.test(a.time)) a.time = null;
+    // Test calls: an objection's step 0 (live Gemini, 1 Dec 2026: "Invalid objection", a wasted turn) is no step (null).
+    if (name === "update_deal_state" && this.testCallFixes() && a.objection && typeof a.objection === "object" && !Array.isArray(a.objection)) {
+      const o = a.objection as Record<string, unknown>;
+      if (o.step === 0 || (typeof o.step === "string" && /^\s*0\s*$/.test(o.step))) a.objection = { ...o, step: null };
+    }
     if (name === "send_order_form" && this.loaded) {
       const { account, conv } = this.loaded;
       const given = String(a.quote ?? "").trim();
@@ -3771,6 +3879,8 @@ export class VoiceEngine {
     const plain = plainSave(r.outcome, forModel, r.result);
     // The result contract pilot (test calls): { facts, say?, next, closed? } for the converted tools; a plain save made
     // after the agent already spoke since the buyer's last line needs no reply (Gemini: scheduling SILENT).
+    // A ready quote's facts carry its stage cut short (quoteStage): not counted as delivered, the next result has it whole.
+    let stageWhole = true;
     if (contractOn) {
       const c = contractBlock
         ? notAvailableContract(contractBlock.why, contractBlock.next)
@@ -3779,6 +3889,7 @@ export class VoiceEngine {
         const silent = name === "update_deal_state" && !contractBlock && plain && c.facts.reply_needed === false && this.geminiSilentSaves();
         const sched = typeof forModel.scheduling === "string" ? forModel.scheduling : silent ? "SILENT" : null;
         forModel = { ...c, ...(sched ? { scheduling: sched } : {}) };
+        if (name === "create_quote" && !heldNow && c.say) stageWhole = false;
         this.log.info(voiceLine(this.sessionId, contractBlock ? notAvailableLogLine(name, contractBlock.why) : contractLogLine(name, c)));
       }
     }
@@ -3798,7 +3909,7 @@ export class VoiceEngine {
         if (!this.speaker) this.outQ?.end("tool");
       }
       this.conn?.sendToolResult(callId, name, forModel);
-      if (staged && this.conn) this.stageSentConn = staged.key;
+      if (staged && this.conn && stageWhole) this.stageSentConn = staged.key;
     }
     this.traceCallAt.delete(callId);
     turn.awaitingContinuation = true;
@@ -3811,16 +3922,28 @@ export class VoiceEngine {
     return RESULT_CONTRACT_PILOT && this.asData() && !!this.loaded?.session.isTest;
   }
 
+  /**
+   * The test-call fixes of 1 Dec 2026 (tool batches with update_deal_state first, objection step 0 as none, the
+   * promised hand-off at the end, the latest quote's lines in the stage): test calls on a profile with call wiring v2,
+   * as the contract pilot (never a buyer call).
+   */
+  private testCallFixes(): boolean {
+    return this.asData() && !!this.loaded?.session.isTest;
+  }
+
   /** The pilot's silent saves: Gemini only, GEMINI_SILENT_SAVES. */
   private geminiSilentSaves(): boolean {
     return GEMINI_SILENT_SAVES && schemaFamilyOf(this.model.modelId) === "gemini";
   }
 
-  /** Whether request_callback and schedule_follow_up are closed now (the lead's open objection; its card's open moves). */
+  /**
+   * Whether request_callback and schedule_follow_up are closed now (the lead's open objection; its card's open moves),
+   * counting the objections update_deal_state calls raised since the buyer's last line (saved or not).
+   */
   private async contractGate(): Promise<{ why: string; next: string[] } | null> {
     const { account, conv, version } = this.loaded!;
     const [deal, quote] = await Promise.all([readDealState(this.db, account.id, conv.leadId), latestQuoteOf(this.db, account.id, conv.leadId).catch(() => null)]);
-    return gateNow(deal?.objections, version.playbook, quote);
+    return gateNow(deal?.objections, version.playbook, quote, this.objectionsSinceBuyer());
   }
 
   /**
@@ -3849,8 +3972,13 @@ export class VoiceEngine {
   private async callStage(name: string, forModel: Record<string, unknown>): Promise<{ forModel: Record<string, unknown>; key: string } | null> {
     const profile = this.profile!;
     const { account, conv, version } = this.loaded!;
-    // The block as the profile words it for a call (guarded: the quote flow, what a quote needs).
-    const hinted = async (block: string) => (profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block);
+    // The block as the profile words it for a call (guarded: the quote flow, what a quote needs); on a test call, the
+    // latest ready quote's lines after it (where the agent decides its next step).
+    const hinted = async (block: string) => {
+      const worded = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block;
+      const quote = this.testCallFixes() ? latestQuoteLine(await this.latestQuoteLines().catch(() => null)) : null;
+      return quote ? `${worded}\n${quote}` : worded;
+    };
     if (name === "update_deal_state" && typeof forModel.stage === "string") {
       const block = await hinted(forModel.stage);
       return callStageResult({ forModel: { ...forModel, stage: block }, block, title: null, own: true, last: this.stageSentConn });
@@ -3860,6 +3988,30 @@ export class VoiceEngine {
       ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages(),
     });
     return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction)), title: STAGE_TITLE[st.stage], own: false, last: this.stageSentConn });
+  }
+
+  /**
+   * Test calls: the lead's latest ready quote (not held, replaced, cancelled or a draft), its current version's lines
+   * by the item's name as the agent says it (the catalog's plain name). Null: none.
+   */
+  private async latestQuoteLines(): Promise<LatestQuoteLines | null> {
+    const { account, conv } = this.loaded!;
+    const [q] = await this.db.select({ id: quotes.id, number: quotes.number, status: quotes.status, version: quotes.currentVersion }).from(quotes)
+      .where(and(eq(quotes.accountId, account.id), eq(quotes.leadId, conv.leadId), notInArray(quotes.status, ["replaced", "cancelled", "draft"])))
+      .orderBy(desc(quotes.createdAt), desc(quotes.number)).limit(1);
+    if (!q || q.status === "awaiting_approval") return null;
+    const [v] = await this.db.select({ id: quoteVersions.id }).from(quoteVersions)
+      .where(and(eq(quoteVersions.accountId, account.id), eq(quoteVersions.quoteId, q.id), eq(quoteVersions.version, q.version)));
+    if (!v) return null;
+    const [rows, catalog] = await Promise.all([
+      this.db.select({ sku: quoteLines.sku, name: quoteLines.name, qty: quoteLines.qty }).from(quoteLines)
+        .where(and(eq(quoteLines.accountId, account.id), eq(quoteLines.quoteVersionId, v.id))).orderBy(asc(quoteLines.sortOrder)),
+      publishedCatalog(this.db, account.id).catch(() => null),
+    ]);
+    const names = new Map((catalog?.items ?? []).map((i) => [i.sku, i.plainName?.trim() || i.name]));
+    // An item with a one-time and a recurring charge has a line for each: named once.
+    const lines = rows.filter((r, i) => rows.findIndex((x) => x.sku === r.sku) === i).map((r) => ({ item: names.get(r.sku) ?? r.name, qty: r.qty }));
+    return { number: `Q-${q.number}`, lines };
   }
 
   /** The items and quantities the model named for a quote on this call (the latest per item). */
@@ -4670,6 +4822,10 @@ export class VoiceEngine {
   private async finish(reason: VoiceEndReason, rowFirst: Promise<FinalRow> | null) {
     const storeLast = async () => {
       try {
+        // Test calls: a request for a person the call never handed to the team is handed now (stored with the last turn).
+        await this.withTimeout(this.handOffPromised(), FINAL_WRITE_TIMEOUT_MS).catch((e) => {
+          (this.log.error ?? this.log.warn).call(this.log, voiceLine(this.sessionId, `hand-off at the end of the call: ${errorSummary(e)}`));
+        });
         await this.finalizeAgentTurn("stop");
         // Tool calls still waiting for a line go with the call's last line.
         if (this.carriedTools.length) {

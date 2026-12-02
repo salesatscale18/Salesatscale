@@ -174,7 +174,8 @@ describe("pilot on (test calls)", () => {
     expect(((await c.tool("request_callback", callback)).facts as Record<string, unknown>).not_available_now).toBe(true);
   });
 
-  it("a plain save after the agent spoke: reply_needed false and scheduling SILENT on Gemini; before it spoke: no flag to stay quiet", async () => {
+  it("a plain save after the agent spoke: reply_needed false (and scheduling SILENT on Gemini only with GEMINI_SILENT_SAVES forced on); before it spoke: no flag to stay quiet", async () => {
+    pilot.silent = true;
     const c = await call();
     await c.buyerSays("We have two sites.");
     const first = await c.tool("update_deal_state", save);
@@ -189,13 +190,14 @@ describe("pilot on (test calls)", () => {
     expect(c.logs.some((l) => l.includes("contract: update_deal_state next=1 closed=-"))).toBe(true);
   });
 
-  it("no SILENT on GPT-Realtime, nor with GEMINI_SILENT_SAVES off", async () => {
+  it("no SILENT on GPT-Realtime, nor with GEMINI_SILENT_SAVES off (its default since 1 Dec 2026)", async () => {
+    pilot.silent = true;
     const gpt = await call({ modelId: GPT });
     await gpt.buyerSays("We have two sites.");
     await gpt.tool("update_deal_state", save);
     const g = await gpt.tool("update_deal_state", save);
     expect(g.scheduling).toBeUndefined();
-    pilot.silent = false;
+    pilot.silent = null;
     const c = await call();
     await c.buyerSays("We have two sites.");
     await c.agentSays("Got it. How many fridges?");

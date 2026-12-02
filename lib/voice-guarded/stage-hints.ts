@@ -44,3 +44,18 @@ export async function guardedCallStage(block: string, needs: () => Promise<Quote
   const lines = [...flow.lines, ...(await guardedStageHints(flow.block, needs))];
   return lines.length ? `${flow.block}\n${lines.join("\n")}` : flow.block;
 }
+
+/** The latest ready quote on a test call's stage block: its number and each line (item as the agent says it, quantity). */
+export type LatestQuoteLines = { number: string; lines: readonly { item: string; qty: number }[] };
+
+/**
+ * One line of facts for the stage block (test calls; lib/voice/engine.ts callStage): the latest ready quote's lines,
+ * so a smaller start ("just one site") is worked out from what was quoted, without asking again for a number the
+ * buyer gave (live call, 1 Dec 2026: "three fridges in each site", then "How many fridges at this first location?").
+ * Null when there is no line. Pure.
+ */
+export function latestQuoteLine(q: LatestQuoteLines | null): string | null {
+  if (!q || !q.lines.length) return null;
+  const lines = q.lines.map((l) => `${l.qty} × ${l.item}`).join(", ");
+  return `Latest quote ${q.number}: ${lines}.`;
+}
