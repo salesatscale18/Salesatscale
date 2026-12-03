@@ -10,9 +10,11 @@ import { isUuid } from "@/lib/security/ids";
 import { FileRejected } from "@/lib/sources/files";
 import { UnsafeUrlError } from "@/lib/sources/ssrf";
 import {
-  addCall, addFile, addNote, addWebsite, deleteSource, markWebsiteForReread, readWebsite, SourceInputError, updateCall, updateFile, updateNote, updateWebsite,
+  addCall, addFile, addNote, addWebsite, deleteSource, markWebsiteForReread, readWebsite, renameSource, SourceInputError, updateCall, updateFile, updateNote, updateWebsite,
   type UploadedFile,
 } from "@/lib/sources/service";
+import { finishCallRecording, retryRecording, setRepSpeaker, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
+import { gatewayTranscriber } from "@/lib/sources/transcriber";
 
 export type FormState = { error: string | null };
 
@@ -170,6 +172,87 @@ export async function addCallAction(_prev: FormState, form: FormData): Promise<F
   }
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.added", targetType: "source", targetId: id, details: { kind: "call", consentConfirmed: true } });
   back(a.account.slug, { done: "call" }, `${page(a.account.slug)}/${id}`);
+}
+
+// ---------------------------------------------------------------------------
+// Call recordings (lib/sources/recording-service.ts). The file goes from the
+// browser to Vercel Blob (upload/route.ts gives the token); these actions
+// create the call before the upload and start the transcription after it.
+// ---------------------------------------------------------------------------
+
+export type StartRecordingState = { error: string | null; sourceId?: string; pathname?: string };
+
+/** Step 1: checks and creates the call; returns where the browser uploads the file. */
+export async function startCallRecordingAction(input: {
+  slug: string; title: string; rep: string; callDate: string; consent: boolean; fileName: string; size: number; durationSec: number;
+}): Promise<StartRecordingState> {
+  const a = await requireAccount(String(input.slug ?? ""));
+  try {
+    const { source, pathname } = await startCallRecording(appDb, actorOf(a), a.account.id, {
+      title: String(input.title ?? ""), rep: String(input.rep ?? ""), callDate: String(input.callDate ?? ""), consent: input.consent === true,
+      fileName: String(input.fileName ?? ""), size: Number(input.size) || 0, durationSec: Number(input.durationSec) || 0,
+    });
+    await writeAudit(appDb, actorOf(a), {
+      accountId: a.account.id, action: "source.added", targetType: "source", targetId: source.id, details: { kind: "call", recording: true, size: Number(input.size) || 0, consentConfirmed: true },
+    });
+    return { error: null, sourceId: source.id, pathname };
+  } catch (e) {
+    return { error: inputError(e) };
+  }
+}
+
+function scheduleTranscription(a: Awaited<ReturnType<typeof requireAccount>>, id: string) {
+  after(() => transcribeRecording(appDb, a.account.id, id, { transcriber: gatewayTranscriber(), languages: a.account.languages, actor: actorOf(a) }));
+}
+
+/** Step 3: the upload finished; transcribe it after the response. Returns the call's page. */
+export async function finishCallRecordingAction(input: { slug: string; sourceId: string }): Promise<{ error: string | null; href?: string }> {
+  const a = await requireAccount(String(input.slug ?? ""));
+  const id = String(input.sourceId ?? "");
+  if (!isUuid(id)) return { error: t("sources.error.missing") };
+  try {
+    await finishCallRecording(appDb, a.account.id, id);
+  } catch (e) {
+    return { error: inputError(e) };
+  }
+  scheduleTranscription(a, id);
+  revalidatePath(page(a.account.slug), "layout");
+  return { error: null, href: `${page(a.account.slug)}/${id}?done=recording` };
+}
+
+/** Retry a failed transcription (the kept recording is sent again). */
+export async function retryTranscriptionAction(form: FormData) {
+  const a = await requireAccount(str(form, "slug"));
+  const id = str(form, "sourceId");
+  if (!isUuid(id) || !(await retryRecording(appDb, a.account.id, id))) back(a.account.slug, { error: "missing" });
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.transcription_retried", targetType: "source", targetId: id });
+  scheduleTranscription(a, id);
+  back(a.account.slug, { done: "retry" }, `${page(a.account.slug)}/${id}`);
+}
+
+/** Rename any source. */
+export async function renameSourceAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const a = await requireAccount(str(form, "slug"));
+  const id = str(form, "sourceId");
+  if (!isUuid(id)) return { error: t("sources.error.missing") };
+  try {
+    const s = await renameSource(appDb, a.account.id, id, str(form, "title"));
+    if (!s) return { error: t("sources.error.missing") };
+  } catch (e) {
+    return { error: inputError(e) };
+  }
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.renamed", targetType: "source", targetId: id });
+  back(a.account.slug, { done: "renamed" }, `${page(a.account.slug)}/${id}`);
+}
+
+/** Who is the rep in a transcribed recording (the other speaker becomes the buyer). */
+export async function setRepSpeakerAction(form: FormData) {
+  const a = await requireAccount(str(form, "slug"));
+  const id = str(form, "sourceId");
+  const rep = Number(str(form, "rep"));
+  if (!isUuid(id) || !(await setRepSpeaker(appDb, a.account.id, id, rep))) back(a.account.slug, { error: "missing" });
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.edited", targetType: "source", targetId: id, details: { kind: "call", rep } });
+  back(a.account.slug, { done: "saved" }, `${page(a.account.slug)}/${id}`);
 }
 
 export async function rereadWebsiteAction(form: FormData) {

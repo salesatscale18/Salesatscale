@@ -209,7 +209,7 @@ describe("Sources redesign", () => {
     it("tiles, the analysis strip, the table with Type, Language, Facts, Status and Updated, and the footer", async () => {
       const html = await list();
       const tx = text(html);
-      for (const s of ["Add a source", "Website", "We read up to 40 pages and their documents", "Files", "Drop files here, or browse", "Note", "Write or paste text", "Call transcript", "Shows how you really sell"]) expect(tx).toContain(s);
+      for (const s of ["Add a source", "Website", "We read up to 40 pages and their documents", "Files", "Drop files here, or browse", "Note", "Write or paste text", "Sales call", "A recording or a transcript"]) expect(tx).toContain(s);
       expect(html).toContain('data-drop-key="files"');
       expect(html).toContain(`href="/app/${slug}/setup/sources?panel=website"`);
       // The strip: what changed, estimated cost in the account currency (₪, like Settings › AI usage), Run history, the button.
@@ -297,9 +297,11 @@ describe("Sources redesign", () => {
       const call = await list({ panel: "call" });
       for (const s of ['name="title"', 'name="rep"', 'name="callDate"', 'data-date-field="callDate"', 'name="text"', 'name="file"', 'name="consent"', 'data-call-mode="paste"', 'data-call-mode="file"']) expect(call).toContain(s);
       expect(text(call)).toContain("I confirm we may use this recording or transcript");
-      expect(text(call)).toContain("Phone numbers, emails and card numbers are masked before the text is saved. Audio recordings come later.");
-      // "Audio recordings come later" is a plain note, not a warning box.
-      expect(call).not.toContain("sas-alert--warning");
+      expect(text(call)).toContain("Phone numbers, emails and card numbers are masked before the text is saved.");
+      // Recordings (3 Dec): a third way to add the call; without a file store here, it says why it is off.
+      expect(call).toContain('data-call-mode="recording"');
+      expect(text(call)).toContain("Recording uploads are not set up yet (no file store).");
+      expect(text(call)).not.toContain("Audio recordings come later.");
     });
 
     it("run history: sellers see the cost, never tokens or the model; platform admins see both", async () => {

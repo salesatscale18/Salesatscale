@@ -16,6 +16,7 @@ import { spendStateForRequest } from "@/lib/ai/usage";
 import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts } from "@/lib/pipeline/service";
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
+import { recordingLimits } from "@/lib/sources/recording-service";
 import { deleteSourceAction, rereadWebsiteAction } from "./actions";
 import { CallForm, NoteForm, PanelSubmit, RefreshWhileProcessing, UploadForm, WebsiteForm } from "./forms";
 import { KIND_ICON, SourceIcon, detailLine, languageWords, plural } from "./view";
@@ -325,7 +326,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
           {addPanel === "website" ? <WebsiteForm slug={account.slug} id={ADD_PANELS.website.form} /> : null}
           {addPanel === "files" ? <UploadForm slug={account.slug} accept={FILE_ACCEPT} id={ADD_PANELS.files.form} /> : null}
           {addPanel === "note" ? <NoteForm slug={account.slug} id={ADD_PANELS.note.form} /> : null}
-          {addPanel === "call" ? <CallForm slug={account.slug} accept={TRANSCRIPT_ACCEPT} id={ADD_PANELS.call.form} /> : null}
+          {addPanel === "call" ? <CallForm slug={account.slug} accept={TRANSCRIPT_ACCEPT} id={ADD_PANELS.call.form} recording={recordingLimits()} initialMode={one("mode") === "recording" ? "recording" : undefined} /> : null}
         </SidePanel>
       ) : null}
 

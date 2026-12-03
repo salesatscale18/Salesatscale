@@ -379,3 +379,58 @@ export function voiceCallCost(
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Batch transcription (call recordings, lib/sources/recording.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * The "transcription" role: the batch speech-to-text model for uploaded call
+ * recordings, over the Vercel AI Gateway. Kept apart from MODEL_ROLES (the
+ * Claude roles), because Admin › Operations checks those with the Anthropic
+ * Models API and prices them per token; this one is priced per second of audio.
+ *
+ * elevenlabs/scribe-v2 (Vercel AI Gateway speech-to-text docs): labels speakers,
+ * timestamps each word, 90+ languages (Hebrew and English included).
+ */
+export const TRANSCRIPTION_ROLE = { role: "transcription", model: "elevenlabs/scribe-v2", env: "TRANSCRIPTION_MODEL" } as const;
+
+/** The transcription model id: TRANSCRIPTION_MODEL when set, else the default. */
+export function transcriptionModel(env: Record<string, string | undefined> = process.env): string {
+  return env[TRANSCRIPTION_ROLE.env]?.trim() || TRANSCRIPTION_ROLE.model;
+}
+
+/*
+ * USD per second of input audio, from the Vercel AI Gateway model catalog
+ * (transcription_duration_cost_per_second), read 3 Dec 2026. Correct them
+ * without a deploy through AI_PRICES, e.g. {"elevenlabs/scribe-v2": {"perSecond": 0.00006}}.
+ * - elevenlabs/scribe-v2: $0.000061112/s (about $0.0037 a minute, $0.22 an hour).
+ */
+export const DEFAULT_TRANSCRIPTION_PRICES: Record<string, number> = {
+  "elevenlabs/scribe-v2": 0.000061112,
+  "mistral/voxtral-mini-transcribe-3": 0.00005834,
+  "mistral/voxtral-small-transcribe-3": 0.00006667,
+  "microsoft/mai-transcribe-2": 0.00002778,
+  "openai/whisper-1": 0.0001,
+};
+
+/** USD per second of audio for a transcription model, or null without a price. AI_PRICES `perSecond` wins. */
+export function transcriptionUsdPerSecond(model: string, env: Record<string, string | undefined> = process.env): number | null {
+  const raw = env.AI_PRICES?.trim();
+  if (raw) {
+    try {
+      const v = (JSON.parse(raw) as Record<string, { perSecond?: unknown } | undefined>)?.[model]?.perSecond;
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+    } catch {
+      // parsePriceOverrides already warns
+    }
+  }
+  return DEFAULT_TRANSCRIPTION_PRICES[model] ?? null;
+}
+
+/** Estimated cost in USD micros of transcribing `seconds` of audio, or null without a price. */
+export function transcriptionCostMicros(model: string, seconds: number, env: Record<string, string | undefined> = process.env): number | null {
+  const p = transcriptionUsdPerSecond(model, env);
+  if (p === null) return null;
+  return Math.round(Math.max(0, seconds) * p * 1_000_000);
+}
