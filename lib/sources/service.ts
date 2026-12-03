@@ -225,7 +225,7 @@ export async function addCall(db: Db, actor: Actor, accountId: string, input: Ca
   let fileMeta: Pick<SourceOrigin, "fileName" | "mime" | "size"> = {};
   if (input.file && input.file.bytes.byteLength > 0) {
     const name = input.file.name.split(/[\\/]/).pop() ?? "transcript";
-    if (!TRANSCRIPT_EXT.test(name)) throw new SourceInputError(`${name}: upload a transcript as TXT, VTT, SRT or DOCX. Audio recordings are coming soon.`);
+    if (!TRANSCRIPT_EXT.test(name)) throw new SourceInputError(`${name}: upload a transcript as TXT, VTT, SRT or DOCX. For audio or video, use Upload recording.`);
     if (input.file.bytes.byteLength > 10 * 1024 * 1024) throw new SourceInputError(`${name}: the file is larger than 10 MB.`);
     if (/\.docx$/i.test(name)) {
       try {
@@ -400,6 +400,18 @@ export async function updateFile(db: Db, accountId: string, id: string, input: {
     await markFailed(db, accountId, id, "We could not read this file.");
     return getSource(db, accountId, id);
   }
+}
+
+/**
+ * Renames any source (its title only: the text, the kept file and the
+ * analysis state are untouched). Null when not this account's source.
+ */
+export async function renameSource(db: Db, accountId: string, id: string, title: string): Promise<Source | null> {
+  if (!isUuid(id)) return null;
+  const clean = title.replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!clean) throw new SourceInputError("Give the source a name.");
+  const rows = await db.update(sources).set({ title: clean }).where(where(accountId, id)).returning({ id: sources.id });
+  return rows.length ? getSource(db, accountId, id) : null;
 }
 
 /** Who added a source, for its Details card (null when unknown or removed). */

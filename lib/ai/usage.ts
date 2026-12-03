@@ -17,11 +17,17 @@
  * The setup assistant (`assistant_messages.usage`, lib/assistant) is paid by the
  * platform (design note D2): it counts in the platform's usage and budget only,
  * never in an account's usage or spend cap.
+ * Call-recording transcriptions (lib/sources/recording-service.ts) are priced
+ * per second of audio when they finish and recorded as one `source.transcribed`
+ * audit entry each (details: model, audioSeconds, costMicros): they count in the
+ * account's usage and spend cap, like the source analysis (pipeline runs), and
+ * in the platform's. The audit row outlives the source, so deleting the call
+ * does not take its cost back.
  */
 import { cache } from "react";
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
-import { assistantMessages, messages, pipelineRuns, sellerAccounts, voiceSessions } from "@/db/schema";
+import { assistantMessages, auditLog, messages, pipelineRuns, sellerAccounts, voiceSessions } from "@/db/schema";
 import { formatMoney } from "@/lib/domain/money";
 import { estimateCostMicros, priceTable, usdMicrosToMinor, type TokenUsage } from "./models";
 
@@ -101,7 +107,8 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
     return { model: r.model, calls: num(r.calls), ...usage, costMicros: estimateCostMicros(r.model, usage, prices) };
   });
   // Live voice calls: priced when each call ended (lib/voice/engine.ts); one "call" per session.
-  for (const v of await voiceRollup(db, accountId, from)) {
+  // Call-recording transcriptions: priced per audio second when each one finished.
+  for (const v of [...(await voiceRollup(db, accountId, from)), ...(await transcriptionRollup(db, accountId, from))]) {
     const same = byModel.find((m) => m.model === v.model);
     if (same) {
       same.calls += v.calls; same.inputTokens += v.inputTokens; same.outputTokens += v.outputTokens; same.cacheReadTokens += v.cacheReadTokens;
@@ -140,6 +147,26 @@ async function voiceRollup(db: Db, accountId: string | null, from: Date): Promis
     .groupBy(voiceSessions.model);
   return rows.map((r) => ({
     model: r.model, calls: num(r.calls), inputTokens: num(r.input), outputTokens: num(r.output), cacheReadTokens: num(r.cached), cacheWriteTokens: 0, costMicros: num(r.cost),
+  }));
+}
+
+/** The audit action one finished call-recording transcription writes (its cost is in `details.costMicros`). */
+export const TRANSCRIPTION_USAGE_ACTION = "source.transcribed";
+
+/** Call-recording transcriptions since `from`, per model: no tokens, the stored cost (audio seconds x price). */
+async function transcriptionRollup(db: Db, accountId: string | null, from: Date): Promise<ModelUsage[]> {
+  const d = auditLog.details;
+  const rows = await db
+    .select({
+      model: sql<string>`coalesce(${d}->>'model', '')`,
+      calls: sql<string>`count(*)`,
+      cost: sql<string>`coalesce(sum((${d}->>'costMicros')::bigint), 0)`,
+    })
+    .from(auditLog)
+    .where(and(eq(auditLog.action, TRANSCRIPTION_USAGE_ACTION), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
+    .groupBy(sql`1`);
+  return rows.map((r) => ({
+    model: r.model, calls: num(r.calls), inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicros: num(r.cost),
   }));
 }
 

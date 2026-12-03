@@ -17,14 +17,22 @@ import { transcriptToText } from "@/lib/sources/transcript";
 import { formatClock } from "@/lib/sources/text";
 import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
 import { SuggestionItem } from "../../playbook/draft/suggestion";
-import { deleteSourceAction, rereadWebsiteAction } from "../actions";
-import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, WebsiteEditForm } from "../forms";
+import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction } from "../actions";
+import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, RenameForm, SeekLinks, WebsiteEditForm } from "../forms";
+import { recordingOf } from "@/lib/sources/recording-service";
+import { estimateText, speakerName } from "@/lib/sources/recording";
+import { storedFileOf } from "@/lib/sources/blob";
+import { parseClock } from "@/lib/sources/transcript";
+import { transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
+import { usdText } from "@/lib/ai/usage";
 import { SourceIcon, callDateText, fileSize, languageWords, plural, shownLocator, sizeLine } from "../view";
 
-export const maxDuration = 60;
+/** Retry runs the transcription after the response (after()): up to 5 minutes. */
+export const maxDuration = 300;
 
 const DONE: Record<string, MessageKey> = {
   saved: "sources.done.saved", call: "sources.done.call", reread: "sources.done.reread", replaced: "sources.done.replaced",
+  renamed: "sources.done.renamed", recording: "sources.done.recording", retry: "sources.done.retry",
 };
 
 /** "Use of recording confirmed · personal details masked": the first letter upper case. */
@@ -98,6 +106,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const now = new Date();
   // ?edit=1 is the old link to a note's edit form.
   const editing = one("panel") === "edit" || editId === "1";
+  const renaming = one("panel") === "rename";
   const confirming = one("confirm") === "delete";
   const done = DONE[one("done")];
   const q = one("q").trim().slice(0, 100);
@@ -117,8 +126,18 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const menu: RowMenuItem[] = [
     ...(source.kind === "website" ? [{ kind: "form" as const, label: t("sources.reread"), action: rereadWebsiteAction, fields, icon: "refresh-cw" as const }] : []),
     ...(source.kind === "file" ? [{ label: t("sources.replace_file"), href: `${here}?panel=edit`, icon: "upload" as const }] : []),
+    { label: t("sources.rename"), href: `${here}?panel=rename`, icon: "pencil" as const },
+    ...(isCall && sections.length ? [{ label: t("sources.rec.download"), href: `${here}/transcript`, icon: "download" as const }] : []),
     { label: t("sources.delete"), href: `${here}?confirm=delete`, icon: "trash", danger: true },
   ];
+
+  // A call's recording (lib/sources/recording-service.ts): its state, the player and the estimate.
+  const rec = isCall ? recordingOf(o) : null;
+  const recFile = rec ? storedFileOf(o) : null;
+  const recState = rec ? (source.status === "failed" && (rec.state === "uploading" || rec.state === "transcribing") ? "failed" : rec.state) : null;
+  const recModel = transcriptionModel();
+  const recEstimate = rec ? estimateText(transcriptionUsdPerSecond(rec.model ?? recModel), rec.audioSec ?? rec.declaredSec ?? o.durationSec) : null;
+  const recSpeakers = rec?.state === "ready" ? rec.speakers ?? 0 : 0;
 
   const details: { label: string; value: ReactNode }[] = [
     { label: t("sources.details.type"), value: kindTitle },
@@ -137,6 +156,10 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       value: <span title={`${formatLocalDateTime(source.createdAt, account.timezone)} · ${zoneTitle(source.createdAt, account.timezone)}`}>{addedBy ? t("sources.details.added_by", { when: formatLocalDateTime(source.createdAt, account.timezone), who: personName(addedBy, user.id, t("people.you")) }) : formatLocalDateTime(source.createdAt, account.timezone)}</span>,
     },
     { label: t("sources.col.updated"), value: <span style={{ fontVariantNumeric: "tabular-nums" }} title={zoneTitle(source.updatedAt, account.timezone)}>{formatLocalDateTime(source.updatedAt, account.timezone)}</span> },
+    ...(rec ? [
+      { label: t("sources.rec.file"), value: <span style={{ overflowWrap: "anywhere" }}>{[rec.fileName, fileSize(rec.size)].filter(Boolean).join(" · ")}</span> },
+      ...(rec.state === "ready" && rec.costMicros !== undefined ? [{ label: t("sources.rec.cost"), value: t("sources.rec.cost_value", { usd: usdText(rec.costMicros), model: rec.model ?? recModel }) }] : []),
+    ] : []),
     ...(isCall ? [{ label: t("sources.details.privacy"), value: sentenceCase([o.consentConfirmed ? t("sources.call.consent_done") : null, t("sources.call.masked_done")].filter(Boolean).join(" · ")) }] : []),
   ];
 
@@ -165,6 +188,70 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
     );
   })() : null;
 
+  const renamePanel = renaming ? (
+    <SidePanel
+      title={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><SourceIcon kind={source.kind} />{t("sources.rename.title")}</span>}
+      closeHref={here}
+      footer={<><PanelSubmit form="src-rename-form" label={t("sources.note.save")} /><a className={buttonClass("ghost")} href={here}>{t("common.cancel")}</a></>}
+    >
+      <RenameForm slug={account.slug} id="src-rename-form" source={{ id: source.id, title: source.title }} />
+    </SidePanel>
+  ) : null;
+
+  // The recording card: player, state (uploading, transcribing, ready, failed with reason), Retry, who is the rep.
+  const recordingCard = rec && recState ? (
+    <section className="sas-panel" aria-labelledby="rc-h" data-recording={recState}>
+      <div className="sas-panel__body sas-stack-4">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+          <h2 id="rc-h" className="sas-heading" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Icon name="audio-lines" />{t("sources.rec.title")}</h2>
+          <span className="sas-small" data-recording-state="">{t(`sources.rec.state.${recState}`)}</span>
+        </div>
+        {recFile && recState !== "uploading" ? (
+          <audio id="call-player" controls preload="metadata" src={`${here}/recording`} style={{ width: "100%" }} data-player="">
+            {t("sources.rec.no_player")}
+          </audio>
+        ) : null}
+        {recState === "uploading" ? <span className="sas-small">{t("sources.rec.uploading_note")}</span> : null}
+        {recState === "transcribing" ? (
+          <span className="sas-small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Icon name="clock" />{recEstimate ? t("sources.rec.transcribing_est", { usd: recEstimate.usd, minutes: String(recEstimate.minutes) }) : t("sources.rec.transcribing")}</span>
+        ) : null}
+        {recState === "failed" ? (
+          <div className="sas-stack-2" style={{ alignItems: "flex-start" }}>
+            <span className="sas-small" role="alert" style={{ color: "var(--danger)", overflowWrap: "anywhere" }} data-recording-error="">{rec.error ?? source.problems[0]?.message ?? t("sources.rec.failed")}</span>
+            {recFile ? (
+              <form action={retryTranscriptionAction} className="sas-stack-2" style={{ alignItems: "flex-start" }}>
+                <input type="hidden" name="slug" value={account.slug} />
+                <input type="hidden" name="sourceId" value={source.id} />
+                {recEstimate ? <span className="sas-small">{t("sources.rec.retry_est", { usd: recEstimate.usd, minutes: String(recEstimate.minutes) })}</span> : null}
+                <button type="submit" className={buttonClass("secondary", "sm")} data-retry-transcription=""><Icon name="rotate-ccw" />{t("sources.rec.retry")}</button>
+              </form>
+            ) : <span className="sas-small">{t("sources.rec.upload_again")}</span>}
+          </div>
+        ) : null}
+        {recSpeakers >= 2 ? (
+          <form action={setRepSpeakerAction} className="sas-stack-2" data-rep-speaker="">
+            <input type="hidden" name="slug" value={account.slug} />
+            <input type="hidden" name="sourceId" value={source.id} />
+            <span className="sas-small">{t("sources.rec.who_rep")}</span>
+            <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {Array.from({ length: recSpeakers }, (_, i) => (
+                <button
+                  key={i} type="submit" name="rep" value={String(i)} aria-pressed={rec.rep === i}
+                  className={buttonClass(rec.rep === i ? "secondary" : "ghost", "sm")}
+                  style={rec.rep === i ? { background: "var(--primary-soft)", borderColor: "var(--primary)", color: "var(--primary)" } : undefined}
+                >
+                  {t("sources.rec.speaker_n", { n: String(i + 1) })}
+                </button>
+              ))}
+            </span>
+            <span className="sas-hint">{recSpeakers === 2 ? t("sources.rec.who_rep_hint") : t("sources.rec.who_rep_hint_many")}</span>
+          </form>
+        ) : null}
+        {rec.state === "ready" && recSpeakers === 0 ? <span className="sas-small">{t("sources.rec.no_speakers")}</span> : null}
+      </div>
+    </section>
+  ) : null;
+
   const search = (
     <form action={here} method="get" role="search" aria-label={t("sources.detail.search")} style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 220px", maxWidth: 320 }}>
       <label className="sas-search" style={{ flex: 1, minWidth: 0 }}>
@@ -186,6 +273,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   return (
     <main className="sas-shell__content">
       <RefreshWhileProcessing active={source.status === "processing"} />
+      {recFile ? <SeekLinks player="call-player" /> : null}
       <header className="sas-page-head">
         <div className="sas-stack-2" style={{ gap: 4, flex: "1 1 300px", minWidth: 0 }}>
           <nav aria-label={t("sources.detail.breadcrumb")} className="sas-small"><a href={list}>{t("sources.title")}</a> / {kindTitle}</nav>
@@ -241,20 +329,22 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       ) : null}
 
       <div className="sas-split">
-        <div className="sas-split__main">
+        <div className="sas-split__main sas-stack-6">
+          {recordingCard}
           {isCall ? (
             <section className="sas-panel" aria-labelledby="tr-h" style={{ overflow: "hidden" }}>
               <div className="sas-panel__head" style={{ flexWrap: "wrap", gap: 12 }}>
                 <h2 id="tr-h" className="sas-heading" style={{ flex: "1 1 auto" }}>{t("sources.call.transcript")}</h2>
                 {search}
                 <span className="sas-small" style={{ fontVariantNumeric: "tabular-nums" }}>{[o.durationSec ? formatClock(o.durationSec) : null,plural("sources.detail.lines", sections.length)].filter(Boolean).join(" · ")}</span>
+                {sections.length ? <a className={buttonClass("ghost", "sm")} href={`${here}/transcript`} download data-download-transcript=""><Icon name="download" />{t("sources.rec.download_short")}</a> : null}
               </div>
               {searchLine}
               {sections.length === 0 ? <div className="sas-panel__body sas-small">{t("sources.detail.no_text")}</div> : (
                 <ol className="sas-transcript" aria-label={t("sources.call.transcript")}>
                   {sections.map((s) => (
                     <li key={s.id} className="sas-transcript__line" id={`l-${s.position}`} style={marked.has(s.locator) ? { background: "var(--agent-soft)", boxShadow: "inset 3px 0 0 var(--agent)" } : undefined}>
-                      <a className="sas-transcript__time" href={`#l-${s.position}`}>{s.locator}</a>
+                      <a className="sas-transcript__time" href={`#l-${s.position}`} data-seek={recFile && parseClock(s.locator) !== null ? String(parseClock(s.locator)) : undefined} title={recFile && parseClock(s.locator) !== null ? t("sources.rec.play_from", { time: s.locator }) : undefined}>{s.locator}</a>
                       <span className="sas-transcript__who" style={s.heading === "Rep" ? { color: "var(--primary)" } : { color: "var(--ink)" }}>{highlight(s.heading ?? "", q)}</span>
                       <span dir="auto" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{highlight(s.text, q)}</span>
                     </li>
@@ -380,6 +470,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       </div>
 
       {editPanel}
+      {renamePanel}
     </main>
   );
 }
