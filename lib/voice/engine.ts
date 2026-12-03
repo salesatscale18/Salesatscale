@@ -85,6 +85,8 @@ import {
   ASKS_FOR_PERSON, buyerAskedForCallOrTime, CONTRACT_CLOSED_RULE, contractLogLine, GATED_TOOLS, gateNow, notAvailableContract, notAvailableLogLine, toContract,
 } from "@/lib/voice-guarded/result-contract";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
+import { loadOfferSpoken } from "@/lib/voice-guarded/offer-spoken";
+import { offerRecordOf } from "@/lib/agent/offer-records";
 import { latestQuoteLine, type LatestQuoteLines } from "@/lib/voice-guarded/stage-hints";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
@@ -901,6 +903,15 @@ export class VoiceEngine {
    */
   private afterQ: { tools: string[]; pending: number; question: boolean; speaks: boolean; said: string; turnId: string | null; turnText: string; at: number } | null = null;
   private afterQDrop: { tools: string[]; turnId: string | null; turnText: string; text: string; raw: string; audioMs: number; audio: boolean } | null = null;
+  /**
+   * The contract (test calls): end_call ran after the goodbye was said. The model's own continuation after its result
+   * is dropped like an after-question one (live Gemini, 3 Dec 2026: "Goodbye. The call has ended.").
+   */
+  private endCallQuiet = false;
+  /** The contract (test calls): what the first ok record_opt_out of this call answered; a later one gets it again, not run. */
+  private optOutAnswer: { id: string; result: Record<string, unknown> } | null = null;
+  /** The opt-out the app recorded itself (the buyer's words, codeOptOut): the model's record_opt_out after it is not run again. */
+  private optOutRun: ToolResult | null = null;
   /** A drop ended before its response did (the buyer spoke, a note): that response's turn-done still ends the agent's line as said. */
   private afterQDoneFor: string | null = null;
   /** After a drop ended at a tool call (Gemini's transcript is the whole turn so far): the dropped words are cut from it. */
@@ -2549,6 +2560,8 @@ export class VoiceEngine {
    */
   private afterQArmed(): boolean {
     const w = this.afterQ;
+    // end_call after the goodbye (the contract, test calls): whatever the model adds after its result is not said.
+    if (w && !w.pending && this.endCallQuiet && w.tools.includes("end_call") && this.afterQOn()) return true;
     return !!w && !w.pending && w.question && !w.speaks && w.tools.length > 0 && w.tools.every((t) => BOOKKEEPING_TOOLS.includes(t))
       && this.clock.now() - w.at <= AFTER_QUESTION_CONTINUATION_MS && this.afterQOn();
   }
@@ -3466,6 +3479,7 @@ export class VoiceEngine {
     const turn = this.ensureAgentTurn();
     const r = await this.runRecorded(turn, `optout-${this.turnSeq}`, "record_opt_out", { reason: said.slice(0, 200) });
     if (r.outcome !== "ok") return;
+    this.optOutRun = r;
     this.afterOptOut();
     if (!typed) {
       this.log.info(voiceLine(this.sessionId, "note skipped: opt-out on a spoken turn (the model answers it)"));
@@ -3696,6 +3710,12 @@ export class VoiceEngine {
 
   private async handleTool(callId: string, name: string, args: unknown) {
     if (this.ended || !this.loaded) return;
+    // The contract (test calls): one opt-out per call. A later record_opt_out (two in one batch: live Gemini, 3 Dec
+    // 2026) is answered with the first one's result and not run again (no second step, no second record).
+    if (name === "record_opt_out" && this.optOutAnswer && this.contractOn()) {
+      this.answerOptOutAgain(callId, name, this.optOutAnswer);
+      return;
+    }
     this.toolsRunning++;
     try {
       await this.runToolForModel(callId, name, args);
@@ -3795,6 +3815,9 @@ export class VoiceEngine {
     const gate = contractOn && GATED_TOOLS.includes(name) ? await this.contractGate().catch(() => null) : null;
     const gateAsked = gate ? buyerAskedForCallOrTime(this.lines) : false;
     const contractBlock = gate && !gateAsked ? gate : null;
+    // The contract: the buyer's opt-out the app already recorded from their words is the model's record_opt_out too
+    // (its result as the model gets it, built from that run; no second step or record).
+    const optOutDone = contractOn && name === "record_opt_out" && this.optOutRun ? this.optOutRun : null;
     if (gate && gateAsked) this.log.info(voiceLine(this.sessionId, `contract: ${name} runs: the buyer asked for it`));
     const r = quoteHeld
       ? await this.refuseRecorded(turn, callId, name, args, data ? { rule: HELD_FORM_RULE, ...HELD_FORM_DATA } : { rule: HELD_FORM_RULE, message: HELD_FORM_MESSAGE })
@@ -3808,7 +3831,8 @@ export class VoiceEngine {
               ? await this.refuseRecorded(turn, callId, name, args, quantityNotGiven(qtyCheck.item, lang, { v2 }))
               : contractBlock
                 ? await this.refuseRecorded(turn, callId, name, args, { rule: CONTRACT_CLOSED_RULE, why: contractBlock.why })
-                : await this.runRecorded(turn, callId, name, args);
+                : optOutDone ?? await this.runRecorded(turn, callId, name, args);
+    if (optOutDone) this.log.info(voiceLine(this.sessionId, "tool record_opt_out not run again: the app already recorded the buyer's opt-out"));
     if (quoteHeld) this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the quote waits for the team's approval"));
     // The conversation's latest quote: held for approval (the order form waits), or ready (the hold is lifted).
     const heldNow = name === "create_quote" && r.outcome === "ok" && isHeldQuoteResult(r.result);
@@ -3889,14 +3913,22 @@ export class VoiceEngine {
     // A ready quote's facts carry its stage cut short (quoteStage): not counted as delivered, the next result has it whole.
     let stageWhole = true;
     if (contractOn) {
+      // check_offer's offer said item by item as a quote is: its lines priced again exactly as the tool priced them.
+      const record = name === "check_offer" && r.outcome === "ok" && !contractBlock ? offerRecordOf(r.result) : null;
+      const offerSpoken = record ? await this.offerSpoken(record).catch((e) => {
+        this.log.warn(voiceLine(this.sessionId, `tool check_offer items not attached: ${errorSummary(e)}`));
+        return null;
+      }) : null;
       const c = contractBlock
         ? notAvailableContract(contractBlock.why, contractBlock.next)
-        : toContract(name, forModel, { ok: r.outcome === "ok", held: heldNow, replyNeeded: !(plain && this.lastSaid.trim()) });
+        : toContract(name, forModel, { ok: r.outcome === "ok", held: heldNow, replyNeeded: !(plain && this.lastSaid.trim()), offerSpoken });
       if (c) {
         const silent = name === "update_deal_state" && !contractBlock && plain && c.facts.reply_needed === false && this.geminiSilentSaves();
         const sched = typeof forModel.scheduling === "string" ? forModel.scheduling : silent ? "SILENT" : null;
         forModel = { ...c, ...(sched ? { scheduling: sched } : {}) };
         if (name === "create_quote" && !heldNow && c.say) stageWhole = false;
+        if (name === "end_call" && r.outcome === "ok" && c.facts.goodbye_said !== false) this.endCallQuiet = true;
+        if (name === "record_opt_out" && r.outcome === "ok" && !this.optOutAnswer) this.optOutAnswer = { id: callId, result: forModel };
         this.log.info(voiceLine(this.sessionId, contractBlock ? notAvailableLogLine(name, contractBlock.why) : contractLogLine(name, c)));
       }
     }
@@ -3922,6 +3954,29 @@ export class VoiceEngine {
     turn.awaitingContinuation = true;
     this.afterQResult(!plain);
     this.send({ t: "tool", id: callId, name, label, status: r.outcome });
+  }
+
+  /** check_offer's offer, item by item in the seller's order and the call's language (null: not said from here). */
+  private async offerSpoken(record: NonNullable<ReturnType<typeof offerRecordOf>>) {
+    const { account, conv, version } = this.loaded!;
+    const language = this.spokenLanguage === "he" ? "he" : "en";
+    return loadOfferSpoken(this.db, { accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order });
+  }
+
+  /**
+   * A second record_opt_out on a call that already opted out (the contract): the first one's result again, as the
+   * model got it, with nothing run, stored or shown as a step.
+   */
+  private answerOptOutAgain(callId: string, name: string, first: { id: string; result: Record<string, unknown> }) {
+    this.log.info(voiceLine(this.sessionId, `tool record_opt_out again: answered with ${clip(first.id, 200).slice(-8)}'s result, not run again`));
+    if (this.cancelledCalls.has(callId)) {
+      this.afterQResult(true);
+      return;
+    }
+    if (this.conn) this.trace(`tool result sent name=${clip(name, 40)} id=${clip(callId, 200).slice(-8)} took=0ms chars=${JSON.stringify(first.result).length} dup=yes`);
+    this.traceCallAt.delete(callId);
+    this.conn?.sendToolResult(callId, name, first.result);
+    this.afterQResult(true);
   }
 
   /** The result contract pilot on this call: test calls on a profile with call wiring v2 (never a buyer call). */

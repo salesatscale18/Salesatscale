@@ -268,11 +268,33 @@ export const OFFER_MADE_NEXT = [
 export const NO_OFFER_NEXT = "no new offer now: answer from facts.why";
 export const ANOTHER_OFFER_NEXT = "check_offer next if the buyer asks for another option";
 
-/** check_offer ok: the offer and its figures as data (no say: the figures have no set order); next by the outcome. */
-export function offerContract(forModel: Record<string, unknown>): ResultContract {
+/** What an offer said item by item opens (its figures in say.parts and facts.offer: nothing is worked out). */
+export const OFFER_SAID_NEXT = [
+  "offer it: its terms in a few words, then say.parts", "answer a price question from facts.offer (lines, totals)",
+  "create_quote with facts.accept_with when the buyer accepts", "check_offer next when the buyer declines",
+] as const;
+
+/**
+ * The offer's figures as create_quote's (lib/voice-guarded/offer-spoken.ts): each item by plain name with its
+ * quantity and unit price (`lines`, the quote's lines_spoken), the parts to say in the seller's order, the basis.
+ */
+export type OfferSpoken = { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null };
+
+/**
+ * check_offer ok: the offer and its figures as data; next by the outcome. An offer said item by item (`spoken`, test
+ * calls): facts.offer.lines are its items with quantity and unit price (as a quote's facts.lines), its totals stay
+ * (before VAT, VAT, today, recurring), and say gives the parts in order like a ready quote's, so no amount is worked
+ * out. Without it: no say (the figures as the tool gives them).
+ */
+export function offerContract(forModel: Record<string, unknown>, spoken?: OfferSpoken | null): ResultContract {
   const facts = without(withoutSentences(forModel), []);
   const own = nextOf(forModel);
-  if (forModel.offer && typeof forModel.offer === "object") return contract(facts, null, [...own, ...OFFER_MADE_NEXT]);
+  if (forModel.offer && typeof forModel.offer === "object") {
+    if (!spoken) return contract(facts, null, [...own, ...OFFER_MADE_NEXT]);
+    const offer = { ...(forModel.offer as Record<string, unknown>), lines: [...spoken.linesSpoken], ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}) };
+    const say = { order: `the offer, then ${spoken.orderLabel}`, parts: [...spoken.sayInOrder], then: "one closing question" };
+    return contract({ ...facts, offer }, say, [...own, ...OFFER_SAID_NEXT]);
+  }
   return contract(facts, null, [...own, NO_OFFER_NEXT, ...(forModel.next_available === true ? [ANOTHER_OFFER_NEXT] : [])]);
 }
 
@@ -326,10 +348,17 @@ export function optOutContract(forModel: Record<string, unknown>): ResultContrac
 /** What a hand-off opens (handoffForCall's facts: the call goes on until the buyer's goodbye). */
 export const HANDOFF_NEXT = ["tell the buyer briefly", "end_call after the goodbye"] as const;
 
-/** end_call: the call is ending; a short goodbye only when the response had no words yet. */
+/**
+ * What end_call opens: nothing (the goodbye was said), or the goodbye (the response that called it had no words).
+ * One word each: a label that reads as a sentence ("nothing more: the call is ending") was spoken aloud on live
+ * Gemini test calls ("Goodbye. The call has ended.", 3 Dec 2026).
+ */
+export const END_CALL_NEXT = { said: "none", notSaid: "goodbye" } as const;
+
+/** end_call: the call is ending (facts only); a goodbye only when the response had no words yet. */
 export function endCallContract(forModel: Record<string, unknown>): ResultContract {
   const facts = without(withoutSentences(forModel), []);
-  return contract(facts, null, forModel.goodbye_said === false ? ["one short goodbye if you have not said one, nothing else"] : ["nothing more: the call is ending"]);
+  return contract(facts, null, [forModel.goodbye_said === false ? END_CALL_NEXT.notSaid : END_CALL_NEXT.said]);
 }
 
 /** switch_language: the language set (its name), or refused (the languages offered). */
@@ -347,7 +376,9 @@ export function switchLanguageContract(forModel: Record<string, unknown>, ok: bo
  * The contract for a converted result, or null (not converted: a tool outside CONTRACT_TOOLS, a refused or failed
  * quote, a refused save). `held`: create_quote held for approval; `ok`: the tool's outcome was ok.
  */
-export function toContract(name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean }): ResultContract | null {
+export function toContract(
+  name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean; offerSpoken?: OfferSpoken | null },
+): ResultContract | null {
   if (name === "create_quote") {
     if (o.held) return heldQuoteContract(forModel);
     if (o.ok && (Array.isArray(forModel.say_in_order) || typeof forModel.say_this === "string")) return readyQuoteContract(forModel);
@@ -362,7 +393,7 @@ export function toContract(name: string, forModel: Record<string, unknown>, o: {
   if (!o.ok || (forModel.ok === false && name !== "check_fit")) return notOkContract(name, forModel);
   switch (name) {
     case "search_catalog": case "check_fit": case "order_form_status": return researchContract(name, forModel);
-    case "check_offer": return offerContract(forModel);
+    case "check_offer": return offerContract(forModel, o.offerSpoken);
     case "lookup_knowledge": return knowledgeContract(forModel);
     case "ask_team": return askTeamContract(forModel);
     case "send_order_form": return orderFormContract(forModel);

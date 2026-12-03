@@ -170,7 +170,7 @@ describe("a test call (results as data, the pilot on): every tool's result is a 
     expect(by("record_opt_out").say).toEqual({ exact: OPT_OUT_REPLY.en, then: "nothing else" });
     expect(by("record_opt_out").next).toEqual(["end_call"]);
     // end_call in a response with no words of its own (the goodbye was the response before): one short goodbye.
-    expect(by("end_call")).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["one short goodbye if you have not said one, nothing else"] });
+    expect(by("end_call")).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["goodbye"] });
   });
 
   it("send_order_form after the buyer's yes, with a quote: the form in the chat as facts; stay on the line", async () => {
