@@ -47,7 +47,8 @@ const DUMP = process.env.VOICE_LEAN_DUMP;
  * The Polar demo lean test call (Gemini, recorded, fresh, the result contract pilot off as mocked here): 12,048 chars
  * with the quote's reading clause back in the spoken line (4 Dec 2026; 11,984 after step 2 of 4 Dec 2026: each rule
  * once, the shared sales rules, the owner-approved extra cuts; 17,168 after step 1, 18,414 before; Classic's call:
- * ~33.2k), plus about 230 chars of margin.
+ * ~33.2k), plus about 230 chars of margin; step 3 (spoken prices, 4 Dec 2026: amounts before VAT with no VAT words, the
+ * quote's price logic) added about 195 chars within that margin.
  */
 const LEAN_MAX_CHARS = 12_280;
 
@@ -415,7 +416,7 @@ async function liveCall(o: { buyer?: boolean; modelId?: string } = {}) {
 describe("price questions on a lean test call (lib/sales-core price_before_quote, price_asked_again)", () => {
   const MISSING = ["Number of sites", "Number of fridges and freezers"];
 
-  it("first ask: ask for what the quote needs; the same line again is the same ask; a second ask: the unit prices before VAT", async () => {
+  it("first ask: ask for what the quote needs; the same line again is the same ask; a second ask: the unit prices (before VAT, no VAT words)", async () => {
     const k = await liveCall();
     await k.buyer("How much does it cost?");
     const first = await k.priceAsked();
@@ -432,19 +433,19 @@ describe("price questions on a lean test call (lib/sales-core price_before_quote
     expect(second.next).toEqual([PRICE_NEXT.unitPrices(MISSING)]);
     expect(second.price_question).toEqual({
       asks: 2, missing: MISSING,
-      unit_prices_before_vat: {
+      unit_prices: {
         items: [
-          { item: "wireless fridge sensor", per: "device", price_before_vat: "five hundred and ninety shekels", volume_before_vat: ["from ten: five hundred and fifty shekels"] },
-          { item: "kitchen hub", per: "site", price_before_vat: "six hundred and sixty shekels", fee_before_vat: "ninety shekels a month" },
-          { item: "installation", per: "site", price_before_vat: "two hundred and fifty shekels" },
+          { item: "wireless fridge sensor", per: "device", price: "five hundred and ninety shekels", volume: ["from ten: five hundred and fifty shekels"] },
+          { item: "kitchen hub", per: "site", price: "six hundred and sixty shekels", fee: "ninety shekels a month" },
+          { item: "installation", per: "site", price: "two hundred and fifty shekels" },
         ],
-        vat: "before VAT; VAT 18% is added on the quote",
-        total_built_from: "each item's unit price times how many (wireless fridge sensor: per device; kitchen hub: per site; installation: per site), plus the fees for each period; VAT 18% on top",
+        total_built_from: "each item's unit price times how many (wireless fridge sensor: per device; kitchen hub: per site; installation: per site), plus the fees for each period",
+        vat: "the prices above are before VAT; VAT 18% is added on the quote. Mention VAT only if the buyer asks about it",
       },
     });
     expect(k.logs.filter((l) => l.includes("price question #"))).toEqual([
       expect.stringMatching(/price question #1: ask for 2 missing$/), expect.stringMatching(/price question #1: ask for 2 missing$/),
-      expect.stringMatching(/price question #2: unit prices before VAT$/),
+      expect.stringMatching(/price question #2: unit prices$/),
     ]);
     await k.end();
   });
@@ -472,7 +473,7 @@ describe("price questions on a lean test call (lib/sales-core price_before_quote
 
 describe("price questions from the buyer's own words (lean test calls; the server counts, whatever tool the agent calls)", () => {
   const MISSING = ["Number of sites", "Number of fridges and freezers"];
-  const UNIT_PRICES = expect.objectContaining({ items: expect.any(Array), vat: "before VAT; VAT 18% is added on the quote" });
+  const UNIT_PRICES = expect.objectContaining({ items: expect.any(Array), vat: "the prices above are before VAT; VAT 18% is added on the quote. Mention VAT only if the buyer asks about it" });
   const counted = (logs: string[]) => logs.filter((l) => l.includes("price question"));
 
   it("the live call of 4 Dec: a second price question with no save gets the unit prices before VAT on the next tool result, once", async () => {
@@ -483,7 +484,7 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     // The buyer asks again; the agent searches the catalog and the knowledge (no update_deal_state).
     await k.buyer("I just want a rough idea of the price first. How much is it?");
     const search = await k.tool("search_catalog", { query: "sensor" });
-    expect(search.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect(search.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices: UNIT_PRICES });
     expect(search.next).toEqual(expect.arrayContaining([PRICE_NEXT.unitPrices(MISSING)]));
     // Once per ask: the next result of the same turn does not carry it again.
     const knowledge = await k.tool("lookup_knowledge", { query: "price" });
@@ -492,7 +493,7 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     expect(counted(k.logs)).toEqual([
       expect.stringMatching(/price question by the buyer's words \(#1\): ask for 2 missing$/),
       expect.stringMatching(/price question #1: ask for 2 missing$/),
-      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices before VAT$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices$/),
       expect.stringMatching(/price question by the buyer's words \(#2\): on the search_catalog result$/),
     ]);
     await k.end();
@@ -515,7 +516,7 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
     await k.buyer("Just tell me the price, please.");
     const second = await k.priceAsked();
-    expect(second.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect(second.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices: UNIT_PRICES });
     expect(second.next).toEqual([PRICE_NEXT.unitPrices(MISSING)]);
     expect(await k.tool("search_catalog", { query: "hub" })).not.toHaveProperty("price_question");
     expect(k.model.notes).toEqual([]);
@@ -541,7 +542,7 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     // The second ask, transcribed after the answer (OpenAI's late transcript): the note goes at once, with the unit prices.
     await k.buyerLate("I just want a rough idea of the price first. How much is it?", "It depends on your setup.");
     expect(k.model.notes).toHaveLength(2);
-    expect(k.model.notes[1]).toContain(`price_question: {"asks":2,"missing":["Number of sites","Number of fridges and freezers"],"unit_prices_before_vat":{`);
+    expect(k.model.notes[1]).toContain(`price_question: {"asks":2,"missing":["Number of sites","Number of fridges and freezers"],"unit_prices":{`);
     expect(k.model.notes[1]).toContain(`next: ${PRICE_NEXT.unitPrices(MISSING)})`);
     // Delivered once: the next tool result does not carry it again.
     expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
@@ -554,10 +555,10 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     await k.agentSays("How many sites do you have?");
     expect(k.model.notes).toEqual([]);
     await k.buyer("What's the price?");
-    expect((await k.tool("search_catalog", { query: "sensor" })).price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect((await k.tool("search_catalog", { query: "sensor" })).price_question).toEqual({ asks: 2, missing: MISSING, unit_prices: UNIT_PRICES });
     expect(counted(k.logs)).toEqual([
       expect.stringMatching(/price question #1: ask for 2 missing$/),
-      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices before VAT$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices$/),
       expect.stringMatching(/price question by the buyer's words \(#2\): on the search_catalog result$/),
     ]);
     await k.end();

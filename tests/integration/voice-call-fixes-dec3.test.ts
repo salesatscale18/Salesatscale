@@ -127,12 +127,14 @@ describe("1. check_offer's smaller first step: the items and the parts to say, n
       [1, "two hundred and fifty shekels, one time"],
     ]);
     const parts = o.say!.parts as string[];
-    expect(parts).toHaveLength(6);
-    expect(parts[0]).toMatch(/^three .+ at five hundred and ninety shekels each, one time$/);
-    expect(parts[3]).toBe("these prices are before VAT");
-    expect(parts[4]).toBe("the total today: three thousand one hundred and sixty-two shekels, including VAT");
-    expect(parts[5]).toBe("the monthly total: one hundred and six shekels a month, including VAT");
-    expect(o.say).toMatchObject({ order: "the offer, then items, then totals", then: "one closing question" });
+    // Lean test call (4 Dec 2026): the price logic before VAT, no VAT words (the VAT figures stay in facts.offer.totals).
+    expect(parts).toEqual([
+      "each wireless fridge sensor: five hundred and ninety shekels", "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+      "for three wireless fridge sensors, one kitchen hub and installation", "the one-time total: two thousand six hundred and eighty shekels",
+      "the monthly total: ninety shekels a month",
+    ]);
+    expect(JSON.stringify(o.say)).not.toMatch(/VAT/);
+    expect(o.say).toMatchObject({ order: "the offer, then the price logic: each main product's unit price, then the quantities, then each total", then: "one closing question" });
     expect(o.next).toEqual([...OFFER_SAID_NEXT]);
     // create_quote still gets the SKUs.
     expect(o.facts.accept_with).toMatchObject({ lines: [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }], sites: 1 });

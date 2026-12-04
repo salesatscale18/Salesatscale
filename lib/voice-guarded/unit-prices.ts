@@ -4,6 +4,9 @@
  * lacks what it needs. Every amount comes from the market's live price list, by the server: each item by its plain
  * name and unit, the one-time price and any recurring fee with its period, the volume prices, all before VAT and in
  * words in the call's language, and how a total is built. Pure (the engine reads the price list and passes it in).
+ * Owner, 4 Dec 2026: amounts said aloud are before VAT (the norm) and the agent never says "VAT" unless the buyer asks.
+ * So what is said (each item's `price`, `fee`, `volume` and `total_built_from`) carries no VAT words; the VAT basis
+ * and rate stay as a fact (`vat`), for a buyer who asks.
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
 import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
@@ -11,16 +14,17 @@ import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
 /** A catalog item as this needs it. */
 export type UnitPriceItem = { sku: string; name: string; plainName?: string | null; unit: string; active: boolean };
 
-/** One item's unit prices before VAT, in words. */
+/** One item's unit prices (before VAT), in words. */
 export type UnitPriceLine = {
   item: string;
   per: string;
-  price_before_vat?: string;
-  fee_before_vat?: string;
-  volume_before_vat?: string[];
+  price?: string;
+  fee?: string;
+  volume?: string[];
 };
 
-export type UnitPrices = { items: UnitPriceLine[]; vat: string; total_built_from: string };
+/** `vat`: a fact for a buyer who asks about VAT (never said otherwise). */
+export type UnitPrices = { items: UnitPriceLine[]; total_built_from: string; vat: string };
 
 const roundDiv = (a: number, b: number) => Math.round(a / b);
 
@@ -52,18 +56,20 @@ export function unitPricesBeforeVat(
     if (!i.active || !e || (!e.oneTimeCharged && !e.recurringCharged)) continue;
     const period = e.recurringPeriod === "year" ? "year" : "month";
     const line: UnitPriceLine = { item: i.plainName?.trim() || i.name, per: i.unit };
-    if (e.oneTimeCharged) line.price_before_vat = e.oneTimeMinor === null ? ON_REQUEST[language] : money(e.oneTimeMinor);
-    if (e.recurringCharged) line.fee_before_vat = e.recurringMinor === null ? ON_REQUEST[language] : `${money(e.recurringMinor)} ${PERIOD[language][period]}`;
+    if (e.oneTimeCharged) line.price = e.oneTimeMinor === null ? ON_REQUEST[language] : money(e.oneTimeMinor);
+    if (e.recurringCharged) line.fee = e.recurringMinor === null ? ON_REQUEST[language] : `${money(e.recurringMinor)} ${PERIOD[language][period]}`;
     const volume = [
       ...(e.oneTimeCharged ? [...e.oneTimeTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)}`) : []),
       ...(e.recurringCharged ? [...e.recurringTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)} ${PERIOD[language][period]}`) : []),
     ];
-    if (volume.length) line.volume_before_vat = volume;
+    if (volume.length) line.volume = volume;
     lines.push(line);
   }
   if (!lines.length) return null;
-  const vat = list.taxRateBp > 0 ? `before VAT; VAT ${percent(list.taxRateBp)} is added on the quote` : "no VAT applies";
+  const vat = list.taxRateBp > 0
+    ? `the prices above are before VAT; VAT ${percent(list.taxRateBp)} is added on the quote. Mention VAT only if the buyer asks about it`
+    : "no VAT applies. Mention VAT only if the buyer asks about it";
   const per = lines.map((l) => `${l.item}: per ${l.per}`).join("; ");
-  const fees = lines.some((l) => l.fee_before_vat) ? ", plus the fees for each period" : "";
-  return { items: lines, vat, total_built_from: `each item's unit price times how many (${per})${fees}; ${list.taxRateBp > 0 ? `VAT ${percent(list.taxRateBp)} on top` : "no VAT"}` };
+  const fees = lines.some((l) => l.fee) ? ", plus the fees for each period" : "";
+  return { items: lines, total_built_from: `each item's unit price times how many (${per})${fees}`, vat };
 }

@@ -27,16 +27,27 @@ quote" fields and the quantities of the items), never from example wording writt
 
 ### `price_asked_again` (`PRICE_ASKED_AGAIN`, title "Price asked again")
 
-> Asked again without that information: you may give the unit prices before VAT (each item and any monthly fee, said as before VAT) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
+> Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
 
 Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
-(`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices before VAT are released by a tool result.
+(`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices (before VAT) are released by a tool result.
+Before VAT is the norm (owner, 4 Dec 2026): what the agent says carries no VAT words; the VAT basis stays a fact for a
+buyer who asks.
 The count comes from the buyer's own words too (`looksLikePriceQuestion`), not only from the agent's record of the
 question: one ask per buyer line either way.
 
 ### `callback_when_stuck` (`CALLBACK_WHEN_STUCK`, title "Callback when stuck")
 
 > When the conversation hits a wall and going on without a person would likely lose the sale (the same objection after its steps are used up, clear frustration, or a question with no approved answer that blocks the sale), offer a call back from someone on the team; book it (request_callback) only if the buyer agrees. The seller's own hand-over rule (playbook) comes first. A question with no approved answer: say you will check (ask_team, silent), keep going, and offer the callback only if that answer blocks the sale.
+
+### `too_expensive_value_first` (`TOO_EXPENSIVE_VALUE_FIRST`, title "Too expensive: the value case first")
+
+> When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.
+
+The platform default ORDER of the "Too expensive" card (owner, 4 Dec 2026), as a description: no mechanism of its
+own. A channel follows it through its card's moves, in order, with their kinds (understand, answer, concession) and
+the gate that opens concessions only after a move to understand and a move to answer. A seller who edits the card in
+the Playbook replaces the order: its moves are followed as written.
 
 ## Who uses what
 
@@ -45,5 +56,6 @@ question: one ask per buyer line either way.
 | `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | later |
 | `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | later |
 | `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | later |
+| `too_expensive_value_first` | not a prompt line | the default "Too expensive" card on test calls: moves 2 and 4 worded for this order (`CALL_MOVES`, `lib/voice-guarded/objection-card.ts`), gated by the move kinds (`STEP_KINDS`, `concessionsOpen`) | later: the default card text in `lib/agent/core/plays.ts` |
 
 Buyer calls (Classic + guards, golden fixtures) do not use these rules yet.

@@ -267,7 +267,7 @@ export type VoiceProfile = {
    * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
    * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
    */
-  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"] }): Promise<QuoteSpoken | null>;
+  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"]; short?: boolean }): Promise<QuoteSpoken | null>;
   /**
    * Call wiring v2 (test calls), B1: update_deal_state's result with the card of the objection it saved (the profile's
    * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
@@ -3783,7 +3783,7 @@ export class VoiceEngine {
     const pricing = asks >= 2 && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
     const language = this.spokenLanguage === "he" ? "he" : "en";
     const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language) : null));
-    const what = q.facts.unit_prices_before_vat ? "unit prices before VAT" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
+    const what = q.facts.unit_prices ? "unit prices" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
     this.log.info(voiceLine(this.sessionId, from === "words" ? `price question by the buyer's words (#${asks}): ${what}` : `price question #${asks}: ${what}`));
     return q;
   }
@@ -4189,7 +4189,17 @@ export class VoiceEngine {
   private async offerSpoken(record: NonNullable<ReturnType<typeof offerRecordOf>>) {
     const { account, conv, version } = this.loaded!;
     const language = this.spokenLanguage === "he" ? "he" : "en";
-    return loadOfferSpoken(this.db, { accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order });
+    return loadOfferSpoken(this.db, {
+      accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order, ...(this.shortSpokenPrices() ? { short: true } : {}),
+    });
+  }
+
+  /**
+   * Spoken prices on a lean test call (owner, 4 Dec 2026): the short quote and offer (the price logic: main products'
+   * unit prices, the quantities, the totals; before VAT, no VAT words). Never a buyer call.
+   */
+  private shortSpokenPrices(): boolean {
+    return this.leanCall && this.testCallFixes();
   }
 
   /**
@@ -4468,7 +4478,7 @@ export class VoiceEngine {
         // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below).
         const presentation = quotePresentationForCall(this.loaded.version.playbook);
         const spoken = this.wiringV2() && profile.quoteSpoken
-          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order }).catch(() => null)
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order, ...(this.shortSpokenPrices() ? { short: true } : {}) }).catch(() => null)
           : null;
         const summary = spoken
           ? spoken.sayThis
