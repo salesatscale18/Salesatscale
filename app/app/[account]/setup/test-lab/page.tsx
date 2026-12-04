@@ -222,8 +222,11 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const keep = conv ? `c=${conv.id}&` : "";
   // Voice settings open over the Voice call tab and come back to it (closing or saving).
   const voiceTab = conv ? `${lab}?c=${conv.id}&mode=voice` : `${lab}?mode=voice`;
-  const settingsHref = draft ? `${lab}?${keep}mode=voice&panel=voice` : null;
-  const voicePanel = voice && draft && one(sp.panel) === "voice";
+  // Always open while a version exists: the first save creates the draft (from live) when there is none.
+  const settingsHref = settingsVersion ? `${lab}?${keep}mode=voice&panel=voice` : null;
+  const voicePanel = voice && settingsVersion && one(sp.panel) === "voice";
+  // The draft's number, or the one the first save will create.
+  const draftNumber = draft?.version ?? Math.max(0, ...versions.map((v) => v.version)) + 1;
   // The saved call (a voice conversation opened later): its ended bar and "This call" card.
   const savedEnded = voiceSummary?.status === "ended" ? voiceSummary : null;
   const endedView = savedEnded ? barView({
@@ -589,7 +592,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                   <VersionFacts groups={facts} initials={stageLook?.initials ?? ""} brandColor={stageLook?.brandColor} />
                   <div className="lab-fold__links">
                     <a className={buttonClass("secondary", "sm")} href={`${base}/setup/playbook`} data-lab-edit-playbook="">{t("lab.edit_playbook")}</a>
-                    {voice && settingsHref && panelVersion.status === "draft" ? <a className={buttonClass("secondary", "sm")} href={settingsHref} data-lab-voice-settings="">{t("voice.settings.title")}</a> : null}
+                    {voice && settingsHref && panelVersion.id === settingsVersion?.id ? <a className={buttonClass("secondary", "sm")} href={settingsHref} data-lab-voice-settings="">{t("voice.settings.title")}</a> : null}
                     {panelCompare ? <a className={buttonClass("ghost", "sm")} href={panelCompare} data-lab-compare="">{t("compare.with_live")}</a> : null}
                   </div>
                 </div>
@@ -720,16 +723,16 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         </aside>
       </div>
       )}
-      {voicePanel && draft ? (
+      {voicePanel && settingsVersion ? (
         <SidePanel
-          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draft.version })}
+          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draftNumber })}
           closeHref={voiceTab}
         >
           <VoiceSettingsForm
-            action={saveVoiceSettingsAction} slug={account.slug} models={voiceModelChoices()} platformModel={voiceModelId()} initial={resolveVoiceSettings(draft.voiceSettings, versionModelId(draft.voiceSettings))}
+            action={saveVoiceSettingsAction} slug={account.slug} models={voiceModelChoices()} platformModel={voiceModelId()} initial={resolveVoiceSettings(settingsVersion.voiceSettings, versionModelId(settingsVersion.voiceSettings))}
             elevenForBuyers={ELEVEN_FOR_BUYER_CALLS} languages={account.languages}
             logo={stageLook ? { initials: stageLook.initials, color: stageLook.brandColor } : null}
-            version={draft.version} closeHref={voiceTab} deploymentLimitSec={callLimit}
+            version={draftNumber} closeHref={voiceTab} deploymentLimitSec={callLimit}
           />
         </SidePanel>
       ) : null}
