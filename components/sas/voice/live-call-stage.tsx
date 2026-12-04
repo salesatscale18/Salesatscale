@@ -260,6 +260,7 @@ export function LiveCallStage({
         <>
           <button type="button" className="lcs__link" aria-expanded={transcriptOpen} onClick={onToggleTranscript} data-stage-transcript-toggle="">
             {transcriptOpen ? words.hideConversation : words.showConversation}
+            <Icon name={transcriptOpen ? "chevron-up" : "chevron-right"} />
           </button>
           <div className="lcs__transcript" hidden={!transcriptOpen} data-stage-transcript="">{transcript}</div>
         </>

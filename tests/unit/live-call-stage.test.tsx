@@ -116,7 +116,8 @@ describe("the live call stage", () => {
     expect(h).toContain("<span>Listening to you</span>");
     expect(h).toContain('class="lcs__caption lcs__caption--you" data-stage-caption="buyer"><span class="lcs__caption-who">You</span>');
     expect(h).toContain('<div class="lcs__transcript" hidden="" data-stage-transcript="">');
-    expect(h).toContain(">Show the whole conversation</button>");
+    // The link: no underline, a small chevron after it (mirrored in RTL by the icon set).
+    expect(h).toMatch(/data-stage-transcript-toggle="">Show the whole conversation<svg[^>]*lucide-chevron-right/);
     expect(render(s, { transcriptOpen: true })).toContain('data-live-stage="compact"');
   });
 

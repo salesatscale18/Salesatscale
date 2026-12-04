@@ -24,7 +24,9 @@
   --lcs-tint: color-mix(in srgb, var(--brand, #0f6b5a) 16%, var(--lcs-page));
   --lcs-logo: var(--brand, #0f6b5a);
   --lcs-logo-on: var(--brand-on, #ffffff);
-  flex: 1 1 auto; overflow-y: auto;
+  /* Fits the height it has (the phone, or the lead-page preview frame) and never scrolls during a call: the picture
+     shrinks with the stage's height (cqh), the caption keeps its newest three lines, the controls always show. */
+  flex: 1 1 auto; overflow: hidden; container-type: size;
   background: linear-gradient(to bottom, var(--lcs-tint), var(--lcs-page) 70%);
 }
 .lcs--agent {
@@ -48,7 +50,7 @@
   direction: ltr; unicode-bidi: isolate; }
 
 /* The agent: the picture with two rings, the name and its line, the state, the caption. */
-.lcs__hero { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lcs__hero { display: flex; flex-direction: column; align-items: center; gap: 12px; flex: none; }
 .lcs__info { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; align-self: stretch; }
 .lcs__face { position: relative; width: 212px; height: 212px; max-width: 100%; display: grid; place-items: center; flex: none; }
 .lcs__ring { position: absolute; inset: 0; border-radius: 999px; border: 3px solid var(--lcs-accent); opacity: .25; }
@@ -67,7 +69,7 @@
 
 .lcs__who { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .lcs__name { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.lcs__sub { margin: 0; font-size: 13px; line-height: 18px; color: var(--lcs-muted); }
+.lcs__sub { margin: 0; max-width: 100%; font-size: 13px; line-height: 18px; color: var(--lcs-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lcs__pills { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .lcs__pill { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--lcs-raised); color: var(--lcs-accent-text);
   font-size: 12px; line-height: 18px; font-weight: 600; border: 1px solid var(--lcs-line); }
@@ -81,13 +83,19 @@
 .lcs__sound--on i:nth-child(4n) { animation-duration: .7s; }
 @keyframes lcs-sound { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
-.lcs__caption { margin: 0; align-self: stretch; padding: 14px 16px; border-radius: 16px; background: var(--lcs-raised); color: var(--lcs-ink);
-  font-size: 17px; line-height: 24px; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+/* Three lines at most, the newest words at the bottom: older lines leave at the top (bottom-aligned, the overflow is cut
+   at the top and faded), never "…" at the end. The block padding is a border in the caption's colour, so no cut line
+   shows through it. */
+.lcs__caption { margin: 0; align-self: stretch; padding: 0 16px; border-block: 12px solid var(--lcs-raised); border-radius: 16px; background: var(--lcs-raised);
+  color: var(--lcs-ink); font-size: 17px; line-height: 24px; text-align: center; overflow-wrap: anywhere;
+  display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(3 * 24px + 24px); overflow: hidden; flex: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 22px); mask-image: linear-gradient(to bottom, transparent 4px, #000 22px); }
 .lcs__caption--you { color: var(--lcs-muted); }
 .lcs__caption-who { display: block; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-block-end: 4px; }
 
-.lcs__link { align-self: center; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--lcs-accent-text); font: inherit; font-weight: 600;
-  font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lcs__link { align-self: center; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; border: 0; background: none;
+  color: var(--lcs-accent-text); font: inherit; font-weight: 600; font-size: 14px; text-decoration: none; cursor: pointer; flex: none; }
+.lcs .lcs__link .sas-ico { width: 16px; height: 16px; }
 .lcs__link:focus-visible, .lcs__ctl-btn:focus-visible, .lcs__end-pill:focus-visible, .lcs__card-close:focus-visible, .lcs__btn:focus-visible {
   outline: 2px solid var(--focus-ring, var(--focus, #2357d0)); outline-offset: 2px; }
 .lcs__transcript { display: flex; flex-direction: column; flex: 1 1 0; min-height: 160px; overflow: hidden; border-radius: 14px; background: var(--lcs-raised);
@@ -116,8 +124,8 @@
 .lcs--compact .lcs__sound { height: 18px; }
 .lcs--compact .lcs__sound i { max-height: 18px; }
 /* Two lines at most: the block padding is a border in the caption's colour, so a third line can't show through it. */
-.lcs--compact .lcs__caption { padding: 0 10px; border-block: 6px solid var(--lcs-raised); font-size: 14px; line-height: 19px; text-align: start; border-radius: 10px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lcs--compact .lcs__caption { padding: 0 10px; border-block-width: 6px; font-size: 14px; line-height: 19px; text-align: start; border-radius: 10px;
+  max-height: calc(2 * 19px + 12px); -webkit-mask-image: linear-gradient(to bottom, transparent 2px, #000 14px); mask-image: linear-gradient(to bottom, transparent 2px, #000 14px); }
 
 /* The controls: Mute, End call (red, larger), Chat; captions under each; then "You · mic on". Never move during a call. */
 /* Bottom-aligned, so the three labels share one baseline although End call is the bigger button. */
@@ -141,6 +149,8 @@
 
 /* After the call. */
 .lcs--ended { justify-content: flex-start; gap: 18px; }
+/* After the call the page may scroll (the cards it made can be long); during the call it never does. */
+.lcs--brand.lcs--ended { overflow-y: auto; }
 .lcs__ended-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-block-start: 12px; }
 .lcs__ended-pic { width: 88px; height: 88px; border-radius: 999px; overflow: hidden; display: block; }
 .lcs__ended-title { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
@@ -169,10 +179,13 @@
   .lcs:not(.lcs--compact) .lcs__disc { width: 160px; height: 160px; }
   .lcs__controls { gap: 20px; }
 }
-/* A short phone (or the 780px desktop phone frame with a banner): the picture gets smaller, never the controls. */
-@media (max-height: 700px) {
-  .lcs--brand:not(.lcs--compact) .lcs__face { width: 172px; height: 172px; }
-  .lcs--brand:not(.lcs--compact) .lcs__disc { width: 148px; height: 148px; }
+/* The buyer stage: the picture follows the stage's own height (a short phone, the lead-page preview frame), never the
+   controls; the lab stage is tall enough. */
+@container (max-height: 1000px) {
+  /* About 440px of the stage is fixed (top row, name, line, status, a three-line caption, the link, the controls): the
+     picture takes what is left, between 72px and 212px. */
+  .lcs--brand:not(.lcs--compact) .lcs__face { width: clamp(72px, calc(100cqh - 440px), 212px); height: clamp(72px, calc(100cqh - 440px), 212px); }
+  .lcs--brand:not(.lcs--compact) .lcs__disc { width: calc(clamp(72px, calc(100cqh - 440px), 212px) * .87); height: calc(clamp(72px, calc(100cqh - 440px), 212px) * .87); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lcs--speaking .lcs__ring, .lcs__sound--on i { animation: none; }
