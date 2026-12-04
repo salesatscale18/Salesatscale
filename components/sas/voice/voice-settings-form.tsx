@@ -436,7 +436,7 @@ export function VoiceSettingsForm({
     </div>
   );
 
-  // Agent picture: five round previews (real radio buttons, so arrow keys work); "sparkle" is the default.
+  // Agent picture: six round previews (real radio buttons, so arrow keys work); "sparkle" is the default.
   const picture: AgentPicture = v.agentPicture ?? "sparkle";
   const pictureRow = (
     <fieldset className="sas-vs-field" data-vs-row="picture" aria-describedby="vs-picture-hint">

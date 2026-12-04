@@ -4,7 +4,8 @@
  * the version's voice settings JSON (`agentPicture`, no column, no migration); no key is "sparkle" (only another choice
  * is stored). Pure: safe in client and server code.
  */
-export const AGENT_PICTURES = ["sparkle", "logo", "avatar1", "avatar2", "avatar3"] as const;
+/** "avatar4" is a photo (public/agents/avatar-4.webp); "avatar1"–"avatar3" are drawn faces. */
+export const AGENT_PICTURES = ["sparkle", "logo", "avatar1", "avatar2", "avatar3", "avatar4"] as const;
 export type AgentPicture = (typeof AGENT_PICTURES)[number];
 export const DEFAULT_AGENT_PICTURE: AgentPicture = "sparkle";
 

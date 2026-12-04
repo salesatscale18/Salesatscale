@@ -5,7 +5,8 @@ import "./live-call-stage.css";
 
 /**
  * The agent's picture (Voice settings › Agent picture, lib/voice/agent-picture.ts): the sparkles icon on the accent
- * circle, the seller's logo tile (initials on the brand colour, as the chat header), or one of three drawn faces.
+ * circle, the seller's logo tile (initials on the brand colour, as the chat header), one of three drawn faces, or a
+ * photo (Avatar 4, public/agents/avatar-4.webp: 512×512, transparent outside a circle; never tinted or overlaid).
  * The faces are original, friendly and gender-neutral, drawn in the same simple 64×64 vector style as the Simulation
  * room's characters (components/sas/practice/buyer-avatar.tsx), with their own fixed colours (like a photo): each has
  * its own hair and skin tone. Decoration: the agent's name is always written beside it.
@@ -58,5 +59,10 @@ export function AgentFace({ face, size = 64 }: { face: keyof typeof AGENT_FACES;
 export function AgentPictureView({ picture, initials }: { picture: AgentPicture; initials: string }) {
   if (picture === "logo") return <span className="lcs-pic lcs-pic--logo" aria-hidden="true" data-agent-picture="logo"><span className="lcs-pic__initials">{initials}</span></span>;
   if (picture === "sparkle") return <span className="lcs-pic lcs-pic--sparkle" aria-hidden="true" data-agent-picture="sparkle"><Icon name="sparkles" /></span>;
+  if (picture === "avatar4") {
+    // A static public asset in a fixed round frame: a plain <img> (next/image adds nothing here).
+    // eslint-disable-next-line @next/next/no-img-element
+    return <span className="lcs-pic lcs-pic--photo" aria-hidden="true" data-agent-picture="avatar4"><img className="lcs-photo" src="/agents/avatar-4.webp" alt="" /></span>;
+  }
   return <span className="lcs-pic lcs-pic--face" aria-hidden="true" data-agent-picture={picture}><AgentFace face={picture} /></span>;
 }

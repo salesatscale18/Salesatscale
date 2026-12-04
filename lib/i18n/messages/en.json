@@ -5412,6 +5412,7 @@
   "voice.settings.picture.avatar1": "Avatar 1",
   "voice.settings.picture.avatar2": "Avatar 2",
   "voice.settings.picture.avatar3": "Avatar 3",
+  "voice.settings.picture.avatar4": "Avatar 4",
   "voice.settings.picture_hint": "Shown in the middle of the call screen, on buyer calls and test calls.",
   "lab.voice.stage.voice": "Voice: {voice}",
   "lab.voice.stage.default_voice": "Model's default voice"
