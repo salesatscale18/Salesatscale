@@ -7,8 +7,9 @@
  * - replayHistory: the earlier tool results of the history in their V2 view (the stored rows stay today's).
  */
 import type Anthropic from "@anthropic-ai/sdk";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
-import type { Playbook, PlayKey } from "@/db/schema";
+import { catalogItems, quoteLines, quoteVersions, type Playbook, type PlayKey } from "@/db/schema";
 import { readDealState, applyAgentUpdates } from "../service";
 import { loadStageFacts } from "../core/stage-facts";
 import { priceAsked, recommendationConfirmed } from "../core/facts";
@@ -22,7 +23,8 @@ import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
-import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks } from "./price-ask";
+import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
+import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 
 /** The "Already done" facts of the conversation now. */
 export async function doneFlagsOf(
@@ -76,10 +78,37 @@ export async function afterReplyV2(
 type FactsOf = (db: Db, accountId: string, leadId: string) => Promise<ConversationFacts>;
 
 /** The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. */
-async function chatUnitPrices(ctx: ToolContext): Promise<ChatUnitPrices | null> {
+async function chatUnitPrices(ctx: ToolContext, volume: VolumeAsk): Promise<ChatUnitPrices | null> {
   const p = await pricingOf(ctx);
   if (!p.catalog || !p.priceList) return null;
-  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list);
+  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume);
+}
+
+/** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */
+export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number): Promise<QuotePriceLogic | null> {
+  const [v] = await db.select().from(quoteVersions)
+    .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, quoteId), eq(quoteVersions.version, version)));
+  if (!v) return null;
+  const rows = await db.select().from(quoteLines).where(and(eq(quoteLines.accountId, accountId), eq(quoteLines.quoteVersionId, v.id))).orderBy(asc(quoteLines.sortOrder));
+  const ids = [...new Set(rows.map((l) => l.catalogItemId).filter((x): x is string => !!x))];
+  const found = ids.length
+    ? await db.select({ id: catalogItems.id, plainName: catalogItems.plainName, kind: catalogItems.kind }).from(catalogItems)
+      .where(and(eq(catalogItems.accountId, accountId), inArray(catalogItems.id, ids)))
+    : [];
+  const byId = new Map(found.map((i) => [i.id, i]));
+  return quotePriceLogic({
+    lines: rows.map((l) => {
+      const c = l.catalogItemId ? byId.get(l.catalogItemId) : undefined;
+      return {
+        sku: l.sku, name: l.name, plainName: c?.plainName ?? null, qty: l.qty, recurring: l.chargeType !== "one_time",
+        unitMinor: l.unitPriceMinor, totalMinor: l.lineTotalMinor, ...(c?.kind === "service" ? { service: true } : {}),
+      };
+    }),
+    currency: v.currency, pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, discountBp: v.discountBp,
+    period: v.recurringPeriod === "year" ? "year" : "month",
+    oneTimeTotalMinor: v.oneTimeTotalMinor, oneTimeTaxMinor: v.oneTimeTaxMinor,
+    recurringTotalMinor: v.recurringTotalMinor, recurringTaxMinor: v.recurringTaxMinor,
+  });
 }
 
 /**
@@ -97,7 +126,7 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   const n = recorded ? recordThisLine(asks) : asks.counter.count;
   const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields));
   if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
-  const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx) : null;
+  const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
   return chatPriceNext(step, !!unit);
 }
@@ -116,7 +145,8 @@ export function quoteNext(result: Record<string, unknown>): string | null {
   }
   if (result.status === "ready") {
     const assumed = Array.isArray(result.quoted_on_assumption) && result.quoted_on_assumption.length > 0;
-    return `your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card already gives the figures`;
+    const logic = !!result.price_logic;
+    return `${logic ? "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then " : ""}your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card gives every line`;
   }
   return null;
 }
@@ -125,6 +155,13 @@ export function quoteNext(result: Record<string, unknown>): string | null {
 export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null): Promise<Record<string, unknown>> {
   const extras: Record<string, unknown> = {};
   if (name === "create_quote") {
+    // A ready quote's price logic, on the stored result too (the figure check reads its unit prices there).
+    const id = r.result.quote_id;
+    const version = r.result.quote_version;
+    if (r.outcome === "ok" && r.result.status === "ready" && typeof id === "string" && typeof version === "number" && !r.result.price_logic) {
+      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version).catch(() => null);
+      if (logic) r.result.price_logic = logic;
+    }
     const next = quoteNext(r.result);
     if (next) extras.next = next;
   }

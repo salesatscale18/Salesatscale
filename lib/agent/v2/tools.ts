@@ -15,11 +15,11 @@ import { DONE_VALUES } from "./stage";
 
 /** Descriptions V2 replaces (the rest are today's). */
 export const V2_DESCRIPTIONS: Record<string, string> = {
-  search_catalog: "Search the seller's catalog for the buyer's market. Returns products with SKU, plain_name (what to call it in chat), value (what the buyer gets), unit and availability. Prices (one-time and recurring, with their VAT basis) come only once the buyer confirmed the recommendation or asked for the price; until then `prices` says they are withheld. An item can have a one-time price, a recurring price (per month or per year), or both: say which is which. Items with sold_here=false are not sold in the buyer's market. Use before recommending any product.",
-  check_fit: "Check a set of products against the seller's fit rules (what must be sold together, limits per unit) for the buyer's market. Returns problems, advice, lines added automatically (such as setup fees) and the delivery estimate; line prices and totals (before VAT, VAT, including VAT) only once prices may be shown, else `prices` says they are withheld. delivery is the only source for delivery times: dates in the buyer's language, always as an estimate (\"about\"); \"not set\" means there is no estimate (look the question up with lookup_knowledge, then ask_team). A buyer who needs delivery before the estimate starts: no agreement from you; that is a hand-off with reason \"delivery deadline\".",
+  search_catalog: "Search the seller's catalog for the buyer's market. Returns products with SKU, plain_name (what to call it in chat), value (what the buyer gets), unit and availability. Prices (one-time and recurring; the VAT basis apart, under `vat`) come only once the buyer confirmed the recommendation or asked for the price; until then `prices` says they are withheld. An item can have a one-time price, a recurring price (per month or per year), or both: say which is which. Items with sold_here=false are not sold in the buyer's market. Use before recommending any product.",
+  check_fit: "Check a set of products against the seller's fit rules (what must be sold together, limits per unit) for the buyer's market. Returns problems, advice, lines added automatically (such as setup fees) and the delivery estimate; line prices and totals (totals before VAT; the VAT figures apart, for a buyer who asks) only once prices may be shown, else `prices` says they are withheld. delivery is the only source for delivery times: dates in the buyer's language, always as an estimate (\"about\"); \"not set\" means there is no estimate (look the question up with lookup_knowledge, then ask_team). A buyer who needs delivery before the estimate starts: no agreement from you; that is a hand-off with reason \"delivery deadline\".",
   ask_team: "Send a question you have no approved answer for to the seller's team, silently: the buyer is not told and the conversation does not pause. Look it up with lookup_knowledge first. The team answers in their list; the answer then shows in your context under \"Questions sent to the team\" (use it at a natural point), and if the buyer has gone quiet the app sends it to them. Call again with the same question when the buyer says whether it is a must-have. Not a hand-off.",
   update_deal_state: "Record what you learned about the deal, the objection you handle, the two facts that move the conversation forward, the questions you ask and what your reply does. Keys must be deal-state field keys from your instructions. provenance: buyer = the buyer said it; inferred = you concluded it. The result gives the stage as it is now, for a saved open objection its card (objection_card), and for a price question the price step (price_question, next).",
-  create_quote: "Create a quote priced by the server from the price list of the buyer's market. A ready quote goes to the buyer as the app's quote card (lines, VAT, totals, valid-until date) above your reply; the result says what the card shows, and its next what your reply does. Refused with the missing fields while a field needed for the quote is unknown and was asked fewer than two times (after two, quote on an assumption with `assumed`), or if an item is not sold in the buyer's market. A discount comes only from check_offer: pass its offer id as offer, with exactly its lines and discount_percent; anything else is refused. The buyer's first quote never has a discount. A discount above what check_offer returned (offer null) goes to the seller for approval. Pass a headline: one short line on what the buyer gets, in the buyer's language, no prices (it tops the quote card).",
+  create_quote: "Create a quote priced by the server from the price list of the buyer's market. A ready quote goes to the buyer as the app's quote card (lines, totals, valid-until date) above your reply; the result says what the card shows, and its next what your reply does. Refused with the missing fields while a field needed for the quote is unknown and was asked fewer than two times (after two, quote on an assumption with `assumed`), or if an item is not sold in the buyer's market. A discount comes only from check_offer: pass its offer id as offer, with exactly its lines and discount_percent; anything else is refused. The buyer's first quote never has a discount. A discount above what check_offer returned (offer null) goes to the seller for approval. Pass a headline: one short line on what the buyer gets, in the buyer's language, no prices (it tops the quote card).",
   send_order_form: "Send the buyer the personal link to the seller's order form for a ready quote, where they fill in their company details, sign and pay. Use it when the buyer agrees to the close. The app puts the link on its own line in your reply. Company and signer details are collected in the form, never in chat. Refused if the quote waits for the seller's approval, expired, or the buyer opted out.",
   check_payment: "Check whether the buyer signed the order form and paid. Use when the buyer says they signed or paid, or asks about their order. Only `paid: true` means the order is paid.",
   record_opt_out: "Record that the buyer does not want to be contacted any more, in any wording or language. Opts the buyer out and closes the chat; the app sends the buyer the fixed opt-out reply.",
@@ -105,7 +105,7 @@ export const v2MessageFields = (): Record<string, Record<string, unknown>> => (m
     conversation: "goes on; the app tells the buyer the team's decision",
   },
   "The quote message was sent to the buyer by the app. Do not repeat the lines or totals. Add only the closing sentence.": {
-    buyer_sees: "the quote card above your reply: lines, totals, VAT and valid-until date",
+    buyer_sees: "the quote card above your reply: every line, the totals and the valid-until date",
     order_form_offered: false,
   },
   "Ask the buyer for these before quoting, in one short question, and record it with update_deal_state asked.": {},
@@ -164,6 +164,61 @@ function messageAsFields(r: Record<string, unknown>): Record<string, unknown> {
   return r;
 }
 
+/** When a V2 chat may mention VAT (owner, 4 Dec 2026): amounts are said before VAT, with no VAT words unless the buyer asks. */
+export const VAT_MENTION = "only if the buyer asks about VAT";
+
+/**
+ * Totals as a V2 model reads them (pure). The stored result keeps today's keys, so the figure check still accepts an
+ * amount including VAT for a buyer who asks. The amounts to say come before VAT, under keys with no VAT words; the
+ * VAT figures come apart, as a fact (`vat`) to use only if the buyer asks. `more`: further VAT-inclusive figures for
+ * that fact. Anything that is not today's totals (a held quote's text) stays as it is, with no `vat`.
+ */
+export function totalsBeforeVat(totals: unknown, more: Record<string, unknown> = {}): { totals: unknown; vat: Record<string, unknown> | null } {
+  if (!totals || typeof totals !== "object" || !("subtotal_before_vat" in totals)) return { totals, vat: null };
+  const t = totals as Record<string, unknown>;
+  const say = {
+    one_time: t.subtotal_before_vat,
+    ...(t.discount_already_taken_off ? { discount_already_taken_off: t.discount_already_taken_off } : {}),
+    ...(t.recurring_before_vat ? { recurring: t.recurring_before_vat } : {}),
+  };
+  const vat = t.vat_rate === "no VAT"
+    ? { applies: "no VAT", mention: VAT_MENTION }
+    : {
+        amounts_in_totals: "before VAT",
+        rate: t.vat_rate,
+        one_time_vat: t.vat_amount,
+        one_time_including_vat: t.total_today_including_vat,
+        ...(t.recurring_vat_amount ? { recurring_vat: t.recurring_vat_amount, recurring_including_vat: t.recurring_total_including_vat } : {}),
+        ...more,
+        mention: VAT_MENTION,
+      };
+  return { totals: say, vat };
+}
+
+const without = (r: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
+
+/**
+ * create_quote, check_fit and check_offer as a V2 model reads them (pure): totals before VAT, every VAT figure (and
+ * check_offer's current totals, which include VAT) under the `vat` fact only (totalsBeforeVat), no price_basis.
+ */
+function vatAsFact(name: string, r: Record<string, unknown>): Record<string, unknown> {
+  if (name === "create_quote" || name === "check_fit") {
+    const { totals, vat } = totalsBeforeVat(r.totals);
+    return vat ? { ...without(r, ["price_basis"]), totals, vat } : r;
+  }
+  if (name === "search_catalog") {
+    return typeof r.price_basis === "string" ? { ...without(r, ["price_basis"]), vat: { listed_prices: r.price_basis, mention: VAT_MENTION } } : r;
+  }
+  if (name !== "check_offer") return r;
+  const nowVat = r.now && typeof r.now === "object" ? { current_quote: r.now } : {};
+  const o = r.offer && typeof r.offer === "object" ? (r.offer as Record<string, unknown>) : null;
+  const delta = o ? { ...(o.saving_today_including_vat ? { offer_saving_today_including_vat: o.saving_today_including_vat } : {}), ...(o.more_today_including_vat ? { offer_more_today_including_vat: o.more_today_including_vat } : {}) } : {};
+  const { totals, vat } = o ? totalsBeforeVat(o.totals, { ...delta, ...nowVat }) : { totals: undefined, vat: null };
+  const rest = without(r, ["price_basis", "now"]);
+  if (o && vat) return { ...rest, offer: { ...without(o, ["saving_today_including_vat", "more_today_including_vat"]), totals }, vat };
+  return "now" in r ? { ...rest, vat: { ...nowVat, mention: VAT_MENTION } } : rest;
+}
+
 /** Keys of today's results whose text is a line to say, dropped in V2 (their data stays in other keys). */
 const SCRIPT_KEYS = ["cannot_remove_message"];
 
@@ -184,6 +239,7 @@ export function v2ResultForModel(name: string, result: Record<string, unknown>, 
   for (const k of ["delivery", "delivery_by"]) {
     if (typeof r[k] === "string" && (r[k] as string).startsWith("not set:")) r = { ...r, [k]: "not set" };
   }
+  r = vatAsFact(name, r);
   if (name === "record_opt_out") {
     const { reply: _reply, ...rest } = r;
     void _reply;
