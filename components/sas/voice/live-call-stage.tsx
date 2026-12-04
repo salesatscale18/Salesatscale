@@ -56,6 +56,8 @@ export type StageWords = {
   fromCall: string;
   /** The group label of the call's controls. */
   controls: string;
+  /** Buyer stage: a quiet note in the last minute before the call's limit ("1 min left"); absent in the lab. */
+  minLeft?: string;
 };
 
 /** A card that arrived during the call (the page renders it with its existing component). */
@@ -178,6 +180,10 @@ export function LiveCallStage({
   const max = s.maxSec ?? maxSec;
   const elapsed = clock(elapsedSec(s, now));
   const timed = s.phase === "live" || s.phase === "reconnecting" || s.phase === "ending";
+  // The test lab shows the limit ("02:14 / 08:00"). A buyer sees the elapsed time only (the limit reads as pressure),
+  // with a quiet "1 min left" in the last minute.
+  const lastMinute = !!max && max - elapsedSec(s, now) <= 60;
+  const clockText = tone === "agent" ? (max ? `${elapsed} / ${clock(max)}` : elapsed) : lastMinute && words.minLeft ? `${elapsed} · ${words.minLeft}` : elapsed;
   const caption = stageCaption(s, liveAgentText);
   const compact = cards.length > 0 || transcriptOpen;
   const callControls = view.controls === "call";
@@ -189,7 +195,7 @@ export function LiveCallStage({
     >
       <div className="lcs__top">
         {live ? <span className="lcs__live" data-stage-live=""><span className="lcs__live-dot" aria-hidden="true" />{words.live}</span> : <span />}
-        {timed ? <span className="lcs__clock" dir="ltr" data-voice-clock="">{max ? `${elapsed} / ${clock(max)}` : elapsed}</span> : null}
+        {timed ? <span className="lcs__clock" dir="ltr" data-voice-clock="">{clockText}</span> : null}
       </div>
 
       <div className="lcs__hero">

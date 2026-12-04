@@ -770,7 +770,7 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     agentSaid: tr("buyer.voice.stage.said", { agent: voice?.agentName ?? seller }),
     mute: tr("buyer.voice.stage.mute"), unmute: tr("buyer.voice.stage.unmute"), end: tr("buyer.voice.stage.end"), chat: tr("buyer.voice.stage.chat"),
     closeCard: tr("buyer.voice.stage.close_card"), ended: tr("buyer.voice.stage.ended"), fromCall: tr("buyer.voice.stage.from_call"),
-    controls: tr("buyer.voice.stage.controls"),
+    controls: tr("buyer.voice.stage.controls"), minLeft: tr("buyer.voice.stage.min_left"),
   };
   // The heading is the seller (the agent's name is in this line: no name twice). The chat's own disclosure ("Maya · automated assistant"); "a person can join if you ask" only when hand-over is set.
   const stageSubtitle = voice?.canJoin ? `${strings.automated} · ${tr("buyer.voice.stage.can_join")}` : strings.automated;
