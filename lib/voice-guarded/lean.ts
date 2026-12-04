@@ -59,6 +59,8 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
     find: "Each turn, after these instructions, \"Stage now\" says where this conversation stands, the detail of that step, what is already done and what is still missing.",
     to: "\"Stage now\", at the end of these instructions and in update_deal_state results, says where this conversation stands, what to do now and what is still missing: follow the newest one.",
   },
+  // The steps of a sale: the stage block names the current one (owner-approved cut, step 2).
+  { label: "sale steps", find: "A sale usually goes: open, understand what they need, recommend one set, quote and close, order form, after the order. ", to: "" },
   { label: "one question", find: "- One question per message, at the end,", to: "- One question per turn, at the end," },
   // Credibility and "promise nothing outside approved information" said once (the latter's guarantees and dates here).
   {
@@ -142,11 +144,16 @@ const SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "price_early", "
 /** The sale play whose seller facts and own card are prices (audit C1): only its line stays; prices come from the tools. */
 const PRICE_PLAY: PlayKey = "price_early";
 /** The plays index's head on a call. */
-export const LEAN_PLAYS_HEAD = "## Sales plays\nHow the sale itself runs (an objection is saved as \"Before you act\" says).";
+export const LEAN_PLAYS_HEAD = "## Sales plays";
+/** The one sale play whose line says what the stage block does not (owner-approved cut, step 2): kept even without seller words. */
+const OWN_LINE_PLAY: PlayKey = "right_size";
 
 /**
- * The "## Sales plays" section of the V2 prompt on a call (pure): the five sale plays with the seller's own words,
- * the price play without its seller prices (the shared price rules say what to do), no objection play.
+ * The "## Sales plays" section of the V2 prompt on a call (pure): no objection play (update_deal_state's
+ * objection.play names them); of the five sale plays, a play's one-line description only where it says something the
+ * stage block does not ("Buyer wants more or less than they need"), or with the seller's own card or facts under it
+ * (kept as written); the price play never (its seller facts are prices; the shared price rules say what to do). No
+ * line left: no section.
  */
 export function leanPlays(text: string): { text: string; found: boolean } {
   const at = text.indexOf("\n## Sales plays\n");
@@ -157,14 +164,26 @@ export function leanPlays(text: string): { text: string; found: boolean } {
   const kept: string[] = [];
   let keep = false;
   let play: PlayKey | null = null;
+  let head = "";
   for (const line of section.split("\n").slice(2)) {
     if (line.startsWith("- ")) {
       play = [...titles].find(([t]) => line.startsWith(t))?.[1] ?? null;
-      keep = play !== null;
-      if (keep) kept.push(play === PRICE_PLAY ? `${line} See "Price before the quote".` : line);
-    } else if (keep && play !== PRICE_PLAY) kept.push(line);
+      keep = play !== null && play !== PRICE_PLAY;
+      head = keep ? line : "";
+      if (keep && play === OWN_LINE_PLAY) {
+        kept.push(line);
+        head = "";
+      }
+    } else if (keep) {
+      // The seller's own words for a sale play: its line first, then them.
+      if (head) kept.push(head);
+      head = "";
+      kept.push(line);
+    }
   }
-  return { text: `${text.slice(0, at + 1)}${[LEAN_PLAYS_HEAD, ...kept].join("\n")}${end < 0 ? "" : text.slice(end)}`, found: true };
+  const before = text.slice(0, at);
+  const after = end < 0 ? "" : text.slice(end);
+  return { text: kept.length ? `${before}\n${[LEAN_PLAYS_HEAD, ...kept].join("\n")}${after}` : `${before.replace(/\n+$/, "")}${after}`, found: true };
 }
 
 /** The lean call's own lines, before the call's language and recording lines (leanCallInstructions adds those). */

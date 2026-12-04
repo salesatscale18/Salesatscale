@@ -105,7 +105,7 @@ export function salesProfileBlock(id: SalesProfileId): string {
   const d = p.delivery;
   return [
     SALES_PROFILE_HEAD,
-    `Sales profile: ${p.label}. This changes only how you say things, never the selling steps, the tool rules, the safety lines or the facts. Where a line here seems to differ from the rules above, the rules above win.`,
+    `Sales profile: ${p.label}: how you say things only; the rules above win.`,
     `- Sound ${TONE[d.tone]} and ${ENERGY[d.energy]}; use ${FORMALITY[d.formality]}.`,
     // A medium length is the call's own rule ("one or two short spoken sentences per turn"): no line of its own here.
     ...(d.length === "short" ? ["- Keep replies short: one sentence when one is enough."] : []),

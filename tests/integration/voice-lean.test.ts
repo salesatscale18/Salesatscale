@@ -40,11 +40,11 @@ const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
 const DUMP = process.env.VOICE_LEAN_DUMP;
 /**
- * The Polar demo lean test call (Gemini, recorded, fresh, the result contract pilot off as mocked here): 12,484 chars
- * after step 2 of 4 Dec 2026 (each rule once, the shared sales rules; 17,168 after step 1, 18,414 before; Classic's
- * call: ~33.2k), plus about 300 chars of margin.
+ * The Polar demo lean test call (Gemini, recorded, fresh, the result contract pilot off as mocked here): 11,984 chars
+ * after step 2 of 4 Dec 2026 (each rule once, the shared sales rules, the owner-approved extra cuts; 17,168 after step
+ * 1, 18,414 before; Classic's call: ~33.2k), plus about 300 chars of margin.
  */
-const LEAN_MAX_CHARS = 12_780;
+const LEAN_MAX_CHARS = 12_280;
 
 type Conn = { cfg: RealtimeSessionConfig; emit: (e: RealtimeEvent) => void };
 class FakeModel implements RealtimeModel {
@@ -202,16 +202,14 @@ describe("lean test call", () => {
     for (const rule of [PRICE_BEFORE_QUOTE, PRICE_ASKED_AGAIN, CALLBACK_WHEN_STUCK]) expect(ctx.instructions.split(ruleLine(rule)).length - 1, rule.key).toBe(1);
     expect(ctx.instructions).toContain(`\n${LEAN_PRICES_LINE}\n${ruleLine(PRICE_BEFORE_QUOTE)}\n${ruleLine(PRICE_ASKED_AGAIN)}\n`);
     expect(ctx.instructions).toContain(`\n${LEAN_NO_ANSWER_CARD}\n`);
-    // The sales plays: the five sale plays only, the price play without seller prices.
+    // The sales plays: only what the stage block does not say (the demo has no seller words for a sale play).
     const plays = ctx.instructions.slice(ctx.instructions.indexOf("\n## Sales plays\n") + 1, ctx.instructions.indexOf("\n\n## Stage now"));
     expect(plays.split("\n")).toEqual([
-      ...LEAN_PLAYS_HEAD.split("\n"),
-      "- Finding the real need: You do not yet know enough to recommend one set.",
-      "- Fitting the solution: You know enough to recommend.",
-      "- Explaining value: You describe a product or the recommended set.",
-      "- Price asked early: The buyer asks the price before you have recommended a set. See \"Price before the quote\".",
+      LEAN_PLAYS_HEAD,
       "- Buyer wants more or less than they need: The buyer asks for a quantity or product that does not match their need. Say honestly what is enough and why, then quote what they decide.",
     ]);
+    // Owner-approved cuts (step 2): the steps of a sale, the profile's long head (no profile on this call).
+    expect(ctx.instructions).not.toContain("A sale usually goes:");
     // The stage block worded for the price rules.
     expect(ctx.instructions).toContain("\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.");
     // Each merged rule once, with what both lines said.
@@ -475,6 +473,27 @@ describe("leanStage and leanPlays (pure)", () => {
     ].join("\n"));
     // Nothing to swap: as it is.
     expect(leanStage("## Stage now: 6 After\nDo: thank them.")).toBe("## Stage now: 6 After\nDo: thank them.");
+  });
+
+  it("leanPlays keeps a sale play's line only with the seller's own words under it (never the price play's), and right_size", () => {
+    const v2 = [
+      "## Three situations", "x", "", "## Sales plays", "The situations a sale meets.",
+      "- Finding the real need: You do not yet know enough to recommend one set.",
+      "  This seller's facts: Ask about cold rooms.",
+      "- Fitting the solution: You know enough to recommend.",
+      "- Price asked early: The buyer asks the price before you have recommended a set.",
+      "  This seller's facts: A sensor is 590 ILS.",
+      "- Buyer wants more or less than they need: The buyer asks for a quantity. Say honestly what is enough.",
+      "- \"Too expensive\": The buyer says the price is too high.",
+    ].join("\n");
+    expect(leanPlays(v2).text).toBe([
+      "## Three situations", "x", "", LEAN_PLAYS_HEAD,
+      "- Finding the real need: You do not yet know enough to recommend one set.",
+      "  This seller's facts: Ask about cold rooms.",
+      "- Buyer wants more or less than they need: The buyer asks for a quantity. Say honestly what is enough.",
+    ].join("\n"));
+    // Nothing left: no section.
+    expect(leanPlays("## A\nx\n\n## Sales plays\nhead\n- Fitting the solution: You know enough to recommend.").text).toBe("## A\nx");
   });
 
   it("a text without the sales plays, or without the V2 parts, says what it did not find", () => {
