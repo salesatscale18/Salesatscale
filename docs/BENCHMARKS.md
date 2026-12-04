@@ -69,7 +69,44 @@ default.
 
 ## Chat set
 
-A chat benchmark set would sit next to the voice one: its own runner and its
-own baseline file (e.g. `tests/fixtures/chat-benchmark/baseline.json`), reusing
-`tests/helpers/benchmark.ts` (masking, hashing, record/compare). It belongs to
-the chat side and is not part of this set yet.
+- Test: `tests/integration/chat-benchmark.test.ts`
+- Runner: `tests/helpers/chat-benchmark.ts` (channel-neutral parts: `tests/helpers/benchmark.ts`)
+- Baseline: `tests/fixtures/chat-benchmark/baseline.json`
+
+Each scenario is a list of buyer messages, each with the scripted model rounds
+of that turn (`ScriptedLlm`), run as a test-lab chat through the real V2 chat
+turn (`lib/agent/turn.ts` `runBuyerTurn`) and the real tools, on a seeded
+account: fridge sensors (with volume prices from 10 and from 50), a gateway per
+site, a monthly plan and installation; prices include 18% VAT; a 7% general
+discount; no sales settings stored (every default).
+
+| Scenario | What it covers |
+| --- | --- |
+| `normal_path` | details → recommendation confirmed → `check_fit` → `create_quote` → `send_order_form` |
+| `price_twice` | price asked twice before the details: first what is missing, then the unit prices; then the details and the quote |
+| `too_expensive_twice` | "too expensive" twice after the quote: the objection and its card, then `check_offer` |
+| `vat_question` | the buyer asks whether the quote includes VAT: `search_catalog` with the VAT as a fact apart |
+| `volume_near_tier` | 12 sensors (a price from 10), price asked twice: the unit prices with the tier the quantity reaches |
+| `callback_when_stuck` | stuck on price after the quote, can't decide → `request_callback` |
+
+For each scenario the baseline keeps: the stable prompt's size and hash, the
+tool list's size and hash, and per turn: the per-turn context's size and hash,
+its "## Price question" block (text), a short hash of every request the model
+got (system, tools and messages), the tools called in order, every tool result
+as the model read it (its V2 view, as text), the reply and the turn's status.
+Ids, quote numbers, offer ids, links, dates, days and clock times are masked
+(`tests/helpers/agent-lean.ts` `normalizedRequest`, then `maskValue`), so no
+fake clock is needed.
+
+As for voice, each scenario also has plain checks of what it is named for.
+The default-settings case is the proof that a sales-settings change leaves
+chat unchanged by default; `tests/integration/chat-sales-settings.test.ts`
+adds that the defaults stored explicitly give the same record, byte for byte.
+
+Run: `npx vitest run tests/integration/chat-benchmark.test.ts` (part of
+`npm test`). Re-record on purpose only, as for voice:
+
+```
+BENCH_RECORD=1 npx vitest run tests/integration/chat-benchmark.test.ts
+git diff tests/fixtures/chat-benchmark/baseline.json
+```
