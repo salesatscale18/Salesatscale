@@ -223,8 +223,8 @@ describe("the one rule through the start action and the relay", () => {
     const rows = cardRows(html);
     const keys = rows.map((x) => x[0]);
     expect(keys.indexOf("Model")).toBeLessThan(keys.indexOf("Voice"));
-    expect(keys.indexOf("Voice")).toBeLessThan(keys.indexOf("Engine"));
-    expect(Object.fromEntries(rows)).toMatchObject({ Model: "GPT-Realtime mini · scripted stand-in", Voice: "Rachel (ElevenLabs)", Speaking: "scripted", Engine: "Previous (22 Nov)" });
+    expect(keys.indexOf("Voice")).toBeLessThan(keys.indexOf("Call engine"));
+    expect(Object.fromEntries(rows)).toMatchObject({ Model: "GPT-Realtime mini · scripted stand-in", Voice: "Rachel (ElevenLabs)", Speaking: "scripted", "Call engine": "Test engine" });
     await endMyVoiceCallAction({ slug });
   });
 
@@ -280,7 +280,7 @@ describe("the one rule through the start action and the relay", () => {
     const s = await sessionRow(r.sessionId);
     expect(s.settings).toMatchObject({ engine: "guarded", speech: "elevenlabs", voice: "Rachel (ElevenLabs)", model: GPT });
     const rows = Object.fromEntries(cardRows(await render({ c: r.conversationId })));
-    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", Engine: "Live for buyers (23 Nov)" });
+    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", "Call engine": "Same as buyer calls" });
     await endMyVoiceCallAction({ slug });
   });
 
@@ -357,6 +357,6 @@ describe("the one rule through the start action and the relay", () => {
     const run = await relay(s);
     expect(run.cfg?.outputModality).toBe("text");
     const rows = Object.fromEntries(cardRows(await render({ c: c.conversationId })));
-    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", Engine: "GPT-Realtime 2.1 + ElevenLabs (testing)" });
+    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", "Call engine": "Test engine" });
   });
 });

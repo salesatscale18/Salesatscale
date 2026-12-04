@@ -2116,6 +2116,47 @@ label.st-voice__row { cursor: pointer; }
 .sas-app a.lab-recent__all { display: inline-flex; align-items: center; gap: 4px; margin-block-start: 4px; font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; }
 .sas-app a.lab-recent__all:hover { text-decoration: underline; }
 .lab-recent__all .sas-ico { width: 14px; height: 14px; }
+/*
+ * Test lab side panel (owner-approved design, 4 Dec 2026; UX sign-off): foldable sections (lab-fold.tsx). The header
+ * is one button: the title (and a pill), a one-line summary that never wraps, and a chevron. Logical properties only.
+ */
+.lab-panel { display: flex; flex-direction: column; gap: var(--space-3); }
+.lab-fold__h { margin: 0; font: inherit; }
+.lab-fold__btn { width: 100%; min-height: 44px; display: flex; align-items: flex-start; gap: 10px; padding: 14px var(--space-4); background: none; border: 0; border-radius: var(--radius-lg); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.lab-fold__btn:hover .sas-heading { color: var(--primary); }
+.lab-fold__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lab-fold__title { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.lab-fold__pill { height: 20px; padding-inline: 8px; }
+.lab-fold__sum { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lab-fold__sumrow { display: flex; min-width: 0; }
+.lab-fold__sumparts { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-fold__changes { flex: none; color: var(--primary); font-weight: 600; white-space: pre; }
+.lab-fold__chev { margin-block-start: 3px; color: var(--ink-muted); transition: transform 200ms ease-out; }
+.lab-fold__btn[aria-expanded="true"] .lab-fold__chev { transform: rotate(180deg); }
+.lab-fold__body[hidden] { display: none; }
+.lab-fold__inner { padding: 0 var(--space-4) var(--space-4); }
+.lab-fold__links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lab-fold__inner .sas-group-label { padding: 0; }
+@media (prefers-reduced-motion: reduce) { .lab-fold__chev { transition: none; } }
+/* This version: groups with uppercase labels over a label / value grid; a value that differs from live has a dot. */
+.lab-facts { display: flex; flex-direction: column; gap: 6px; }
+.lab-facts__label { font: 600 11px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.lab-facts__kv { display: grid; grid-template-columns: minmax(96px, 140px) minmax(0, 1fr); gap: 6px var(--space-3); margin: 0; font-size: 13px; line-height: 18px; }
+.lab-facts__row { display: contents; }
+.lab-facts__kv dt { color: var(--ink-muted); }
+.lab-facts__kv dd { margin: 0; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.lab-facts__dot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-pill); background: var(--primary); }
+.lab-facts__live { color: var(--ink-muted); }
+.lab-facts__pic { display: inline-block; width: 24px; height: 24px; flex: none; }
+/* Recent: each row is one link, 44px high at least; the open conversation's row in primary-soft. */
+.lab-recent__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sas-app a.lab-recent__row { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 6px var(--space-2); margin-inline: calc(-1 * var(--space-2)); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; }
+.sas-app a.lab-recent__row:hover { background: var(--surface-sunken); }
+.sas-app a.lab-recent__row[aria-current="page"] { background: var(--primary-soft); }
+.lab-recent__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lab-recent__name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 500; }
+.lab-recent__name strong { font-weight: 600; }
+.lab-recent__when { flex: none; white-space: nowrap; }
 
 /* Step-by-step form (Create a seller account): numbered steps, one step on screen, Back / Next. */
 .sas-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; counter-reset: none; }

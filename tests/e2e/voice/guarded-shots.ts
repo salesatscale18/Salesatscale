@@ -71,7 +71,7 @@ async function main() {
   check((await pill.innerText()).includes("Engine: New (23 Nov)"), "the header says Engine: New (23 Nov)");
   await pill.locator("xpath=ancestor::div[1]").screenshot({ path: path.join(dir, "v2-header.png") });
   const stats = page.locator("[data-voice-stats]");
-  check((await stats.locator("[data-voice-engine]").innerText()) === "New (23 Nov)", "This call: Engine New (23 Nov)");
+  check((await stats.locator("[data-voice-engine]").getAttribute("title")) === "New (23 Nov)", "This call: Engine New (23 Nov)");
   await stats.screenshot({ path: path.join(dir, "v2-this-call.png") });
   await b.close();
   console.log("all checks passed");

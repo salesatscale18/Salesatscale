@@ -182,7 +182,7 @@ describe("test lab: the retired pipeline engines", () => {
       if (engine === "pipeline") save("pipeline-page-call", html);
       expect(html).toContain('data-voice-engine-pill=""');
       expect(html).toContain(`Engine: ${LABELS[engine]}`);
-      expect(html).toContain(`<dt>Engine</dt><dd data-voice-engine="">${LABELS[engine]}</dd>`);
+      expect(html).toContain(`<dt>Call engine</dt><dd data-voice-engine="test" title="${LABELS[engine]}">Test engine</dd>`);
       expect(html).toMatch(/<dt>Listening<\/dt><dd data-voice-pipeline-listen="">scripted<\/dd>/);
       expect(html).toMatch(/<dt>Speaking<\/dt><dd data-voice-pipeline-speak="">scripted<\/dd>/);
       expect(html).toContain("Median answer time");
@@ -205,7 +205,7 @@ describe("test lab: the retired pipeline engines", () => {
     const [s] = await db.select().from(voiceSessions).where(eq(voiceSessions.id, r.sessionId));
     expect(s.settings).toMatchObject({ engine: "pipeline_lite", pipeline: { thinkModel: "google/gemini-3.5-flash-lite" } });
     const html = await render({ c: r.conversationId });
-    expect(html).toContain(`<dt>Engine</dt><dd data-voice-engine="">${LABELS.pipeline_lite}</dd>`);
+    expect(html).toContain(`<dt>Call engine</dt><dd data-voice-engine="test" title="${LABELS.pipeline_lite}">Test engine</dd>`);
     expect(html).toMatch(/<dt>Thinking<\/dt><dd data-voice-pipeline-think="" title="google\/gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite<\/dd>/);
   });
 });

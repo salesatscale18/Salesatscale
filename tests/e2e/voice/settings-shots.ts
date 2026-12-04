@@ -84,7 +84,7 @@ async function main() {
       await p.goto(`file://${path.join(dir, "settings-page-call-card.html")}`);
       const stats = p.locator("[data-voice-stats]");
       check((await stats.locator("[data-voice-used]").innerText()) === "Rachel (ElevenLabs)", "This call: Voice: Rachel (ElevenLabs)");
-      check((await stats.locator("[data-voice-engine]").innerText()) === "Live for buyers (22 Nov)", "This call: Engine");
+      check((await stats.locator("[data-voice-engine]").getAttribute("title")) === "Live for buyers (22 Nov)", "This call: Engine");
       await stats.screenshot({ path: path.join(dir, "settings-call-card-elevenlabs.png") });
       await p.close();
     }

@@ -196,7 +196,7 @@ describe("test lab: the voice engine selector, Classic + guards", () => {
     save("guarded-page-call", html);
     // The buyers' engine (26 Nov 2026): no engine pill in the header (it marks a call on another engine); This call names it.
     expect(html).not.toContain('data-voice-engine-pill=""');
-    expect(html).toMatch(/<dt>Engine<\/dt><dd data-voice-engine="">Live for buyers \(23 Nov\)<\/dd>/);
+    expect(html).toMatch(/<dt>Call engine<\/dt><dd data-voice-engine="buyers" title="Live for buyers \(23 Nov\)">Same as buyer calls<\/dd>/);
     expect(html).toContain("Call again");
     const [again] = findElements(await pageElement({ c: r.conversationId }), VoiceCallAgainBar);
     expect(again.props).toMatchObject({ engine: "guarded" });
@@ -242,7 +242,7 @@ describe("test lab: the voice engine selector, Classic + guards (silent probe)",
     const html = await render({ c: r.conversationId });
     save("guarded-silent-page-call", html);
     expect(html).toContain("Engine: New + silent tools (23 Nov, testing)");
-    expect(html).toMatch(/<dt>Engine<\/dt><dd data-voice-engine="">New \+ silent tools \(23 Nov, testing\)<\/dd>/);
+    expect(html).toMatch(/<dt>Call engine<\/dt><dd data-voice-engine="test" title="New \+ silent tools \(23 Nov, testing\)">Test engine<\/dd>/);
     const [again] = findElements(await pageElement({ c: r.conversationId }), VoiceCallAgainBar);
     expect(again.props).toMatchObject({ engine: "guarded_silent" });
     const props = again.props as { versionId: string | null; scenario: string | null; engine: string | null };
