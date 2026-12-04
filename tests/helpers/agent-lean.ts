@@ -2,8 +2,8 @@
  * The five measurement scenarios of the lean chat agent (scratchpad plan "Measure"), scripted for ScriptedLlm (no
  * model is ever called): price objection with a standing offer; "think with my partner"; early price ask; quantity
  * missing at the recommendation; booking a call and the order form. Each scenario is a list of buyer turns; each turn
- * is the scripted model rounds of that turn. `v2`: the chat runs on the V2 prompt (AGENT_PROMPT_V2_CHAT, a test chat
- * marked at start), whose update_deal_state also takes `done`. The same scripts drive the OFF identity snapshot
+ * is the scripted model rounds of that turn. `v2`: the chat runs on the V2 prompt (AGENT_PROMPT_V2_CHAT, on for every
+ * chat since 4 Dec 2026), whose update_deal_state also takes `done`. The same scripts drive the OFF (rollback) snapshot
  * (tests/integration/agent-lean-off.test.ts) and the V2 request checks (tests/integration/agent-lean-v2.test.ts).
  */
 import { parseCreateAccount } from "@/lib/accounts/rules";

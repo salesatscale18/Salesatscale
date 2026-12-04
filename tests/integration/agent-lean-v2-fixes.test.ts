@@ -5,7 +5,7 @@
  * 2. The held exception quote's result as data (price_includes_exception false), and the money rules up front.
  * 3. What the model read (per-turn context and each result's V2 view) stored for the test lab's trace.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { leadEvents, toolCalls, users } from "@/db/schema";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
@@ -14,6 +14,14 @@ import { HIDDEN_LEAD_EVENTS } from "@/lib/leads/event-icons";
 import { V2_VIEW_EVENT, v2ViewsOf } from "@/lib/agent/v2/trace";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { deal, lastResults, runScenario, say, seedLeanAccount, use, type Scenario, type ScenarioRun } from "../helpers/agent-lean";
+
+// The rollback seam: with `rollback` set, the switch behaves as with AGENT_PROMPT_V2_CHAT = false (every chat on the
+// old prompt). Every chat runs V2 since 4 Dec 2026, so only the old-prompt check below sets it.
+const sw = vi.hoisted(() => ({ rollback: false }));
+vi.mock("@/lib/agent/v2/switch", async (importOriginal) => {
+  const m = await importOriginal<typeof import("@/lib/agent/v2/switch")>();
+  return { ...m, chatRunsPromptV2: (callTurn: boolean) => !sw.rollback && m.chatRunsPromptV2(callTurn) };
+});
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;
@@ -87,7 +95,7 @@ beforeAll(async () => {
   t = await createTestDb();
   db = t.db;
   [{ id: adminId }] = await db.insert(users).values({ clerkId: "lean-fix", email: "lean-fix@x.test", firstName: "Sa", role: "super_admin" }).returning();
-  const v2Chat = (acc: string) => async () => (await startTestLabChat(db, acc, adminId, { language: "en", promptV2By: { id: adminId, role: "super_admin" } }))!;
+  const v2Chat = (acc: string) => async () => (await startTestLabChat(db, acc, adminId, { language: "en" }))!;
   const a = await seedLeanAccount(db, adminId, "Fixunmarked");
   unmarked = await runScenario(db, a, UNMARKED, true, v2Chat(a));
   plain = await runScenario(db, a, PLAIN, true, v2Chat(a));
@@ -164,10 +172,11 @@ describe("fix 3: what the model read, stored for the trace", () => {
     expect(HIDDEN_LEAD_EVENTS).toContain(V2_VIEW_EVENT);
   });
 
-  it("not for another conversation, and nothing for a chat on today's prompt", async () => {
+  it("not for another conversation, and nothing for a chat on the old prompt (the rollback)", async () => {
     expect((await v2ViewsOf(db, heldAcc, { id: crypto.randomUUID(), leadId: held.leadId })).size).toBe(0);
     const acc = await seedLeanAccount(db, adminId, "Fixoff");
-    const off = await runScenario(db, acc, PLAIN, false, async () => (await startTestLabChat(db, acc, adminId, { language: "en" }))!);
+    sw.rollback = true;
+    const off = await runScenario(db, acc, PLAIN, false, async () => (await startTestLabChat(db, acc, adminId, { language: "en" }))!).finally(() => { sw.rollback = false; });
     expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, off.leadId), eq(leadEvents.type, V2_VIEW_EVENT)))).toHaveLength(0);
   });
 });

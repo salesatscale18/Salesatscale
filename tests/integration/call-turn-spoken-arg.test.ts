@@ -13,6 +13,7 @@ import { ensureDraftVersion, readDealState, verifyField } from "@/lib/agent/serv
 import { ScriptedLlm, type Block, type LlmRequest } from "@/lib/agent/llm";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { TOOL_DEFS } from "@/lib/agent/tools";
+import { toolDefsV2 } from "@/lib/agent/v2/tools";
 import { replyToBuyer } from "@/lib/channels/whatsapp";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
@@ -189,13 +190,14 @@ describe("call turn: spoken_reply on update_deal_state", () => {
     expect(JSON.stringify(llm2.requests[0].tools)).toBe(JSON.stringify(TOOL_DEFS));
   });
 
-  it("chat turn (no, invalid or another conversation's session) with the description set: exactly TOOL_DEFS, no change", async () => {
+  // A chat turn runs the lean (V2) prompt since 4 Dec 2026: its tool list is toolDefsV2(), never the spoken_reply one.
+  it("chat turn (no, invalid or another conversation's session) with the description set: exactly the chat's tools (V2), no change", async () => {
     for (const sid of [undefined, "not-a-uuid", (await liveCall()).sessionId]) {
       const c = await chat();
       const llm = new ScriptedLlm([step(uds("u", { spoken_reply: "Chat arg." })), step(say("Chat reply."))]);
       const out = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "We run a cafe.", callReplyArgDescription: DESC, ...(sid ? { callSessionId: sid } : {}) });
       expect(llm.requests).toHaveLength(2);
-      for (const r of llm.requests) expect(JSON.stringify(r.tools)).toBe(JSON.stringify(TOOL_DEFS));
+      for (const r of llm.requests) expect(JSON.stringify(r.tools)).toBe(JSON.stringify(toolDefsV2()));
       expect(out).toMatchObject({ status: "replied", text: "Chat reply." });
       if (out.status !== "replied") continue;
       // Chat stores the call input exactly as the model sent it (as today).

@@ -1,7 +1,8 @@
 /**
- * The test lab's V2 toggle (lib/agent/v2/switch.ts): a super admin can start a free test chat on the lean prompt
- * ("Lean prompt (V2)"); the chat shows a "V2" tag. A seller sees no toggle, and a forged form field does nothing.
- * On PGlite; no model call.
+ * The test lab after the owner's "go" of 4 Dec 2026 (AGENT_PROMPT_V2_CHAT on, lib/agent/v2/switch.ts): every chat
+ * runs the lean prompt, so the start form has no "Prompt" select for anyone, a chat writes no `testlab.prompt_v2`
+ * marker (even when a stale page still posts promptV2) and no chat shows a "V2" pill. The V2 trace still shows to
+ * platform staff. On PGlite; no model call.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -69,22 +70,31 @@ beforeAll(async () => {
 });
 afterAll(async () => tdb.close());
 
-describe("test lab: a V2 chat for super admins", () => {
-  it("a super admin sees the toggle; a chat started with it is marked and tagged V2", async () => {
+const startedChat = async (fields: Record<string, string>) => {
+  const url = await go(startChatAction(form({ slug: account.slug, language: "en", ...fields })));
+  const id = /c=([0-9a-f-]{36})/.exec(url)![1];
+  const { conversations } = await import("@/db/schema");
+  const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
+  return { id, leadId: conv.leadId };
+};
+
+describe("test lab: no prompt selector; every chat runs V2", () => {
+  it("a super admin sees no Prompt select, and a stale page's promptV2 field writes no marker and no pill", async () => {
     as(admin, "seller_admin");
-    expect(await page()).toContain("Lean prompt (V2)");
-    const url = await go(startChatAction(form({ slug: account.slug, language: "en", promptV2: "1" })));
-    const id = /c=([0-9a-f-]{36})/.exec(url)![1];
-    const { conversations } = await import("@/db/schema");
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
-    expect(await markers(conv.leadId)).toHaveLength(1);
-    expect(await page(id)).toContain("data-prompt-v2-pill");
+    const html = await page();
+    expect(html).not.toContain("Lean prompt (V2)");
+    expect(html).not.toContain("id=\"lab-prompt\"");
+    expect(html).not.toContain("data-prompt-v2");
+    for (const fields of [{}, { promptV2: "1" }] as Record<string, string>[]) {
+      const c = await startedChat(fields);
+      expect(await markers(c.leadId)).toHaveLength(0);
+      expect(await page(c.id)).not.toContain("data-prompt-v2-pill");
+    }
   });
 
-  it("the trace shows what the model read on a V2 turn (context and each result's V2 view), to platform staff only", async () => {
+  it("the trace shows what the model read on a turn (context and each result's V2 view), to platform staff only", async () => {
     as(admin, "seller_admin");
-    const url = await go(startChatAction(form({ slug: account.slug, language: "en", promptV2: "1" })));
-    const id = /c=([0-9a-f-]{36})/.exec(url)![1];
+    const { id } = await startedChat({});
     const { ScriptedLlm } = await import("@/lib/agent/llm");
     const { runBuyerTurn } = await import("@/lib/agent/turn");
     const { use, say, deal } = await import("../helpers/agent-lean");
@@ -105,24 +115,11 @@ describe("test lab: a V2 chat for super admins", () => {
     expect(sellerHtml).not.toContain("What the model read");
   });
 
-  it("without the toggle: no marker, no tag", async () => {
-    as(admin, "seller_admin");
-    const url = await go(startChatAction(form({ slug: account.slug, language: "en" })));
-    const id = /c=([0-9a-f-]{36})/.exec(url)![1];
-    const { conversations } = await import("@/db/schema");
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
-    expect(await markers(conv.leadId)).toHaveLength(0);
-    expect(await page(id)).not.toContain("data-prompt-v2-pill");
-  });
-
-  it("a seller sees no toggle, and a forged field does not mark the chat", async () => {
+  it("a seller sees no Prompt select either, and a forged field does not mark the chat", async () => {
     as(owner, "seller_admin");
     expect(await page()).not.toContain("Lean prompt (V2)");
-    const url = await go(startChatAction(form({ slug: account.slug, language: "en", promptV2: "1" })));
-    const id = /c=([0-9a-f-]{36})/.exec(url)![1];
-    const { conversations } = await import("@/db/schema");
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
-    expect(await markers(conv.leadId)).toHaveLength(0);
-    expect(await page(id)).not.toContain("data-prompt-v2-pill");
+    const c = await startedChat({ promptV2: "1" });
+    expect(await markers(c.leadId)).toHaveLength(0);
+    expect(await page(c.id)).not.toContain("data-prompt-v2-pill");
   });
 });

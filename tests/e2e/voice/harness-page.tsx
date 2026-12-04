@@ -17,6 +17,7 @@ import { VoiceCall, useNow, useVoiceSnapshot } from "@/components/sas/voice/voic
 import { VoiceCallBar } from "@/components/sas/voice/voice-call-bar";
 import { VoiceCallStats } from "@/components/sas/voice/voice-call-stats";
 import { VoiceSettingsForm, type VoiceSettingsFormState } from "@/components/sas/voice/voice-settings-form";
+import { versionLabel } from "@/lib/agent/version-label";
 import { t } from "@/lib/i18n";
 import { VoiceClient } from "@/lib/voice/client/voice-client";
 import { INITIAL_SNAPSHOT, elapsedSec, type VoiceSnapshot } from "@/lib/voice/client/state";
@@ -136,6 +137,8 @@ function StatesView({ cfg }: { cfg: Config }) {
 
 function SettingsView({ cfg }: { cfg: Config }) {
   const [saved, setSaved] = useState<string | null>(null);
+  // The lab names the draft with the shared label (lib/agent/version-label.ts): "v5 · Draft".
+  const draftLabel = versionLabel({ version: cfg.version, status: "draft", changeNote: null, updatedAt: new Date(0) }, () => "");
   const action = async (_prev: VoiceSettingsFormState, form: FormData): Promise<VoiceSettingsFormState> => {
     const r = await json<{ ok: boolean; errors?: Record<string, string> }>("/api/settings", { method: "POST", body: new URLSearchParams(form as unknown as Record<string, string>) });
     if (r.ok) setSaved(new Date().toISOString());
@@ -148,7 +151,7 @@ function SettingsView({ cfg }: { cfg: Config }) {
           <h2 className="sas-heading">{t("lab.chat_with", { version: cfg.version })}</h2>
           <StatusPill object="agent_version" state="draft" />
         </div>
-        {saved ? <div className="sas-alert sas-alert--success" role="status" data-saved=""><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: cfg.version })}</span></div> : null}
+        {saved ? <div className="sas-alert sas-alert--success" role="status" data-saved=""><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: draftLabel })}</span></div> : null}
       </section>
       {/* The list kit's SidePanel markup (next/link is not available outside Next). */}
       <div className="sas-sp">
@@ -157,7 +160,7 @@ function SettingsView({ cfg }: { cfg: Config }) {
           <header className="sas-sp__head">
             <div className="sas-sp__titles">
               <h2 id="hx-sp-title" className="sas-heading">{t("voice.settings.title")}</h2>
-              <div className="sas-sp__meta">{t("voice.settings.meta", { version: cfg.version })}</div>
+              <div className="sas-sp__meta">{t("voice.settings.meta", { version: draftLabel })}</div>
             </div>
             <a className="sas-sp__close" aria-label={t("kit.close")} href="?view=call"><Icon name="x" /></a>
           </header>
