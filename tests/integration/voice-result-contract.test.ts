@@ -14,6 +14,7 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { CONTRACT_RESULTS_LINE, TOOL_RESULTS_LINE } from "@/lib/voice-guarded/instructions";
 import { CLOSED_REASON } from "@/lib/voice-guarded/result-contract";
+import { LEAN_VOICE_LINES } from "@/lib/voice-guarded/lean";
 import { PRICES_AFTER_QUOTE_LINE_CONTRACT } from "@/lib/voice-guarded/quote-flow";
 import { createTestDb, type TestDb } from "../helpers/db";
 
@@ -117,7 +118,9 @@ const callback = { brief: "The partner's questions on the price", time: null };
 describe("pilot on (test calls)", () => {
   it("the instructions carry the contract line, not today's line", async () => {
     const c = await call();
-    expect(c.conn().cfg.instructions).toContain(CONTRACT_RESULTS_LINE);
+    // A test call is lean: the contract's three parts in its own words (lib/voice-guarded/lean.ts LEAN_VOICE_LINES.results).
+    expect(c.conn().cfg.instructions).toContain(LEAN_VOICE_LINES.results);
+    expect(c.conn().cfg.instructions).not.toContain(CONTRACT_RESULTS_LINE);
     expect(c.conn().cfg.instructions).not.toContain(TOOL_RESULTS_LINE);
   });
 

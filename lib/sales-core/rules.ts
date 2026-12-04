@@ -1,0 +1,48 @@
+/**
+ * Sales rules shared by every channel (owner, 4 Dec 2026): one source for how the agent sells, worded channel-neutral
+ * ("the buyer", "the conversation", "say"). Pure: no database, no I/O, no channel wording. A channel adds only a thin
+ * layer of its own (a call says it in spoken style) and never restates a rule here in other words.
+ *
+ * Today the voice test call's lean prompt (lib/voice-guarded/lean.ts) uses these; chat (lib/agent) adopts them later.
+ * README.md lists each rule's key, its text and which channel layers use it; tests/unit/sales-core.test.ts pins them.
+ */
+
+/** One shared sales rule: a stable key (README, tests, logs), a short title, and its text as a prompt line says it. */
+export type SalesRule = { readonly key: string; readonly title: string; readonly text: string };
+
+/**
+ * price_before_quote: the buyer asks the price before there is a quote. What the quote needs comes from what the quote
+ * requires for this seller's products (the seller's "needed for the quote" fields, the quantities of the items),
+ * never from example wording written for one product.
+ */
+export const PRICE_BEFORE_QUOTE: SalesRule = {
+  key: "price_before_quote",
+  title: "Price before the quote",
+  text: "When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away. If something it needs is missing (a field still missing for a quote, or how many of an item), ask for exactly that, in your own words, saying it is so you can give them the price.",
+};
+
+/**
+ * price_asked_again: the buyer asks the price again without giving what the quote needs. Unit prices before VAT, only
+ * from a tool result; no refusing or stalling a buyer who wants to move ahead.
+ */
+export const PRICE_ASKED_AGAIN: SalesRule = {
+  key: "price_asked_again",
+  title: "Price asked again",
+  text: "Asked again without that information: you may give the unit prices before VAT (each item and any monthly fee, said as before VAT) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
+};
+
+/**
+ * callback_when_stuck: the conversation hit a wall; a person calling back may save the sale. Booked only with the
+ * buyer's yes; the seller's own hand-over rule comes first.
+ */
+export const CALLBACK_WHEN_STUCK: SalesRule = {
+  key: "callback_when_stuck",
+  title: "Callback when stuck",
+  text: "When the conversation hits a wall and going on without a person would likely lose the sale (the same objection after its steps are used up, clear frustration, or a question with no approved answer that blocks the sale), offer a call back from someone on the team; book it (request_callback) only if the buyer agrees. The seller's own hand-over rule (playbook) comes first. A question with no approved answer: say you will check (ask_team, silent), keep going, and offer the callback only if that answer blocks the sale.",
+};
+
+/** Every shared rule, in the order a prompt states them. */
+export const SALES_RULES: readonly SalesRule[] = [PRICE_BEFORE_QUOTE, PRICE_ASKED_AGAIN, CALLBACK_WHEN_STUCK];
+
+/** A rule as one prompt line: "- <title>: <text>". */
+export const ruleLine = (r: SalesRule): string => `- ${r.title}: ${r.text}`;

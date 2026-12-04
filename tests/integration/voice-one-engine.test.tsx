@@ -61,6 +61,7 @@ const { OPENER_PROTECTION_FOR_BUYER_CALLS } = await import("@/lib/voice/settings
 const { QUANTITY_NOT_GIVEN_RULE, QUOTE_QUANTITY_GUARD_FOR_BUYER_CALLS } = await import("@/lib/voice/quote-quantities");
 const { NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, TOOLS_FIRST_LINE } = await import("@/lib/voice-guarded/instructions");
 const { guardedTools } = await import("@/lib/voice-guarded/profile");
+const { LEAN_VOICE_LINES } = await import("@/lib/voice-guarded/lean");
 const { BUYER_VOICE_ENGINE, LAB_ENGINE_SELECTOR, labEngineChoice, labEngineRefused } = await import("@/lib/voice-classic/engine-choice");
 const voiceRoute = await import("@/app/chat/[token]/voice/route");
 const { startVoiceCallAction, endMyVoiceCallAction } = await import("@/app/app/[account]/setup/test-lab/voice-actions");
@@ -170,10 +171,11 @@ function expectBuyersEngine(r: Awaited<ReturnType<typeof runCall>>, o: { test?: 
   expect(callEngineOf(r.row)).toBe("guarded");
   expect(r.lines.some((l) => l.endsWith("engine=guarded"))).toBe(true);
   // The guarded instructions builder (lib/voice-guarded/instructions.ts): its own lines, in every call's instructions.
-  // (A lean test call says read-as-given once, in the tool-results line: lib/voice-guarded/lean.ts LEAN_DROPPED_LINES.)
-  for (const line of [...(o.test ? [] : [READ_AS_GIVEN_LINE]), NO_INTERNALS_LINE, TOOLS_FIRST_LINE]) expect(r.conn.cfg.instructions).toContain(line);
+  // (A lean test call says each rule once in its own voice block: lib/voice-guarded/lean.ts LEAN_VOICE_LINES; the
+  // internals rule is in its "Principles", read-as-given in the tool-results line.)
+  for (const line of o.test ? [LEAN_VOICE_LINES.tools, "never give them as a reason"] : [READ_AS_GIVEN_LINE, NO_INTERNALS_LINE, TOOLS_FIRST_LINE]) expect(r.conn.cfg.instructions).toContain(line);
   // Tool results never quoted: the test call's line only (a buyer call's instructions as before).
-  if (o.test) expect(r.conn.cfg.instructions).toContain(`${TOOLS_FIRST_LINE}\n${TOOL_RESULTS_LINE}\n`);
+  if (o.test) expect(r.conn.cfg.instructions).toContain(`${LEAN_VOICE_LINES.tools}\n${TOOL_RESULTS_LINE}\n`);
   else expect(r.conn.cfg.instructions).not.toContain(TOOL_RESULTS_LINE);
   // (A test-lab call, call wiring v2, L: switch_language too.)
   expect(r.conn.cfg.tools.map((t) => t.name)).toEqual([...guardedTools("gemini").map((t) => t.name), ...(o.test ? ["switch_language"] : [])]);

@@ -517,7 +517,8 @@ describe("A4: the quote flow on a call (test calls)", () => {
     expect(q, JSON.stringify(q)).toMatchObject({ ok: true, status: "ready" });
     expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
     expect(String(conn.results[0].result.stage)).toContain("Do: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step.");
-    expect(String(conn.results[0].result.stage)).toContain("Prices: only from create_quote.");
+    // A lean test call: totals only from the quote, unit prices only after a second price question (lean-stage.ts).
+    expect(String(conn.results[0].result.stage)).toContain("Prices: totals only from create_quote;");
     await c.end();
     const rows = await storedRows(c.conversationId);
     expect(rows.map((r) => r.name)).not.toContain("check_fit");
@@ -558,7 +559,8 @@ describe("A4: the quote flow on a call (test calls)", () => {
       } else {
         expect(stage).not.toContain("number or range from search_catalog");
         expect(stage).toContain("\nPresent one set in plain words, no prices, and ask if it fits. You have no prices yet.");
-        expect(stage).toContain("say in one short sentence that you will give the exact price in a moment");
+        // A lean test call: the price question goes through update_deal_state's result (lib/voice-guarded/lean-stage.ts).
+        expect(stage).toContain("\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.");
       }
       await c.end();
     }

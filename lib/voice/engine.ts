@@ -44,7 +44,12 @@ import {
 import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, naturalVoiceFor, oneVoiceQueueFor, RESULT_CONTRACT_PILOT } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
-import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, type SchemaFamily } from "./tool-schema";
+import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
+import { PriceAskCounter } from "@/lib/sales-core";
+import { leanStage } from "@/lib/voice-guarded/lean-stage";
+import { PRICE_QUESTION_KEY, priceQuestionResult } from "@/lib/voice-guarded/price-question";
+import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
+import { pricingContext } from "@/lib/quotes/pricing";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
 import { lineSaysNumber, quantityLogLine, quantityNotGiven, quoteQuantityGuardOn, siteTiedSkus, ungroundedQuoteLine, type BuyerLine } from "./quote-quantities";
@@ -423,7 +428,7 @@ export const BOOKKEEPING_TOOLS: readonly string[] = ["update_deal_state"];
  */
 export const AFTER_QUESTION_CONTINUATION_MS = 5_000;
 /** Result fields that ask the model to say something (a guard's message, a kept number, a line to say). */
-export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "say_exactly", "say_in_order", "say", "instruction", "instructions"] as const;
+export const SPEAK_FIELDS = ["kept_as_buyer_said", "kept_message", "message", "say_this", "say_exactly", "say_in_order", "say", "instruction", "instructions", "price_question"] as const;
 /**
  * A bookkeeping call counts for the after-question guard only as a plain successful save: an ok outcome, and nothing
  * in its result (as sent to the model, or the tool's own) that asks the model to speak (SPEAK_FIELDS). A refusal, a
@@ -524,6 +529,9 @@ export const smallerQuoteNotAsked = (what: string) => ({
 /** What update_deal_state's result says when a lowered number was kept as the buyer said (holdLoweredNumbers). */
 export const keptMessage = (kept: readonly { label: string; value: string }[]) =>
   `Not changed: ${kept.map((k) => `${k.label} stays ${k.value}`).join("; ")}, as the buyer said. Change it only when the buyer says the new number; an offer of a smaller start becomes the quote only after they accept it in so many words.`;
+
+/** update_deal_state's arguments record a price question (price_asked true). */
+export const isPriceQuestion = (args: unknown): boolean => !!args && typeof args === "object" && (args as { price_asked?: unknown }).price_asked === true;
 
 /**
  * The missing facts of a refused create_quote (the K4 refusal message), or none. "Discount not from an offer" carries
@@ -1011,6 +1019,14 @@ export class VoiceEngine {
    * (null: none yet). Reset on every connection (start, reconnect, wake): a new session has none of the old results.
    */
   private stageSentConn: string | null = null;
+  /**
+   * A lean test call (its instructions say so: VoiceCallContext.lean): the lean call's tool definitions
+   * (toolOverrides), its stage wording on tool results (leanStage) and the server's count of price questions
+   * (lib/sales-core price_before_quote / price_asked_again). False on every buyer call.
+   */
+  private leanCall = false;
+  private toolOverrides: Readonly<Record<string, ToolOverride>> | null = null;
+  private readonly priceAsks = new PriceAskCounter();
   /** The browser said it can play the agent (`{t:"ready"}`). */
   private clientReady = false;
   /** When the first agent audio of the call went to the browser (the `heard` log line's delta). */
@@ -1650,6 +1666,7 @@ export class VoiceEngine {
       ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
       : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded });
     this.continuingCall = ctx.continuing;
+    this.leanFrom(ctx);
     // Once per call: a lean call (a test call on the lean prompt, lib/voice-guarded/lean.ts) and its size.
     if (ctx.lean) this.log.info(voiceLine(this.sessionId, `instructions: lean (V2) chars=${ctx.lean.chars}${ctx.lean.missing.length ? ` missing=${ctx.lean.missing.join("|")}` : ""}`));
     // Once per call: the sales profile whose "How you sound" block is in the instructions (none: no line).
@@ -2059,7 +2076,8 @@ export class VoiceEngine {
       // profile too since 26 Nov 2026).
       instructions: this.formNote ? `${instructions}\n\n### The order form (a note from the app, not from the buyer)\n${this.formNote}` : instructions,
       // L (call wiring v2, test calls): switch_language, the one way the call's language changes.
-      tools: [...(this.profile ? this.profile.tools(family) : realtimeTools(family)), ...(this.callLanguages ? realtimeTools(family, [SWITCH_LANGUAGE_TOOL]) : [])], toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
+      // A lean test call: its tools' call wording (lib/voice-guarded/lean.ts LEAN_TOOL_OVERRIDES); else as they are.
+      tools: withToolOverrides([...(this.profile ? this.profile.tools(family) : realtimeTools(family)), ...(this.callLanguages ? realtimeTools(family, [SWITCH_LANGUAGE_TOOL]) : [])], this.toolOverrides), toolBehavior: this.profile?.toolBehavior?.(family) ?? "blocking", pace: settings.pace,
       // The call starts in the conversation's language; the buyer may switch (never locked).
       language: languages?.language ?? (this.loaded!.conv.language || "en"),
       ...(languages ? { expectedLanguages: languages.expectedLanguages } : {}),
@@ -3282,6 +3300,7 @@ export class VoiceEngine {
           ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES), agentMessages: this.effectiveAgentMessages() } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded,
         });
       openerPrompt = ctx.openerPrompt;
+      this.leanFrom(ctx);
       const cfg = this.sessionConfig(ctx.instructions, ctx);
       this.stageDelivered = stageKey(ctx.instructions);
       sent = configSummary(cfg, this.turnLogFamily());
@@ -3700,6 +3719,34 @@ export class VoiceEngine {
     this.send({ t: "tool", id: callId, name: "hand_off_to_human", label: toolLabel("hand_off_to_human"), status: r.outcome });
   }
 
+  /** The lean call's parts from its instructions (VoiceCallContext): on every connection, as the instructions are. */
+  private leanFrom(ctx: VoiceCallContext) {
+    this.leanCall = !!ctx.lean;
+    this.toolOverrides = ctx.toolOverrides ?? null;
+  }
+
+  /**
+   * A lean test call's price question (update_deal_state with price_asked true): counted once per buyer line; null
+   * once there is a quote (its prices come from it). What the quote still needs: the deal-state fields it needs and
+   * the quantities not given yet; on a second question with something missing, the unit prices before VAT from the
+   * market's price list.
+   */
+  private async priceQuestion(result: Record<string, unknown>) {
+    const { account, conv, lead } = this.loaded!;
+    const [quote] = await this.db.select({ id: quotes.id }).from(quotes)
+      .where(and(eq(quotes.accountId, account.id), eq(quotes.leadId, conv.leadId), notInArray(quotes.status, ["replaced", "cancelled", "draft"]))).limit(1);
+    if (quote) return null;
+    const asks = this.priceAsks.ask(this.lines.findLastIndex((l) => l.role === "buyer"));
+    const fields = Array.isArray(result.still_needed_before_quote) ? result.still_needed_before_quote.map(String) : [];
+    const needs = await this.quoteNeeds().catch(() => null);
+    const missing = [...fields, ...(needs?.notGiven ?? []).map((item) => `how many ${item}`)];
+    const pricing = asks >= 2 && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
+    const language = this.spokenLanguage === "he" ? "he" : "en";
+    const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language) : null));
+    this.log.info(voiceLine(this.sessionId, `price question #${asks}: ${q.facts.unit_prices_before_vat ? "unit prices before VAT" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now"}`));
+    return q;
+  }
+
   /** The deal's stage now, by its title ("5 Order form"), as update_deal_state derives it. */
   private async stageTitleNow(): Promise<string> {
     const { account, conv, version } = this.loaded!;
@@ -3896,6 +3943,16 @@ export class VoiceEngine {
             return forModel;
           });
       }
+      // A lean test call: a price question, counted by the server (one per buyer line), with what it opens.
+      if (name === "update_deal_state" && this.leanCall && r.outcome === "ok" && isPriceQuestion(args)) {
+        const q = await this.priceQuestion(r.result).catch((e) => {
+          this.log.warn(voiceLine(this.sessionId, `tool update_deal_state price question not attached: ${errorSummary(e)}`));
+          return null;
+        });
+        if (q) forModel = { ...forModel, [PRICE_QUESTION_KEY]: q.facts, next: [...(typeof forModel.next === "string" ? [forModel.next] : Array.isArray(forModel.next) ? forModel.next : []), q.next] };
+      }
+      // A lean test call: a refused quote never asks for an assumption (the buyer is asked; price_asked_again instead).
+      if (name === "create_quote" && this.leanCall && forModel.rule === "Assumption needed") forModel = { ...forModel, rule: "Before-quote fields missing" };
       // ...and an update_deal_state key that is a catalog SKU or item (28 Nov 2026: `SNS-200 = 4`, "Saved 0"): quantities go on create_quote.
       if (name === "update_deal_state" && unknownDealKeys(r.result).length) {
         const catalog = await publishedCatalog(this.db, this.loaded!.account.id).catch(() => null);
@@ -4039,7 +4096,9 @@ export class VoiceEngine {
     // The block as the profile words it for a call (guarded: the quote flow, what a quote needs); on a test call, the
     // latest ready quote's lines after it (where the agent decides its next step).
     const hinted = async (block: string) => {
-      const worded = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block;
+      const called = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block;
+      // A lean test call: the stage worded for the shared price rules, as its instructions' stage is.
+      const worded = this.leanCall ? leanStage(called) : called;
       const quote = this.testCallFixes() ? latestQuoteLine(await this.latestQuoteLines().catch(() => null)) : null;
       return quote ? `${worded}\n${quote}` : worded;
     };
