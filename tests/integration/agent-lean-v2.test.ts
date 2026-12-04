@@ -93,7 +93,9 @@ describe("V2 on the five scenarios: the request at each step", () => {
     // The next turn's per-turn context shows the same card (step 1 done) and the facts.
     const ctx = req("price-objection-offer", 4, 1).system[1];
     expect(ctx).toContain("## Open objection");
-    expect(ctx).toContain("\"when\":\"Once you know which kind it is.\"");
+    expect(ctx).toContain("\"when\":\"Once you know which kind it is, or when the buyer only repeats that it is too expensive.\"");
+    // The default card carries the shared order (lib/sales-core too_expensive_value_first), not the stable prompt.
+    expect(ctx).toContain("\"order\":\"When the buyer says the price is too high: first find which kind of concern it is.");
     expect(ctx).toContain("## Facts of this conversation");
     expect(ctx).toContain("Q-1001 v1. Status: sent to the buyer.");
   });

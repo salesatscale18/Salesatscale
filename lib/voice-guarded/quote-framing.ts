@@ -48,7 +48,7 @@ const FRAMED_QUOTE_DROP = ["totals", "price_basis", "delivery", "delivery_by", "
  */
 export function framedQuoteForModel(
   result: Record<string, unknown>,
-  spoken: { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; deliveryBy: string | null },
+  spoken: { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; deliveryBy: string | null; vat?: Record<string, string> },
   o: { note?: string | null } = {},
 ): Record<string, unknown> {
   const rest: Record<string, unknown> = Object.fromEntries(Object.entries(result).filter(([k]) => !(FRAMED_QUOTE_DROP as readonly string[]).includes(k)));
@@ -64,6 +64,8 @@ export function framedQuoteForModel(
     after_quote: "one closing question",
     lines_spoken: [...spoken.linesSpoken],
     ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}),
+    // The short quote (lean test calls): the VAT as facts, for a buyer who asks.
+    ...(spoken.vat ? { vat: { ...spoken.vat } } : {}),
     item_price_asked_later: "from lines_spoken, as written",
     ...(o.note ? { seller_note: { text: o.note, read_aloud: false } } : {}),
   };

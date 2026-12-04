@@ -4,6 +4,9 @@
  * agent: the snapshot was recorded from main before any V2 code existed (commit "lean agent: OFF identity snapshot"),
  * over the five measurement scenarios (tests/helpers/agent-lean.ts). Ids, timestamps, dates and clock times are
  * normalized; nothing else is. ScriptedLlm only: no model call.
+ * Re-recorded on 4 Dec 2026 (chat lean, owner-approved): the default "Too expensive" card's moves 2 and 4 (value case
+ * first) changed the stable prompt of every request and the open-objection card in the per-turn context of
+ * price-objection-offer turns 4-5; the tools and every message stayed identical.
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

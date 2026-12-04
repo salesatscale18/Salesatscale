@@ -47,11 +47,15 @@ import { VoiceSettingsForm } from "@/components/sas/voice/voice-settings-form";
 import { ELEVEN_FOR_BUYER_CALLS } from "@/lib/voice-rt-eleven/rule";
 import { usdRate } from "@/lib/ai/models";
 import { INITIAL_SNAPSHOT } from "@/lib/voice/client/state";
-import { barView, endDetailText } from "@/lib/voice/client/view";
+import { barView, costText, endDetailText } from "@/lib/voice/client/view";
 import { callClock, callLimitShort, voiceLabAccess, voiceSettingsSummary } from "@/lib/voice/lab";
 import { conversationVoiceModes, voiceSessionSummaries } from "@/lib/voice/service";
 import { maxCallSeconds, resolveVoiceSettings, versionModelId, voiceModelId, voiceModelLabel } from "@/lib/voice/settings";
 import { voiceModelChoices } from "@/lib/voice/model-choices";
+import { initialsOf } from "@/lib/voice/agent-picture";
+import { chatNames } from "@/lib/simulator/service";
+import { brandTextColors, orderFormLinks, safeBrand } from "@/lib/simulator/rules";
+import { getOrderFormSettings } from "@/lib/orders/settings";
 import { ResultChip } from "./result-chip";
 import { countChanges } from "@/lib/agent/version-compare";
 import { statusDef } from "@/lib/domain/status";
@@ -61,6 +65,9 @@ import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
 import { saveVoiceSettingsAction } from "./voice-actions";
 import { minorPerUsd } from "./voice-server";
 import { CallArt, ChatArt, HistoryArt } from "./art";
+import { LabPanel, VersionFacts, VersionSummary } from "./lab-panel";
+import { labPanelData } from "./panel-data";
+import { callSummary, dealSummary, recentLength, recentSummary, versionFacts, versionPill, versionsSummary, versionSummary, type LabPhase } from "./panel-facts";
 import { VoiceCallAgainBar, VoiceLabBackGuard, VoiceLabChoices, VoiceLabKeeper, VoiceLabLive, VoiceLabStats } from "./voice-lab";
 
 // A turn can take several model rounds.
@@ -106,6 +113,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // Voice calls (release 1): platform admins only, and only while VOICE_REALTIME is not off. Checked here, on the server.
   const voice = voiceLabAccess(user) === "ok";
   const onVoice = conv?.channel === "voice";
+  // The live call stage and Voice settings' "Your logo" preview: the agent's name, the seller's initials and brand colour.
+  const stageLook = voice ? await Promise.all([chatNames(appDb, account, "en"), getOrderFormSettings(appDb, account.id)])
+    .then(([names, form]) => ({ agentName: names.agent, initials: initialsOf(names.seller), brandColor: safeBrand(form.brandColor) })) : null;
   const [voiceSummaries, voiceModes] = await Promise.all([
     onVoice && conv ? voiceSessionSummaries(appDb, account.id, conv.id) : Promise.resolve([]),
     conversationVoiceModes(appDb, account.id, chats.filter((c) => c.channel === "voice").map((c) => c.id)),
@@ -165,6 +175,14 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const kinds = appMessageKinds(thread.flatMap((x) => x.calls));
   // The seller-only offer cards (board OfferTool), above the reply whose check_offer made them.
   const offerCards = offerCardsByMessage(thread);
+  // The live call stage: what the call's conversation produced (each test call has its own), with the thread's own cards.
+  const stageCards = onVoice && voice ? thread.flatMap(({ message: m }) => [
+    ...(view?.quoteCards[m.id] ? [{ key: m.id, title: t("buyer.voice.stage.card.quote"), node: <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} />, bare: true, onColor: brandTextColors(view.quoteCards[m.id].brand).onBrand, closeLabel: t("buyer.voice.stage.close_quote") }] : []),
+    ...(m.actor === "agent" ? orderFormLinks(m.body).map((l) => ({
+      key: `${m.id} ${l.url}`, title: t("buyer.sim.form_label"), formUrl: l.url,
+      node: <a className={buttonClass("secondary", "sm")} href={l.url} target="_blank" rel="noopener noreferrer"><Icon name="file-text" />{t("buyer.sim.open_form")}</a>,
+    })) : []),
+  ]) : [];
   const notice = one(sp.notice) || undefined;
   const convVersion = conv ? versions.find((v) => v.id === conv.agentVersionId) : undefined;
   const error = one(sp.error);
@@ -204,18 +222,18 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const keep = conv ? `c=${conv.id}&` : "";
   // Voice settings open over the Voice call tab and come back to it (closing or saving).
   const voiceTab = conv ? `${lab}?c=${conv.id}&mode=voice` : `${lab}?mode=voice`;
-  const settingsHref = draft ? `${lab}?${keep}mode=voice&panel=voice` : null;
-  const voicePanel = voice && draft && one(sp.panel) === "voice";
+  // Always open while a version exists: the first save creates the draft (from live) when there is none.
+  const settingsHref = settingsVersion ? `${lab}?${keep}mode=voice&panel=voice` : null;
+  const voicePanel = voice && settingsVersion && one(sp.panel) === "voice";
+  // The draft's number, or the one the first save will create.
+  const draftNumber = draft?.version ?? Math.max(0, ...versions.map((v) => v.version)) + 1;
   // The saved call (a voice conversation opened later): its ended bar and "This call" card.
   const savedEnded = voiceSummary?.status === "ended" ? voiceSummary : null;
   const endedView = savedEnded ? barView({
     ...INITIAL_SNAPSHOT, phase: "ended", endReason: savedEnded.endReason, durationSec: savedEnded.durationSec ?? 0, costMicros: savedEnded.costMicros, mode: savedEnded.mode,
   }, now.getTime(), { savedNote: t("voice.ended.saved"), fx }) : null;
   // The open chat's Deal state (R4 D4): directly under the chat on a phone, in the side column on a wide screen.
-  const dealCard = (at: "main" | "side") => (conv && convVersion ? (
-            <section className={`sas-panel lab-deal lab-deal--${at}`} aria-labelledby={`lab-deal-h-${at}`} data-deal-card={at}>
-              <div className="sas-panel__body sas-stack-4">
-                <h2 id={`lab-deal-h-${at}`} className="sas-heading">{t("lab.deal_state")}</h2>
+  const dealFields = conv && convVersion && (<>
                 <DealStateFields fields={convVersion.playbook.fields.map((f) => ({ key: f.key, label: f.label, value: deal?.fields[f.key]?.value, provenance: deal?.fields[f.key]?.provenance }))} />
                 {deal?.objections.length ? (
                   <div className="sas-stack-2">
@@ -224,9 +242,16 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                   </div>
                 ) : null}
                 {nextStep ? <div className="sas-stack-2"><span className="sas-group-label">{t("lead.card.next_step")}</span><span>{nextStep}</span></div> : null}
+  </>);
+  // Under the chat when the columns stack (phone); the side panel has its own foldable copy (data-deal-card="side").
+  const dealMain = conv && convVersion ? (
+            <section className="sas-panel lab-deal lab-deal--main" aria-labelledby="lab-deal-h-main" data-deal-card="main">
+              <div className="sas-panel__body sas-stack-4">
+                <h2 id="lab-deal-h-main" className="sas-heading">{t("lab.deal_state")}</h2>
+                {dealFields}
               </div>
             </section>
-  ) : null);
+  ) : null;
 
   const threadEl = conv && convVersion ? (
     <ChatThread label={t("lab.chat_with", { version: convVersion.version })}>
@@ -319,6 +344,20 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       ) : <VoiceCallBar view={{ ...endedView, action: null }} />}
     </div>
   ) : null;
+
+  // The side panel (lab-panel.tsx). Before a call ("before"): the version a new call or chat would use (the draft,
+  // else live). With a conversation shown ("during"): that conversation's version, and This call / Deal state.
+  const phase: LabPhase = conv && convVersion && showConv ? "during" : "before";
+  const panelVersion = phase === "during" ? convVersion ?? null : settingsVersion ?? null;
+  const panelData = mode === "history" ? null : await labPanelData(appDb, account.id, recent[0] ? { id: recent[0].id, channel: recent[0].channel } : null);
+  const facts = panelVersion ? versionFacts({
+    version: panelVersion, live: panelVersion.status !== "live" ? liveVersion ?? null : null,
+    modelId: (v) => versionModelId(v.voiceSettings), maxSec: (v) => maxCallSeconds({ settings: v.voiceSettings, deadlineSec: callLimit }),
+    voice, priceLists: panelData?.priceLists ?? [], catalogItems: panelData?.catalogItems ?? null,
+  }) : [];
+  const panelChanges = panelVersion?.status === "draft" && liveVersion ? countChanges(liveVersion, panelVersion, showModel) : null;
+  const panelCompare = panelVersion && liveVersion && panelVersion.id !== liveVersion.id
+    ? `${lab}/compare?${panelVersion.status === "draft" ? `a=${liveVersion.id}&b=${panelVersion.id}` : `a=${panelVersion.id}&b=${liveVersion.id}`}` : null;
 
   return (
     <main className="sas-shell__content lab-page" data-lab-mode={mode}>
@@ -466,7 +505,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 <span className="sas-steps-switch__slot"><AgentStepsSwitch slug={account.slug} scope="lab" show={showSteps} back={stepsBack} /></span>
               </div>
               {onVoice && voice ? (
-                <VoiceLabLive conversationId={conv.id} slug={account.slug} lab={lab} usageHref={usageHref}>
+                <VoiceLabLive conversationId={conv.id} slug={account.slug} lab={lab} usageHref={usageHref} stage={stageLook} cards={stageCards}>
                   {endedBar}
                   {threadEl}
                 </VoiceLabLive>
@@ -521,11 +560,11 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               <strong>{t(mode === "voice" ? "lab.empty.call" : "lab.empty.chat")}</strong>
             </div>
           ) : null}
-          {showConv ? dealCard("main") : null}
+          {showConv ? dealMain : null}
 
         </div>
 
-        <aside className="sas-split__side sas-stack-4">
+        <aside className="sas-split__side lab-panel" aria-label={t("lab.panel.label")} data-lab-panel={phase}>
           {onVoice && conv && showConv && scenario && scenarioCheck ? (
             <section className="sas-panel sas-panel__body sas-stack-2" aria-labelledby="lab-vsc-h" data-voice-scenario="">
               <h2 id="lab-vsc-h" className="sas-heading">{t("lab.scenario_check", { title: scenario.title })}</h2>
@@ -543,22 +582,83 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               )}
             </section>
           ) : null}
-          {onVoice && conv && showConv ? (() => {
-            const saved = savedEnded ? (
-              <VoiceCallStats
-                durationSec={savedEnded.durationSec ?? 0} maxSec={savedEnded.maxSec} costMicros={savedEnded.costMicros} scripted={savedEnded.mode === "scripted"} fx={fx}
-                answerMsAvg={savedEnded.answerMsAvg} live={false} costEstimated={savedEnded.costEstimated} endReason={savedEnded.endReason} errorCode={savedEnded.errorCode}
-                technical={isAdmin ? endDetailText(savedEnded.endDetail) : null} model={voiceModelLabel(savedEnded.model) || null} engine={voice ? engineText(savedEnded.engine) : null} voiceUsed={savedEnded.voiceUsed} toolsOff={savedEnded.toolsOff} pipeline={voice ? savedEnded.pipeline : null} rtEleven={voice ? savedEnded.rtEleven : null}
-                standby={savedEnded.standbySec !== null && savedEnded.activeSec !== null ? { activeSec: savedEnded.activeSec, standbySec: savedEnded.standbySec } : null}
-              />
-            ) : null;
-            return voice ? <VoiceLabStats conversationId={conv.id}>{saved}</VoiceLabStats> : saved;
-          })() : null}
-          {showConv ? dealCard("side") : null}
-
-          <section className="sas-panel" aria-labelledby="lab-ver-h">
-            <div className="sas-panel__body sas-stack-4">
-              <h2 id="lab-ver-h" className="sas-heading">{t("lab.versions")}</h2>
+          <LabPanel
+            phase={phase}
+            version={panelVersion ? {
+              pill: versionPill(panelVersion),
+              summary: <VersionSummary {...versionSummary(facts, panelChanges)} />,
+              body: (
+                <div className="lab-fold__inner sas-stack-4">
+                  <VersionFacts groups={facts} initials={stageLook?.initials ?? ""} brandColor={stageLook?.brandColor} />
+                  <div className="lab-fold__links">
+                    <a className={buttonClass("secondary", "sm")} href={`${base}/setup/playbook`} data-lab-edit-playbook="">{t("lab.edit_playbook")}</a>
+                    {voice && settingsHref && panelVersion.id === settingsVersion?.id ? <a className={buttonClass("secondary", "sm")} href={settingsHref} data-lab-voice-settings="">{t("voice.settings.title")}</a> : null}
+                    {panelCompare ? <a className={buttonClass("ghost", "sm")} href={panelCompare} data-lab-compare="">{t("compare.with_live")}</a> : null}
+                  </div>
+                </div>
+              ),
+            } : null}
+            call={onVoice && conv && showConv ? {
+              summary: callSummary(savedEnded
+                ? { status: "ended", durationSec: savedEnded.durationSec, cost: savedEnded.mode === "scripted" ? t("voice.no_cost") : costText(savedEnded.costMicros, fx) }
+                : { status: voiceSummary ? "on" : null }),
+              body: (() => {
+                const saved = savedEnded ? (
+                  <VoiceCallStats bare
+                    durationSec={savedEnded.durationSec ?? 0} maxSec={savedEnded.maxSec} costMicros={savedEnded.costMicros} scripted={savedEnded.mode === "scripted"} fx={fx}
+                    answerMsAvg={savedEnded.answerMsAvg} live={false} costEstimated={savedEnded.costEstimated} endReason={savedEnded.endReason} errorCode={savedEnded.errorCode}
+                    technical={isAdmin ? endDetailText(savedEnded.endDetail) : null} model={voiceModelLabel(savedEnded.model) || null} engine={voice ? engineText(savedEnded.engine) : null} engineBuyers={savedEnded.engine === BUYER_VOICE_ENGINE}
+                    voiceUsed={savedEnded.voiceUsed} toolsOff={savedEnded.toolsOff} pipeline={voice ? savedEnded.pipeline : null} rtEleven={voice ? savedEnded.rtEleven : null}
+                    standby={savedEnded.standbySec !== null && savedEnded.activeSec !== null ? { activeSec: savedEnded.activeSec, standbySec: savedEnded.standbySec } : null}
+                  />
+                ) : null;
+                return <div className="lab-fold__inner">{voice ? <VoiceLabStats conversationId={conv.id} bare>{saved}</VoiceLabStats> : saved}</div>;
+              })(),
+            } : null}
+            deal={showConv && conv && convVersion ? {
+              summary: dealSummary(convVersion.playbook.fields.filter((f) => !!deal?.fields[f.key]?.value?.trim()).length, convVersion.playbook.fields.length, nextStep),
+              body: <div className="lab-fold__inner sas-stack-4">{dealFields}</div>,
+              className: "lab-deal lab-deal--side", data: { "data-deal-card": "side" },
+            } : null}
+            recent={{
+              title: t(mode === "voice" ? "lab.calls" : "lab.chats"),
+              summary: recentSummary(recent[0] ? {
+                when: timeAgo(recent[0].updatedAt, now, tz),
+                version: versions.find((x) => x.id === recent[0].agentVersionId)?.version ?? null,
+                length: panelData?.lastLength ? recentLength(panelData.lastLength) : null,
+              } : null, t(mode === "voice" ? "lab.calls_empty" : "lab.chats_empty")),
+              body: (
+                <div className="lab-fold__inner lab-recent">
+                  {recent.length === 0 ? <span className="sas-small">{t(mode === "voice" ? "lab.calls_empty" : "lab.chats_empty")}</span> : null}
+                  <ul className="lab-recent__list">
+                    {recent.map((c) => {
+                      const v = versions.find((x) => x.id === c.agentVersionId);
+                      return (
+                        <li key={c.id}>
+                          {/* The whole row is the link (44px high at least); the open conversation's row is highlighted. */}
+                          <a className="lab-recent__row" href={`${lab}?c=${c.id}`} aria-current={c.id === conv?.id ? "page" : undefined} data-lab-recent={c.channel === "voice" ? "call" : "chat"}>
+                            <span className="lab-recent__main">
+                              <span className="lab-recent__name">
+                                {c.channel === "voice" ? <Icon name="phone-call" label={t("voice.pill.call")} /> : null}
+                                <strong data-chat-name="">{scenarioById(c.scenario)?.title ?? t("lab.free_chat")}</strong>
+                                {voiceModes.get(c.id) === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
+                              </span>
+                              <span className="sas-small">{t("lab.version", { version: v?.version ?? "?" })} · {LANG_NAME[c.language] ?? c.language}{c.channel === "whatsapp" ? ` · ${t("conv.channel.whatsapp")}` : ""}</span>
+                            </span>
+                            <time className="sas-small lab-recent__when" dateTime={c.updatedAt.toISOString()} title={`${local(c.updatedAt)} · ${zoneTitle(c.updatedAt, tz)}`}>{timeAgo(c.updatedAt, now, tz)}</time>
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {chats.length > 0 ? <a className="lab-recent__all" href={`${lab}?mode=history${voice ? `&kind=${mode === "voice" ? "call" : "chat"}` : ""}`} data-lab-all-history="">{t("lab.history.all")}<Icon name="arrow-right" /></a> : null}
+                </div>
+              ),
+            }}
+            versions={{
+              summary: versionsSummary(versions),
+              body: (
+            <div className="lab-fold__inner sas-stack-4">
               {versions.length === 0 ? <span className="sas-small">{t("lab.no_draft")}</span> : null}
               <ul className="sas-stack-4" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {versions.map((v) => {
@@ -596,41 +696,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 })}
               </ul>
             </div>
-          </section>
-
-          <section className="sas-panel" aria-labelledby="lab-chats-h">
-            <div className="sas-panel__body sas-stack-2">
-              <h2 id="lab-chats-h" className="sas-heading">{t(mode === "voice" ? "lab.calls" : "lab.chats")}</h2>
-              {recent.length === 0 ? <span className="sas-small">{t(mode === "voice" ? "lab.calls_empty" : "lab.chats_empty")}</span> : null}
-              <ul className="sas-stack-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                {recent.map((c) => {
-                  const v = versions.find((x) => x.id === c.agentVersionId);
-                  return (
-                    <li key={c.id}>
-                      {c.channel === "voice" ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <a href={`${lab}?c=${c.id}`} aria-current={c.id === conv?.id ? "page" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: c.id === conv?.id ? 600 : undefined }} data-chat-name="">
-                            <Icon name="phone-call" label={t("voice.pill.call")} />
-                            {scenarioById(c.scenario)?.title ?? t("lab.free_chat")}
-                          </a>
-                          {voiceModes.get(c.id) === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
-                        </div>
-                      ) : (
-                        <a href={`${lab}?c=${c.id}`} aria-current={c.id === conv?.id ? "page" : undefined} style={{ display: "block", fontWeight: c.id === conv?.id ? 600 : undefined }} data-chat-name="">
-                          {scenarioById(c.scenario)?.title ?? t("lab.free_chat")}
-                        </a>
-                      )}
-                      <span className="sas-small" style={{ display: "block" }}>
-                        {t("lab.version", { version: v?.version ?? "?" })} · {LANG_NAME[c.language] ?? c.language}{c.channel === "whatsapp" ? ` · ${t("conv.channel.whatsapp")}` : ""} ·{" "}
-                        <time dateTime={c.updatedAt.toISOString()} title={`${local(c.updatedAt)} · ${zoneTitle(c.updatedAt, tz)}`}>{timeAgo(c.updatedAt, now, tz)}</time>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {chats.length > 0 ? <a className="lab-recent__all" href={`${lab}?mode=history${voice ? `&kind=${mode === "voice" ? "call" : "chat"}` : ""}`} data-lab-all-history="">{t("lab.history.all")}<Icon name="arrow-right" /></a> : null}
-            </div>
-          </section>
+              ),
+            }}
+          />
           {mode === "chat" ? (
           <details className="sas-panel lab-wa" data-lab-wa="">
             <summary className="sas-panel__body lab-wa__summary"><span id="lab-wa-h" className="sas-heading">{t("lab.wa.title")}</span></summary>
@@ -655,15 +723,16 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         </aside>
       </div>
       )}
-      {voicePanel && draft ? (
+      {voicePanel && settingsVersion ? (
         <SidePanel
-          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draft.version })}
+          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draftNumber })}
           closeHref={voiceTab}
         >
           <VoiceSettingsForm
-            action={saveVoiceSettingsAction} slug={account.slug} models={voiceModelChoices()} platformModel={voiceModelId()} initial={resolveVoiceSettings(draft.voiceSettings, versionModelId(draft.voiceSettings))}
+            action={saveVoiceSettingsAction} slug={account.slug} models={voiceModelChoices()} platformModel={voiceModelId()} initial={resolveVoiceSettings(settingsVersion.voiceSettings, versionModelId(settingsVersion.voiceSettings))}
             elevenForBuyers={ELEVEN_FOR_BUYER_CALLS} languages={account.languages}
-            version={draft.version} closeHref={voiceTab} deploymentLimitSec={callLimit}
+            logo={stageLook ? { initials: stageLook.initials, color: stageLook.brandColor } : null}
+            version={draftNumber} closeHref={voiceTab} deploymentLimitSec={callLimit}
           />
         </SidePanel>
       ) : null}

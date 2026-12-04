@@ -5,7 +5,7 @@
  * them too, and constants live here, never in a "use client" file.
  */
 import {
-  DEFAULT_VOICE_SETTINGS, GEMINI_TURN_TAKING_FOR_BUYER_CALLS, isOpenAiVoiceModel, MIN_CALL_SEC, OPENER_PROTECTION_FOR_BUYER_CALLS, PLATFORM_MAX_CALL_SEC, SEND_GEMINI_TURN_TAKING, SMART_TURN_END_FOR_BUYER_CALLS,
+  DEFAULT_VOICE_SETTINGS, GEMINI_TURN_TAKING_FOR_BUYER_CALLS, isOpenAiVoiceModel, LEAN_BUYER_CALLS, MIN_CALL_SEC, OPENER_PROTECTION_FOR_BUYER_CALLS, PLATFORM_MAX_CALL_SEC, SEND_GEMINI_TURN_TAKING, SMART_TURN_END_FOR_BUYER_CALLS,
   THINKING_EFFORT_FOR_BUYER_CALLS, voiceCapabilities, voiceFamilyOf, voiceMode, voiceModelLabel, type ResolvedVoiceSettings, type VoiceCapabilities,
 } from "./settings";
 import { PIPELINE_VOICE_NAME } from "@/lib/voice-pipeline/models";
@@ -171,7 +171,8 @@ export function notSentYetRows(modelId: string, send: boolean = SEND_GEMINI_TURN
 /** The rows that run on test calls only for now on this model (their *_FOR_BUYER_CALLS constants are off). */
 export function testOnlyRows(modelId: string): PanelRow[] {
   const out: PanelRow[] = [];
-  if (!SALES_PROFILE_FOR_BUYER_CALLS) out.push("profile");
+  // The sales profile reaches buyer calls with the lean prompt (LEAN_BUYER_CALLS, 4 Dec 2026).
+  if (!SALES_PROFILE_FOR_BUYER_CALLS && !LEAN_BUYER_CALLS) out.push("profile");
   if (voiceFamilyOf(modelId) === "gemini" && SEND_GEMINI_TURN_TAKING && !GEMINI_TURN_TAKING_FOR_BUYER_CALLS) out.push("style", "pause", "interrupt");
   if (!SMART_TURN_END_FOR_BUYER_CALLS) out.push("turnEnd");
   if (!THINKING_EFFORT_FOR_BUYER_CALLS) out.push("thinking");

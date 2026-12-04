@@ -31,7 +31,10 @@ import { seedCatalog, seedPricing } from "../helpers/pricing";
 
 // These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
 // the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
-vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -233,7 +236,7 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
       // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", quote_in_chat: true, order: "items, then totals", amounts: "say as written" });
+      expect(q).toMatchObject({ ok: true, status: "ready", quote_in_chat: true, order: "the price logic: each main product's unit price, then the quantities, then each total", amounts: "say as written" });
       expect(q.message).toBeUndefined();
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
@@ -517,7 +520,8 @@ describe("A4: the quote flow on a call (test calls)", () => {
     expect(q, JSON.stringify(q)).toMatchObject({ ok: true, status: "ready" });
     expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
     expect(String(conn.results[0].result.stage)).toContain("Do: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step.");
-    expect(String(conn.results[0].result.stage)).toContain("Prices: only from create_quote.");
+    // A lean test call: totals only from the quote, unit prices only after a second price question (lean-stage.ts).
+    expect(String(conn.results[0].result.stage)).toContain("Prices: totals only from create_quote;");
     await c.end();
     const rows = await storedRows(c.conversationId);
     expect(rows.map((r) => r.name)).not.toContain("check_fit");
@@ -558,7 +562,8 @@ describe("A4: the quote flow on a call (test calls)", () => {
       } else {
         expect(stage).not.toContain("number or range from search_catalog");
         expect(stage).toContain("\nPresent one set in plain words, no prices, and ask if it fits. You have no prices yet.");
-        expect(stage).toContain("say in one short sentence that you will give the exact price in a moment");
+        // A lean test call: the price question goes through update_deal_state's result (lib/voice-guarded/lean-stage.ts).
+        expect(stage).toContain("\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.");
       }
       await c.end();
     }

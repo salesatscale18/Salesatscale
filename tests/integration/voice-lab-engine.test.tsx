@@ -199,7 +199,7 @@ describe("test lab: the voice engine selector", () => {
     save("page-classic-call", html);
     expect(html).toContain('data-voice-engine-pill=""');
     expect(html).toContain("Engine: Old baseline (20 Nov)");
-    expect(html).toMatch(/<dt>Engine<\/dt><dd data-voice-engine="">Old baseline \(20 Nov\)<\/dd>/);
+    expect(html).toMatch(/<dt>Call engine<\/dt><dd data-voice-engine="test" title="Old baseline \(20 Nov\)">Test engine<\/dd>/);
     expect(html).toContain("Not recorded");
     expect(html).toContain("Call again");
     // Call again starts the next call on the same engine (the action checks the caller again).

@@ -1155,7 +1155,7 @@ async function seedCompareDraft(db: Db, userId: string, accountId: string, opts:
   const draft = await ensureDraftVersion(db, accountId);
   const pb = structuredClone(draft.playbook);
   const card = DEFAULT_PLAYS.too_expensive;
-  const from = "set the price against what the problem costs them, in their own numbers.";
+  const from = "set the price against what the problem costs them, in their own numbers";
   if (!card.do[1]?.includes(from)) throw new Error("Demo seed: the Too expensive play changed; update the compare draft");
   pb.plays = {
     ...pb.plays,
@@ -1163,7 +1163,7 @@ async function seedCompareDraft(db: Db, userId: string, accountId: string, opts:
       ...pb.plays?.too_expensive,
       own: {
         when: card.when, example: card.example, notThis: card.notThis,
-        do: card.do.map((step, i) => (i === 1 ? step.replace(from, "set the price against what one spoiled delivery costs them, in their own numbers.") : step)),
+        do: card.do.map((step, i) => (i === 1 ? step.replace(from, "set the price against what one spoiled delivery costs them, in their own numbers") : step)),
       },
     },
   };

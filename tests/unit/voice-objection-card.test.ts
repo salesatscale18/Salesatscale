@@ -14,7 +14,7 @@ import { CARD_STEP_WHEN } from "@/lib/agent/v2/card-steps";
 import { buildVoiceInstructions as classicInstructions, expectedCallLanguages } from "@/lib/voice-classic/instructions";
 import { guardedInstructions } from "@/lib/voice-guarded/instructions";
 import {
-  asksForConcession, callCardForSave, callObjectionCard, CARD_PLAYS, concessionsOpen, matchingAnswers, NOT_YET, STEP_KINDS, stepKindOf, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
+  asksForConcession, CALL_MOVES_WHEN, callCardForSave, callObjectionCard, CARD_PLAYS, concessionsOpen, matchingAnswers, NOT_YET, STEP_KINDS, stepKindOf, objectionInstructions, objectionRule, OBJECTION_VOICE_LINES, openObjectionPlain, PLAYS_HEADER_TEST,
   plainPausedLine, priceOfferLine, SAFETY_PLAYS, triesLeftWords, withObjectionCard, withPlainOpenObjection,
 } from "@/lib/voice-guarded/objection-card";
 
@@ -75,7 +75,8 @@ describe("B1: the card a save gives", () => {
       expect(c.concern).toBe(DEFAULT_PLAYS[play].title);
       expect(c.steps).toHaveLength(DEFAULT_PLAYS[play].do.length);
       expect(c.steps.map((s) => s.step)).toEqual(DEFAULT_PLAYS[play].do.map((_, n) => n + 1));
-      expect(c.steps.map((s) => s.when), play).toEqual(CARD_STEP_WHEN[play]);
+      const callWhen = CALL_MOVES_WHEN[play];
+      expect(c.steps.map((s) => s.when), play).toEqual(CARD_STEP_WHEN[play]?.map((w, n) => callWhen?.[n + 1] ?? w));
       expect(c.steps.every((s) => !s.done)).toBe(true);
       expect(c).not.toHaveProperty("do_now");
       expect(c).not.toHaveProperty("card");
@@ -107,14 +108,14 @@ describe("B1: the card a save gives", () => {
     const c = callObjectionCard({ play: "too_expensive", words: "too expensive, we only have 4,000", done: [1, 2], attempts: 1, playbook: pb(), quote: { number: "Q-1005", status: "ready" } });
     expect(c.price_offer).toBe(priceOfferLine("too_expensive", { number: "Q-1005", status: "ready" }));
     expect(c.price_offer).toMatch(/^You may now call check_offer for Q-1005 with the trade the buyer named \(or next\)\./);
-    expect(c.steps[3].when).toBe("The buyer asks for a discount or names a trade, or the answers did not settle it. Needs a quote.");
+    expect(c.steps[3].when).toBe("The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.");
   });
 
   it("done moves marked done (the move kept in its words); answers left in plain words; over the limit: do not argue again", () => {
     const c = callObjectionCard({ play: "too_expensive", words: "too much", done: [1, 2], attempts: 1, playbook: pb(), quote: null });
     expect(c.steps.map((s) => s.done)).toEqual([true, true, false, false, false, false]);
     expect(c.steps[0].move).toMatch(/^Acknowledge/);
-    expect(c.steps[1].move).toMatch(/^Answer that kind/);
+    expect(c.steps[1].move).toMatch(/^Make the value case for that kind\. /);
     expect(c.answers_left).toBe("One more answer, then offer a time to come back.");
     const over = callObjectionCard({ play: "too_expensive", words: "", done: [1, 2, 4], attempts: 2, overLimit: true, playbook: pb(), quote: null });
     expect(over.steps.at(-1)).toMatchObject({ move: "Finally: agree a time to come back, then a call.", done: false });
@@ -305,7 +306,7 @@ describe("B1: the open objection at call start, in the same plain words", () => 
     const plain = openObjectionPlain(stored, pb(), { number: "Q-1005", status: "ready" });
     const out = withPlainOpenObjection(text, plain);
     expect(out).toBe(`## Known so far\n- Sites: 2 (buyer)\n${plain}\nYour planned next step: ask\nLocal time now: x\n## Products`);
-    expect(plain).toMatch(/^## Open objection\n"Too expensive", in the buyer's words: "too much"\.\nIts moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done\.\n- Done already: Acknowledge[^\n]*\(When: First reply, while it is not clear which kind of price concern it is\.\) \(Kind: understand\)\n- Answer that kind\./);
+    expect(plain).toMatch(/^## Open objection\n"Too expensive", in the buyer's words: "too much"\.\nIts moves, each with when it fits and its kind: take the one that fits what the buyer says now, never one already done\.\n- Done already: Acknowledge[^\n]*\(When: First reply, while it is not clear which kind of price concern it is\.\) \(Kind: understand\)\n- Make the value case for that kind\./);
     expect(plain).toContain("\nConcessions open: no (not yet: no move to answer this concern done yet).\n");
     expect(plain).not.toContain("What to do now");
     expect(plain).toContain("\nAnswers left: One more answer, then offer a time to come back.");

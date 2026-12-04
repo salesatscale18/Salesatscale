@@ -11,7 +11,7 @@
  * 6. GEMINI_SILENT_SAVES off: no scheduling field on a plain save.
  * Buyer calls: unchanged in each case.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { agentVersions, conversations, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -23,6 +23,11 @@ import { GEMINI_SILENT_SAVES } from "@/lib/voice/settings";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { CLOSED_REASON } from "@/lib/voice-guarded/result-contract";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, oneVoiceQueue: false, languageLock: false };
@@ -310,7 +315,7 @@ describe("4. the latest quote's lines on the stage block", () => {
 });
 
 describe("5. the create_quote payload Gemini receives (test call, contract pilot)", () => {
-  it("through the Gateway's function-call-output: facts, say, next; say.parts item by item, totals last; the stage short, never after say", async () => {
+  it("through the Gateway's function-call-output: facts, say, next; say.parts the price logic, totals last; the stage short, never after say", async () => {
     const c = await call();
     const q = await quoted(c);
     // The exact client event the Gateway connection sends for this result (lib/voice/gateway-realtime.ts sendToolResult).
@@ -319,14 +324,17 @@ describe("5. the create_quote payload Gemini receives (test call, contract pilot
     expect(Object.keys(ev.item).sort()).toEqual(["callId", "name", "output", "type"]);
     const wire = JSON.parse(ev.item.output) as { facts: Record<string, unknown>; say: { order: string; parts: string[]; then: string }; next: string[] };
     expect(Object.keys(wire)).toEqual(["facts", "say", "next"]);
-    expect(wire.say.order).toBe("items, then totals");
+    // Lean test call (4 Dec 2026): the price logic (main products' unit prices, the quantities, each total), before VAT.
+    expect(wire.say.order).toBe("the price logic: each main product's unit price, then the quantities, then each total");
     const parts = wire.say.parts;
-    expect(parts[0]).toMatch(/^six wireless fridge sensors at /);
-    expect(parts[1]).toMatch(/^two kitchen hubs at /);
-    expect(parts[2]).toMatch(/^two installations at /);
+    expect(parts[0]).toBe("each wireless fridge sensor: five hundred and ninety shekels");
+    expect(parts[1]).toBe("each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month");
+    expect(parts[2]).toBe("for six wireless fridge sensors, two kitchen hubs and two installations");
     const firstTotal = parts.findIndex((p) => /total/i.test(p));
-    expect(firstTotal).toBeGreaterThan(2);
-    expect(parts.slice(firstTotal).every((p) => /total|VAT/i.test(p))).toBe(true);
+    expect(firstTotal).toBe(3);
+    expect(parts.slice(firstTotal).every((p) => /total/i.test(p))).toBe(true);
+    expect(JSON.stringify(wire.say)).not.toMatch(/VAT/);
+    expect(wire.facts.vat).toMatchObject({ amounts_said: "before VAT", rate: "18%" });
     expect(wire.say.then).toBe("one closing question");
     // Nothing after the contract: the stage sits in facts, cut to its title, its "Moves on when" and its prices line.
     const stage = String(wire.facts.stage);

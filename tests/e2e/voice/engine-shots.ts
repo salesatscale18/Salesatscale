@@ -32,7 +32,7 @@ async function main() {
   check((await pill.innerText()).includes("Engine: Old baseline (20 Nov)"), "the header says Engine: Old baseline (20 Nov)");
   await pill.locator("xpath=ancestor::div[1]").screenshot({ path: path.join(dir, "engine-classic-header.png") });
   const stats = page.locator("[data-voice-stats]");
-  check((await stats.locator("[data-voice-engine]").innerText()) === "Old baseline (20 Nov)", "This call: Engine Old baseline (20 Nov)");
+  check((await stats.locator("[data-voice-engine]").getAttribute("title")) === "Old baseline (20 Nov)", "This call: Engine Old baseline (20 Nov)");
   await stats.screenshot({ path: path.join(dir, "engine-classic-this-call.png") });
   const block = page.locator("text=Not recorded").first();
   check((await block.count()) === 1, "the call block reads Not recorded");

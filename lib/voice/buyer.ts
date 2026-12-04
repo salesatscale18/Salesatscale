@@ -33,6 +33,22 @@ import { createVoiceSession, STALE_PENDING_SEC } from "./service";
 import { consoleVoiceLog } from "./log";
 import { writtenOpenerAfterCall, type WrittenOpenerFn } from "./written-opener";
 import { maxCallSeconds, voiceMode } from "./settings";
+import { agentPictureOf, type AgentPicture } from "./agent-picture";
+
+/**
+ * The live call stage's look on this chat (components/sas/voice/live-call-stage.tsx): the agent picture of the version
+ * the conversation runs on (else the live version; Voice settings › Agent picture, cosmetic), and whether a person can
+ * join (the playbook says when to hand off to a person). Read with the page, like the version's other settings.
+ */
+export async function buyerStageLook(db: Db, accountId: string, conversation: Pick<Conversation, "agentVersionId"> | null): Promise<{ picture: AgentPicture; canJoin: boolean }> {
+  const [v] = await db.select({ voiceSettings: agentVersions.voiceSettings, playbook: agentVersions.playbook }).from(agentVersions)
+    .where(conversation
+      ? and(eq(agentVersions.accountId, accountId), eq(agentVersions.id, conversation.agentVersionId))
+      : and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live")))
+    .limit(1);
+  const handOff = (v?.playbook as { handOffWhen?: unknown } | null | undefined)?.handOffWhen;
+  return { picture: agentPictureOf(v?.voiceSettings), canJoin: typeof handOff === "string" && handOff.trim().length > 0 };
+}
 
 /** Buyer calls per chat link per hour. */
 export const BUYER_CALLS_PER_HOUR = 6;

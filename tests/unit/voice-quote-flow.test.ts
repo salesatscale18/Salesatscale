@@ -127,8 +127,9 @@ describe("A4 (c): the up-front instructions of a test call", () => {
       "- Order: call dependent tools in order: first save the details with update_deal_state, then create_quote (it checks the fit itself: no check_fit before it).",
     ));
   });
-  it("the loader applies them on test calls only", () => {
+  it("the loader applies them on test calls, and on buyer calls since 4 Dec 2026 (off: test calls only)", () => {
     expect(callWiringV2For(true)).toBe(true);
-    expect(callWiringV2For(false)).toBe(false);
+    expect(callWiringV2For(false)).toBe(true);
+    expect(callWiringV2For(false, false)).toBe(false);
   });
 });

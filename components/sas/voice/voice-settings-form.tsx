@@ -10,11 +10,13 @@ import {
   voiceChangeOnModel, voiceLabel, voiceOptions, type PanelRow,
 } from "@/lib/voice/lab";
 import {
-  DEFAULT_VOICE_SETTINGS, geminiActivityDetectionFor, INTERRUPT_LEVELS, isOpenAiVoiceModel, PAUSE_MS_RANGE, PLATFORM_MAX_CALL_SEC, styleTurnTaking, THINKING_LEVELS, TURN_ENDS, voiceFamilyOf, VOICE_PACES, VOICE_STYLES,
+  DEFAULT_VOICE_SETTINGS, ELEVEN_REALTIME_FOR_BUYER_CALLS, geminiActivityDetectionFor, INTERRUPT_LEVELS, isOpenAiVoiceModel, PAUSE_MS_RANGE, PLATFORM_MAX_CALL_SEC, styleTurnTaking, THINKING_LEVELS, TURN_ENDS, voiceFamilyOf, VOICE_PACES, VOICE_STYLES,
   type ResolvedVoiceSettings, type ThinkingLevel, type VoiceSettingsErrors, type VoiceSpeech,
 } from "@/lib/voice/settings";
 import type { VoiceModelChoice } from "@/lib/voice/model-choices";
 import { isSalesProfile, SALES_PROFILE_IDS, salesProfileFormValues, type SalesProfileId } from "@/lib/voice/sales-profile";
+import { AGENT_PICTURES, type AgentPicture } from "@/lib/voice/agent-picture";
+import { AgentPictureView } from "./agent-picture";
 import {
   DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_STABILITY, DEFAULT_ELEVEN_VOICE, ELEVEN_LANGUAGE_SUBSTITUTE, ELEVEN_MODELS, ELEVEN_STABILITIES, elevenChoiceText, elevenLanguageLine,
   elevenModelInfo, elevenModelLanguages, elevenModelOptionLabel, elevenModelSpeaks, elevenVoiceGroups, elevenVoiceLine, languageName, sampleLanguagesFor, type ElevenModelId, type ElevenStability, type ElevenVoiceId, type SampleLanguage,
@@ -182,7 +184,7 @@ const listText = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0
  *    speaking pace; More options: Steadiness (ElevenLabs dialogue models), Filler phrases; then, as the section's last
  *    lines, "Test calls hear" / "Buyers hear" (ElevenLabs).
  * 3. "Conversation": sales profile (every model; picking one sets the speaking pace and the voice to its suggestions),
- *    conversation style, longest call; More options: pause before answering, interruption
+ *    agent picture (every model; the live call stage's circle, cosmetic; buyer calls too), conversation style, longest call; More options: pause before answering, interruption
  *    sensitivity, turn ending (GPT-Realtime), thinking effort (GPT-Realtime 2.1), protect the opening line (every model).
  * Each section has exactly one "More options" fold (MoreOptions). Controls that run on test calls only for now get ONE
  * note per section. Switching the model (or "Voice from") sets aside the values of controls the new choice does not
@@ -202,6 +204,7 @@ export function VoiceSettingsForm({
   deploymentLimitSec,
   elevenForBuyers = false,
   languages = ["en"],
+  logo = null,
 }: {
   action: (prev: VoiceSettingsFormState, form: FormData) => Promise<VoiceSettingsFormState>;
   slug: string;
@@ -218,6 +221,8 @@ export function VoiceSettingsForm({
   elevenForBuyers?: boolean;
   /** The company's selling languages (the account's buyer languages, e.g. ["en", "he"]): the ElevenLabs language lines. */
   languages?: readonly string[];
+  /** The seller's logo tile for the "Your logo" preview: initials on the brand colour (as the buyer chat's header). */
+  logo?: { initials: string; color: string } | null;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const cap = deploymentLimitSec && deploymentLimitSec < PLATFORM_MAX_CALL_SEC ? deploymentLimitSec : null;
@@ -251,7 +256,8 @@ export function VoiceSettingsForm({
   const speechOffered = isOpenAiVoiceModel(model.id);
   const eleven = speechOffered && v.speech === "elevenlabs";
   // ElevenLabs Realtime (its own family; test calls only, buyer calls use the platform default model).
-  const e2eEleven = voiceFamilyOf(model.id) === "elevenlabs";
+  // The "test calls only" hint: only while buyer calls do not run ElevenLabs Realtime (ELEVEN_REALTIME_FOR_BUYER_CALLS).
+  const e2eEleven = voiceFamilyOf(model.id) === "elevenlabs" && !ELEVEN_REALTIME_FOR_BUYER_CALLS;
   // ElevenLabs for buyers too: the model's own voice (and its fillers) is heard by nobody, so its group is not shown.
   const buyersGroup = !(eleven && elevenForBuyers);
   const options = voiceOptions(caps);
@@ -431,6 +437,27 @@ export function VoiceSettingsForm({
     </div>
   );
 
+  // Agent picture: six round previews (real radio buttons, so arrow keys work); "sparkle" is the default.
+  const picture: AgentPicture = v.agentPicture ?? "sparkle";
+  const pictureRow = (
+    <fieldset className="sas-vs-field" data-vs-row="picture" aria-describedby="vs-picture-hint">
+      <legend className="sas-input-label">{t("voice.settings.picture")}</legend>
+      <span className="lcs-pick" role="radiogroup" aria-label={t("voice.settings.picture")}>
+        {AGENT_PICTURES.map((p) => (
+          <label key={p} className="lcs-pick__opt" data-on={picture === p ? "" : undefined} data-vs-picture={p}>
+            <input type="radio" className="sas-sr" name="agentPicture" value={p} checked={picture === p} onChange={() => set("agentPicture", p)} />
+            <span className="lcs-pick__pic" style={logo ? ({ ["--lcs-logo" as string]: logo.color }) : undefined}>
+              <AgentPictureView picture={p} initials={logo?.initials ?? ""} />
+            </span>
+            <span className="lcs-pick__label">{t(`voice.settings.picture.${p}`)}</span>
+          </label>
+        ))}
+      </span>
+      <span className="sas-small" id="vs-picture-hint">{t("voice.settings.picture_hint")}</span>
+      {e.agentPicture ? <span className="sas-small sas-vs-err" role="alert">{e.agentPicture}</span> : null}
+    </fieldset>
+  );
+
   const testNote = (rows: string[]) => rows.length
     ? <p className="sas-small sas-muted sas-vs-testing" data-vs-testing="">{t("voice.settings.testing_note", { list: rows.join(", ") })}</p>
     : null;
@@ -494,6 +521,7 @@ export function VoiceSettingsForm({
         </Section>
         <Section id="conversation" title={t("voice.settings.section.conversation")}>
           {profileRow}
+          {pictureRow}
           {shown.has("style") ? (
             <div className="sas-stack-2" data-vs-row="style">
               <Segmented name="style" label={t("voice.settings.style")} value={v.style} onChange={(x) => set("style", x)} describedBy="vs-style-hint"

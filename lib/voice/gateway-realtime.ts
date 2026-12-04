@@ -22,7 +22,7 @@ import { VOICE_SAMPLE_RATE } from "./protocol";
 import type { RealtimeConnection, RealtimeEvent, RealtimeModel, RealtimeSessionConfig } from "./realtime";
 import { schemaFamilyOf } from "./tool-schema";
 import { cleanTranscript, joinTranscript, markerKinds, sameUtterance } from "./transcript-clean";
-import { isElevenRealtimeModel, PIN_VOICE_NAME, voiceModelId } from "./settings";
+import { isElevenRealtimeModel, LEAN_BUYER_CALLS, PIN_VOICE_NAME, voiceModelId } from "./settings";
 import { sessionAckSummary } from "./eleven-realtime";
 
 type SdkTool = NonNullable<SdkSessionConfig["tools"]>[number];
@@ -73,9 +73,10 @@ export const SETUP_RETRY_FIELDS: Record<"gemini" | "openai", readonly (keyof Sdk
 
 /**
  * Several independent tools in one model response (OpenAI `parallel_tool_calls`, documented for the reasoning realtime
- * models such as gpt-realtime-2 / 2.1) on BUYER calls. Off: test calls only. Turn on once test calls proved it.
+ * models such as gpt-realtime-2 / 2.1) on BUYER calls. On with LEAN_BUYER_CALLS (owner, 4 Dec 2026: a buyer call runs
+ * with exactly a test call's configuration); off: test calls only.
  */
-export const PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS = false;
+export const PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 
 /**
  * The models it is sent for: GPT-Realtime 2.1 only. GPT-Realtime mini is left out: OpenAI documents the field for the

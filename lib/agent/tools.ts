@@ -348,7 +348,7 @@ function catalogOf(ctx: ToolContext) {
 }
 
 /** Prices for this lead: its market (home when none) and that market's live price list. */
-function pricingOf(ctx: ToolContext): Promise<PricingContext> {
+export function pricingOf(ctx: ToolContext): Promise<PricingContext> {
   const load = async () => {
     const [[lead], catalog] = await Promise.all([
       ctx.db.select({ marketId: leads.marketId }).from(leads).where(and(eq(leads.id, ctx.leadId), eq(leads.accountId, ctx.accountId))),

@@ -268,8 +268,14 @@ describe("each tool: before (results as data) → after (contract)", () => {
   });
 
   it("end_call: minimal facts; a goodbye only when none was said", () => {
-    expect(toContract("end_call", endCallResultForTest(true), ok)).toEqual({ facts: { ok: true, call: "ending" }, next: ["nothing more: the call is ending"] });
-    expect(toContract("end_call", endCallResultForTest(false), ok)).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["one short goodbye if you have not said one, nothing else"] });
+    expect(toContract("end_call", endCallResultForTest(true), ok)).toEqual({ facts: { ok: true, call: "ending" }, next: ["none"] });
+    expect(toContract("end_call", endCallResultForTest(false), ok)).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["goodbye"] });
+    // 3 Dec 2026 ("Goodbye. The call has ended."): no label reads as a sentence to say.
+    for (const said of [true, false]) {
+      const c = toContract("end_call", endCallResultForTest(said), ok)!;
+      for (const label of c.next) expect(label, label).toMatch(/^[a-z]+$/);
+      expect(JSON.stringify(c)).not.toMatch(/call is ending|call has ended|nothing (more|else)/);
+    }
   });
 
   it("order_form_status: the step as facts; open and not submitted: stay on the line", () => {

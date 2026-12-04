@@ -18,7 +18,7 @@ import { voiceModelChoices } from "@/lib/voice/model-choices";
 const GEMINI = "google/gemini-3.8-live";
 const GPT = "openai/gpt-realtime-2.1";
 
-const HEAD_LINE = (label: string) => `Sales profile: ${label}. This changes only how you say things, never the selling steps, the tool rules, the safety lines or the facts. Where a line here seems to differ from the rules above, the rules above win.`;
+const HEAD_LINE = (label: string) => `Sales profile: ${label}: how you say things only; the rules above win.`;
 const ACK_BRIEF = "- Acknowledge in a word or two only when it helps. Never say \"Great question!\" and do not thank the buyer again and again.";
 
 describe("the blocks as the model sees them", () => {
@@ -26,7 +26,6 @@ describe("the blocks as the model sees them", () => {
     expect(salesProfileBlock("consultative")).toBe([
       "## How you sound", HEAD_LINE("Consultative advisor"),
       "- Sound warm and calm; use plain, professional words.",
-      "- Replies of one or two sentences; a recommendation may take up to four.",
       "- A little small talk is fine when the buyer starts it; then back to what they need.",
       ACK_BRIEF,
     ].join("\n"));
@@ -47,7 +46,6 @@ describe("the blocks as the model sees them", () => {
     expect(salesProfileBlock("calm_expert")).toBe([
       "## How you sound", HEAD_LINE("Calm expert"),
       "- Sound neutral, matter-of-fact and calm; use plain, professional words.",
-      "- Replies of one or two sentences; a recommendation may take up to four.",
       "- No small talk and no jokes: go straight to what the buyer needs.",
       ACK_BRIEF,
       "- Lead with specifics: the concrete facts and numbers the tools gave you, before general words.",
@@ -150,7 +148,7 @@ const render = (initial: Partial<ResolvedVoiceSettings>) => renderToStaticMarkup
 const between = (h: string, a: string, b: string) => h.slice(h.indexOf(a), h.indexOf(b, h.indexOf(a)));
 
 describe("the panel", () => {
-  it("Conversation's first row: a select with Default first, the (i) info, the test-only note", () => {
+  it("Conversation's first row: a select with Default first, the (i) info; no test-only note (buyer calls too since 4 Dec 2026)", () => {
     const h = render({});
     const conv = between(h, 'data-vs-section="conversation"', "</section>");
     expect([...conv.matchAll(/data-vs-row="([a-zA-Z]+)"/g)].map((m) => m[1])[0]).toBe("profile");
@@ -163,7 +161,7 @@ describe("the panel", () => {
     expect(row).toContain('aria-label="About: Sales profile"');
     expect(row).toContain("Changes the agent&#x27;s manner: tone, pace and voice. The selling steps, rules and facts stay the same.");
     expect(row).toContain("Confident closer: direct, short replies, no small talk. For ready, busy buyers.");
-    expect(conv).toContain("Used in test calls only for now: Sales profile. Buyer calls work as before.");
+    expect(conv).not.toContain("Used in test calls only for now");
   });
 
   it("shows the stored profile", () => {

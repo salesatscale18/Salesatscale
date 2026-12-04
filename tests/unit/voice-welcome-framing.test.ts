@@ -58,10 +58,11 @@ describe("B3 (a): the welcome as a checklist", () => {
 describe("free recording notice (test calls): in the agent's own words, checked by meaning", () => {
   const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
 
-  it("test calls only; buyer calls unchanged while the constant is off", () => {
-    expect(FREE_RECORDING_NOTICE_FOR_BUYER_CALLS).toBe(false);
+  it("test calls, and buyer calls with the lean prompt (4 Dec 2026); buyer calls unchanged while the constant is off", () => {
+    expect(FREE_RECORDING_NOTICE_FOR_BUYER_CALLS).toBe(true);
     expect(freeRecordingNoticeFor(true)).toBe(true);
-    expect(freeRecordingNoticeFor(false)).toBe(false);
+    expect(freeRecordingNoticeFor(false)).toBe(true);
+    expect(freeRecordingNoticeFor(false, false)).toBe(false);
     expect(freeRecordingNoticeFor(false, true)).toBe(true);
   });
 

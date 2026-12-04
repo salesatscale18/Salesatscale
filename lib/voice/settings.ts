@@ -10,6 +10,7 @@ import {
   type ElevenModelId, type ElevenStability, type ElevenVoiceId,
 } from "@/lib/voice-rt-eleven/catalog";
 import { isSalesProfile, type SalesProfileId } from "./sales-profile";
+import { isAgentPicture, type AgentPicture } from "./agent-picture";
 
 /**
  * A version's voice settings (agent_versions.voice_settings JSON) with `speech` ("Voice from", see VOICE_SPEECH).
@@ -38,6 +39,11 @@ export type VoiceSettings = StoredVoiceSettings & {
    * SALES_PROFILE_FOR_BUYER_CALLS). No key: "Default (no profile)".
    */
   salesProfile?: SalesProfileId;
+  /**
+   * Voice settings › Conversation › Agent picture (JSON only, no migration; lib/voice/agent-picture.ts): what fills the
+   * live call stage's circle, on test calls and buyer calls. Cosmetic. No key: "sparkle" (only another choice is stored).
+   */
+  agentPicture?: AgentPicture;
 };
 
 /** The valid ElevenLabs fields of a version's settings JSON (anything not in the catalog is left out). */
@@ -75,7 +81,8 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const THINKING_MODELS: readonly string[] = ["openai/gpt-realtime-2.1"];
 
 /** The model list's hint line for both ElevenLabs Realtime models. */
-const ELEVEN_REALTIME_NOTE = "ElevenLabs listens, decides and speaks as one system. Test calls only for now.";
+// "Test calls only for now." dropped on 4 Dec 2026: buyer calls run it too (ELEVEN_REALTIME_FOR_BUYER_CALLS, LEAN_BUYER_CALLS).
+const ELEVEN_REALTIME_NOTE = "ElevenLabs listens, decides and speaks as one system.";
 
 /** The default realtime model (VOICE_MODEL overrides it). */
 export const DEFAULT_VOICE_MODEL = "google/gemini-3.8-live";
@@ -118,10 +125,56 @@ export function voiceFamilyOf(id: string | null | undefined): VoiceFamily {
 }
 
 /**
- * ElevenLabs Realtime on BUYER calls. Off: a version set to it runs its buyer calls on the platform default model
- * (lib/voice/eleven-realtime.ts callModelFor, logged); test calls use it. Turn on once live test calls proved it.
+ * Call wiring v2 (owner-approved, 27 Nov 2026) on BUYER calls. Off: test calls only. On the guarded engine:
+ * - every tool result carries the current step (`stage`: the full block when the stage or what is still missing
+ *   changed since the last block this model connection got, else one short "unchanged" line);
+ * - the stage block of stages 2-4 says what a quote needs (the quantities not given yet, the per-site item to keep);
+ * - the guards' refusals (removal, quantities, smaller quote) in wording the model cannot read aloud or turn into an
+ *   offer;
+ * - the quote-quantities guard: a catalog that ties no item to sites lets the site count ground no item.
+ * ON since the owner decision of 4 Dec 2026 (buyer calls behave as voice test calls: LEAN_BUYER_CALLS below; the lean
+ * prompt needs it). Off, a buyer call behaves exactly as before (tests/integration/voice-lean-buyers.test.ts pins the
+ * rollback).
  */
-export const ELEVEN_REALTIME_FOR_BUYER_CALLS: boolean = false;
+export const CALL_WIRING_V2_FOR_BUYER_CALLS: boolean = true;
+/** Whether a call runs call wiring v2 (test calls; buyer calls while CALL_WIRING_V2_FOR_BUYER_CALLS is on). */
+export function callWiringV2For(isTest: boolean, forBuyers: boolean = CALL_WIRING_V2_FOR_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * The lean prompt on BUYER calls (lib/voice-guarded/lean.ts; owner-approved for test calls 30 Nov 2026). ON since the
+ * owner decision of 4 Dec 2026: a buyer call speaks from the lean instructions, as every voice test call does. It runs
+ * only with call wiring v2 (CALL_WIRING_V2_FOR_BUYER_CALLS). Roll back: set this (and CALL_WIRING_V2_FOR_BUYER_CALLS) to
+ * false, or revert its commit: buyer calls then get the Classic (~46k chars) guarded instructions byte for byte.
+ */
+export const VOICE_LEAN_PROMPT_FOR_BUYER_CALLS: boolean = true;
+/**
+ * Buyer calls as voice test calls (owner decision, 4 Dec 2026: "real buyer calls must behave exactly like voice test
+ * calls", and a buyer call on a published version runs with exactly the configuration a test-lab call on that version
+ * runs with): on while both buyer switches above are on. It drives, for buyer calls, everything that was gated to test
+ * calls: the lean call's server rules (leanSalesFor: the result contract, the test-call fixes, the server's price
+ * questions, the short spoken prices, the short "unchanged" stage, the neutral end_call result, the tool-results line,
+ * the recording notice in the reference opener, the sales profile), the call features (one output queue, language
+ * lock, natural voice, free recording notice) and the voice settings' provider controls (ElevenLabs Realtime and
+ * ElevenLabs speech with its pace, Gemini turn-taking, smart turn ending, thinking effort, parallel tool calls, the
+ * desktop audio route). What stays test-only on purpose: the test lab's trace (tool steps, playback lines, session-ack
+ * logs), its rate limit, "not counted in reports", the test banners, the engine select and the draft-version choice.
+ * tests/integration/voice-lean-buyers.test.ts pins both. Roll back: the two switches above, off.
+ */
+export const LEAN_BUYER_CALLS: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS && CALL_WIRING_V2_FOR_BUYER_CALLS;
+/**
+ * Whether a call runs the lean call's sales behaviour (what test calls ran alone until 4 Dec 2026): every test call, and
+ * every buyer call while LEAN_BUYER_CALLS is on. One predicate for the engine and the instruction loaders.
+ */
+export function leanSalesFor(isTest: boolean, forBuyers: boolean = LEAN_BUYER_CALLS): boolean {
+  return isTest || forBuyers;
+}
+/**
+ * ElevenLabs Realtime on BUYER calls. Off: a version set to it runs its buyer calls on the platform default model
+ * (lib/voice/eleven-realtime.ts callModelFor, logged); test calls use it. On with LEAN_BUYER_CALLS (owner, 4 Dec 2026:
+ * a buyer call runs with exactly a test call's configuration on the same published version).
+ */
+export const ELEVEN_REALTIME_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 
 /**
  * Who speaks on a call (Voice settings › "Voice from"): "model" (default) the realtime model with its own voice;
@@ -294,7 +347,7 @@ export function callVoiceInfo(settings: unknown): CallVoiceInfo {
  * `model` null: the platform default (VOICE_MODEL, else Gemini). `pauseMs` / `interrupt` null: the style's values.
  * `speech`: "elevenlabs" only with a GPT-Realtime model (else "model").
  */
-export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected" | "salesProfile">> & {
+export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected" | "salesProfile" | "agentPicture">> & {
   voice: string | null; model: VoiceModelId | null; pauseMs: number | null; interrupt: NonNullable<VoiceSettings["interrupt"]> | null;
   /** Always set by resolveVoiceSettings; optional in the type so the frozen Classic settings (lib/voice-classic) still build. */
   speech?: VoiceSpeech;
@@ -308,12 +361,14 @@ export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "mode
   openerProtected?: boolean;
   /** The sales profile (null: none). Optional for the same reason. */
   salesProfile?: SalesProfileId | null;
+  /** The agent picture (default "sparkle"). Optional for the same reason. */
+  agentPicture?: AgentPicture;
 };
 
 export const DEFAULT_VOICE_SETTINGS: ResolvedVoiceSettings = {
   voice: null, pace: "normal", style: "balanced", fillers: true, maxCallSec: DEFAULT_MAX_CALL_SEC, model: null, pauseMs: null, interrupt: null, speech: "model",
   elevenModel: DEFAULT_ELEVEN_MODEL, elevenVoice: DEFAULT_ELEVEN_VOICE, elevenStability: DEFAULT_ELEVEN_STABILITY,
-  turnEnd: "pause", thinking: "default", openerProtected: true, salesProfile: null,
+  turnEnd: "pause", thinking: "default", openerProtected: true, salesProfile: null, agentPicture: "sparkle",
 };
 
 /** The silence before answering a seller may set, in ms (models with tunable turn detection). */
@@ -355,6 +410,7 @@ export function resolveVoiceSettings(s: VoiceSettings | null | undefined, modelI
     // A version that never stored it: on (UX review, 25 Nov). Buyer calls too since 26 Nov (OPENER_PROTECTION_FOR_BUYER_CALLS).
     openerProtected: s?.openerProtected !== false,
     salesProfile: isSalesProfile(s?.salesProfile) ? s.salesProfile : null,
+    agentPicture: isAgentPicture(s?.agentPicture) ? s.agentPicture : "sparkle",
   };
 }
 
@@ -475,6 +531,11 @@ export function validateVoiceSettings(
     if (!isSalesProfile(o.salesProfile)) errors.salesProfile = "Pick one of the sales profiles offered.";
     else value.salesProfile = o.salesProfile;
   }
+  // "Agent picture" (every model, test and buyer calls; cosmetic): only a choice other than the sparkle is stored.
+  if (posted(o.agentPicture)) {
+    if (!isAgentPicture(o.agentPicture)) errors.agentPicture = "Pick one of the pictures offered.";
+    else if (o.agentPicture !== "sparkle") value.agentPicture = o.agentPicture;
+  }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -503,16 +564,17 @@ export function styleTurnTaking(style: ResolvedVoiceSettings["style"]): { silenc
 }
 
 // ---------------------------------------------------------------------------
-// New turn-taking and call controls (test calls only for now). Each has ONE constant for buyer calls; a buyer call
-// sends exactly what it sent before while the constant is false.
+// New turn-taking and call controls (test calls first). Each has ONE constant for buyer calls; a buyer call sends
+// exactly what it sent before while the constant is false. The three below follow LEAN_BUYER_CALLS since 4 Dec 2026
+// (a buyer call runs with exactly a test call's configuration).
 // ---------------------------------------------------------------------------
 
-/** Gemini's own turn-taking block (style, pause, interruptions) on BUYER calls. Off: test calls only. */
-export const GEMINI_TURN_TAKING_FOR_BUYER_CALLS: boolean = false;
-/** "Turn ending: Smart" (OpenAI semantic VAD with eagerness) on BUYER calls. Off: test calls only. */
-export const SMART_TURN_END_FOR_BUYER_CALLS: boolean = false;
-/** "Thinking effort" (OpenAI reasoning.effort) on BUYER calls. Off: test calls only. */
-export const THINKING_EFFORT_FOR_BUYER_CALLS: boolean = false;
+/** Gemini's own turn-taking block (style, pause, interruptions) on BUYER calls (sent only with SEND_GEMINI_TURN_TAKING). */
+export const GEMINI_TURN_TAKING_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
+/** "Turn ending: Smart" (OpenAI semantic VAD with eagerness) on BUYER calls. */
+export const SMART_TURN_END_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
+/** "Thinking effort" (OpenAI reasoning.effort) on BUYER calls. */
+export const THINKING_EFFORT_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /**
  * "Protect the opening line" (the engine holds the buyer's mic audio during the opener) on BUYER calls. ON since the
  * owner decision of 26 Nov 2026 (proven on test calls): every call, unless the version turned it off.
@@ -526,22 +588,6 @@ export const OPENER_PROTECTION_FOR_BUYER_CALLS: boolean = true;
 export const AFTER_QUESTION_GUARD_FOR_BUYER_CALLS: boolean = true;
 /** Whether a call runs the after-question guard (every call while AFTER_QUESTION_GUARD_FOR_BUYER_CALLS is on). */
 export function afterQuestionGuardFor(isTest: boolean, forBuyers: boolean = AFTER_QUESTION_GUARD_FOR_BUYER_CALLS): boolean {
-  return isTest || forBuyers;
-}
-/**
- * Call wiring v2 (owner-approved, 27 Nov 2026) on BUYER calls. Off: test calls only. On the guarded engine:
- * - every tool result carries the current step (`stage`: the full block when the stage or what is still missing
- *   changed since the last block this model connection got, else one short "unchanged" line);
- * - the stage block of stages 2-4 says what a quote needs (the quantities not given yet, the per-site item to keep);
- * - the guards' refusals (removal, quantities, smaller quote) in wording the model cannot read aloud or turn into an
- *   offer;
- * - the quote-quantities guard: a catalog that ties no item to sites lets the site count ground no item.
- * Off, a buyer call behaves exactly as before (tests/unit/voice-current-unchanged.test.ts and
- * tests/integration/voice-call-wiring.test.ts pin it).
- */
-export const CALL_WIRING_V2_FOR_BUYER_CALLS: boolean = false;
-/** Whether a call runs call wiring v2 (test calls only unless CALL_WIRING_V2_FOR_BUYER_CALLS is on). */
-export function callWiringV2For(isTest: boolean, forBuyers: boolean = CALL_WIRING_V2_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
 /**
@@ -565,9 +611,9 @@ export const GEMINI_SILENT_SAVES: boolean = false;
  * Every agent output goes through lib/voice/output-queue.ts (numbered, logged `out #n ...`); a response the engine asks
  * for (a note, a correction, the time-limit warning) never starts while the model speaks, while the browser still
  * plays earlier agent audio (its `played`, asked for in the `call` message) or while the buyer speaks. Off, a call
- * behaves exactly as before (nothing new on the wire either). Roll back: this constant, or revert its commit.
+ * behaves exactly as before (nothing new on the wire either). On for buyer calls with LEAN_BUYER_CALLS (4 Dec 2026).
  */
-export const ONE_VOICE_QUEUE_FOR_BUYER_CALLS: boolean = false;
+export const ONE_VOICE_QUEUE_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /** Whether a call runs the one output queue (test calls only unless ONE_VOICE_QUEUE_FOR_BUYER_CALLS is on). */
 export function oneVoiceQueueFor(isTest: boolean, forBuyers: boolean = ONE_VOICE_QUEUE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
@@ -577,10 +623,10 @@ export function oneVoiceQueueFor(isTest: boolean, forBuyers: boolean = ONE_VOICE
  * call's language is the conversation's; it changes only through switch_language when the buyer asks (nothing heard
  * changes it), and a reply in another language, seen by its words (lib/voice-guarded/language.ts replyLanguageDrift),
  * gets one short note (at most one per 3 replies); on the text + ElevenLabs path it is not spoken: the same answer is
- * asked for once in the call's language. Off, a call behaves exactly as before. Roll back: this constant, or revert
- * its commit.
+ * asked for once in the call's language. Off, a call behaves exactly as before. On for buyer calls with
+ * LEAN_BUYER_CALLS (4 Dec 2026).
  */
-export const LANGUAGE_LOCK_FOR_BUYER_CALLS: boolean = false;
+export const LANGUAGE_LOCK_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /** Whether a call runs the language lock (test calls only unless LANGUAGE_LOCK_FOR_BUYER_CALLS is on). */
 export function languageLockFor(isTest: boolean, forBuyers: boolean = LANGUAGE_LOCK_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
@@ -590,9 +636,9 @@ export function languageLockFor(isTest: boolean, forBuyers: boolean = LANGUAGE_L
  * only. ElevenLabs: a version that stored no steadiness speaks "Natural" (NATURAL_ELEVEN_STABILITY) instead of the
  * default "Steady" (stability 1, flat); a stored steadiness is kept. Audio-out models (Gemini, GPT-Realtime's own voice,
  * ElevenLabs Realtime): one style line in the instructions (NATURAL_VOICE_LINE, lib/voice-guarded/instructions.ts).
- * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ * Off, a call behaves exactly as before. On for buyer calls with LEAN_BUYER_CALLS (4 Dec 2026).
  */
-export const NATURAL_VOICE_FOR_BUYER_CALLS: boolean = false;
+export const NATURAL_VOICE_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /** Whether a call runs natural voice (test calls only unless NATURAL_VOICE_FOR_BUYER_CALLS is on). */
 export function naturalVoiceFor(isTest: boolean, forBuyers: boolean = NATURAL_VOICE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
@@ -603,32 +649,26 @@ export function naturalVoiceFor(isTest: boolean, forBuyers: boolean = NATURAL_VO
  * The welcome and the pick-up line ask for the notice in the agent's own words, as one short plain sentence (no quoted
  * sentence); the first line counts as having said it when it mentions recording (lib/voice-guarded/welcome.ts
  * mentionsRecording, English and Hebrew); a first line without it gets one "must" ask after it (lib/voice/engine.ts).
- * Off, a call behaves exactly as before. Roll back: this constant, or revert its commit.
+ * Off, a call behaves exactly as before. On for buyer calls with LEAN_BUYER_CALLS (4 Dec 2026).
  */
-export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = false;
+export const FREE_RECORDING_NOTICE_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /** Whether a call says the recording notice in its own words (test calls only unless FREE_RECORDING_NOTICE_FOR_BUYER_CALLS is on). */
 export function freeRecordingNoticeFor(isTest: boolean, forBuyers: boolean = FREE_RECORDING_NOTICE_FOR_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
 /**
- * The lean prompt on voice calls (owner-approved, 30 Nov 2026): a voice TEST call whose conversation carries the lean
- * prompt's marker (`testlab.prompt_v2`, written by markVoicePromptV2, lib/voice/service.ts) speaks from the V2 stable
- * prompt plus the call's own parts (lib/voice-guarded/lean.ts). Off: no BUYER call runs it. Roll back: revert its commit.
- */
-export const VOICE_LEAN_PROMPT_FOR_BUYER_CALLS: boolean = false;
-/**
  * The lean prompt on every voice TEST call (owner decision, 1 Dec 2026: the lean prompt is the permanent prompt for
  * voice test calls, and the test lab's Voice call tab lost its "Prompt: Current / Lean prompt (V2)" select). On: every
  * test call that runs call wiring v2 speaks from the lean instructions, with or without the marker. Off: today's
  * behaviour before that decision (lean only on a test call that carries the marker; the Current instructions are kept
- * intact in lib/voice-guarded/instructions.ts). Buyer calls are not affected (VOICE_LEAN_PROMPT_FOR_BUYER_CALLS).
+ * intact in lib/voice-guarded/instructions.ts). Buyer calls: VOICE_LEAN_PROMPT_FOR_BUYER_CALLS.
  * Roll back: set this to false, or revert its commit.
  */
 export const VOICE_LEAN_FOR_TEST_CALLS: boolean = true;
 /**
  * Whether a call runs the lean prompt: a test call when VOICE_LEAN_FOR_TEST_CALLS is on, its conversation carries the
- * marker (`marked`) or the buyers' constant is on; a buyer call only when the buyers' constant is on (as the chat's
- * AGENT_PROMPT_V2_CHAT, lib/agent/v2/switch.ts).
+ * marker (`marked`) or the buyers' constant is on; a buyer call only when the buyers' constant is on (on since 4 Dec
+ * 2026; as the chat's AGENT_PROMPT_V2_CHAT, lib/agent/v2/switch.ts).
  */
 export function voiceLeanFor(
   isTest: boolean, marked: boolean, forBuyers: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, forTests: boolean = VOICE_LEAN_FOR_TEST_CALLS,
@@ -722,7 +762,7 @@ export const OPENER_PROTECT_CAP_MS = 20_000;
  * is a checkbox with a marker field (`openerProtectedShown`), so an unchecked box posts "off" and a form without it
  * keeps the version's value.
  */
-export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean; salesProfile?: string } {
+export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean; salesProfile?: string; agentPicture?: string } {
   const str = (k: string) => { const v = form.get(k); return typeof v === "string" && v ? v : undefined; };
   return {
     ...(str("turnEnd") ? { turnEnd: str("turnEnd") } : {}),
@@ -730,6 +770,8 @@ export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd
     ...(str("openerProtectedShown") ? { openerProtected: form.get("openerProtected") === "on" } : {}),
     // "Sales profile": "" (Default) is not posted on, so nothing is stored.
     ...(str("salesProfile") ? { salesProfile: str("salesProfile") } : {}),
+    // "Agent picture": "sparkle" (the default) is stored as no key.
+    ...(str("agentPicture") ? { agentPicture: str("agentPicture") } : {}),
   };
 }
 

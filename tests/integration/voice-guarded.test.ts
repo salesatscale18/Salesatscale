@@ -49,7 +49,10 @@ import { seedCatalog, seedPricing } from "../helpers/pricing";
 // These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
 // prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
 // is pinned in tests/integration/voice-lean.test.ts.
-vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false, RESULT_CONTRACT_PILOT: false }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false, RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -495,8 +498,10 @@ describe("Classic + guards", () => {
       // A test call (results as data): the kept number as data, no sentence.
       expect(held.kept_message).toBeUndefined();
       expect(held).toMatchObject({ ...KEPT_DATA });
-      // T1: the full result, with Classic's stage block.
-      expect(String(held.stage)).toMatch(/^## Stage now: /);
+      // T1: the full result, with Classic's stage block (a test call, 4 Dec 2026: the short line when the model already
+      // has that block from the save before).
+      expect(String(first.stage)).toMatch(/^## Stage now: 1 Open\n/);
+      expect(held.stage).toBe("unchanged: 1 Open");
       await c.buyer("OK, let's start with one site.");
       const lowered = await upd("u3", "1");
       expect(await sites()).toBe("1");
@@ -605,11 +610,13 @@ describe("Classic + guards", () => {
         } else {
           expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
         }
-        // The stage after the quote: prices only from the quote result.
+        // The stage after the quote: prices only from the quote result (the quote's own result carries the whole block).
+        expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form/);
+        expect(String(q.stage)).toContain(PRICES_AFTER_QUOTE_LINE);
+        // A save after it, the stage unchanged: the short line on a test call (4 Dec 2026), the model has the block.
         await c.buyer(he ? "כמה עולה כל חיישן?" : "How much is each sensor?");
         const u = await c.tool("u2", "update_deal_state", noUpdate);
-        expect(String(u.stage)).toMatch(/^## Stage now: 5 Order form/);
-        expect(String(u.stage)).toContain(PRICES_AFTER_QUOTE_LINE);
+        expect(u.stage).toBe("unchanged: 5 Order form");
         await c.end();
       }
     });

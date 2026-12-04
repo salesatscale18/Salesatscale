@@ -128,6 +128,31 @@ export function realtimeTools(family: SchemaFamily, defs: readonly ToolDef[] = [
   }));
 }
 
+/**
+ * A tool's definition changed for one kind of call (a lean test call: lib/voice-guarded/lean.ts LEAN_TOOL_OVERRIDES),
+ * on the voice side only: `description` replaces the description, `params` replaces top-level parameter descriptions,
+ * `drop` removes top-level parameters (their property and their place in `required`). lib/agent's definitions and
+ * every other call's tools are untouched.
+ */
+export type ToolOverride = { description?: string; params?: Readonly<Record<string, string>>; drop?: readonly string[] };
+
+/** The realtime tools with these overrides applied (pure; a tool without one, or a parameter it does not have, as it is). */
+export function withToolOverrides(tools: readonly RealtimeToolDef[], overrides: Readonly<Record<string, ToolOverride>> | null | undefined): RealtimeToolDef[] {
+  if (!overrides) return [...tools];
+  return tools.map((t) => {
+    const o = overrides[t.name];
+    if (!o) return t;
+    const params = structuredClone(t.parameters ?? {}) as Json;
+    const props = params.properties && typeof params.properties === "object" ? (params.properties as Record<string, Json>) : null;
+    for (const [k, d] of Object.entries(o.params ?? {})) if (props?.[k]) props[k] = { ...props[k], description: d };
+    for (const k of o.drop ?? []) {
+      if (props) delete props[k];
+      if (Array.isArray(params.required)) params.required = (params.required as unknown[]).filter((r) => r !== k);
+    }
+    return { ...t, ...(o.description ? { description: o.description } : {}), parameters: params };
+  });
+}
+
 /** The names the model may call: anything else is an unknown tool (failed result). */
 export const VOICE_TOOL_NAMES: ReadonlySet<string> = new Set([...TOOL_DEFS, ...VOICE_ONLY_TOOL_DEFS, SWITCH_LANGUAGE_TOOL].map((d) => d.name));
 

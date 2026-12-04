@@ -24,7 +24,7 @@ import { isOpenAiVoiceModel, voiceFamilyOf } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, type TranscriptLine } from "@/lib/voice-classic/instructions";
 import { chatOpenerText } from "./chat-opener";
-import { callWiringV2For, freeRecordingNoticeFor, languageLockFor, RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
+import { callWiringV2For, freeRecordingNoticeFor, languageLockFor, leanSalesFor, RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
@@ -263,6 +263,8 @@ export async function loadGuardedInstructions(
     }
   }
   const v2 = callWiringV2For(opts.isTest ?? false);
+  // The lean call's sales behaviour (test calls; buyer calls with LEAN_BUYER_CALLS, lib/voice/settings.ts leanSalesFor).
+  const leanSales = leanSalesFor(opts.isTest ?? false);
   // B1 (call wiring v2): the open objection in the same plain words as the card a save gives.
   const objections = v2
     ? { playbook: a.version.playbook, openBlock: openObjectionPlain(a.deal?.objections, a.version.playbook, await latestQuoteOf(db, a.account.id, a.lead.id).catch(() => null)) }
@@ -275,8 +277,8 @@ export async function loadGuardedInstructions(
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
-    // Test calls (owner, 1 Dec 2026): never read a tool result aloud.
-    ...(opts.isTest ? { toolResults: true } : {}),
+    // Test calls (owner, 1 Dec 2026), buyer calls with LEAN_BUYER_CALLS: never read a tool result aloud.
+    ...(leanSales ? { toolResults: true } : {}),
     // The calls that may get the free notice's ask (lib/voice/engine.ts: call wiring v2 and freeRecordingNoticeFor).
     ...(v2 && freeRecordingNoticeFor(opts.isTest ?? false) ? { recordingAskedOnly: true } : {}),
     ...(v2 ? { described: { playbook: a.version.playbook } } : {}),
@@ -296,8 +298,8 @@ export async function loadGuardedInstructions(
   const welcome = names ? { agent: names.agent, seller: names.seller, topic: ctx.continuing ? null : topicOf(opener, ctx.language), opener } : undefined;
   const styled = opts.naturalVoice ? withNaturalVoice(whole) : whole;
   return {
-    // A recorded test call whose notice is still to be said: the reference opener carries the notice (welcome.ts).
-    instructions: first && !ctx.continuing ? welcomeInstructions(styled, opts.isTest && opts.noticeInOpener ? recordingNoticeText(ctx.language) : null) : styled,
+    // A recorded lean-sales call whose notice is still to be said: the reference opener carries the notice (welcome.ts).
+    instructions: first && !ctx.continuing ? welcomeInstructions(styled, leanSales && opts.noticeInOpener ? recordingNoticeText(ctx.language) : null) : styled,
     opener, openerPrompt, language: ctx.language, expectedLanguages: ctx.expectedLanguages, continuing: ctx.continuing,
     ...(welcome ? { welcome } : {}),
     ...(callLanguages ? { callLanguages } : {}),

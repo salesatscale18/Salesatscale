@@ -18,8 +18,11 @@ import { OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const pilot = vi.hoisted(() => ({ on: null as boolean | null }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
 vi.mock("@/lib/voice/settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/voice/settings")>();
+  const real = (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>());
   return { ...real, get RESULT_CONTRACT_PILOT() { return pilot.on ?? real.RESULT_CONTRACT_PILOT; } };
 });
 afterEach(() => { pilot.on = null; });
@@ -170,7 +173,7 @@ describe("a test call (results as data, the pilot on): every tool's result is a 
     expect(by("record_opt_out").say).toEqual({ exact: OPT_OUT_REPLY.en, then: "nothing else" });
     expect(by("record_opt_out").next).toEqual(["end_call"]);
     // end_call in a response with no words of its own (the goodbye was the response before): one short goodbye.
-    expect(by("end_call")).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["one short goodbye if you have not said one, nothing else"] });
+    expect(by("end_call")).toEqual({ facts: { ok: true, call: "ending", goodbye_said: false }, next: ["goodbye"] });
   });
 
   it("send_order_form after the buyer's yes, with a quote: the form in the chat as facts; stay on the line", async () => {

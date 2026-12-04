@@ -30,21 +30,21 @@ const folds = (h: string) => [...h.matchAll(/<details class="sas-vs-more"([^>]*)
 const between = (h: string, a: string, b: string) => h.slice(h.indexOf(a), h.indexOf(b, h.indexOf(a)));
 
 describe("rows per model (same order, missing ones not rendered)", () => {
-  const ORDER = ["elevenModel", "voice", "pace", "stability", "fillers", "profile", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"];
+  const ORDER = ["elevenModel", "voice", "pace", "stability", "fillers", "profile", "picture", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"];
   const inOrder = (r: string[]) => expect(r).toEqual(ORDER.filter((x) => r.includes(x)));
 
   it("Gemini (its turn-taking block not sent: SEND_GEMINI_TURN_TAKING off): voice, pace | fillers; longest call | protect the opening line", () => {
     const h = render({ model: null, style: "quick", pauseMs: 900, interrupt: "low" });
     // Conversation style, Pause before answering and Interruption sensitivity hidden (not disabled), even with stored values.
-    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "max", "opener"]);
+    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "picture", "max", "opener"]);
     expect(h).toContain("Not on this model: Steadiness.");
     expect(h).toContain("Not on this model: Turn ending, Thinking effort.");
     // The fold's last line, worded exactly (UX sign-off, 1 Dec 2026).
     const fold = between(h, 'data-vs-more="conversation"', "</details>");
     expect(fold).toContain("Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.");
     expect(fold.trimEnd().endsWith("Not on Gemini 3.8 Live yet: Conversation style, Pause before answering, Interruption sensitivity. The model uses its own turn-taking.</p></div>")).toBe(true);
-    // Only the sales profile is test-only on Gemini: one note, at the section's end (the profile is outside the fold).
-    expect(h).toContain("Used in test calls only for now: Sales profile. Buyer calls work as before.");
+    // Nothing is test-only since 4 Dec 2026 (LEAN_BUYER_CALLS: a buyer call runs with a test call's configuration).
+    expect(h).not.toContain("Used in test calls only for now");
     expect(between(h, 'data-vs-more="conversation"', "</details>")).not.toContain("data-vs-testing");
   });
 
@@ -57,11 +57,11 @@ describe("rows per model (same order, missing ones not rendered)", () => {
 
   it("GPT-Realtime 2.1, own voice: every conversation row", () => {
     const h = render({ model: GPT as never });
-    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"]);
+    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "picture", "style", "max", "turnEnd", "pause", "interrupt", "thinking", "opener"]);
     expect(h).toContain("Not on this model: Steadiness.");
     expect(h).not.toContain("Not on this model: Turn");
-    expect(h).toContain("Used in test calls only for now: Sales profile, Turn ending, Thinking effort. Buyer calls work as before.");
-    // The sales profile is outside the fold: the one note is the section's last line.
+    // Nothing is test-only since 4 Dec 2026 (LEAN_BUYER_CALLS: a buyer call runs with a test call's configuration).
+    expect(h).not.toContain("Used in test calls only for now");
     expect(between(h, 'data-vs-more="conversation"', "</details>")).not.toContain("data-vs-testing");
     expect(h).toMatch(/<option value="model" selected="">The model&#x27;s own voice<\/option>/);
   });
@@ -70,7 +70,7 @@ describe("rows per model (same order, missing ones not rendered)", () => {
     const h = render({ model: MINI as never, speech: "elevenlabs" });
     const r = rows(h);
     // "voice" twice: the ElevenLabs voice in VOICE and the buyers' voice under "Buyers hear".
-    expect(r).toEqual(["elevenModel", "voice", "pace", "stability", "fillers", "voice", "profile", "style", "max", "turnEnd", "pause", "interrupt", "opener"]);
+    expect(r).toEqual(["elevenModel", "voice", "pace", "stability", "fillers", "voice", "profile", "picture", "style", "max", "turnEnd", "pause", "interrupt", "opener"]);
     expect(h).not.toContain("Not on this model: Steadiness");
     expect(h).toContain("Not on this model: Thinking effort.");
   });
@@ -83,10 +83,10 @@ describe("rows per model (same order, missing ones not rendered)", () => {
 
   it("ElevenLabs Realtime: no style, pause, interruption, turn ending or thinking; the opener switch still there", () => {
     const h = render({ model: ELEVEN_RT as never });
-    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "max", "opener"]);
+    expect(rows(h)).toEqual(["voice", "pace", "fillers", "profile", "picture", "max", "opener"]);
     expect(h).toContain("Not on this model: Conversation style, Turn ending, Pause before answering, Interruption sensitivity, Thinking effort.");
-    // "Protect the opening line" is on buyer calls too since 26 Nov 2026 (OPENER_PROTECTION_FOR_BUYER_CALLS): only the sales profile is test-only.
-    expect(h).toContain("Used in test calls only for now: Sales profile. Buyer calls work as before.");
+    // Nothing is test-only since 4 Dec 2026 (LEAN_BUYER_CALLS: a buyer call runs with a test call's configuration).
+    expect(h).not.toContain("Used in test calls only for now");
   });
 
   it("the order never changes between models; no disabled rows; never an \"Advanced\" fold", () => {
@@ -176,9 +176,9 @@ describe("set aside on a model switch (values kept in the form, not posted)", ()
   it("test-only rows per model follow the constants", () => {
     // "opener" left the list on 26 Nov 2026 (OPENER_PROTECTION_FOR_BUYER_CALLS on).
     // Gemini's style, pause and interruptions are not sent at all while SEND_GEMINI_TURN_TAKING is off: not test-only.
-    // The sales profile: test calls only (SALES_PROFILE_FOR_BUYER_CALLS off), every model.
-    expect(testOnlyRows(GEMINI)).toEqual(["profile", "turnEnd", "thinking"]);
-    expect(testOnlyRows(GPT)).toEqual(["profile", "turnEnd", "thinking"]);
+    // Since 4 Dec 2026 (LEAN_BUYER_CALLS): the sales profile, turn ending and thinking effort reach buyer calls too.
+    expect(testOnlyRows(GEMINI)).toEqual([]);
+    expect(testOnlyRows(GPT)).toEqual([]);
   });
 });
 

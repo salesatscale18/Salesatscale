@@ -8,6 +8,10 @@
  * as HTML for the screenshots (tests/e2e/voice/settings-shots.ts).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them (ElevenLabs speech for buyers
+// follows them). Buyer calls with the switches on: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { EventEmitter } from "node:events";
@@ -223,8 +227,8 @@ describe("the one rule through the start action and the relay", () => {
     const rows = cardRows(html);
     const keys = rows.map((x) => x[0]);
     expect(keys.indexOf("Model")).toBeLessThan(keys.indexOf("Voice"));
-    expect(keys.indexOf("Voice")).toBeLessThan(keys.indexOf("Engine"));
-    expect(Object.fromEntries(rows)).toMatchObject({ Model: "GPT-Realtime mini · scripted stand-in", Voice: "Rachel (ElevenLabs)", Speaking: "scripted", Engine: "Previous (22 Nov)" });
+    expect(keys.indexOf("Voice")).toBeLessThan(keys.indexOf("Call engine"));
+    expect(Object.fromEntries(rows)).toMatchObject({ Model: "GPT-Realtime mini · scripted stand-in", Voice: "Rachel (ElevenLabs)", Speaking: "scripted", "Call engine": "Test engine" });
     await endMyVoiceCallAction({ slug });
   });
 
@@ -280,7 +284,7 @@ describe("the one rule through the start action and the relay", () => {
     const s = await sessionRow(r.sessionId);
     expect(s.settings).toMatchObject({ engine: "guarded", speech: "elevenlabs", voice: "Rachel (ElevenLabs)", model: GPT });
     const rows = Object.fromEntries(cardRows(await render({ c: r.conversationId })));
-    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", Engine: "Live for buyers (23 Nov)" });
+    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", "Call engine": "Same as buyer calls" });
     await endMyVoiceCallAction({ slug });
   });
 
@@ -357,6 +361,6 @@ describe("the one rule through the start action and the relay", () => {
     const run = await relay(s);
     expect(run.cfg?.outputModality).toBe("text");
     const rows = Object.fromEntries(cardRows(await render({ c: c.conversationId })));
-    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", Engine: "GPT-Realtime 2.1 + ElevenLabs (testing)" });
+    expect(rows).toMatchObject({ Model: "GPT-Realtime 2.1 · scripted stand-in", Voice: "Rachel (ElevenLabs)", "Call engine": "Test engine" });
   });
 });

@@ -6,13 +6,16 @@ import { boldSegments } from "@/lib/agent/app-message";
 import { QuoteCard } from "@/components/sas/quote-card";
 import { replyButtonsAfter } from "@/lib/agent/quote-replies";
 import { isQuoteMessageText } from "@/lib/agent/quote-message";
-import { QUOTE_CARD_WAIT_MS } from "@/lib/simulator/rules";
+import { QUOTE_CARD_WAIT_MS, brandTextColors } from "@/lib/simulator/rules";
 import { translator, type Locale, type MessageKey } from "@/lib/i18n";
 import { VoiceClient, type CallFailReason, type VoiceCallEvents } from "@/lib/voice/client/voice-client";
 import { CALL_PHASES, callLength, composerAfterVoice, flushQueued, routeBuyerText } from "@/lib/voice/client/buyer-ui";
 import { placeLiveLines, type LiveLine } from "@/lib/voice/client/live-text";
 import { mirrorPhase } from "@/lib/voice/client/bubble";
-import { useVoiceSnapshot } from "@/components/sas/voice/voice-call";
+import { useNow, useVoiceSnapshot } from "@/components/sas/voice/voice-call";
+import { LiveCallStage, type StageAction, type StageCard } from "@/components/sas/voice/live-call-stage";
+import { barView } from "@/lib/voice/client/view";
+import type { AgentPicture } from "@/lib/voice/agent-picture";
 import { BuyerCallBar, ChatVoiceBubble, useLiveAgentText } from "./voice";
 import { useBackGuard } from "@/lib/voice/client/back-guard";
 import { LeaveSheet } from "@/components/sas/voice/leave-sheet";
@@ -261,7 +264,11 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
   /** A real buyer (not the seller's staff): the browser's zone is stored for the buyer when it differs from `timeZone`. */
   rememberZone?: boolean;
   /** Buyer calls (live voice): null while voice calls are off for the platform (nothing changes on the page). */
-  voice?: { agentName: string; gender: string; /** The voice bubble's tab link to this conversation's order form tabs (lib/voice/tab-key.ts). */ tabKey?: string | null } | null;
+  voice?: {
+    agentName: string; gender: string; /** The voice bubble's tab link to this conversation's order form tabs (lib/voice/tab-key.ts). */ tabKey?: string | null;
+    /** The live call stage: the version's agent picture (default the sparkle) and whether a person can join (hand-over set). */
+    picture?: AgentPicture; canJoin?: boolean;
+  } | null;
   /** Reach RB: the booking card's state and the SMS chips (refreshed on every poll). */
   reach?: ChatReach | null;
   /** Reach RB: opened from the named-time SMS: the talk-now card, or the new-time card after the second SMS. */
@@ -298,6 +305,14 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
   // "Switch to voice" (live voice): the server's gates, refreshed on every poll (with the reason on a simulated chat or for the seller's signed-in staff).
   const [voiceState, setVoiceState] = useState<BuyerVoiceState>(initial.voice ?? { available: false });
   const [barHidden, setBarHidden] = useState(false);
+  // The live call stage (components/sas/voice/live-call-stage.tsx): the ended view after a call (until "Back to chat"
+  // or "Call again"), "Show the whole conversation", the cards the buyer closed on the stage, the messages the chat had
+  // when the call started (what came after is "from this call"), and "Chat" (ends the voice part without the ended view).
+  const [endedView, setEndedView] = useState(false);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [closedCards, setClosedCards] = useState<ReadonlySet<string>>(() => new Set());
+  const callBase = useRef<Set<string> | null>(null);
+  const skipEnded = useRef(false);
   const clientRef = useRef<VoiceClient | null>(null);
   if (voice && !clientRef.current && typeof window !== "undefined") clientRef.current = new VoiceClient();
   const callSnap = useVoiceSnapshot(clientRef.current);
@@ -386,7 +401,8 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     if (el) el.scrollTop = el.scrollHeight;
     // The bubble's room at the bottom appears with the call: keep the last message in view.
     // A line spoken word by word grows at the bottom: it stays in view as it does.
-  }, [items.length, typing, calls.length, inCall, liveSize]);
+    // Opening "Show the whole conversation" on the call stage shows its end too.
+  }, [items.length, typing, calls.length, inCall, liveSize, transcriptOpen, endedView]);
 
   const grow = () => {
     const el = inputRef.current;
@@ -479,6 +495,12 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     // A second tap before the page re-rendered (a double tap) must not restart the call being set up.
     if (!c || CALL_PHASES.has(c.getSnapshot().phase)) return;
     setBarHidden(false);
+    // The live call stage starts fresh: no ended view, the transcript folded, no cards from an earlier call.
+    setEndedView(false);
+    setTranscriptOpen(false);
+    setClosedCards(new Set());
+    callBase.current = null;
+    skipEnded.current = false;
     startChatCall(c, {
       token, holdGreeting: !!opts.holdGreeting, events: opts.parent ? listenerEvents(callListeners.current) : undefined,
       onGate: (reason) => setVoiceState({ available: false, reason }),
@@ -525,6 +547,16 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     if (composerAfterVoice(wasVoice.current, voiceMode, !!window.matchMedia?.("(pointer: fine)").matches) === "focus") inputRef.current?.focus();
     wasVoice.current = voiceMode;
   }, [voiceMode]);
+  // The live call stage: on while voice mode is on, then the ended view once the call ended (not after "Chat").
+  const wasStage = useRef(false);
+  useEffect(() => {
+    if (wasStage.current && !voiceMode && callSnap.phase === "ended" && !skipEnded.current) setEndedView(true);
+    wasStage.current = voiceMode;
+  }, [voiceMode, callSnap.phase]);
+  const showStage = !!voice && (voiceMode || endedView);
+  // The messages already there when the call started: anything after them is "from this call".
+  if (voiceMode && !callBase.current) callBase.current = new Set(items.map((m) => m.id));
+  const stageNow = useNow(callSnap.phase === "live" || callSnap.phase === "reconnecting");
   // Not while a parent keeps the chat off screen (the lead page hand-over): its sheet would be invisible.
   const backGuard = useBackGuard({ ask: expired ? null : callOn ? "end_call" : "leave_chat", liveCall: callOn, onEndCall: () => clientRef.current?.end(), enabled: guardBack });
   const showTalk = !!voice && voiceState.available && !inCall && !ended;
@@ -700,6 +732,55 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
   }
   const showTyping = typing && !ended;
 
+  // The live call stage: what this call produced (a quote, an order form or pay card, a booking card), each drawn with
+  // the chat's own card; the ones not closed show on the stage during the call, all of them in "From this call" after.
+  const produced: StageCard[] = [];
+  let formUrl: string | null = null;
+  if (showStage && callBase.current) {
+    for (const m of items) {
+      if (callBase.current.has(m.id) || m.pending) continue;
+      if (cards[m.id]) produced.push({ key: m.id, title: tr("buyer.voice.stage.card.quote"), node: <QuoteCard card={cards[m.id]} />, bare: true, onColor: brandTextColors(cards[m.id].brand).onBrand, closeLabel: tr("buyer.voice.stage.close_quote") });
+      if (m.kind === "booking" && reach?.booking && reach.booking.offerMessageId === m.id) {
+        produced.push({
+          key: m.id, title: tr("buyer.voice.stage.card.booking"),
+          node: <BookingCard token={token} booking={reach.booking} tz={buyerZone} lang={cardLang} seller={seller} onReach={setReach} />,
+        });
+      }
+      for (const p of m.previews) {
+        if (foldedPay[`${m.id} ${p.url}`] !== undefined) continue;
+        if (!p.pay) formUrl = p.url;
+        produced.push({ key: `${m.id} ${p.url}`, title: p.pay ? cardStrings.payLabel : cardStrings.formLabel, node: <Card p={p} s={cardStrings} initials={initials} dir={cardDir} /> });
+      }
+    }
+  }
+  const stageEndedActions: StageAction[] = [];
+  const backToChat = () => {
+    setEndedView(false);
+    setBarHidden(true);
+    if (window.matchMedia?.("(pointer: fine)").matches) requestAnimationFrame(() => inputRef.current?.focus());
+  };
+  if (formUrl) stageEndedActions.push({ key: "open_form", label: tr("buyer.voice.stage.open_form"), primary: true, href: formUrl, icon: "file-text" });
+  stageEndedActions.push({ key: "back_to_chat", label: tr("buyer.voice.stage.back_to_chat"), primary: !formUrl, onClick: backToChat, icon: "message-circle" });
+  if (voiceState.available && !ended) stageEndedActions.push({ key: "call_again", label: tr("buyer.voice.stage.call_again"), onClick: () => startCall(), icon: "phone-call" });
+  const stageWords = {
+    label: tr("buyer.voice.stage.label", { agent: voice?.agentName ?? seller }), live: tr("buyer.voice.stage.live"),
+    speaking: tr("buyer.voice.stage.speaking"), listening: tr("buyer.voice.stage.listening"), connecting: tr("buyer.voice.stage.connecting"),
+    showConversation: tr("buyer.voice.stage.show"), hideConversation: tr("buyer.voice.stage.hide"),
+    micOn: tr("buyer.voice.stage.mic_on"), micOff: tr("buyer.voice.stage.mic_off"), you: tr("buyer.voice.stage.you"),
+    agentSaid: tr("buyer.voice.stage.said", { agent: voice?.agentName ?? seller }),
+    mute: tr("buyer.voice.stage.mute"), unmute: tr("buyer.voice.stage.unmute"), end: tr("buyer.voice.stage.end"), chat: tr("buyer.voice.stage.chat"),
+    closeCard: tr("buyer.voice.stage.close_card"), ended: tr("buyer.voice.stage.ended"), fromCall: tr("buyer.voice.stage.from_call"),
+    controls: tr("buyer.voice.stage.controls"), minLeft: tr("buyer.voice.stage.min_left"),
+  };
+  // The heading is the seller; one line under it: the chat's own neutral disclosure ("Maya · automated assistant"), owner 4 Dec.
+  const stageSubtitle = strings.automated;
+  const logEl = (
+    <div className="c-log" ref={logRef} role="log" aria-label={strings.messages} dir={dir}>
+      {items.length === 0 && !closedAt ? <p className="c-empty" dir={dir}>{strings.empty}</p> : rows}
+      {showTyping ? <div className="c-msg c-msg--in"><div className="c-bubble c-dots" role="status" aria-label={strings.typingLabel}><i /><i /><i /></div></div> : null}
+    </div>
+  );
+
   return (
     <div className="c-frame">
       {simulated ? <div className="c-banner" role="note" dir={dir}><b>{strings.bannerLead}</b> <span>{strings.banner}</span></div> : null}
@@ -731,26 +812,36 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
       ) : null}
       {startOver ? <div className="c-stopbar" dir={dir} data-preview-start-over=""><a href={startOver.href}>{startOver.label}</a></div> : null}
       {sms?.resumed && !sms.stopped ? <div className="c-notice c-notice--ok" role="status" dir={dir}>{strings.smsOnDone}</div> : null}
-      {showBar && clientRef.current ? (
+      {showBar && !showStage && clientRef.current ? (
         <BuyerCallBar
           client={clientRef.current} tr={tr} agentName={voice!.agentName} dir={dir}
           onStartAgain={startCall} onClose={() => { clientRef.current?.cancel(); setBarHidden(true); setBarHold(false); }} onHoldChange={setBarHold}
         />
       ) : null}
-      <div className="c-log" ref={logRef} role="log" aria-label={strings.messages} dir={dir}>
-        {items.length === 0 && !closedAt ? <p className="c-empty" dir={dir}>{strings.empty}</p> : rows}
-        {showTyping ? <div className="c-msg c-msg--in"><div className="c-bubble c-dots" role="status" aria-label={strings.typingLabel}><i /><i /><i /></div></div> : null}
-      </div>
+      {showStage && voice && clientRef.current ? (
+        // The live call stage in the chat's place; the chat itself stays reachable ("Show the whole conversation").
+        <LiveCallStage
+          s={callSnap} now={stageNow} view={barView(callSnap, stageNow, { audience: "buyer", tr, agentName: voice.agentName })} tone="brand"
+          agentName={seller} subtitle={stageSubtitle} picture={voice.picture ?? "sparkle"} initials={initials}
+          liveAgentText={liveLines.at(-1)?.text ?? null} words={stageWords} dir={dir}
+          transcript={logEl} transcriptOpen={transcriptOpen} onToggleTranscript={() => setTranscriptOpen((o) => !o)}
+          cards={produced.filter((c) => !closedCards.has(c.key))} onCloseCard={(k) => setClosedCards((cur) => new Set([...cur, k]))}
+          produced={produced} endedActions={stageEndedActions}
+          onMute={(on) => clientRef.current?.mute(on)} onEnd={() => clientRef.current?.end()}
+          onChat={() => { skipEnded.current = true; clientRef.current?.end(); }}
+        />
+      ) : logEl}
       <div className="c-sr" aria-live="polite">{announce}</div>
       {notice ? <div className="c-notice" role="status" dir={dir}>{notice}</div> : null}
       {backGuard.sheet ? <LeaveSheet ask={backGuard.sheet} tr={tr} dir={dir} onChoose={backGuard.choose} /> : null}
       {voice && clientRef.current ? (
         // Voice mode: the voice bar in the composer's place; it also links an order form tab to this call.
-        <ChatVoiceBubble client={clientRef.current} tabKey={voice.tabKey ?? null} tr={tr} agentName={voice.agentName} dir={dir} showBubble={voiceMode} />
+        // The tab link to an order form tab runs either way; the voice bar itself gives way to the call stage's controls.
+        <ChatVoiceBubble client={clientRef.current} tabKey={voice.tabKey ?? null} tr={tr} agentName={voice.agentName} dir={dir} showBubble={voiceMode && !showStage} />
       ) : null}
       {ended ? (
         <div className="c-ended" role="status" aria-disabled="true" dir={dir}>{expired ? strings.expired : strings.ended}</div>
-      ) : voiceMode ? null : (
+      ) : voiceMode || showStage ? null : (
         <>
         <form className="c-bar" dir={dir} onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <label className="c-sr" htmlFor="c-input">{strings.placeholder}</label>

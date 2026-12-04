@@ -1,0 +1,164 @@
+/**
+ * The test lab's side panel (owner-approved design, 4 Dec 2026, with the UX sign-off's changes): foldable sections in
+ * a fixed order, the default open state before and during a call, each section's closed summary, and the
+ * differs-from-live dot in This version. Rendered on the server (react-dom/server), as the page renders it first.
+ */
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Playbook } from "@/db/schema";
+import { LabPanel, VersionFacts, VersionSummary } from "@/app/app/[account]/setup/test-lab/lab-panel";
+import {
+  applyStored, callSummary, dealSummary, defaultOpen, foldStoreKey, recentLength, recentSummary, sectionsFor, versionFacts, versionPill,
+  versionsSummary, versionSummary, type PanelVersion,
+} from "@/app/app/[account]/setup/test-lab/panel-facts";
+
+const playbook = (over: Partial<Playbook> = {}): Playbook => ({
+  agentName: "Maya", goal: "", tone: "", outcomes: { orderForm: true, bankTransfer: false, meeting: false }, fields: [],
+  objections: [{ objection: "Too expensive", answer: "It pays for itself." }], maxDiscountBp: 0, offerMeetingWhen: "", handOffWhen: "", neverDo: [],
+  ...over,
+});
+const GEMINI = "google/gemini-3.8-live";
+const live: PanelVersion = {
+  id: "live", version: 4, status: "live", effort: "medium", playbook: playbook(),
+  voiceSettings: { model: GEMINI, voice: "Zephyr", salesProfile: "consultative", agentPicture: "avatar4" },
+};
+const draft: PanelVersion = {
+  ...live, id: "draft", version: 5, status: "draft",
+  playbook: playbook({ plays: { too_expensive: { own: { when: "w", do: ["d"], example: "e", notThis: "n" } }, competitor: { own: { when: "w", do: ["d"], example: "e", notThis: "n" } } } }),
+  voiceSettings: { ...live.voiceSettings, salesProfile: "energetic" },
+};
+const facts = (version: PanelVersion, against: PanelVersion | null, voice = true) => versionFacts({
+  version, live: against, voice, modelId: (v) => v.voiceSettings?.model ?? GEMINI, maxSec: () => 360,
+  priceLists: [{ name: "Israel prices", live: true, draft: false }], catalogItems: 3,
+});
+const sections = (html: string) => [...html.matchAll(/data-lab-section="(\w+)"/g)].map((m) => m[1]);
+const expanded = (html: string) => Object.fromEntries([...html.matchAll(/data-lab-section="(\w+)"[\s\S]*?aria-expanded="(true|false)"/g)].map((m) => [m[1], m[2] === "true"]));
+const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+
+const panel = (phase: "before" | "during") => renderToStaticMarkup(
+  <LabPanel
+    phase={phase}
+    version={{ pill: versionPill(draft), summary: <VersionSummary {...versionSummary(facts(draft, live), 1)} />, body: <p>version body</p> }}
+    call={{ summary: callSummary({ status: "ended", durationSec: 75, cost: "₪0.14" }), body: <p>call body</p> }}
+    deal={{ summary: dealSummary(2, 8, "Create the quote"), body: <p>deal body</p>, className: "lab-deal lab-deal--side", data: { "data-deal-card": "side" } }}
+    recent={{ title: "Recent test calls", summary: recentSummary({ when: "12 min ago", version: 5, length: recentLength({ durationSec: 75 }) }, "No test calls yet."), body: <p>recent body</p> }}
+    versions={{ summary: versionsSummary([draft, live, { version: 3, status: "retired" }, { version: 2, status: "retired" }]), body: <p>versions body</p> }}
+  />,
+);
+
+describe("test lab side panel: sections and order", () => {
+  it("during a call: This version, This call, Deal state, Recent, Versions, each a panel with a real disclosure button", () => {
+    const html = panel("during");
+    expect(sections(html)).toEqual(["version", "call", "deal", "recent", "versions"]);
+    for (const id of sections(html)) {
+      const button = new RegExp(`data-lab-section="${id}"[^>]*>\\s*<h2 class="lab-fold__h"><button type="button" id="([^"]+)" class="lab-fold__btn" aria-expanded="(?:true|false)" aria-controls="([^"]+)"`).exec(html);
+      expect(button, id).not.toBeNull();
+      expect(html).toContain(`<div id="${button![2]}" class="lab-fold__body"`);
+    }
+    // Deal state keeps its data attribute (the side copy; the one under the chat shows when the columns stack).
+    expect(html).toMatch(/class="sas-panel lab-fold lab-deal lab-deal--side"[^>]*data-lab-section="deal"[^>]*data-deal-card="side"/);
+    expect(text(html)).toContain("This versionv5 · Draft");
+  });
+
+  it("before a call: This call and Deal state are not shown at all (UX sign-off, item 1)", () => {
+    const html = panel("before");
+    expect(sections(html)).toEqual(["version", "recent", "versions"]);
+    expect(html).not.toContain("call body");
+    expect(html).not.toContain("deal body");
+    expect(sectionsFor("during", { call: false, deal: true })).toEqual(["version", "deal", "recent", "versions"]);
+  });
+});
+
+describe("test lab side panel: default open state", () => {
+  it("before a call: This version and Recent open; the rest closed (their bodies hidden)", () => {
+    const html = panel("before");
+    expect(expanded(html)).toEqual({ version: true, recent: true, versions: false });
+    expect(html).toMatch(/version body/);
+    expect(html).toMatch(/class="lab-fold__body" hidden=""><p>versions body/);
+  });
+
+  it("a conversation or call shown: This call and Deal state open; This version, Recent and Versions closed", () => {
+    const html = panel("during");
+    expect(expanded(html)).toEqual({ version: false, call: true, deal: true, recent: false, versions: false });
+    expect(html).toMatch(/class="lab-fold__body" hidden=""><p>version body/);
+    expect(html).toMatch(/class="lab-fold__body"><p>call body/);
+  });
+
+  it("phone width: every section starts closed; remembered choices are per phase and override the defaults", () => {
+    expect(Object.values(defaultOpen("before", true)).some(Boolean)).toBe(false);
+    expect(Object.values(defaultOpen("during", true)).some(Boolean)).toBe(false);
+    expect(foldStoreKey("before")).not.toBe(foldStoreKey("during"));
+    // A choice made during a call lives under "during": the next call's start ("before") is its own set.
+    expect(applyStored(defaultOpen("during"), JSON.stringify({ version: true, deal: false }))).toMatchObject({ version: true, call: true, deal: false });
+    expect(applyStored(defaultOpen("before"), null)).toEqual(defaultOpen("before"));
+    // Anything unreadable falls back to the defaults.
+    expect(applyStored(defaultOpen("before"), "{not json")).toEqual(defaultOpen("before"));
+    expect(applyStored(defaultOpen("before"), JSON.stringify({ version: "yes", recent: false }))).toEqual({ ...defaultOpen("before"), recent: false });
+  });
+});
+
+describe("test lab side panel: summaries", () => {
+  it("each closed line is one line and says the state at a glance", () => {
+    const html = panel("during");
+    const sums = [...html.matchAll(/<span class="sas-small lab-fold__sum" data-lab-summary="">([\s\S]*?)<\/span>(?=<\/span><svg)/g)].map((m) => text(m[1]));
+    expect(sums).toEqual([
+      "Zephyr · Energetic seller · Avatar 4 · 1 change from live",
+      "Ended · 1:15 · ₪0.14",
+      "2 of 8 known · next: Create the quote",
+      "Last: 12 min ago · v5 · 1:15",
+      "v5 draft · v4 live · 2 retired",
+    ]);
+    // "N changes from live" is primary (not a warning colour); the voice model stays out of the closed line.
+    expect(html).toContain('<span class="lab-fold__sumparts">Zephyr · Energetic seller · Avatar 4</span><span class="lab-fold__changes" data-lab-changes=""> · 1 change from live</span>');
+    expect(text(html)).not.toContain("Gemini");
+  });
+
+  it("no call yet, a call on now, a chat's length, nothing recent, no versions, a live version with no draft", () => {
+    expect(callSummary({ status: null })).toBe("No call yet");
+    expect(callSummary({ status: "on" })).toBe("In progress");
+    expect(recentSummary({ when: "2 h ago", version: 4, length: recentLength({ messages: 6 }) }, "x")).toBe("Last: 2 h ago · v4 · 6 messages");
+    expect(recentLength({ messages: 1 })).toBe("1 message");
+    expect(recentSummary(null, "No test chats yet.")).toBe("No test chats yet.");
+    expect(versionsSummary([])).toBe("No versions yet");
+    expect(dealSummary(0, 3, null)).toBe("0 of 3 known");
+    // The live version itself: no "changes from live"; no sales profile set: not named.
+    const plain = versionSummary(facts({ ...live, voiceSettings: { model: GEMINI, voice: "Zephyr" } }, null), null);
+    expect(plain).toEqual({ parts: ["Zephyr", "Sparkle"], changes: null });
+    // Whoever has no voice calls: chat replies and the price list.
+    expect(versionSummary(facts(draft, live, false), 3)).toEqual({ parts: ["Chat replies: Balanced", "Israel prices · Live"], changes: "3 changes from live" });
+  });
+});
+
+describe("test lab side panel: This version's body and the differs-from-live dot", () => {
+  const html = renderToStaticMarkup(<VersionFacts groups={facts(draft, live)} initials="ZA" brandColor="#123456" />);
+  const row = (key: string) => new RegExp(`<div class="lab-facts__row" data-fact="${key}"[^>]*>[\\s\\S]*?</dd></div>`).exec(html)?.[0] ?? "";
+
+  it("groups with uppercase labels: Playbook, Voice, Chat and prices, with the figures", () => {
+    expect([...html.matchAll(/class="lab-facts__label"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Playbook", "Voice", "Chat and prices"]);
+    expect(text(row("stages"))).toBe("Stages6 · Open to After");
+    expect(text(row("answers"))).toBe("Approved answers1");
+    expect(text(row("model"))).toBe("Voice modelGemini 3.8 Live");
+    expect(text(row("voice"))).toMatch(/^Voice and paceZephyr · normal pace$/);
+    expect(text(row("longest"))).toBe("Longest call6 min");
+    expect(text(row("chat"))).toBe("Chat repliesBalanced");
+    expect(text(row("price_list"))).toBe("Price listIsrael prices · Live");
+    expect(text(row("catalog"))).toBe("Catalog3 items");
+    // The agent picture: the real picture, 24px, with the logo colour.
+    expect(row("picture")).toMatch(/<span class="lab-facts__pic" style="--lcs-logo:#123456"><span class="lcs-pic lcs-pic--photo"[^>]*data-agent-picture="avatar4">/);
+    // Never a raw model id.
+    expect(html).not.toMatch(/google\/|claude-|effort/);
+  });
+
+  it("a value that differs from live: a dot and (live: X) in muted text; the same value: neither", () => {
+    expect(row("profile")).toContain('data-differs=""');
+    expect(row("profile")).toContain('<span class="lab-facts__dot" aria-hidden="true" data-differs-dot=""></span>');
+    expect(text(row("profile"))).toBe("Sales profileEnergetic sellerDiffers from live(live: Consultative advisor)");
+    expect(row("profile")).toContain('<span class="lab-facts__live">(live: Consultative advisor)</span>');
+    expect(text(row("cards"))).toBe("Objection cards19 · 2 your ownDiffers from live(live: 19 · 0 your own)");
+    for (const same of ["stages", "answers", "voice", "fillers", "picture", "chat", "price_list", "catalog"]) {
+      expect(row(same), same).not.toContain("data-differs");
+    }
+    // Against no live version (the live one itself): no dots at all.
+    expect(renderToStaticMarkup(<VersionFacts groups={facts(live, null)} initials="" />)).not.toContain("data-differs");
+  });
+});

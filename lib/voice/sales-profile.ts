@@ -10,7 +10,8 @@
  * - The instructions: on a test call (SALES_PROFILE_FOR_BUYER_CALLS off), ONE "## How you sound" block right after the
  *   voice block (lib/voice-guarded/lean.ts loadCallInstructions). It says it changes only how things are said, never
  *   the selling steps, the tool rules, the safety lines or the facts, and that the rules above win.
- * Default (no profile) and every buyer call: the instructions are today's, byte for byte.
+ * Default (no profile): the instructions are today's, byte for byte. Buyer calls get the profile too while the lean
+ * prompt runs on them (lib/voice/settings.ts LEAN_BUYER_CALLS, since 4 Dec 2026; lean.ts passes leanSalesFor).
  */
 
 export const SALES_PROFILE_IDS = ["consultative", "closer", "energetic", "calm_expert"] as const;
@@ -105,9 +106,10 @@ export function salesProfileBlock(id: SalesProfileId): string {
   const d = p.delivery;
   return [
     SALES_PROFILE_HEAD,
-    `Sales profile: ${p.label}. This changes only how you say things, never the selling steps, the tool rules, the safety lines or the facts. Where a line here seems to differ from the rules above, the rules above win.`,
+    `Sales profile: ${p.label}: how you say things only; the rules above win.`,
     `- Sound ${TONE[d.tone]} and ${ENERGY[d.energy]}; use ${FORMALITY[d.formality]}.`,
-    d.length === "short" ? "- Keep replies short: one sentence when one is enough." : "- Replies of one or two sentences; a recommendation may take up to four.",
+    // A medium length is the call's own rule ("one or two short spoken sentences per turn"): no line of its own here.
+    ...(d.length === "short" ? ["- Keep replies short: one sentence when one is enough."] : []),
     smallTalkLine(d),
     d.acknowledgements === "brief"
       ? "- Acknowledge in a word or two only when it helps. Never say \"Great question!\" and do not thank the buyer again and again."

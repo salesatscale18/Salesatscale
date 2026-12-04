@@ -9,7 +9,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { appDb, requireAccount } from "@/lib/auth/account";
-import { listVersions } from "@/lib/agent/service";
+import { ensureDraftVersion } from "@/lib/agent/service";
 import { scenarioById } from "@/lib/agent/scenarios";
 import { isUuid } from "@/lib/security/ids";
 import { spendCapped, platformBudget } from "@/lib/ai/usage";
@@ -27,6 +27,8 @@ import { DEFAULT_ELEVEN_VOICE, elevenVoiceLabel } from "@/lib/voice-rt-eleven/ca
 import { pipelineThinkModelFor, SCRIPTED_THINK_MODEL } from "@/lib/voice-pipeline";
 import { minorPerUsd, voiceSocketUrl } from "./voice-server";
 import type { VoiceUnavailableReason } from "@/lib/voice/client/state";
+import type { AgentPicture } from "@/lib/voice/agent-picture";
+import type { SalesProfileId } from "@/lib/voice/sales-profile";
 import type { VoiceSettingsFormState } from "@/components/sas/voice/voice-settings-form";
 
 const path = (slug: string) => `/app/${slug}/setup/test-lab`;
@@ -42,6 +44,9 @@ export type StartVoiceCallResult =
       classicOnGemini?: boolean;
       /** The voice and fillers this call starts with ("default": no voice sent, the model's own). */
       voiceUsed: CallVoiceInfo;
+      /** The live call stage: the version's agent picture (Voice settings › Agent picture) and sales profile (null: none). */
+      agentPicture: AgentPicture;
+      salesProfile: SalesProfileId | null;
       fx: { currency: string; minorPerUsd: number | null };
     }
   /**
@@ -111,6 +116,7 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
       : voiceModelLabel(engine === "classic" ? classicModelId(versionModelId(conv.version.voiceSettings)) : versionModelId(conv.version.voiceSettings)),
     engine, ...(engine === "classic" && classicModelId(versionModelId(conv.version.voiceSettings)) !== versionModelId(conv.version.voiceSettings) ? { classicOnGemini: true } : {}),
     voiceUsed,
+    agentPicture: resolved.agentPicture ?? "sparkle", salesProfile: resolved.salesProfile ?? null,
     fx: { currency: a.account.currency, minorPerUsd: minorPerUsd(usdRate(a.account.currency)) },
   };
 }
@@ -128,8 +134,8 @@ export async function endMyVoiceCallAction(input: { slug: string }): Promise<{ o
 export async function saveVoiceSettingsAction(_prev: VoiceSettingsFormState, form: FormData): Promise<VoiceSettingsFormState> {
   const a = await requireAccount(String(form.get("slug") ?? ""));
   if (voiceLabAccess(a.user) !== "ok") return { failed: true };
-  const draft = (await listVersions(appDb, a.account.id)).find((v) => v.status === "draft");
-  if (!draft) return { failed: true };
+  // No draft yet (right after a publish): the first save creates it from the live version.
+  const draft = await ensureDraftVersion(appDb, a.account.id);
   const current = resolveVoiceSettings(draft.voiceSettings);
   const str = (k: string) => (typeof form.get(k) === "string" ? String(form.get(k)) : "");
   // The model picked at the top of the panel (validated in saveDraftVoiceSettings); the rest is what it offers.

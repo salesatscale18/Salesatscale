@@ -1,20 +1,20 @@
 {
-  "note": "sha256 of the Current voice code's output for input.json: first generated before the Classic engine (e20617c) with generate-current.ts.txt; re-recorded for the offers release (26 Nov 2026: the approved offers chat wording, check_offer in the tool list, create_quote's offer argument).",
+  "note": "sha256 of the Current voice code's output for input.json: first generated before the Classic engine (e20617c) with generate-current.ts.txt; re-recorded for the offers release (26 Nov 2026: the approved offers chat wording, check_offer in the tool list, create_quote's offer argument). Re-recorded for chat lean (4 Dec 2026, owner-approved): the default \"Too expensive\" card's moves 2 and 4 (the value case first); nothing else changed (instructions diffed before and after).",
   "cases": [
     {
       "id": "new-call",
-      "instructions": "782f37183ee1ba763a131e0bd208c51dbe45138fcb386fb0bc35195a79963f81",
-      "recorded": "7a1b0b2434ac1512604ab89a09ec76663d3e71c9680058d2f6e8eb827ab0f65d"
+      "instructions": "342745714f3dbabb535fddebf16f6c4da1d3961f6e7adb23228a3a293f0a1553",
+      "recorded": "9d2c185d83a3a0828260c29af4f159a6f30c933d32daa815f41f2262b002c85c"
     },
     {
       "id": "continuing-chat",
-      "instructions": "bb44d0ea48f6072fcbdc31914a0c44f965a3ff102e930da81606ac450d10d87d",
-      "recorded": "b990c637c20f14067d3703ef7e263ae6598fb9f0c69f056f496f16d89544589e"
+      "instructions": "f8f931cf6fcd2dc39d9711b32cc72ecce4d387c61a69ab204ec7d9a2eea41906",
+      "recorded": "9455fcfa0bcf23cd7689ffe8173809b068a45fb6a426fb6469af6cc00ac644f5"
     },
     {
       "id": "woke-he",
-      "instructions": "167e9ad4d1927d57f612ec228083d390cb61b2a39ebd050eb30aba23853dcd36",
-      "recorded": "140d908b03141052e084d62c7b742de22dcf96efd2d35ef7da9c2f54a0229640"
+      "instructions": "f8c38af372cecf742bcd8cff37c522e0a1db176a6da249b46827b6d0cb61af9d",
+      "recorded": "50f527da6c4394d298a3f8d3f5011330f438a6791491a77ee8ece0d4b02f465e"
     }
   ],
   "sdk": {

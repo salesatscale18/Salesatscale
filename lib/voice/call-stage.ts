@@ -8,7 +8,9 @@
  *   the engine after the tool ran (lib/voice/engine.ts callStage).
  * - Full block when the stage or what is still missing for a quote changed since the last block THIS model
  *   connection received (a reconnect starts with none), else one short line: `unchanged: <N> <title>`.
- * - update_deal_state keeps its own block (never a second one); it counts as delivered.
+ * - update_deal_state keeps its own block (never a second one); it counts as delivered. On a test call (`ownShort`,
+ *   the engine's test-call fixes) its block too becomes the short line when the key is the one the model last
+ *   received (about 1k characters saved per save); buyer calls keep the whole block on every save.
  * - A result with a line to say (`say_this`: a ready quote's summary, a held quote's line; `say_exactly`: the held line as
  *   data on a test call; or `say_in_order`: a quote
  *   the model frames around fixed amount phrases) keeps its message first:
@@ -73,16 +75,18 @@ export const unchangedStage = (title: string) => `unchanged: ${title}`;
 
 /**
  * The result with its stage, and the key it delivers. `own`: the tool already carries this block (update_deal_state).
- * `last`: the key this model connection last received (null: none).
+ * `ownShort`: that own block is shortened like any other when the model already has it (test calls only).
+ * `last`: the key this model connection last received (null: none). `trimmed`: the block went out cut to its title
+ * (next to words to say), so the model does not have it whole: the engine does not count it as received.
  */
-export function callStageResult(o: { forModel: Record<string, unknown>; block: string; title: string | null; own: boolean; last: string | null }): { forModel: Record<string, unknown>; key: string } {
+export function callStageResult(o: { forModel: Record<string, unknown>; block: string; title: string | null; own: boolean; ownShort?: boolean; last: string | null }): { forModel: Record<string, unknown>; key: string; trimmed: boolean } {
   const key = callStageKey(o.block);
-  if (o.own) return { forModel: o.forModel, key };
   const title = o.title ?? stageTitleOf(o.block) ?? "";
-  if (key === o.last) return { forModel: { ...o.forModel, stage: unchangedStage(title) }, key };
+  if (o.own) return { forModel: o.ownShort && key === o.last ? { ...o.forModel, stage: unchangedStage(title) } : o.forModel, key, trimmed: false };
+  if (key === o.last) return { forModel: { ...o.forModel, stage: unchangedStage(title) }, key, trimmed: false };
   // A ready quote framed by the model (say_in_order, no say_this: W1 audio output, W3 text output; results as data, 1 Dec
   // 2026) and a line to say as data (say_exactly: a held quote, test calls) give the words just the same.
   const saying = typeof o.forModel.say_this === "string" || typeof o.forModel.say_exactly === "string" || Array.isArray(o.forModel.say_exactly) || Array.isArray(o.forModel.say_in_order);
-  const block = saying && conflictsWithSayThis(o.block) ? trimmedStage(o.block) : o.block;
-  return { forModel: { ...o.forModel, stage: block }, key };
+  const trimmed = saying && conflictsWithSayThis(o.block);
+  return { forModel: { ...o.forModel, stage: trimmed ? trimmedStage(o.block) : o.block }, key, trimmed };
 }

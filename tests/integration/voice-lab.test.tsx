@@ -185,6 +185,29 @@ describe("saveVoiceSettingsAction", () => {
     expect(kept.voiceSettings).toMatchObject({ style: "quick", pauseMs: 900, interrupt: "low" });
   });
 
+  it("with no draft (right after a publish), the panel still opens and the first save creates the draft", async () => {
+    vi.stubEnv("VOICE_REALTIME", "scripted");
+    as(admin);
+    const isDraft = and(eq(agentVersions.accountId, account.id), eq(agentVersions.status, "draft"));
+    const [old] = await db.select().from(agentVersions).where(isDraft);
+    // Publish it: the draft becomes live and no draft is left.
+    await db.update(agentVersions).set({ status: "live" }).where(eq(agentVersions.id, old.id));
+    try {
+      const page = await render({ mode: "voice" });
+      expect(page).toContain("data-voice-settings-open");
+      expect(page).not.toContain("data-voice-settings-off");
+      const err = await saveVoiceSettingsAction({}, form({ voice: "Kore", pace: "faster", maxCallSec: "300" })).catch((e: { url?: string }) => e);
+      expect((err as { url?: string }).url).toMatch(/voice_saved=\d+$/);
+      const [created] = await db.select().from(agentVersions).where(isDraft);
+      expect(created.id).not.toBe(old.id);
+      expect(created.version).toBeGreaterThan(old.version);
+      expect(created.voiceSettings).toMatchObject({ voice: "Kore", pace: "faster" });
+      await db.delete(agentVersions).where(eq(agentVersions.id, created.id));
+    } finally {
+      await db.update(agentVersions).set({ status: "draft" }).where(eq(agentVersions.id, old.id));
+    }
+  });
+
   it("the new controls: turn ending and thinking effort for GPT-Realtime 2.1; the opener switch (off stored, on not stored)", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
     as(admin);

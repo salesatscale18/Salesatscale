@@ -27,6 +27,7 @@ import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/serv
 import { NOTE_POLICY, OutputQueue } from "@/lib/voice/output-queue";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { NATURAL_VOICE_LINE } from "@/lib/voice-guarded/instructions";
+import { LEAN_NATURAL_VOICE } from "@/lib/voice-guarded/lean";
 import { ScriptedSpeaker } from "@/lib/voice-pipeline/speaker";
 import { ONE_VOICE_QUEUE_FOR_BUYER_CALLS, oneVoiceQueueFor } from "@/lib/voice/settings";
 import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
@@ -35,7 +36,10 @@ import { createTestDb, type TestDb } from "../helpers/db";
 
 // These tests pin today's test-call results (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
 // the pilot is pinned in tests/unit/voice-result-contract.test.ts and tests/integration/voice-result-contract.test.ts.
-vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()), RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, deadlineSec: 120 };
@@ -273,7 +277,8 @@ describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test 
     await k.reply(said(say));
     // Gemini: the check waits for the late transcript.
     await k.run(2_000);
-    return { k, say, totals: `${say.today} today and ${say.monthly} a month, including VAT` };
+    // A lean test call's quote (4 Dec 2026): its totals before VAT, as the correction says them.
+    return { k, say, totals: `${say.today} one time and ${say.monthly} a month` };
   }
   const notes = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => /^You (did not|said|left)/.test(String(r)));
   const quoteLog = (k: Awaited<ReturnType<typeof call>>, line: string) => k.logs.some((l) => l.endsWith(line));
@@ -433,7 +438,9 @@ describe.each(FAMILIES)("a buyer call on $name: the language as before", (f) => 
 describe.each(FAMILIES)("natural voice on $name", (f) => {
   it(f.speaker ? "text output: no style line (our speaker speaks; its steadiness: voice-lab-speech.test.tsx)" : "a test call gets the style line; a buyer call does not", async () => {
     const test = await call(f);
-    expect(test.conn().cfg.instructions.includes(NATURAL_VOICE_LINE)).toBe(!f.speaker);
+    // A test call is lean: the style in one sentence of its spoken line (lib/voice-guarded/lean.ts LEAN_NATURAL_VOICE).
+    expect(test.conn().cfg.instructions.includes(LEAN_NATURAL_VOICE.trim())).toBe(!f.speaker);
+    expect(test.conn().cfg.instructions).not.toContain(NATURAL_VOICE_LINE);
     await test.end();
     const buyer = await call(f, { buyer: true });
     expect(buyer.conn().cfg.instructions).not.toContain(NATURAL_VOICE_LINE);
