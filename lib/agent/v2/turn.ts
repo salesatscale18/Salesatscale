@@ -25,6 +25,7 @@ import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFl
 import { v2ResultForModel } from "./tools";
 import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
+import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures } from "./vat-view";
 
 /** The results that can carry list amounts including VAT (lib/agent/v2/vat-view.ts). */
@@ -89,7 +90,7 @@ async function chatUnitPrices(ctx: ToolContext, volume: VolumeAsk): Promise<Chat
 }
 
 /** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */
-export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number): Promise<QuotePriceLogic | null> {
+export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number, order?: QuoteOrder): Promise<QuotePriceLogic | null> {
   const [v] = await db.select().from(quoteVersions)
     .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, quoteId), eq(quoteVersions.version, version)));
   if (!v) return null;
@@ -112,6 +113,7 @@ export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: st
     period: v.recurringPeriod === "year" ? "year" : "month",
     oneTimeTotalMinor: v.oneTimeTotalMinor, oneTimeTaxMinor: v.oneTimeTaxMinor,
     recurringTotalMinor: v.recurringTotalMinor, recurringTaxMinor: v.recurringTaxMinor,
+    ...(order ? { order } : {}),
   });
 }
 
@@ -163,7 +165,7 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
     const id = r.result.quote_id;
     const version = r.result.quote_version;
     if (r.outcome === "ok" && r.result.status === "ready" && typeof id === "string" && typeof version === "number" && !r.result.price_logic) {
-      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version).catch(() => null);
+      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, quotePresentationOf(ctx.playbook).order).catch(() => null);
       if (logic) r.result.price_logic = logic;
     }
     const next = quoteNext(r.result);

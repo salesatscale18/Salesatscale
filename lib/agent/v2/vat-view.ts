@@ -14,19 +14,13 @@
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
 import { formatMoney } from "@/lib/domain/money";
+import { beforeVat } from "@/lib/sales-core";
 
 /** Where a V2 turn stores the before-VAT amounts with the result. */
 export const BEFORE_VAT_KEY = "before_vat_figures";
 
 type List = Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">;
 
-/**
- * An amount of a list as before VAT: a list that includes VAT has the VAT taken out, rounded to the minor unit as
- * the quote does (lib/catalog/pricing.ts computeTotals). TODO(sales-core): Voice is moving beforeVat into
- * lib/sales-core; this goes then.
- */
-export const beforeVatMinor = (minor: number, l: Pick<PriceList, "pricesIncludeTax" | "taxRateBp">): number =>
-  (l.pricesIncludeTax && l.taxRateBp > 0 ? Math.round((minor * 10_000) / (10_000 + l.taxRateBp)) : minor);
 
 const PERIOD = /\/(month|year)$/;
 
@@ -45,7 +39,7 @@ export function minorOf(text: string, currency: string): { minor: number; period
 /** One amount as before VAT, in the same format; null when it does not read back. */
 export function amountBeforeVat(text: string, l: List): string | null {
   const m = minorOf(text, l.currency);
-  return m ? formatMoney(beforeVatMinor(m.minor, l), l.currency, m.period ? { period: m.period } : {}) : null;
+  return m ? formatMoney(beforeVat(m.minor, l), l.currency, m.period ? { period: m.period } : {}) : null;
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -83,7 +77,7 @@ export type BeforeVatFigures = {
  */
 export function beforeVatFigures(name: string, result: Record<string, unknown>, l: List, entries: readonly PriceListEntry[] = []): BeforeVatFigures | null {
   if (!l.pricesIncludeTax || l.taxRateBp <= 0) return null;
-  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVatMinor(minor, l), l.currency, period ? { period } : {});
+  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
   if (name === "search_catalog" && Array.isArray(result.items)) {
     const bySku = new Map(entries.map((e) => [e.sku, e]));
     const items: Record<string, CatalogBeforeVat> = {};

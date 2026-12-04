@@ -15,11 +15,10 @@
  * Pure (lib/agent/v2/turn.ts reads the price list and the messages).
  */
 import type { DealFieldValue, Playbook, PriceList, PriceListEntry } from "@/db/schema";
-import { looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sales-core";
+import { beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { missingForQuote } from "../core/stage";
-import { beforeVatMinor } from "./vat-view";
 
 /** The buyer's price questions of this chat: the server's count, and whether this turn's buyer line is in it. */
 export type PriceAsks = {
@@ -180,7 +179,7 @@ export function unitPricesOf(
 ): ChatUnitPrices | null {
   const relevant = (t: { minQty: number }) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
-  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVatMinor(minor, l), l.currency, period ? { period } : {});
+  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
   const out: ChatUnitPrice[] = [];
   for (const i of items) {
     const e = bySku.get(i.sku);

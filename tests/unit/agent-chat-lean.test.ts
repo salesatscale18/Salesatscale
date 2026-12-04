@@ -13,10 +13,10 @@ import { chatStablePromptV2, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER
 import { CARD_STEP_WHEN, cardOrder, withMethod } from "@/lib/agent/v2/card-steps";
 import { chatPriceAsks, chatPriceNext, chatPriceStep, priceQuestionBlock, recordThisLine, unitPricesOf, volumeAskOf, CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { quoteNext } from "@/lib/agent/v2/turn";
-import { quotePriceLogic, PRICE_LOGIC_ORDER } from "@/lib/agent/v2/price-logic";
+import { quotePriceLogic } from "@/lib/agent/v2/price-logic";
 import { totalsBeforeVat, v2ResultForModel, VAT_MENTION } from "@/lib/agent/v2/tools";
 import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "@/lib/agent/v2/objection-once";
-import { amountBeforeVat, BEFORE_VAT_KEY, beforeVatFigures, beforeVatMinor, minorOf, moneyIn, textBeforeVat } from "@/lib/agent/v2/vat-view";
+import { amountBeforeVat, BEFORE_VAT_KEY, beforeVatFigures, minorOf, moneyIn, textBeforeVat } from "@/lib/agent/v2/vat-view";
 import { NO_DONE } from "@/lib/agent/v2/stage";
 import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { leanStable } from "@/lib/voice-guarded/lean";
@@ -233,8 +233,6 @@ describe("chat lean: list amounts including VAT, before VAT in the V2 view", () 
     expect(minorOf("₪1,770.00", "ILS")).toEqual({ minor: 177_000 });
     expect(minorOf("₪90.00/month", "ILS")).toEqual({ minor: 9_000, period: "month" });
     expect(minorOf("about 1,770", "ILS")).toBeNull();
-    expect(beforeVatMinor(59_000, inc)).toBe(50_000);
-    expect(beforeVatMinor(59_000, { ...inc, pricesIncludeTax: false })).toBe(59_000);
     expect(amountBeforeVat("₪1,770.00", inc)).toBe("₪1,500.00");
     expect(amountBeforeVat("₪90.00/month", inc)).toBe("₪76.27/month");
     expect(moneyIn("3 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3)", "ILS")).toEqual(["₪531.00", "₪590.00"]);
@@ -308,22 +306,28 @@ describe("chat lean: a ready quote's price logic (as the lean voice call gives i
     oneTimeTotalMinor: 316_240, oneTimeTaxMinor: 48_240, recurringTotalMinor: 10_620, recurringTaxMinor: 1_620,
   };
 
-  it("each main product's unit price, then the quantities, then each total; before VAT, no VAT words", () => {
+  it("each main product's unit price, then the quantities, then each total (lib/sales-core quoteWords, chat's figures); before VAT, no VAT words", () => {
     const l = quotePriceLogic(polar);
     expect(l).toEqual({
-      order: PRICE_LOGIC_ORDER,
+      order: "the price logic: each main product's unit price, then the quantities, then each total",
       amounts: "before VAT, said with no VAT words",
-      unit_prices: ["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00/month"],
-      quantities: "3 × wireless fridge sensor, 1 × kitchen hub and installation",
-      totals: ["one-time total: ₪2,680.00", "monthly total: ₪90.00/month"],
+      parts: [
+        "each wireless fridge sensor: ₪590.00",
+        "each kitchen hub: ₪660.00, plus ₪90.00 a month",
+        "for 3 × wireless fridge sensor, 1 × kitchen hub and installation",
+        "the one-time total: ₪2,680.00",
+        "the monthly total: ₪90.00 a month",
+      ],
     });
-    expect(PRICE_LOGIC_ORDER).toBe("each main product's unit price, then the quantities, then each total");
-    expect(JSON.stringify([l.unit_prices, l.quantities, l.totals])).not.toMatch(/VAT|3,162|106\.20/);
+    expect(JSON.stringify(l.parts)).not.toMatch(/VAT|3,162|106\.20/);
   });
 
-  it("lines that include VAT: the unit prices with the VAT taken out", () => {
+  it("lines that include VAT: the unit prices with the VAT taken out; the seller's order is followed", () => {
     const inc = { ...polar, pricesIncludeTax: true, lines: polar.lines.map((x) => ({ ...x, unitMinor: Math.round(x.unitMinor * 1.18) })) };
-    expect(quotePriceLogic(inc).unit_prices).toEqual(["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00/month"]);
+    expect(quotePriceLogic(inc).parts.slice(0, 2)).toEqual(["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00 a month"]);
+    const totalsFirst = quotePriceLogic({ ...polar, order: "totals_then_items" });
+    expect(totalsFirst.order).toBe("the totals, then the price logic: each main product's unit price, then the quantities");
+    expect(totalsFirst.parts[0]).toBe("the one-time total: ₪2,680.00");
   });
 });
 

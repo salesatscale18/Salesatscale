@@ -21,7 +21,6 @@ import { CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { CHAT_PRICES_LINE } from "@/lib/agent/v2/prompt";
 import { VAT_MENTION } from "@/lib/agent/v2/tools";
 import { OBJECTION_ALREADY_SAVED } from "@/lib/agent/v2/objection-once";
-import { PRICE_LOGIC_ORDER } from "@/lib/agent/v2/price-logic";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { allResults, deal, lastResults, runScenario, say, seedLeanAccount, use, type Scenario, type ScenarioRun } from "../helpers/agent-lean";
 
@@ -35,7 +34,7 @@ const quoteArgs = { lines: SMALL, discount_percent: 0, offer: null, sites: 1, re
 
 const VAT_WORDS = /\bVAT\b|including/i;
 
-type Logic = { unit_prices: string[]; quantities: string; totals: string[] };
+type Logic = { parts: string[] };
 const quoteOf = (req: LlmRequest) => lastResults(req).find((r) => r.price_logic) as { price_logic: Logic; totals: Record<string, string>; vat: Record<string, string> };
 const vatOfQuote = (req: LlmRequest) => (allResults(req).reverse().find((r) => r.price_logic)?.vat ?? {}) as Record<string, string>;
 
@@ -69,7 +68,7 @@ const VAT_CHAT: Scenario = {
         () => ({ content: [use("vc-3b", "create_quote", quoteArgs)] }),
         (req) => {
           const q = quoteOf(req);
-          return { content: [say(`${q.price_logic.unit_prices.join("; ")}. For ${q.price_logic.quantities}: ${q.totals.one_time} one time and ${q.totals.recurring}. Shall I send the order form?`)] };
+          return { content: [say(`${q.price_logic.parts.slice(0, 3).join("; ")}: ${q.totals.one_time} one time and ${q.totals.recurring}. Shall I send the order form?`)] };
         },
       ],
     },
@@ -186,11 +185,15 @@ describe("V2 chat VAT: create_quote", () => {
     expect(JSON.stringify(q.totals)).not.toMatch(VAT_WORDS);
     expect(q.vat).toMatchObject({ amounts_in_totals: "before VAT", rate: "18%", one_time_including_vat: "₪2,430.00", recurring_including_vat: "₪90.00/month", mention: VAT_MENTION });
     expect(q.price_logic).toEqual({
-      order: PRICE_LOGIC_ORDER,
+      order: "the price logic: each main product's unit price, then the quantities, then each total",
       amounts: "before VAT, said with no VAT words",
-      unit_prices: ["each fridge sensor: ₪500.00", "each gateway: ₪559.32"],
-      quantities: "3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
-      totals: ["one-time total: ₪2,059.32", "monthly total: ₪76.27/month"],
+      parts: [
+        "each fridge sensor: ₪500.00",
+        "each gateway: ₪559.32",
+        "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+        "the one-time total: ₪2,059.32",
+        "the monthly total: ₪76.27 a month",
+      ],
     });
     expect(q.next).toBe(
       "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
