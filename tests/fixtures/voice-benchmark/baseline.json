@@ -1,0 +1,2057 @@
+{
+  "note": "Voice benchmark conversations (tests/integration/voice-benchmark.test.ts). Re-record only on purpose: BENCH_RECORD=1, with the reason in the commit.",
+  "scenarios": {
+    "normal_path": {
+      "title": "Open, details, recommendation confirmed, create_quote, order form",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "update_deal_state",
+        "search_catalog",
+        "update_deal_state",
+        "create_quote",
+        "send_order_form"
+      ],
+      "answers": [
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [
+                "current_monitoring",
+                "sites",
+                "fridges"
+              ],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 2 Understand\nDo: react to the buyer's last answer, then ask one question that changes which products you recommend. You have 3 questions left before you must recommend. Answering the buyer's own questions does not use them.\nAsk the questions needed for the quote first. Record each question you start with update_deal_state asked.\nMoves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.\nStill missing for a quote: nothing.\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_needed": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "search_catalog",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "items": [
+                {
+                  "sku": "SNS-200",
+                  "name": "Wireless fridge sensor",
+                  "plain_name": "wireless fridge sensor",
+                  "kind": "product",
+                  "unit": "device",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "You get a WhatsApp alert the moment a fridge or freezer leaves its range, also at night and on weekends.",
+                  "details": "Measures -40°C to +60°C, ±0.3°C. One per fridge or freezer."
+                },
+                {
+                  "sku": "GW-10",
+                  "name": "Site gateway",
+                  "plain_name": "kitchen hub",
+                  "kind": "product",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "One small hub connects every sensor in the kitchen to your alerts and the daily temperature log.",
+                  "details": "Connects up to 30 sensors within about 50 m. One per site."
+                },
+                {
+                  "sku": "INST-1",
+                  "name": "Installation",
+                  "plain_name": "installation",
+                  "kind": "service",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "We set it all up for you in about an hour per site.",
+                  "details": "About 1 hour per site."
+                }
+              ],
+              "prices": "not shown on a call: prices come only from create_quote",
+              "stage": "unchanged: 2 Understand"
+            },
+            "next": [
+              "answer the buyer from these facts"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "recommendation_confirmed"
+              ],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation.\nDo: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step. Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.\nWith the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.\nMoves on when: the quote is sent.\nStill missing for a quote: nothing.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "price_question": {
+                "asks": 1
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "say you will give the exact price in a moment, then call create_quote now",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "create_quote",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "status": "ready",
+              "valid_until": "<date>",
+              "quote_version": 1,
+              "headline": "Fridge monitoring for two kitchens",
+              "quote_in_chat": true,
+              "amounts": "say as written",
+              "delivery": "by about <date>",
+              "exact_figures": "in the chat",
+              "lines_basis": "item prices and totals are before VAT",
+              "vat": {
+                "amounts_said": "before VAT",
+                "rate": "18%",
+                "one_time_total_including_vat": "six thousand three hundred and twenty-five shekels",
+                "monthly_total_including_vat": "two hundred and twelve shekels a month",
+                "mention": "only if the buyer asks about VAT"
+              },
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "lines": [
+                {
+                  "item": "wireless fridge sensor",
+                  "qty": 6,
+                  "unit_price_say": "five hundred and ninety shekels each, one time",
+                  "total_say": "three thousand five hundred and forty shekels, one time"
+                },
+                {
+                  "item": "kitchen hub",
+                  "qty": 2,
+                  "unit_price_say": "six hundred and sixty shekels each, one time, plus ninety shekels a month each",
+                  "total_say": "one thousand three hundred and twenty shekels one time, plus one hundred and eighty shekels a month"
+                },
+                {
+                  "item": "installation",
+                  "qty": 2,
+                  "unit_price_say": "two hundred and fifty shekels each, one time",
+                  "total_say": "five hundred shekels, one time"
+                }
+              ]
+            },
+            "say": {
+              "order": "the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "each wireless fridge sensor: five hundred and ninety shekels",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "the one-time total: five thousand three hundred and sixty shekels",
+                "the monthly total: one hundred and eighty shekels a month"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "send_order_form when the buyer agrees",
+              "answer a price question from facts.lines",
+              "update_deal_state for an objection"
+            ]
+          }
+        },
+        {
+          "tool": "send_order_form",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "link": "shown in the chat",
+              "valid_until": "<date>",
+              "form_in_chat": true,
+              "buyer_fills": [
+                "company details",
+                "sign",
+                "pay"
+              ],
+              "you_stay_on_line": true,
+              "read_link_aloud": false,
+              "call": "goes on",
+              "while_buyer_fills": "quiet until the buyer speaks",
+              "stage": "## Stage now: 6 After\nThe order form is with the buyer.\nDo: answer questions in one or two sentences. When the buyer says they signed or paid, call check_payment and tell them what it shows. To a short \"ok\" or \"thanks\", say once that you will confirm in the chat when the order goes through, then stay quiet.\nDo not ask for details the form collects. Do not sell more.\nIf the buyer changes what they need: make a new quote and close again. Do not recommend again.\nMoves on when: the order is paid, or the buyer ends the call.\nPrices: allowed. Take every number from the tools.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation."
+            },
+            "next": [
+              "stay on the line while the buyer fills it in",
+              "order_form_status when the buyer says done"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand",
+        "4 Quote and close",
+        "5 Order form",
+        "6 After"
+      ],
+      "say": [
+        {
+          "tool": "create_quote",
+          "parts": [
+            "each wireless fridge sensor: five hundred and ninety shekels",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "the one-time total: five thousand three hundred and sixty shekels",
+            "the monthly total: one hundred and eighty shekels a month"
+          ]
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "price_twice": {
+      "title": "Price asked twice before the quantities: first what is missing, then unit prices; then the quantities and the quote",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "update_deal_state",
+        "update_deal_state",
+        "update_deal_state",
+        "create_quote"
+      ],
+      "answers": [
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "price_asked"
+              ],
+              "still_needed_before_quote": [
+                "Number of sites",
+                "Number of fridges and freezers"
+              ],
+              "stage": "## Stage now: 2 Understand\nThe buyer asked the price, so skip ahead.\nDo: as \"Price before the quote\" says: ask only what the quote still needs, or call create_quote.\nMoves on when: nothing is missing for a quote. Then make the quote.\nStill missing for a quote: Number of sites, Number of fridges and freezers.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "price_question": {
+                "asks": 1,
+                "missing": [
+                  "Number of sites",
+                  "Number of fridges and freezers"
+                ]
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "ask for Number of sites and Number of fridges and freezers in your own words, so you can give the price",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "price_asked"
+              ],
+              "still_needed_before_quote": [
+                "Number of sites",
+                "Number of fridges and freezers"
+              ],
+              "stage": "unchanged: 2 Understand",
+              "price_question": {
+                "asks": 2,
+                "missing": [
+                  "Number of sites",
+                  "Number of fridges and freezers"
+                ],
+                "unit_prices": {
+                  "items": [
+                    {
+                      "item": "wireless fridge sensor",
+                      "per": "device",
+                      "price": "five hundred and ninety shekels",
+                      "volume": [
+                        "from ten: five hundred and fifty shekels"
+                      ]
+                    },
+                    {
+                      "item": "kitchen hub",
+                      "per": "site",
+                      "price": "six hundred and sixty shekels",
+                      "fee": "ninety shekels a month"
+                    },
+                    {
+                      "item": "installation",
+                      "per": "site",
+                      "price": "two hundred and fifty shekels"
+                    }
+                  ],
+                  "total_built_from": "each item's unit price times how many (wireless fridge sensor: per device; kitchen hub: per site; installation: per site), plus the fees for each period",
+                  "vat": "the prices above are before VAT; VAT 18% is added on the quote. Mention VAT only if the buyer asks about it"
+                }
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "give the unit prices as written (price_question.unit_prices) and briefly how the total is built, then ask for Number of sites and Number of fridges and freezers",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [
+                "sites",
+                "fridges"
+              ],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "recommendation_confirmed"
+              ],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation.\nDo: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step. Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.\nWith the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.\nMoves on when: the quote is sent.\nStill missing for a quote: nothing.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_needed": true
+            },
+            "next": [
+              "say you will give the exact price in a moment, then call create_quote now",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "create_quote",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "status": "ready",
+              "valid_until": "<date>",
+              "quote_version": 1,
+              "headline": "Fridge monitoring for two kitchens",
+              "quote_in_chat": true,
+              "amounts": "say as written",
+              "delivery": "by about <date>",
+              "exact_figures": "in the chat",
+              "lines_basis": "item prices and totals are before VAT",
+              "vat": {
+                "amounts_said": "before VAT",
+                "rate": "18%",
+                "one_time_total_including_vat": "six thousand three hundred and twenty-five shekels",
+                "monthly_total_including_vat": "two hundred and twelve shekels a month",
+                "mention": "only if the buyer asks about VAT"
+              },
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "lines": [
+                {
+                  "item": "wireless fridge sensor",
+                  "qty": 6,
+                  "unit_price_say": "five hundred and ninety shekels each, one time",
+                  "total_say": "three thousand five hundred and forty shekels, one time"
+                },
+                {
+                  "item": "kitchen hub",
+                  "qty": 2,
+                  "unit_price_say": "six hundred and sixty shekels each, one time, plus ninety shekels a month each",
+                  "total_say": "one thousand three hundred and twenty shekels one time, plus one hundred and eighty shekels a month"
+                },
+                {
+                  "item": "installation",
+                  "qty": 2,
+                  "unit_price_say": "two hundred and fifty shekels each, one time",
+                  "total_say": "five hundred shekels, one time"
+                }
+              ]
+            },
+            "say": {
+              "order": "the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "each wireless fridge sensor: five hundred and ninety shekels",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "the one-time total: five thousand three hundred and sixty shekels",
+                "the monthly total: one hundred and eighty shekels a month"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "send_order_form when the buyer agrees",
+              "answer a price question from facts.lines",
+              "update_deal_state for an objection"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand",
+        "4 Quote and close",
+        "5 Order form"
+      ],
+      "say": [
+        {
+          "tool": "create_quote",
+          "parts": [
+            "each wireless fridge sensor: five hundred and ninety shekels",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "the one-time total: five thousand three hundred and sixty shekels",
+            "the monthly total: one hundred and eighty shekels a month"
+          ]
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "too_expensive_accepted": {
+      "title": "Too expensive, then accepted: the objection saved, concessions closed until the understand and answer moves are done, settled, order form",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "update_deal_state",
+        "search_catalog",
+        "update_deal_state",
+        "create_quote",
+        "update_deal_state",
+        "update_deal_state",
+        "update_deal_state",
+        "update_deal_state",
+        "send_order_form"
+      ],
+      "answers": [
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [
+                "current_monitoring",
+                "sites",
+                "fridges"
+              ],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 2 Understand\nDo: react to the buyer's last answer, then ask one question that changes which products you recommend. You have 3 questions left before you must recommend. Answering the buyer's own questions does not use them.\nAsk the questions needed for the quote first. Record each question you start with update_deal_state asked.\nMoves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.\nStill missing for a quote: nothing.\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_needed": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "search_catalog",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "items": [
+                {
+                  "sku": "SNS-200",
+                  "name": "Wireless fridge sensor",
+                  "plain_name": "wireless fridge sensor",
+                  "kind": "product",
+                  "unit": "device",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "You get a WhatsApp alert the moment a fridge or freezer leaves its range, also at night and on weekends.",
+                  "details": "Measures -40°C to +60°C, ±0.3°C. One per fridge or freezer."
+                },
+                {
+                  "sku": "GW-10",
+                  "name": "Site gateway",
+                  "plain_name": "kitchen hub",
+                  "kind": "product",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "One small hub connects every sensor in the kitchen to your alerts and the daily temperature log.",
+                  "details": "Connects up to 30 sensors within about 50 m. One per site."
+                },
+                {
+                  "sku": "INST-1",
+                  "name": "Installation",
+                  "plain_name": "installation",
+                  "kind": "service",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "We set it all up for you in about an hour per site.",
+                  "details": "About 1 hour per site."
+                }
+              ],
+              "prices": "not shown on a call: prices come only from create_quote",
+              "stage": "unchanged: 2 Understand"
+            },
+            "next": [
+              "answer the buyer from these facts"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "recommendation_confirmed"
+              ],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation.\nDo: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step. Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.\nWith the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.\nMoves on when: the quote is sent.\nStill missing for a quote: nothing.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "price_question": {
+                "asks": 1
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "say you will give the exact price in a moment, then call create_quote now",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "create_quote",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "status": "ready",
+              "valid_until": "<date>",
+              "quote_version": 1,
+              "headline": "Fridge monitoring for two kitchens",
+              "quote_in_chat": true,
+              "amounts": "say as written",
+              "delivery": "by about <date>",
+              "exact_figures": "in the chat",
+              "lines_basis": "item prices and totals are before VAT",
+              "vat": {
+                "amounts_said": "before VAT",
+                "rate": "18%",
+                "one_time_total_including_vat": "six thousand three hundred and twenty-five shekels",
+                "monthly_total_including_vat": "two hundred and twelve shekels a month",
+                "mention": "only if the buyer asks about VAT"
+              },
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "lines": [
+                {
+                  "item": "wireless fridge sensor",
+                  "qty": 6,
+                  "unit_price_say": "five hundred and ninety shekels each, one time",
+                  "total_say": "three thousand five hundred and forty shekels, one time"
+                },
+                {
+                  "item": "kitchen hub",
+                  "qty": 2,
+                  "unit_price_say": "six hundred and sixty shekels each, one time, plus ninety shekels a month each",
+                  "total_say": "one thousand three hundred and twenty shekels one time, plus one hundred and eighty shekels a month"
+                },
+                {
+                  "item": "installation",
+                  "qty": 2,
+                  "unit_price_say": "two hundred and fifty shekels each, one time",
+                  "total_say": "five hundred shekels, one time"
+                }
+              ]
+            },
+            "say": {
+              "order": "the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "each wireless fridge sensor: five hundred and ninety shekels",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "the one-time total: five thousand three hundred and sixty shekels",
+                "the monthly total: one hundred and eighty shekels a month"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "send_order_form when the buyer agrees",
+              "answer a price question from facts.lines",
+              "update_deal_state for an objection"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "too expensive",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": false
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": false,
+                "concessions_reason": "not yet: no move to understand and no move to answer this concern done yet",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "The price offer is not available yet (first understand and answer the concern).",
+                "answers_left": "A couple more answers at most, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "find which kind of price concern it is (step 1)",
+              "the value case: the price against what the problem costs them (step 2)",
+              "ask if anything else is in the way (step 3)"
+            ],
+            "closed": {
+              "schedule_follow_up": "after understanding the concern",
+              "request_callback": "after understanding the concern"
+            }
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "more than we planned",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": false
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": false,
+                "concessions_reason": "not yet: no move to answer this concern done yet",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "The price offer is not available yet (first understand and answer the concern).",
+                "answers_left": "One more answer, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "the value case: the price against what the problem costs them (step 2)",
+              "ask if anything else is in the way (step 3)"
+            ],
+            "closed": {
+              "schedule_follow_up": "after understanding the concern",
+              "request_callback": "after understanding the concern"
+            }
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "fair point",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": true
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": true,
+                "concessions_reason": "a move to understand and a move to answer this concern are done",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "You may now call check_offer for Q-<n> with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.",
+                "answers_left": "One more answer, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "ask if anything else is in the way (step 3)",
+              "if they still object: a smaller first step or a discount as a trade (check_offer) (step 4)",
+              "an approval request to the team (step 5)",
+              "a time to come back, then a call (step 6)"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "settled",
+                "steps_used": [
+                  1,
+                  2,
+                  3
+                ]
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "reply_needed": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "send_order_form",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "link": "shown in the chat",
+              "valid_until": "<date>",
+              "form_in_chat": true,
+              "buyer_fills": [
+                "company details",
+                "sign",
+                "pay"
+              ],
+              "you_stay_on_line": true,
+              "read_link_aloud": false,
+              "call": "goes on",
+              "while_buyer_fills": "quiet until the buyer speaks",
+              "stage": "## Stage now: 6 After\nThe order form is with the buyer.\nDo: answer questions in one or two sentences. When the buyer says they signed or paid, call check_payment and tell them what it shows. To a short \"ok\" or \"thanks\", say once that you will confirm in the chat when the order goes through, then stay quiet.\nDo not ask for details the form collects. Do not sell more.\nIf the buyer changes what they need: make a new quote and close again. Do not recommend again.\nMoves on when: the order is paid, or the buyer ends the call.\nPrices: allowed. Take every number from the tools.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation."
+            },
+            "next": [
+              "stay on the line while the buyer fills it in",
+              "order_form_status when the buyer says done"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand",
+        "4 Quote and close",
+        "5 Order form",
+        "6 After"
+      ],
+      "say": [
+        {
+          "tool": "create_quote",
+          "parts": [
+            "each wireless fridge sensor: five hundred and ninety shekels",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "the one-time total: five thousand three hundred and sixty shekels",
+            "the monthly total: one hundred and eighty shekels a month"
+          ]
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "stuck_objection": {
+      "title": "A stuck objection: the answers run out, check_offer, then a callback booked",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "update_deal_state",
+        "search_catalog",
+        "update_deal_state",
+        "create_quote",
+        "update_deal_state",
+        "update_deal_state",
+        "update_deal_state",
+        "check_offer",
+        "update_deal_state",
+        "update_deal_state",
+        "update_deal_state",
+        "request_callback"
+      ],
+      "answers": [
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [
+                "current_monitoring",
+                "sites",
+                "fridges"
+              ],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 2 Understand\nDo: react to the buyer's last answer, then ask one question that changes which products you recommend. You have 3 questions left before you must recommend. Answering the buyer's own questions does not use them.\nAsk the questions needed for the quote first. Record each question you start with update_deal_state asked.\nMoves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.\nStill missing for a quote: nothing.\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_needed": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "search_catalog",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "items": [
+                {
+                  "sku": "SNS-200",
+                  "name": "Wireless fridge sensor",
+                  "plain_name": "wireless fridge sensor",
+                  "kind": "product",
+                  "unit": "device",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "You get a WhatsApp alert the moment a fridge or freezer leaves its range, also at night and on weekends.",
+                  "details": "Measures -40°C to +60°C, ±0.3°C. One per fridge or freezer."
+                },
+                {
+                  "sku": "GW-10",
+                  "name": "Site gateway",
+                  "plain_name": "kitchen hub",
+                  "kind": "product",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "One small hub connects every sensor in the kitchen to your alerts and the daily temperature log.",
+                  "details": "Connects up to 30 sensors within about 50 m. One per site."
+                },
+                {
+                  "sku": "INST-1",
+                  "name": "Installation",
+                  "plain_name": "installation",
+                  "kind": "service",
+                  "unit": "site",
+                  "sold_here": true,
+                  "availability": null,
+                  "value": "We set it all up for you in about an hour per site.",
+                  "details": "About 1 hour per site."
+                }
+              ],
+              "prices": "not shown on a call: prices come only from create_quote",
+              "stage": "unchanged: 2 Understand"
+            },
+            "next": [
+              "answer the buyer from these facts"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "recommendation_confirmed"
+              ],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation.\nDo: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step. Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.\nWith the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.\nMoves on when: the quote is sent.\nStill missing for a quote: nothing.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "price_question": {
+                "asks": 1
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "say you will give the exact price in a moment, then call create_quote now",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "create_quote",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "status": "ready",
+              "valid_until": "<date>",
+              "quote_version": 1,
+              "headline": "Fridge monitoring for two kitchens",
+              "quote_in_chat": true,
+              "amounts": "say as written",
+              "delivery": "by about <date>",
+              "exact_figures": "in the chat",
+              "lines_basis": "item prices and totals are before VAT",
+              "vat": {
+                "amounts_said": "before VAT",
+                "rate": "18%",
+                "one_time_total_including_vat": "six thousand three hundred and twenty-five shekels",
+                "monthly_total_including_vat": "two hundred and twelve shekels a month",
+                "mention": "only if the buyer asks about VAT"
+              },
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "lines": [
+                {
+                  "item": "wireless fridge sensor",
+                  "qty": 6,
+                  "unit_price_say": "five hundred and ninety shekels each, one time",
+                  "total_say": "three thousand five hundred and forty shekels, one time"
+                },
+                {
+                  "item": "kitchen hub",
+                  "qty": 2,
+                  "unit_price_say": "six hundred and sixty shekels each, one time, plus ninety shekels a month each",
+                  "total_say": "one thousand three hundred and twenty shekels one time, plus one hundred and eighty shekels a month"
+                },
+                {
+                  "item": "installation",
+                  "qty": 2,
+                  "unit_price_say": "two hundred and fifty shekels each, one time",
+                  "total_say": "five hundred shekels, one time"
+                }
+              ]
+            },
+            "say": {
+              "order": "the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "each wireless fridge sensor: five hundred and ninety shekels",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "the one-time total: five thousand three hundred and sixty shekels",
+                "the monthly total: one hundred and eighty shekels a month"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "send_order_form when the buyer agrees",
+              "answer a price question from facts.lines",
+              "update_deal_state for an objection"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "too expensive",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": false
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": false,
+                "concessions_reason": "not yet: no move to understand and no move to answer this concern done yet",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "The price offer is not available yet (first understand and answer the concern).",
+                "answers_left": "A couple more answers at most, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "find which kind of price concern it is (step 1)",
+              "the value case: the price against what the problem costs them (step 2)",
+              "ask if anything else is in the way (step 3)"
+            ],
+            "closed": {
+              "schedule_follow_up": "after understanding the concern",
+              "request_callback": "after understanding the concern"
+            }
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "we only have 4,000",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": false
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": false,
+                "concessions_reason": "not yet: no move to answer this concern done yet",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "The price offer is not available yet (first understand and answer the concern).",
+                "answers_left": "One more answer, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "the value case: the price against what the problem costs them (step 2)",
+              "ask if anything else is in the way (step 3)"
+            ],
+            "closed": {
+              "schedule_follow_up": "after understanding the concern",
+              "request_callback": "after understanding the concern"
+            }
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "still too much",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": true
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": false
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": true,
+                "concessions_reason": "a move to understand and a move to answer this concern are done",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "You may now call check_offer for Q-<n> with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.",
+                "answers_left": "One more answer, then offer a time to come back.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "ask if anything else is in the way (step 3)",
+              "if they still object: a smaller first step or a discount as a trade (check_offer) (step 4)",
+              "an approval request to the team (step 5)",
+              "a time to come back, then a call (step 6)"
+            ]
+          }
+        },
+        {
+          "tool": "check_offer",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "price_basis": "Prices are before VAT; VAT 18% is added on the quote.",
+              "now": {
+                "total_today_including_vat": "₪6,324.80",
+                "recurring_total_including_vat": "₪212.40/month"
+              },
+              "offer": {
+                "offer_id": "OF-<id>",
+                "trade": "smaller_start",
+                "place": "offer 1 of 2 in the seller's order",
+                "terms": "A smaller first step: 3 × SNS-200, 1 × GW-10 for 1 site. No discount; the rest can follow later.",
+                "lines": [
+                  {
+                    "item": "wireless fridge sensor",
+                    "qty": 3,
+                    "unit_price_say": "five hundred and ninety shekels each, one time",
+                    "total_say": "one thousand seven hundred and seventy shekels, one time"
+                  },
+                  {
+                    "item": "kitchen hub",
+                    "qty": 1,
+                    "unit_price_say": "six hundred and sixty shekels, one time, plus ninety shekels a month",
+                    "total_say": "six hundred and sixty shekels one time, plus ninety shekels a month"
+                  },
+                  {
+                    "item": "installation",
+                    "qty": 1,
+                    "unit_price_say": "two hundred and fifty shekels, one time",
+                    "total_say": "two hundred and fifty shekels, one time"
+                  }
+                ],
+                "sites": 1,
+                "discount_percent": 0,
+                "totals": {
+                  "subtotal_before_vat": "₪2,680.00",
+                  "vat_rate": "18%",
+                  "vat_amount": "₪482.40",
+                  "total_today_including_vat": "₪3,162.40",
+                  "recurring_before_vat": "₪90.00/month",
+                  "recurring_vat_amount": "₪16.20/month",
+                  "recurring_total_including_vat": "₪106.20/month"
+                },
+                "saving_today_including_vat": "₪3,162.40",
+                "lines_basis": "item prices and totals are before VAT"
+              },
+              "tried": "smaller_start",
+              "fits": true,
+              "accept_with": {
+                "offer": "OF-<id>",
+                "lines": [
+                  {
+                    "sku": "SNS-200",
+                    "qty": 3
+                  },
+                  {
+                    "sku": "GW-10",
+                    "qty": 1
+                  }
+                ],
+                "sites": 1,
+                "discount_percent": 0
+              },
+              "if_declined": "check_offer next",
+              "beyond_this": "create_quote offer null goes to the seller for approval",
+              "stage": "unchanged: 5 Order form"
+            },
+            "say": {
+              "order": "the offer, then the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "each wireless fridge sensor: five hundred and ninety shekels",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "for three wireless fridge sensors, one kitchen hub and installation",
+                "the one-time total: two thousand six hundred and eighty shekels",
+                "the monthly total: ninety shekels a month"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "offer it: its terms in a few words, then say.parts",
+              "answer a price question from facts.offer (lines, totals)",
+              "create_quote with facts.accept_with when the buyer accepts",
+              "check_offer next when the buyer declines"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "still too much",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": true
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": true,
+                "concessions_reason": "no answers left for this concern",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "You may now call check_offer for Q-<n> with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.",
+                "answers_left": "This is your last answer to this concern: if it does not settle it, offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "if they still object: a smaller first step or a discount as a trade (check_offer) (step 4)",
+              "an approval request to the team (step 5)",
+              "a time to come back, then a call (step 6)"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "still too much, can't decide now",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": true
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": true
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": false
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": true,
+                "concessions_reason": "no answers left for this concern",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "You may now call check_offer for Q-<n> with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.",
+                "answers_left": "Do not argue this concern again: offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "an approval request to the team (step 5)",
+              "a time to come back, then a call (step 6)"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "objection_recorded": {
+                "play": "too_expensive",
+                "status": "open"
+              },
+              "still_needed_before_quote": [],
+              "stage": "unchanged: 5 Order form",
+              "card": {
+                "concern": "\"Too expensive\"",
+                "buyer_words": "tomorrow at ten is fine",
+                "steps": [
+                  {
+                    "step": 1,
+                    "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
+                    "when": "First reply, while it is not clear which kind of price concern it is.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 2,
+                    "move": "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                    "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+                    "kind": "answer",
+                    "done": true
+                  },
+                  {
+                    "step": 3,
+                    "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                    "when": "After an answer, to see whether the price is the only thing in the way.",
+                    "kind": "understand",
+                    "done": true
+                  },
+                  {
+                    "step": 4,
+                    "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                    "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+                    "kind": "concession",
+                    "done": true
+                  },
+                  {
+                    "step": 5,
+                    "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the conversation going; do not end the call because of it.",
+                    "when": "The buyer needs more than check_offer returned.",
+                    "kind": "concession",
+                    "done": true
+                  },
+                  {
+                    "step": 6,
+                    "move": "Finally: agree a time to come back, then a call.",
+                    "when": "Nothing above settled it, or no answers are left.",
+                    "kind": "concession",
+                    "done": false
+                  }
+                ],
+                "concessions_open": true,
+                "concessions_reason": "no answers left for this concern",
+                "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                "avoid": "Offering a discount on your own.",
+                "seller_facts": null,
+                "price_offer": "You may now call check_offer for Q-<n> with the trade the buyer named (or next). Offer only what it returns, one offer at a time; when the buyer accepts, make a new quote with its offer id. If they need more than check_offer returns, call create_quote with the discount they need: it waits for the team's approval, which is the real request.",
+                "answers_left": "This is your last answer to this concern: if it does not settle it, offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "after_last": "Offer a time to come back to it; if they decline, offer a short call with a member of our team.",
+                "when_it_ends": "A buying signal ends it at once; a new objection replaces it. Save it settled or dropped with update_deal_state when it ends."
+              }
+            },
+            "next": [
+              "a time to come back, then a call (step 6)"
+            ]
+          }
+        },
+        {
+          "tool": "request_callback",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "booked": true,
+              "call_local": "Sunday <date> at 10:00",
+              "call_short": "Sun <date> 10:00",
+              "booking_in_chat": true,
+              "buyer_gets_text_message": true,
+              "confirm_to_buyer": "the day and time",
+              "call": "goes on",
+              "stage": "unchanged: 5 Order form"
+            },
+            "next": [
+              "confirm the day and time",
+              "ask if there is anything else you can help with"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand",
+        "4 Quote and close",
+        "5 Order form"
+      ],
+      "say": [
+        {
+          "tool": "create_quote",
+          "parts": [
+            "each wireless fridge sensor: five hundred and ninety shekels",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "the one-time total: five thousand three hundred and sixty shekels",
+            "the monthly total: one hundred and eighty shekels a month"
+          ]
+        },
+        {
+          "tool": "check_offer",
+          "parts": [
+            "each wireless fridge sensor: five hundred and ninety shekels",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "for three wireless fridge sensors, one kitchen hub and installation",
+            "the one-time total: two thousand six hundred and eighty shekels",
+            "the monthly total: ninety shekels a month"
+          ]
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "no_approved_answer": {
+      "title": "A question with no approved answer: lookup_knowledge finds nothing, ask_team",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "lookup_knowledge",
+        "ask_team"
+      ],
+      "answers": [
+        {
+          "tool": "lookup_knowledge",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "stage": "## Stage now: 2 Understand\nDo: react to the buyer's last answer, then ask one question that changes which products you recommend. You have 3 questions left before you must recommend. Answering the buyer's own questions does not use them.\nAsk the questions needed for the quote first. Record each question you start with update_deal_state asked.\nMoves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.\nStill missing for a quote: Number of sites, Number of fridges and freezers.\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "found": false,
+              "approved_answers": []
+            },
+            "next": [
+              "ask_team with the question and the buyer's words (do not tell the buyer)",
+              "in one line: you don't have that detail yet; ask if it is a must-have or good to know",
+              "promise an exact answer in one short line, then carry on with the sale"
+            ],
+            "closed": {
+              "a guessed answer": "no approved answer"
+            }
+          }
+        },
+        {
+          "tool": "ask_team",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "sent": true,
+              "must_have": null,
+              "stage": "unchanged: 2 Understand",
+              "noted": true,
+              "silent": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand"
+      ],
+      "say": [],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "hebrew_call": {
+      "title": "A Hebrew buyer call: Hebrew instructions, the language lock, a quote said in Hebrew words",
+      "language": "he",
+      "instructions": {
+        "chars": 12278,
+        "sha256": "19df42cb8caaadf4"
+      },
+      "opener": {
+        "chars": 741,
+        "sha256": "ba367b7589e20dda"
+      },
+      "calls": [
+        "update_deal_state",
+        "update_deal_state",
+        "create_quote"
+      ],
+      "answers": [
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [
+                "current_monitoring",
+                "sites",
+                "fridges"
+              ],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 2 Understand\nDo: react to the buyer's last answer, then ask one question that changes which products you recommend. You have 3 questions left before you must recommend. Answering the buyer's own questions does not use them.\nAsk the questions needed for the quote first. Record each question you start with update_deal_state asked.\nMoves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.\nStill missing for a quote: nothing.\nPrices: not yet. A price question: update_deal_state with price_asked true, then as its result says.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_language": "he",
+              "reply_needed": true
+            },
+            "next": [
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "update_deal_state",
+          "answer": {
+            "facts": {
+              "saved": [],
+              "ok": true,
+              "ignored_unknown": [],
+              "kept_verified": [],
+              "recorded": [
+                "recommendation_confirmed"
+              ],
+              "still_needed_before_quote": [],
+              "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation.\nDo: call create_quote now. Do not call check_fit first: create_quote checks the fit itself. Save new facts with update_deal_state in the same step. Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.\nWith the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.\nMoves on when: the quote is sent.\nStill missing for a quote: nothing.\nPrices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.\nBefore create_quote: every quantity must be a number the buyer said or agreed to.\nInstallation is added automatically for each site: keep it; do not offer to remove it unless the buyer asks.",
+              "reply_language": "he",
+              "price_question": {
+                "asks": 1
+              },
+              "reply_needed": true
+            },
+            "next": [
+              "say you will give the exact price in a moment, then call create_quote now",
+              "continue the conversation"
+            ]
+          }
+        },
+        {
+          "tool": "create_quote",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "quote": "Q-<n> v1",
+              "status": "ready",
+              "valid_until": "<date>",
+              "quote_version": 1,
+              "headline": "Fridge monitoring for two kitchens",
+              "quote_in_chat": true,
+              "amounts": "say as written",
+              "delivery": "עד בערך 10 בדצמבר",
+              "exact_figures": "in the chat",
+              "lines_basis": "כל הסכומים לפני מע״מ",
+              "vat": {
+                "amounts_said": "before VAT",
+                "rate": "18%",
+                "one_time_total_including_vat": "ששת אלפים שלוש מאות עשרים וחמישה שקלים",
+                "monthly_total_including_vat": "מאתיים ושנים עשר שקלים לחודש",
+                "mention": "only if the buyer asks about VAT"
+              },
+              "reply_language": "he",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "lines": [
+                {
+                  "item": "wireless fridge sensor",
+                  "qty": 6,
+                  "unit_price_say": "חמש מאות ותשעים שקלים ליחידה בתשלום חד-פעמי",
+                  "total_say": "שלושת אלפים חמש מאות וארבעים שקלים בתשלום חד-פעמי"
+                },
+                {
+                  "item": "kitchen hub",
+                  "qty": 2,
+                  "unit_price_say": "שש מאות ושישים שקלים ליחידה בתשלום חד-פעמי, ועוד תשעים שקלים לחודש ליחידה",
+                  "total_say": "אלף שלוש מאות ועשרים שקלים בתשלום חד-פעמי, ועוד מאה ושמונים שקלים לחודש"
+                },
+                {
+                  "item": "installation",
+                  "qty": 2,
+                  "unit_price_say": "מאתיים וחמישים שקלים ליחידה בתשלום חד-פעמי",
+                  "total_say": "חמש מאות שקלים בתשלום חד-פעמי"
+                }
+              ]
+            },
+            "say": {
+              "order": "the price logic: each main product's unit price, then the quantities, then each total",
+              "parts": [
+                "כל wireless fridge sensor: חמש מאות ותשעים שקלים",
+                "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש",
+                "עבור שש יחידות wireless fridge sensor, שתי יחידות kitchen hub ושתי יחידות installation",
+                "סך הכול חד-פעמי: חמשת אלפים שלוש מאות ושישים שקלים",
+                "סך הכול לחודש: מאה ושמונים שקלים לחודש"
+              ],
+              "then": "one closing question"
+            },
+            "next": [
+              "send_order_form when the buyer agrees",
+              "answer a price question from facts.lines",
+              "update_deal_state for an objection"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand",
+        "4 Quote and close",
+        "5 Order form"
+      ],
+      "say": [
+        {
+          "tool": "create_quote",
+          "parts": [
+            "כל wireless fridge sensor: חמש מאות ותשעים שקלים",
+            "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש",
+            "עבור שש יחידות wireless fridge sensor, שתי יחידות kitchen hub ושתי יחידות installation",
+            "סך הכול חד-פעמי: חמשת אלפים שלוש מאות ושישים שקלים",
+            "סך הכול לחודש: מאה ושמונים שקלים לחודש"
+          ]
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12278",
+        "languages: he (call), he,en (seller); switch_language only",
+        "language lock: on (call he; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "live",
+        "reason": null
+      }
+    },
+    "opt_out": {
+      "title": "A stop request: record_opt_out with the exact reply, then end_call",
+      "language": "en",
+      "instructions": {
+        "chars": 12098,
+        "sha256": "68f7c5b9a3c085bd"
+      },
+      "opener": {
+        "chars": 765,
+        "sha256": "97070b95676d40fb"
+      },
+      "calls": [
+        "record_opt_out",
+        "end_call"
+      ],
+      "answers": [
+        {
+          "tool": "record_opt_out",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "opted_out": true,
+              "contacted_again": false
+            },
+            "say": {
+              "exact": "Understood. We won't contact you again. Have a good day.",
+              "then": "nothing else"
+            },
+            "next": [
+              "end_call"
+            ]
+          }
+        },
+        {
+          "tool": "end_call",
+          "answer": {
+            "facts": {
+              "ok": true,
+              "call": "ending",
+              "goodbye_said": false
+            },
+            "next": [
+              "goodbye"
+            ]
+          }
+        }
+      ],
+      "stages": [
+        "2 Understand"
+      ],
+      "say": [
+        {
+          "tool": "record_opt_out",
+          "exact": "Understood. We won't contact you again. Have a good day."
+        }
+      ],
+      "switches": [
+        "sales settings: defaults",
+        "instructions: lean (V2) chars=12098",
+        "languages: en (call), en,he (seller); switch_language only",
+        "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
+      ],
+      "ended": {
+        "status": "ended",
+        "reason": "agent_closed"
+      }
+    }
+  }
+}
