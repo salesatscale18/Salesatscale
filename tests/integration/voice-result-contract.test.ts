@@ -19,8 +19,11 @@ import { PRICES_AFTER_QUOTE_LINE_CONTRACT } from "@/lib/voice-guarded/quote-flow
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const pilot = vi.hoisted(() => ({ on: null as boolean | null, silent: null as boolean | null }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
 vi.mock("@/lib/voice/settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/voice/settings")>();
+  const real = (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>());
   return {
     ...real,
     get RESULT_CONTRACT_PILOT() { return pilot.on ?? real.RESULT_CONTRACT_PILOT; },

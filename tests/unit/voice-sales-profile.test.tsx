@@ -148,7 +148,7 @@ const render = (initial: Partial<ResolvedVoiceSettings>) => renderToStaticMarkup
 const between = (h: string, a: string, b: string) => h.slice(h.indexOf(a), h.indexOf(b, h.indexOf(a)));
 
 describe("the panel", () => {
-  it("Conversation's first row: a select with Default first, the (i) info, the test-only note", () => {
+  it("Conversation's first row: a select with Default first, the (i) info; no test-only note (buyer calls too since 4 Dec 2026)", () => {
     const h = render({});
     const conv = between(h, 'data-vs-section="conversation"', "</section>");
     expect([...conv.matchAll(/data-vs-row="([a-zA-Z]+)"/g)].map((m) => m[1])[0]).toBe("profile");
@@ -161,7 +161,7 @@ describe("the panel", () => {
     expect(row).toContain('aria-label="About: Sales profile"');
     expect(row).toContain("Changes the agent&#x27;s manner: tone, pace and voice. The selling steps, rules and facts stay the same.");
     expect(row).toContain("Confident closer: direct, short replies, no small talk. For ready, busy buyers.");
-    expect(conv).toContain("Used in test calls only for now: Sales profile. Buyer calls work as before.");
+    expect(conv).not.toContain("Used in test calls only for now");
   });
 
   it("shows the stored profile", () => {

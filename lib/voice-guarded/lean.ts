@@ -3,7 +3,8 @@
  * in lib/voice/settings.ts; off, a test call whose conversation carries the lean prompt's marker, `testlab.prompt_v2`,
  * lib/agent/v2/switch.ts) speaks from the V2 stable prompt (lib/agent/v2/prompt.ts
  * stableSystemPromptV2, the same text a lean test-lab chat reads) instead of Classic's call prompt (today's chat prompt
- * with ~77 replacements). Buyer calls never run it while VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is off (lib/voice/settings.ts).
+ * with ~77 replacements). Buyer calls run it too since 4 Dec 2026 (VOICE_LEAN_PROMPT_FOR_BUYER_CALLS with call wiring v2,
+ * lib/voice/settings.ts LEAN_BUYER_CALLS); with those switches off a buyer call gets today's guarded instructions.
  *
  * The instructions are built from three parts, all pure:
  * 1. The head of today's test-call instructions when it has one: the GPT tool rules (GPT-Realtime models only).
@@ -29,7 +30,7 @@ import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
 import { stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
 import { leadContactSettings } from "@/lib/markets/lead-settings";
 import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, ruleLine } from "@/lib/sales-core";
-import { callWiringV2For, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, voiceLeanFor } from "@/lib/voice/settings";
+import { callWiringV2For, leanSalesFor, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import type { ToolOverride } from "@/lib/voice/tool-schema";
 import { RECORDING_ASKED_REPLY, RECORDING_WRITING_OFFER } from "@/lib/voice/recording-settings";
@@ -447,7 +448,8 @@ export const LEAN_DROPPED_OPENER = OPENER_LINE_TO;
  * call, the lean ones built from them, with the lean call's tool descriptions (LEAN_TOOL_OVERRIDES). A call is lean
  * when call wiring v2 runs on it and voiceLeanFor says so: every test call while VOICE_LEAN_FOR_TEST_CALLS is on (off:
  * a test call whose conversation carries the lean prompt's marker), a buyer call only once
- * VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is on. A buyer call reads no marker: its instructions are today's, byte for byte.
+ * VOICE_LEAN_PROMPT_FOR_BUYER_CALLS is on (since 4 Dec 2026). A buyer call reads no marker; with that switch off its
+ * instructions are the guarded ones, byte for byte.
  */
 export async function loadCallInstructions(
   db: Db,
@@ -456,8 +458,9 @@ export async function loadCallInstructions(
 ): Promise<VoiceCallContext> {
   const ctx = await loadGuardedInstructions(db, a, opts);
   const isTest = opts.isTest ?? false;
-  // The sales profile (test calls only: lib/voice/sales-profile.ts): one "How you sound" block. None: unchanged.
-  const profile = salesProfileFor(a.version.voiceSettings, isTest);
+  // The sales profile (lib/voice/sales-profile.ts; test calls, and buyer calls with LEAN_BUYER_CALLS): one "How you
+  // sound" block. None: unchanged.
+  const profile = salesProfileFor(a.version.voiceSettings, leanSalesFor(isTest));
   const profiled = (c: VoiceCallContext): VoiceCallContext => {
     if (!profile) return c;
     const instructions = withSalesProfile(c.instructions, profile, LEAN_VOICE_HEAD);

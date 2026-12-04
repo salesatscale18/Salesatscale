@@ -11,14 +11,15 @@
  * lib/voice/service.ts createVoiceSession (stored on the session) and lib/voice/socket.ts (applied, checked again).
  * Pure and import-safe from client code.
  */
-import { isOpenAiVoiceModel, type VoiceSpeech } from "@/lib/voice/settings";
+import { isOpenAiVoiceModel, LEAN_BUYER_CALLS, type VoiceSpeech } from "@/lib/voice/settings";
 
 /**
  * ElevenLabs speech on BUYER calls. Off for now: a buyer call whose version says "ElevenLabs" uses the model's own
  * voice (logged once per call). The owner switches this later (then the Voice settings form stops showing the
- * "Buyers hear" row: the server passes this constant to it).
+ * "Buyers hear" row: the server passes this constant to it). On with LEAN_BUYER_CALLS (owner, 4 Dec 2026: a buyer call
+ * runs with exactly a test call's configuration on the same published version).
  */
-export const ELEVEN_FOR_BUYER_CALLS = false;
+export const ELEVEN_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 
 /** Why ElevenLabs was not used although the version asks for it (the log line's words). */
 export type SpeechIgnored = "buyer_call" | "classic" | "not_openai";

@@ -373,7 +373,7 @@ describe("the panel (three sections; design review, 24 Nov 2026)", () => {
     expect(h).not.toContain("elevenStability");
   });
 
-  it("a model family with no voice list (a fake ElevenLabs Realtime entry): read-only voice row, the test-only helper, no Buyers hear", () => {
+  it("a model family with no voice list (a fake ElevenLabs Realtime entry): read-only voice row, no test-only helper (4 Dec 2026), no Buyers hear", () => {
     const id = "elevenlabs/eleven-realtime-mini";
     expect(isElevenRealtimeModel(id)).toBe(true);
     expect(isElevenRealtimeModel(MINI)).toBe(false);
@@ -383,7 +383,8 @@ describe("the panel (three sections; design review, 24 Nov 2026)", () => {
     };
     const h = render({ model: id as never, speech: "elevenlabs" }, { models: [...voiceModelChoices(), fake] });
     expect(h).toContain('<option value="elevenlabs/eleven-realtime-mini" selected="">ElevenLabs Realtime mini (testing) · no price</option>');
-    expect(h).toContain("Used in test calls only for now. Buyer calls use the platform&#x27;s default voice model.");
+    // No test-only helper since 4 Dec 2026: buyer calls run ElevenLabs Realtime too (ELEVEN_REALTIME_FOR_BUYER_CALLS).
+    expect(h).not.toContain("Used in test calls only for now");
     expect(h).toContain('<div class="sas-vs-line" data-voice-model-default="" data-vs-row="voice"><span class="sas-vs-line__value">Voice: the model&#x27;s default</span></div>');
     expect(h).not.toContain('id="vs-speech"');
     expect(h).not.toContain("Buyers hear");
@@ -398,7 +399,8 @@ describe("the panel (three sections; design review, 24 Nov 2026)", () => {
     const real = ids.find((id) => isElevenRealtimeModel(id))!;
     const h = render({ model: real as never });
     const caps = voiceCapabilities(real);
-    expect(h).toContain("Used in test calls only for now. Buyer calls use the platform&#x27;s default voice model.");
+    // No test-only helper since 4 Dec 2026: buyer calls run ElevenLabs Realtime too (ELEVEN_REALTIME_FOR_BUYER_CALLS).
+    expect(h).not.toContain("Used in test calls only for now");
     expect(h).toContain("Voice: the model&#x27;s default");
     expect(h).not.toContain("Buyers hear");
     expect(h).not.toContain('id="vs-speech"');

@@ -26,6 +26,7 @@
  * cancel what the page itself plays, so the element path keeps barge-in
  * usable on speaker. How well depends on the phone: a real-phone check.
  */
+import { LEAN_BUYER_CALLS } from "@/lib/voice/settings";
 
 export type PlaybackRoute = "element" | "context";
 
@@ -70,9 +71,10 @@ export function outputChoices(devices: readonly Pick<MediaDeviceInfo, "kind" | "
  * TEST call in a desktop browser the agent plays straight to the AudioContext's destination ("context"); phones and
  * tablets keep the element route (the loudspeaker, see the header). BUYER calls follow
  * DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS (off: the element route, as before). Roll back the test calls:
- * DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS = false. A/B on the test lab: `?audioRoute=element|context`.
+ * DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS = false. A/B on the test lab: `?audioRoute=element|context`. Buyer calls: on with
+ * LEAN_BUYER_CALLS (owner, 4 Dec 2026: a buyer call runs with exactly a test call's configuration).
  */
-export const DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS: boolean = false;
+export const DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS: boolean = LEAN_BUYER_CALLS;
 /** The test-call half of the switch above: on, desktop test calls play on the context route. */
 export const DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS: boolean = true;
 

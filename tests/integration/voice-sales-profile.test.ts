@@ -4,7 +4,7 @@
  * nothing else; Default (no profile) and every buyer call keep today's instructions byte for byte; every must-hold rule
  * stays; the call's log and session snapshot name the profile that ran ("This call" card).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentVersions, conversations, leads, rateLimits, sellerAccounts, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -17,6 +17,11 @@ import { LEAN_MUST_HOLD, LEAN_VOICE_HEAD, loadCallInstructions } from "@/lib/voi
 import { SALES_PROFILE_HEAD, SALES_PROFILE_IDS, salesProfileBlock, type SalesProfileId } from "@/lib/voice/sales-profile";
 import { paceInstruction, type VoiceSettings } from "@/lib/voice/settings";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };

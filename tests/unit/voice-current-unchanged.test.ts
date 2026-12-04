@@ -66,16 +66,19 @@ describe("buyer calls (owner decision, 26 Nov 2026): the New engine, exactly as 
     });
   }
 
-  it("a buyer call's session config (the guarded tools) is byte-identical; no test-only extras", () => {
+  it("a buyer call's session config (the guarded tools) is byte-identical; the call extras as a test call's (4 Dec 2026), none with the switches off", () => {
     const cfg = { instructions: "x", tools: guardedTools("gemini"), toolBehavior: "blocking", pace: "normal", language: "he", expectedLanguages: ["he", "en"], scenario: null } as RealtimeSessionConfig;
     expect(hash(toSdkSessionConfig(cfg, "google/gemini-3.8-live"))).toBe(buyerGuarded.sdk.gemini);
     const openai = { ...cfg, tools: guardedTools("openai"), turnTaking: { silenceMs: 600, threshold: 0.5, prefixPaddingMs: 300 }, voice: "alloy" } as RealtimeSessionConfig;
     expect(hash(toSdkSessionConfig(openai, "openai/gpt-realtime-2.1"))).toBe(buyerGuarded.sdk.openai);
-    // The experimental extras stay test-only: a buyer call with every one of them set sends none.
+    // Since 4 Dec 2026 (LEAN_BUYER_CALLS) a buyer call sends the extras a test call sends; with the switches off
+    // (the rollback) a buyer call with every one of them set sends none, as before.
     const all = resolveVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, turnEnd: "smart", thinking: "high", style: "patient" } as never);
     for (const m of MODELS) {
-      expect(callTurnExtras(all, m, false), m).toEqual({});
-      expect(parallelToolCallsFor(m, false), m).toBe(false);
+      expect(callTurnExtras(all, m, false), m).toEqual(callTurnExtras(all, m, true));
+      expect(parallelToolCallsFor(m, false), m).toBe(parallelToolCallsFor(m, true));
+      expect(callTurnExtras(all, m, false, { gemini: false, smart: false, thinking: false }), m).toEqual({});
+      expect(parallelToolCallsFor(m, false, false), m).toBe(false);
     }
   });
 });

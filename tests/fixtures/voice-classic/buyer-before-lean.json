@@ -1,0 +1,45 @@
+{
+  "note": "sha256 of a BUYER call before the 4 Dec 2026 decision (origin/main 251a7a2): voice-lean-buyers-rollback.test.ts",
+  "en-gemini-default": {
+    "row": "790e3336949eadca309f7519581bfb10ebce4ebfdfdf7ed850d0e5b44879f18b",
+    "instructions": "751832f803973a1c49eca65cec36e5f6bc4c2733a5703a643d32d82b0ec8717f",
+    "chars": 45714,
+    "config": "b04f0f505b1245cb9298fe3add24c9d549349f2b90fc8a59f803243abd03e88e",
+    "opener": "b1cd2104a7d4b0adff702d28d26549974f5081f6ef99831af5404ac87f115778",
+    "results": "8b58726204edd322815b67d9a5aa95b846a41d351c8c0a8280416407183d9b9e",
+    "notes": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "reconnect": "2a5c02562ba27fb5cbc591cd8fe678dbd321e61ae631742727fbf6331f9afe23",
+    "reconnectChars": 45149,
+    "lean": false,
+    "queue": false,
+    "lock": false
+  },
+  "he-gemini-default": {
+    "row": "790e3336949eadca309f7519581bfb10ebce4ebfdfdf7ed850d0e5b44879f18b",
+    "instructions": "3717e15e8efbff2a98f0e208d3fdf9d2ede7adfa16416d0a0488f456994d93a6",
+    "chars": 45772,
+    "config": "976e3b8fef1627dab50fda983db50cc465fc876140cf28713812dcb8d6dd38c5",
+    "opener": "2e2ff063303d5910a5410183a76115004eaca133fbdf17bc71d80b8875e4d035",
+    "results": "8b58726204edd322815b67d9a5aa95b846a41d351c8c0a8280416407183d9b9e",
+    "notes": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "reconnect": "2a5c02562ba27fb5cbc591cd8fe678dbd321e61ae631742727fbf6331f9afe23",
+    "reconnectChars": 45149,
+    "lean": false,
+    "queue": false,
+    "lock": false
+  },
+  "en-gpt-every-control": {
+    "row": "bbf9cee0bc87a56a296b87d81d646158a52c96cc4ac60c88bb13660fd3704fe6",
+    "instructions": "6ce6cc1b7dfa41481bcc70c66f64ffa4a075c4e7a48339bb318e5d9f12ac6de3",
+    "chars": 46560,
+    "config": "62bae72bd4190d7986a6a640e5f61ea9ff290d1910981e7dec4f2d882a917476",
+    "opener": "b1cd2104a7d4b0adff702d28d26549974f5081f6ef99831af5404ac87f115778",
+    "results": "8b58726204edd322815b67d9a5aa95b846a41d351c8c0a8280416407183d9b9e",
+    "notes": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "reconnect": "9b14329ffcb2afe9d22abf1b3798f1bf8f6bedf1b2c5d6e5f2c321154232b7d3",
+    "reconnectChars": 45995,
+    "lean": false,
+    "queue": false,
+    "lock": false
+  }
+}

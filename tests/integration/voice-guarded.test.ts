@@ -49,7 +49,10 @@ import { seedCatalog, seedPricing } from "../helpers/pricing";
 // These tests pin the Current call instructions of a test call (Classic + guards / call wiring v2 without the lean
 // prompt): kept intact behind VOICE_LEAN_FOR_TEST_CALLS (lib/voice/settings.ts), switched off here. The lean test call
 // is pinned in tests/integration/voice-lean.test.ts.
-vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false, RESULT_CONTRACT_PILOT: false }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => ({ ...(await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()), VOICE_LEAN_FOR_TEST_CALLS: false, RESULT_CONTRACT_PILOT: false }));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };

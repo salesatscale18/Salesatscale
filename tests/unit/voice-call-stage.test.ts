@@ -19,10 +19,11 @@ const HELD = [
 const UNDERSTAND = (missing: string) => `## Stage now: 2 Understand\nDo: react.\nStill missing for a quote: ${missing}.\nPrices: not yet.`;
 
 describe("call wiring v2: the constant and its helper", () => {
-  it("off for buyer calls; on for test calls", () => {
-    expect(CALL_WIRING_V2_FOR_BUYER_CALLS).toBe(false);
+  it("on for test calls, and for buyer calls since 4 Dec 2026 (off: test calls only)", () => {
+    expect(CALL_WIRING_V2_FOR_BUYER_CALLS).toBe(true);
     expect(callWiringV2For(true)).toBe(true);
-    expect(callWiringV2For(false)).toBe(false);
+    expect(callWiringV2For(false)).toBe(true);
+    expect(callWiringV2For(false, false)).toBe(false);
     expect(callWiringV2For(false, true)).toBe(true);
   });
 });

@@ -31,8 +31,11 @@ import { createTestDb, type TestDb } from "../helpers/db";
 
 // VOICE_LEAN_FOR_TEST_CALLS as lib/voice-guarded/lean.ts reads it: the real value unless a test switches it off.
 const leanSwitch = vi.hoisted(() => ({ forTests: null as boolean | null, contract: false }));
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
 vi.mock("@/lib/voice/settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/voice/settings")>();
+  const real = (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>());
   return {
     ...real, get RESULT_CONTRACT_PILOT() { return leanSwitch.contract; },
     get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; },

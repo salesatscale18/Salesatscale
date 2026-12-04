@@ -66,10 +66,12 @@ describe("the one rule: the version decides model and voice, the engine only the
     expect(rule("elevenlabs", GPT, "guarded", true)).toEqual({ speech: "elevenlabs", ignored: null });
     expect(rule("elevenlabs", MINI, "classic", true)).toEqual({ speech: "model", ignored: "classic" });
     expect(rule("elevenlabs", GEMINI, "current", true)).toEqual({ speech: "model", ignored: "not_openai" });
-    expect(rule("elevenlabs", MINI, "current", false)).toEqual({ speech: "model", ignored: "buyer_call" });
+    // Buyer calls hear ElevenLabs too since 4 Dec 2026 (ELEVEN_FOR_BUYER_CALLS, LEAN_BUYER_CALLS); with the switch off, not.
+    expect(rule("elevenlabs", MINI, "current", false)).toEqual({ speech: "elevenlabs", ignored: null });
+    expect(speechFor({ wanted: "elevenlabs", modelId: MINI, engine: "current", isTest: false, buyerCalls: false })).toEqual({ speech: "model", ignored: "buyer_call" });
     expect(rule("model", MINI, "current", true)).toEqual({ speech: "model", ignored: null });
     expect(rule("model", MINI, "current", false)).toEqual({ speech: "model", ignored: null });
-    expect(ELEVEN_FOR_BUYER_CALLS).toBe(false);
+    expect(ELEVEN_FOR_BUYER_CALLS).toBe(true);
     // The owner's later switch: buyer calls hear ElevenLabs too.
     expect(speechFor({ wanted: "elevenlabs", modelId: MINI, engine: "current", isTest: false, buyerCalls: true })).toEqual({ speech: "elevenlabs", ignored: null });
     expect(speechIgnoredLine("buyer_call")).toMatch(/^speech=elevenlabs ignored on a buyer call/);

@@ -25,11 +25,12 @@ const ELEVEN = "elevenlabs/eleven-realtime-v1-mini";
 const cfg: RealtimeSessionConfig = { instructions: "Be brief.", tools: realtimeTools("openai"), language: "en", toolBehavior: "blocking", voice: "alloy" };
 
 describe("parallel tool calls: the session config", () => {
-  it("GPT-Realtime 2.1 only, test calls only (PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS off)", () => {
-    expect(PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS).toBe(false);
+  it("GPT-Realtime 2.1 only; test calls, and buyer calls since 4 Dec 2026 (PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS, LEAN_BUYER_CALLS)", () => {
+    expect(PARALLEL_TOOL_CALLS_FOR_BUYER_CALLS).toBe(true);
     expect(PARALLEL_TOOL_CALLS_MODELS).toEqual([GPT]);
     expect(parallelToolCallsFor(GPT, true)).toBe(true);
-    expect(parallelToolCallsFor(GPT, false)).toBe(false);
+    expect(parallelToolCallsFor(GPT, false)).toBe(true);
+    expect(parallelToolCallsFor(GPT, false, false)).toBe(false);
     expect(parallelToolCallsFor(GPT, false, true)).toBe(true);
     for (const m of [MINI, GEMINI, ELEVEN, "scripted"]) expect(parallelToolCallsFor(m, true), m).toBe(false);
   });

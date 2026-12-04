@@ -9,10 +9,11 @@ import { LANGUAGE_LOCK_FOR_BUYER_CALLS, languageLockFor } from "@/lib/voice/sett
 const catalog = namesToIgnore(["Sensor de temperatura para cámaras", "Wireless fridge sensor", "SNS-200", "Capteur Frigo Pro"]);
 
 describe("the language lock's word check", () => {
-  it("the switch: test calls only", () => {
-    expect(LANGUAGE_LOCK_FOR_BUYER_CALLS).toBe(false);
+  it("the switch: test calls, and buyer calls with the lean prompt (4 Dec 2026); off: test calls only", () => {
+    expect(LANGUAGE_LOCK_FOR_BUYER_CALLS).toBe(true);
     expect(languageLockFor(true)).toBe(true);
-    expect(languageLockFor(false)).toBe(false);
+    expect(languageLockFor(false)).toBe(true);
+    expect(languageLockFor(false, false)).toBe(false);
     expect(languageLockFor(false, true)).toBe(true);
   });
 

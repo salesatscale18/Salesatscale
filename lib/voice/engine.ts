@@ -41,7 +41,7 @@ import {
   afterQuestionGuardFor, callTurnExtras, callWiringV2For, callVoice, elevenRealtimeVoice, PIN_VOICE_NAME, isElevenRealtimeModel, isOpenAiVoiceModel, isProvenVoiceModel, maxCallSeconds, MODEL_DEFAULT_VOICE, OPENER_PROTECT_CAP_MS,
   openerProtectionFor, resolveVoiceSettings, SEND_GEMINI_TURN_TAKING, turnTakingFor, versionModelId, voiceFamilyOf,
 } from "./settings";
-import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, naturalVoiceFor, oneVoiceQueueFor, RESULT_CONTRACT_PILOT } from "./settings";
+import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, leanSalesFor, naturalVoiceFor, oneVoiceQueueFor, RESULT_CONTRACT_PILOT } from "./settings";
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
@@ -93,6 +93,7 @@ import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
 import { loadOfferSpoken } from "@/lib/voice-guarded/offer-spoken";
 import { offerRecordOf } from "@/lib/agent/offer-records";
 import { latestQuoteLine, type LatestQuoteLines } from "@/lib/voice-guarded/stage-hints";
+import { HISTORY_HEAD } from "@/lib/voice-guarded/history";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
 export type VoiceLimits = {
@@ -1763,7 +1764,7 @@ export class VoiceEngine {
     // Free recording notice (test calls): the notice in the agent's own words, checked by meaning, asked for once after.
     const free = this.wiringV2() && freeRecordingNoticeFor(this.loaded!.session.isTest);
     const openerPrompt = ctx.welcome && this.wiringV2()
-      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage, free }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage, free, noticeInOpener: this.loaded!.session.isTest })
+      ? ctx.continuing ? pickUpPrompt({ notice, language: this.spokenLanguage, free }) : welcomePrompt(ctx.welcome, { notice, language: this.spokenLanguage, free, noticeInOpener: this.leanSales() })
       : noticeSaid
       ? withRecordingNotice(ctx.openerPrompt, recordingNoticeText(this.spokenLanguage), {
         position: ctx.continuing ? "pickup" : "opener",
@@ -2149,9 +2150,9 @@ export class VoiceEngine {
 
   /** The new turn-taking fields of this call's sessions; a Gemini block also asks for its setup's acknowledgement (log). */
   private turnExtras(settings: ReturnType<typeof resolveVoiceSettings>): Partial<RealtimeSessionConfig> {
-    // Simulation room: a practice call is product use, not an experiment: it gets what a buyer call gets here (the
-    // *_FOR_BUYER_CALLS constants), never the test-calls-only turn-taking, smart turn ending or thinking effort.
-    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest && !this.rolePlay);
+    // Simulation room: a practice call is product use, not an experiment: never the turn-taking, smart turn ending or
+    // thinking effort (as before 4 Dec 2026, when buyer calls got them with LEAN_BUYER_CALLS: practice calls keep none).
+    const x = callTurnExtras(settings, this.model.modelId, this.loaded!.session.isTest && !this.rolePlay, this.rolePlay ? { gemini: false, smart: false, thinking: false } : {});
     return { ...x, ...(x.geminiActivity ? { logSessionAck: true } : {}) };
   }
 
@@ -3324,6 +3325,7 @@ export class VoiceEngine {
     let openerPrompt = "";
     let sent = `config=${this.safeConfig ? "safe" : "full"}`;
     let geminiLine: string | null = null;
+    let leanLine: string | null = null;
     let timedOut = false;
     const timeout = new Promise<null>((resolve) => this.timer("reconnect", ms, () => { timedOut = true; resolve(null); }));
     const attempt = (async () => {
@@ -3339,6 +3341,8 @@ export class VoiceEngine {
         });
       openerPrompt = ctx.openerPrompt;
       this.leanFrom(ctx);
+      // A lean call reconnects lean too: the lean instructions with the conversation so far (B2), never the long prompt.
+      if (ctx.lean) leanLine = `${what}: lean instructions (V2) chars=${ctx.instructions.length}${ctx.instructions.includes(`\n${HISTORY_HEAD}`) ? " with the conversation so far" : ""}`;
       const cfg = this.sessionConfig(ctx.instructions, ctx);
       this.stageDelivered = stageKey(ctx.instructions);
       sent = configSummary(cfg, this.turnLogFamily());
@@ -3358,6 +3362,7 @@ export class VoiceEngine {
     }
     this.log.info(voiceLine(this.sessionId, `${what} connected in ${took}ms${this.safeConfig ? " (proven session fields only)" : ""} ${sent}`));
     if (geminiLine) this.log.info(voiceLine(this.sessionId, geminiLine));
+    if (leanLine) this.log.info(voiceLine(this.sessionId, leanLine));
     this.logVoiceSent();
     return { conn, openerPrompt };
   }
@@ -3830,9 +3835,9 @@ export class VoiceEngine {
     return deriveStage({ ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages() }).missingForQuote;
   }
 
-  /** The price rules on the server from the buyer's words: lean test calls on a profile with call wiring v2 only. */
+  /** The price rules on the server from the buyer's words: lean calls (test calls; buyer calls with LEAN_BUYER_CALLS) on a profile with call wiring v2 only. */
   private leanPriceOn(): boolean {
-    return this.leanCall && !this.rolePlay && !!this.profile && this.wiringV2() && !!this.loaded?.session.isTest;
+    return this.leanCall && !this.rolePlay && !!this.profile && this.wiringV2() && this.leanSales();
   }
 
   /**
@@ -4195,8 +4200,8 @@ export class VoiceEngine {
   }
 
   /**
-   * Spoken prices on a lean test call (owner, 4 Dec 2026): the short quote and offer (the price logic: main products'
-   * unit prices, the quantities, the totals; before VAT, no VAT words). Never a buyer call.
+   * Spoken prices on a lean call (owner, 4 Dec 2026): the short quote and offer (the price logic: main products'
+   * unit prices, the quantities, the totals; before VAT, no VAT words). Buyer calls too with LEAN_BUYER_CALLS.
    */
   private shortSpokenPrices(): boolean {
     return this.leanCall && this.testCallFixes();
@@ -4218,18 +4223,27 @@ export class VoiceEngine {
     this.afterQResult(true);
   }
 
-  /** The result contract pilot on this call: test calls on a profile with call wiring v2 (never a buyer call). */
+  /** The result contract pilot on this call: lean-sales calls (leanSalesFor) on a profile with call wiring v2. */
   private contractOn(): boolean {
-    return RESULT_CONTRACT_PILOT && this.asData() && !!this.loaded?.session.isTest;
+    return RESULT_CONTRACT_PILOT && this.asData() && this.leanSales();
   }
 
   /**
    * The test-call fixes of 1 Dec 2026 (tool batches with update_deal_state first, objection step 0 as none, the
-   * promised hand-off at the end, the latest quote's lines in the stage): test calls on a profile with call wiring v2,
-   * as the contract pilot (never a buyer call).
+   * promised hand-off at the end, the latest quote's lines in the stage, the short "unchanged" stage): lean-sales calls
+   * (leanSalesFor: test calls, and buyer calls with LEAN_BUYER_CALLS) on a profile with call wiring v2, as the pilot.
    */
   private testCallFixes(): boolean {
-    return this.asData() && !!this.loaded?.session.isTest;
+    return this.asData() && this.leanSales();
+  }
+
+  /**
+   * The ONE predicate for the sales behaviour test calls ran alone until 4 Dec 2026 (lib/voice/settings.ts
+   * leanSalesFor): every test call, and every buyer call while LEAN_BUYER_CALLS is on (the lean prompt for buyers).
+   * What stays test-only on purpose (the trace, debug logs, provider experiments) reads session.isTest itself.
+   */
+  private leanSales(): boolean {
+    return !!this.loaded && leanSalesFor(this.loaded.session.isTest);
   }
 
   /** The pilot's silent saves: Gemini only, GEMINI_SILENT_SAVES. */
@@ -4569,8 +4583,8 @@ export class VoiceEngine {
       // The browser plays out the audio it has before it closes (voice-client onEnded).
       const said = !!turn.text.trim();
       this.endSoon("agent_closed", said ? Math.min(END_AFTER_GOODBYE_MS, this.limits.endGraceMs) : this.limits.endGraceMs);
-      // Test calls: neutral data (no message to read aloud); buyer calls as today.
-      return this.loaded?.session.isTest ? endCallResultForTest(said) : { ...r.result, message: END_CALL_RESULT_MESSAGE };
+      // Lean-sales calls (test calls; buyer calls with LEAN_BUYER_CALLS): neutral data (no message to read aloud).
+      return this.leanSales() ? endCallResultForTest(said) : { ...r.result, message: END_CALL_RESULT_MESSAGE };
     }
     return forModel;
   }
