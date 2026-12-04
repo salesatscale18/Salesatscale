@@ -88,16 +88,19 @@ describe("settings: defaults, validation, capabilities", () => {
 });
 
 describe("test calls only: the constants and what a call adds", () => {
-  it("the experimental constants are off (buyer calls send none of them); the opener is protected for buyers too since 26 Nov 2026", () => {
-    expect([GEMINI_TURN_TAKING_FOR_BUYER_CALLS, SMART_TURN_END_FOR_BUYER_CALLS, THINKING_EFFORT_FOR_BUYER_CALLS, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS]).toEqual([false, false, false, false]);
+  it("the controls reach buyer calls since 4 Dec 2026 (LEAN_BUYER_CALLS; ElevenLabs' pace speed through leanSalesFor in the socket); the opener is protected for buyers too since 26 Nov 2026", () => {
+    expect([GEMINI_TURN_TAKING_FOR_BUYER_CALLS, SMART_TURN_END_FOR_BUYER_CALLS, THINKING_EFFORT_FOR_BUYER_CALLS, ELEVEN_PACE_SPEED_FOR_BUYER_CALLS]).toEqual([true, true, true, false]);
     expect(OPENER_PROTECTION_FOR_BUYER_CALLS).toBe(true);
     const all = s({ style: "patient", pauseMs: 800, interrupt: "high", turnEnd: "smart", thinking: "high" });
-    for (const m of [GEMINI, GPT, MINI, ELEVEN_RT, "scripted"]) expect(callTurnExtras(all, m, false), m).toEqual({});
+    // A buyer call sends what a test call sends.
+    for (const m of [GEMINI, GPT, MINI, ELEVEN_RT, "scripted"]) expect(callTurnExtras(all, m, false), m).toEqual(callTurnExtras(all, m, true));
+    // The switches off (the rollback): none.
+    for (const m of [GEMINI, GPT, MINI, ELEVEN_RT, "scripted"]) expect(callTurnExtras(all, m, false, { gemini: false, smart: false, thinking: false }), m).toEqual({});
     // "Protect the opening line" on a buyer call, unless the version switched it off.
     expect(openerProtectionFor(s(), false)).toBe(true);
     expect(openerProtectionFor(s({ openerProtected: false }), false)).toBe(false);
     // A constant turned on (overridden here) sends it to buyers too; off, none.
-    expect(callTurnExtras(all, GPT, false, { thinking: true })).toEqual({ reasoningEffort: "high" });
+    expect(callTurnExtras(all, GPT, false, { thinking: true, smart: false })).toEqual({ reasoningEffort: "high" });
     expect(openerProtectionFor(s(), false, false)).toBe(false);
   });
 

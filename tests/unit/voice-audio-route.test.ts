@@ -18,6 +18,10 @@ import { PlaybackSchedule } from "@/lib/voice/client/playback";
 import { parseClientMessage, parseServerMessage } from "@/lib/voice/protocol";
 import { browserPlaybackLine } from "@/lib/voice/engine";
 import { VoiceClient } from "@/lib/voice/client/voice-client";
+// The buyer-call route assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts:
+// DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS follows LEAN_BUYER_CALLS). Switches on: tests/integration/voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
+
 
 const UA = {
   chromeMac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -31,7 +35,7 @@ const UA = {
 describe("route choice (pure)", () => {
   it("the shipped constants: desktop test calls direct, buyer calls unchanged", () => {
     expect(DIRECT_ROUTE_ON_DESKTOP_FOR_TEST_CALLS).toBe(true);
-    expect(DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS).toBe(false);
+    expect(DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS).toBe(false); // the rollback (mocked above); shipped: on (voice-lean-buyers.test.ts)
   });
 
   it("phones and tablets: mobile user agents, userAgentData.mobile, iPadOS (a Mac user agent with touch)", () => {

@@ -5,7 +5,7 @@
  * event). A fake model and the free scripted model; no paid call.
  */
 import { EventEmitter } from "node:events";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { messages, rateLimits, users, voiceSessions, type User } from "@/db/schema";
 import { ServerEventMapper } from "@/lib/voice/gateway-realtime";
@@ -21,6 +21,11 @@ import { ScriptedRealtime } from "@/lib/voice/scripted-realtime";
 import { createVoiceSession, startVoiceTestConversation, voiceSessionSummary } from "@/lib/voice/service";
 import { handleVoiceSocket, type VoiceSocket } from "@/lib/voice/socket";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 

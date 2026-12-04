@@ -49,8 +49,8 @@ describe("ElevenLabs Realtime: the family", () => {
     expect(voiceModelLabel(MAX)).toBe("ElevenLabs Realtime max (testing)");
     const choices = voiceModelChoices().filter((c) => isElevenRealtimeModel(c.id));
     expect(choices.map((c) => c.note)).toEqual([
-      "ElevenLabs listens, decides and speaks as one system. Test calls only for now.",
-      "ElevenLabs listens, decides and speaks as one system. Test calls only for now.",
+      "ElevenLabs listens, decides and speaks as one system.",
+      "ElevenLabs listens, decides and speaks as one system.",
     ]);
     expect(modelCostHint(MINI)).toBe("About $0.08 a minute of call for the session, plus tokens (about $0.005 a minute at the usual estimate).");
     expect(modelCostHint(MAX)).toBe("About $0.08 a minute of call for the session, plus tokens (about $0.009 a minute at the usual estimate).");
@@ -180,13 +180,14 @@ describe("ElevenLabs Realtime: what the first live call logs", () => {
 });
 
 describe("ElevenLabs Realtime: buyer calls and cost", () => {
-  it("test calls only: a buyer call on a version set to it runs on the platform default, with the log line", () => {
-    expect(ELEVEN_REALTIME_FOR_BUYER_CALLS).toBe(false);
+  it("buyer calls too since 4 Dec 2026 (LEAN_BUYER_CALLS); switch off: a buyer call on a version set to it runs on the platform default, with the log line", () => {
+    expect(ELEVEN_REALTIME_FOR_BUYER_CALLS).toBe(true);
     expect(callModelFor(MINI, true, {})).toEqual({ modelId: MINI, ignored: null });
-    expect(callModelFor(MINI, false, {})).toEqual({ modelId: GEMINI, ignored: `model ${MINI} ignored on a buyer call (ElevenLabs Realtime is for test calls only): ${GEMINI} instead` });
-    expect(callModelFor(MAX, false, { VOICE_MODEL: GPT }).modelId).toBe(GPT);
+    expect(callModelFor(MINI, false, {})).toEqual({ modelId: MINI, ignored: null });
+    expect(callModelFor(MINI, false, {}, false)).toEqual({ modelId: GEMINI, ignored: `model ${MINI} ignored on a buyer call (ElevenLabs Realtime is for test calls only): ${GEMINI} instead` });
+    expect(callModelFor(MAX, false, { VOICE_MODEL: GPT }, false).modelId).toBe(GPT);
     // The platform default itself set to it: Gemini.
-    expect(callModelFor(MAX, false, { VOICE_MODEL: MINI }).modelId).toBe(GEMINI);
+    expect(callModelFor(MAX, false, { VOICE_MODEL: MINI }, false).modelId).toBe(GEMINI);
     // Other models, and the switch on: as asked.
     expect(callModelFor(GPT, false, {})).toEqual({ modelId: GPT, ignored: null });
     expect(callModelFor(MINI, false, {}, true)).toEqual({ modelId: MINI, ignored: null });

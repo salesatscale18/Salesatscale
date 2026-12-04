@@ -11,7 +11,7 @@
  * 6. GEMINI_SILENT_SAVES off: no scheduling field on a plain save.
  * Buyer calls: unchanged in each case.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { agentVersions, conversations, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -23,6 +23,11 @@ import { GEMINI_SILENT_SAVES } from "@/lib/voice/settings";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { CLOSED_REASON } from "@/lib/voice-guarded/result-contract";
 import { createTestDb, type TestDb } from "../helpers/db";
+
+// Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
+// flipping VOICE_LEAN_PROMPT_FOR_BUYER_CALLS and CALL_WIRING_V2_FOR_BUYER_CALLS back restores them. Buyer calls with the
+// switches on run exactly as test calls: voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const QUIET: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {}, oneVoiceQueue: false, languageLock: false };

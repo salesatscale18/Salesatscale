@@ -10,7 +10,8 @@
  * - The instructions: on a test call (SALES_PROFILE_FOR_BUYER_CALLS off), ONE "## How you sound" block right after the
  *   voice block (lib/voice-guarded/lean.ts loadCallInstructions). It says it changes only how things are said, never
  *   the selling steps, the tool rules, the safety lines or the facts, and that the rules above win.
- * Default (no profile) and every buyer call: the instructions are today's, byte for byte.
+ * Default (no profile): the instructions are today's, byte for byte. Buyer calls get the profile too while the lean
+ * prompt runs on them (lib/voice/settings.ts LEAN_BUYER_CALLS, since 4 Dec 2026; lean.ts passes leanSalesFor).
  */
 
 export const SALES_PROFILE_IDS = ["consultative", "closer", "energetic", "calm_expert"] as const;

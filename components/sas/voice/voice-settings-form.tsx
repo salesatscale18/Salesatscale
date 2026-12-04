@@ -10,7 +10,7 @@ import {
   voiceChangeOnModel, voiceLabel, voiceOptions, type PanelRow,
 } from "@/lib/voice/lab";
 import {
-  DEFAULT_VOICE_SETTINGS, geminiActivityDetectionFor, INTERRUPT_LEVELS, isOpenAiVoiceModel, PAUSE_MS_RANGE, PLATFORM_MAX_CALL_SEC, styleTurnTaking, THINKING_LEVELS, TURN_ENDS, voiceFamilyOf, VOICE_PACES, VOICE_STYLES,
+  DEFAULT_VOICE_SETTINGS, ELEVEN_REALTIME_FOR_BUYER_CALLS, geminiActivityDetectionFor, INTERRUPT_LEVELS, isOpenAiVoiceModel, PAUSE_MS_RANGE, PLATFORM_MAX_CALL_SEC, styleTurnTaking, THINKING_LEVELS, TURN_ENDS, voiceFamilyOf, VOICE_PACES, VOICE_STYLES,
   type ResolvedVoiceSettings, type ThinkingLevel, type VoiceSettingsErrors, type VoiceSpeech,
 } from "@/lib/voice/settings";
 import type { VoiceModelChoice } from "@/lib/voice/model-choices";
@@ -256,7 +256,8 @@ export function VoiceSettingsForm({
   const speechOffered = isOpenAiVoiceModel(model.id);
   const eleven = speechOffered && v.speech === "elevenlabs";
   // ElevenLabs Realtime (its own family; test calls only, buyer calls use the platform default model).
-  const e2eEleven = voiceFamilyOf(model.id) === "elevenlabs";
+  // The "test calls only" hint: only while buyer calls do not run ElevenLabs Realtime (ELEVEN_REALTIME_FOR_BUYER_CALLS).
+  const e2eEleven = voiceFamilyOf(model.id) === "elevenlabs" && !ELEVEN_REALTIME_FOR_BUYER_CALLS;
   // ElevenLabs for buyers too: the model's own voice (and its fillers) is heard by nobody, so its group is not shown.
   const buyersGroup = !(eleven && elevenForBuyers);
   const options = voiceOptions(caps);

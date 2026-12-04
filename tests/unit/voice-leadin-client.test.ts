@@ -15,6 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VoiceClient } from "@/lib/voice/client/voice-client";
 import { GREETING_LEAD_IN_MS } from "@/lib/voice/client/playback";
 import { READY_MAX_MS } from "@/lib/voice/client/readiness";
+// The buyer-call route assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts:
+// DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS follows LEAN_BUYER_CALLS). Switches on: tests/integration/voice-lean-buyers.test.ts.
+vi.mock("@/lib/voice/settings", async (importOriginal) => (await import("../helpers/buyer-switches")).buyerSwitchesOff(await importOriginal<typeof import("@/lib/voice/settings")>()));
+
 
 const node = <T extends object>(extra: T = {} as T) => ({ connect() {}, disconnect() {}, ...extra });
 
