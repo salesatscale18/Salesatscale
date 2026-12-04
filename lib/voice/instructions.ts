@@ -34,6 +34,7 @@ import { maskCardNumbers } from "./safety";
 import { isLocale } from "@/lib/i18n";
 import { paceInstruction, resolveVoiceSettings } from "./settings";
 import type { SalesProfileId } from "./sales-profile";
+import type { ToolOverride } from "./tool-schema";
 
 /** Most earlier conversation lines given to the model (a recap, not the whole history). */
 export const RECAP_LINES = 10;
@@ -301,6 +302,11 @@ export type VoiceCallContext = {
    * today's text the lean build did not find (logged once per call). Absent: not a lean call.
    */
   lean?: { chars: number; missing: string[] };
+  /**
+   * The tool definitions this call reads differently (a lean call: lib/voice-guarded/lean.ts LEAN_TOOL_OVERRIDES;
+   * lib/voice/tool-schema.ts withToolOverrides). Absent: the profile's tools as they are (every buyer call).
+   */
+  toolOverrides?: Readonly<Record<string, ToolOverride>>;
   /** The sales profile whose "How you sound" block is in these instructions (test calls; lib/voice/sales-profile.ts). Absent: none. */
   salesProfile?: SalesProfileId;
 };

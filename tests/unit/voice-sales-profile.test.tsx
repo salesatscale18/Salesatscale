@@ -18,7 +18,7 @@ import { voiceModelChoices } from "@/lib/voice/model-choices";
 const GEMINI = "google/gemini-3.8-live";
 const GPT = "openai/gpt-realtime-2.1";
 
-const HEAD_LINE = (label: string) => `Sales profile: ${label}. This changes only how you say things, never the selling steps, the tool rules, the safety lines or the facts. Where a line here seems to differ from the rules above, the rules above win.`;
+const HEAD_LINE = (label: string) => `Sales profile: ${label}: how you say things only; the rules above win.`;
 const ACK_BRIEF = "- Acknowledge in a word or two only when it helps. Never say \"Great question!\" and do not thank the buyer again and again.";
 
 describe("the blocks as the model sees them", () => {

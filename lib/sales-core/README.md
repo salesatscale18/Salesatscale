@@ -1,0 +1,45 @@
+# lib/sales-core: shared sales rules
+
+One source for how the agent sells, on every channel (owner, 4 Dec 2026; agreed between the voice and chat (MVP)
+sessions, owned jointly). Changes to a rule's wording are agent-facing and need the owner's OK.
+
+- **Pure**: no database, no I/O, no channel wording. Rules say "the buyer", "the conversation", "say".
+- **One rule, one constant** (`rules.ts`), with a stable `key` and its `text`; `ruleLine()` makes it one prompt line.
+- **A channel adds only a thin layer** (for example spoken style on a call) and never restates a rule in other words.
+- **Server-side logic** that a rule needs is here too when it is pure (`price-ask.ts`: what a price question opens,
+  and the count of price questions, kept by the server, never by the model's memory).
+- Tests: `tests/unit/sales-core.test.ts` (texts, channel-neutral wording, this README) and
+  `tests/integration/voice-lean.test.ts` (the voice lean prompt and the price questions on a call).
+
+**Chat will adopt these rules later** (lib/agent, the chat session's area): its prompt should import the same
+constants instead of its own wording. Until then only the voice lean prompt uses them.
+
+## Rules
+
+### `price_before_quote` (`PRICE_BEFORE_QUOTE`, title "Price before the quote")
+
+> When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away. If something it needs is missing (a field still missing for a quote, or how many of an item), ask for exactly that, in your own words, saying it is so you can give them the price.
+
+What the quote needs comes from what the quote requires for this seller's products (the seller's "needed for the
+quote" fields and the quantities of the items), never from example wording written for one product.
+
+### `price_asked_again` (`PRICE_ASKED_AGAIN`, title "Price asked again")
+
+> Asked again without that information: you may give the unit prices before VAT (each item and any monthly fee, said as before VAT) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
+
+Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
+(`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices before VAT are released by a tool result.
+
+### `callback_when_stuck` (`CALLBACK_WHEN_STUCK`, title "Callback when stuck")
+
+> When the conversation hits a wall and going on without a person would likely lose the sale (the same objection after its steps are used up, clear frustration, or a question with no approved answer that blocks the sale), offer a call back from someone on the team; book it (request_callback) only if the buyer agrees. The seller's own hand-over rule (playbook) comes first. A question with no approved answer: say you will check (ask_team, silent), keep going, and offer the callback only if that answer blocks the sale.
+
+## Who uses what
+
+| Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat |
+| --- | --- | --- | --- |
+| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`) | later |
+| `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | later |
+| `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | later |
+
+Buyer calls (Classic + guards, golden fixtures) do not use these rules yet.
