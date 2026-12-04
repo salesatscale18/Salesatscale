@@ -124,7 +124,7 @@ describe("sales settings, step 1: resolved and logged, no behaviour change", () 
     expect(defaults.sent).toBe(none.sent);
   });
 
-  it("non-default and invalid settings: resolved and logged (no effect yet), invalid values fall back to the default", async () => {
+  it("non-default and invalid settings: resolved and logged (their effect: voice-vat-settings.test.ts), invalid values fall back to the default", async () => {
     await setSettings({ amounts_said: "including_vat", quote_style: "nonsense", unknown_key: "x" });
     const conv = await parityConversation(db, acc, admin, { versionId, language: "en", buyer: true });
     const c = await parityCall(db, conv.sessionId, GEMINI, "scripted");

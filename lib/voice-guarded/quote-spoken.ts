@@ -30,9 +30,9 @@ import { resolveMarket } from "@/lib/markets/service";
 import { deliveryByPhrase } from "@/lib/agent/quote-message";
 import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
-import { isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
+import { includingVat, isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
 import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
-import type { VatSettings } from "@/lib/sales-core/vat-words";
+import { amountsIncludeVat, type VatSettings } from "@/lib/sales-core/vat-words";
 
 /**
  * Q (call wiring v2, test calls): "how we present a quote", the seller's setting on the agent version's playbook
@@ -182,7 +182,11 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
   const allowed = [...new Set([...full.allowed, ...values.keys()])];
   return {
     sayThis, linesSpoken: full.linesSpoken,
-    linesBasis: q.taxRateBp > 0 ? (he ? "כל הסכומים לפני מע״מ" : "item prices and totals are before VAT") : null,
+    linesBasis: q.taxRateBp > 0
+      ? amountsIncludeVat(q.sales)
+        ? (he ? "כל הסכומים כוללים מע״מ" : "item prices and totals include VAT")
+        : (he ? "כל הסכומים לפני מע״מ" : "item prices and totals are before VAT")
+      : null,
     sayExactly: [...new Set(w.parts.flatMap((e) => [...values.keys()].filter((p) => e.includes(p))))], totals: w.totals, totalsSay: w.totalsSay, allowed,
     allowedValues: [...new Set([...full.allowedValues, ...values.values()])],
     totalValues: w.totals.map((p) => values.get(p)).filter((v): v is number => v !== undefined),
@@ -194,7 +198,13 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
 
 /** The spoken quote of a test call (pure); `short`: the short quote of a lean test call (shortQuoteSpoken). */
 export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
-  if (q.short) return shortQuoteSpoken(q, quoteSpokenText({ ...q, short: false }));
+  if (q.short) {
+    // amounts_said including VAT: each line's price for a later question (lines_spoken) on the same basis as the parts.
+    const lines = amountsIncludeVat(q.sales) && q.taxRateBp > 0
+      ? q.lines.map((l) => ({ ...l, unitMinor: l.unitMinor === null ? null : includingVat(l.unitMinor, q), totalMinor: l.totalMinor === null ? null : includingVat(l.totalMinor, q) }))
+      : q.lines;
+    return shortQuoteSpoken(q, quoteSpokenText({ ...q, lines, short: false }));
+  }
   const lang = q.language;
   const he = lang === "he";
   const all = items(q.lines);
