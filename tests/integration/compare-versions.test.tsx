@@ -224,14 +224,29 @@ describe("Compare versions", () => {
     expect(await render(ComparePage as unknown as Page, account.slug, { a: live.id, b: live.id })).not.toContain("Save and make live");
   });
 
-  it("the test lab's Versions panel: changes from live, Compare with live, a blue Live pill, one Publish", async () => {
+  it("the test lab's Versions panel: changes from live, Compare with live, a blue Live pill, Save version and no Publish", async () => {
     const html = await render(TestLabPage as unknown as Page, account.slug);
     save("testlab-versions", html);
     expect(html).toContain("6 changes from live");
     expect(html).toContain(`href="/app/${account.slug}/setup/test-lab/compare?a=${live.id}&amp;b=${draft.id}"`);
-    expect(html).toMatch(/class="sas-pill sas-pill--info" data-status="agent_version.live"/);
-    // One Save and make live only: in Save version's dialog; the draft row keeps Compare with live and the change count.
-    expect(html.match(/Save and make live/g)).toHaveLength(1);
+    expect(html).toMatch(/class="sas-pill sas-pill--info lab-ver-pill" data-status="agent_version.live"/);
+    // Save version in the head (its dialog, with "Save and make live", opens on click); no Publish anywhere.
     expect(html).toContain("Save version");
+    expect(html).not.toMatch(/Publish/);
+  });
+
+  it("a draft the same as live: 'Same as live', no Compare on its row, Save version off with its reason", async () => {
+    try {
+      await db.update(agentVersions).set({ model: live.model, effort: live.effort, playbook: live.playbook, voiceSettings: live.voiceSettings }).where(eq(agentVersions.id, draft.id));
+      const html = await render(TestLabPage as unknown as Page, account.slug);
+      save("testlab-same-as-live", html);
+      const row = /<li class="lab-ver-row" data-version-row="draft"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
+      expect(row).toContain("Same as live");
+      expect(row).toMatch(/data-draft-mark="">Draft</);
+      expect(row).not.toContain("data-compare-with-live");
+      expect(html).toMatch(/<button type="button" class="sas-btn sas-btn--secondary" disabled="" aria-describedby="[^"]+">[\s\S]*?Save version<\/button><span class="sas-small" id="[^"]+">No changes to save<\/span>/);
+    } finally {
+      await db.update(agentVersions).set({ model: draft.model, effort: draft.effort, playbook: draft.playbook, voiceSettings: draft.voiceSettings }).where(eq(agentVersions.id, draft.id));
+    }
   });
 });

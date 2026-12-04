@@ -30,8 +30,8 @@ import { offerCardsByMessage } from "@/lib/agent/offer-card";
 import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
 import { startChatAction } from "./actions";
-import { LIVE_PROBLEMS, LiveError, SaveVersionControls, VersionsList } from "./versions";
-import { versionLabel as shownVersionLabel, versionOptionLabel } from "@/lib/agent/version-label";
+import { LIVE_PROBLEMS, LiveError, LiveNotice, SaveVersionDialog, VersionPill, VersionsList } from "./versions";
+import { versionOptionLabel } from "@/lib/agent/version-label";
 import { Composer } from "./composer";
 import { LabScrollEnd } from "./scroll-end";
 import { ConversationControls, MarkerEntry, deliveryLabel, splitMarkers, windowTimerProps } from "../../leads/[leadId]/conversation";
@@ -60,7 +60,6 @@ import { brandTextColors, orderFormLinks, safeBrand } from "@/lib/simulator/rule
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { ResultChip } from "./result-chip";
 import { countChanges } from "@/lib/agent/version-compare";
-import { statusDef } from "@/lib/domain/status";
 import { classicModelId } from "@/lib/voice-classic/settings";
 import { BUYER_VOICE_ENGINE, engineLabelKey, engineLabelVars, isPipelineEngine, LAB_ENGINE_SELECTOR, sessionEngine } from "@/lib/voice-classic/engine-choice";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
@@ -194,7 +193,14 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // "v6 · Value-first pricing · 4 Dec · Live" (lib/agent/version-label.ts): the name and save date of each version.
   const day = (d: Date) => formatDayMonthIn(d, tz);
   const versionLabel = (v: (typeof versions)[number]) => versionOptionLabel(v, day);
-  const shortLabel = (v: (typeof versions)[number] | undefined) => (v ? shownVersionLabel(v, day) : t("lab.version", { version: "?" }));
+  // History rows say "Saved" for a saved version (one of the two places the word is needed; Compare is the other).
+  const shortLabel = (v: (typeof versions)[number] | undefined) => (v ? versionOptionLabel(v, day, "en", { saved: true }) : t("lab.version", { version: "?" }));
+  // The draft's changes from live (Same as live: Save version is off) and since the newest saved version (Start from asks first).
+  const liveRow = versions.find((v) => v.status === "live");
+  const draftRow = versions.find((v) => v.status === "draft");
+  const lastSaved = versions.find((v) => v.status !== "draft");
+  const draftVsLive = draftRow && liveRow ? countChanges(liveRow, draftRow, showModel) : null;
+  const unsavedChanges = draftRow ? (lastSaved ? countChanges(lastSaved, draftRow, showModel) : 1) : 0;
   // The language is named only when the title does not already say it ("Hebrew buyer", not "Hebrew buyer (Hebrew)").
   const scenarioLabel = (s: (typeof scenarios)[number]) => {
     const lang = LANG_NAME[s.language] ?? s.language;
@@ -374,7 +380,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         <span className="lab-badge"><Icon name="flask-conical" />{t("lab.badge")}</span>
         <div className="sas-page-head__actions">
           <a className={buttonClass("secondary")} href={`${base}/setup/playbook`}><Icon name="scroll-text" />{t("lab.edit_playbook")}</a>
-          {draft ? <SaveVersionControls slug={account.slug} draft={draft} /> : null}
+          {draft ? <SaveVersionDialog slug={account.slug} draftVersion={draft.version} name={draft.changeNote} blocked={draftVsLive === 0 ? t("lab.save_off") : null} /> : null}
         </div>
       </header>
       <nav className="lab-modes" aria-label={t("lab.modes")}>
@@ -383,7 +389,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         <a className="lab-modes__tab" href={`${lab}?mode=history`} aria-current={mode === "history" ? "page" : undefined} data-lab-tab="history"><Icon name="history" />{t("lab.mode.history")}</a>
       </nav>
 
-      {sp.published ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.published", { version: one(sp.published) })}</span></div> : null}
+      {sp.published ? <LiveNotice text={t("lab.made_live", { version: one(sp.published) })} slug={account.slug} undoId={isUuid(one(sp.undo)) ? one(sp.undo) : null} /> : null}
+      {sp.undone ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.undone", { version: one(sp.undone) })}</span></div> : null}
       {sp.saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.saved_version", { version: one(sp.saved), draft: one(sp.draft) })}</span></div> : null}
       {sp.from_version ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.started_from", { version: one(sp.from_version), draft: one(sp.draft) })}</span></div> : null}
       {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
@@ -498,7 +505,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
             <section className={onVoice ? "sas-panel lab-conv" : "sas-panel lab-conv lab-chat"} aria-labelledby="lab-chat-h" style={{ overflow: "clip" }}>
               <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <h2 id="lab-chat-h" className="sas-heading">{t("lab.chat_with", { version: convVersion.version })}</h2>
-                <StatusPill object="agent_version" state={convVersion.status} />
+                <VersionPill v={convVersion} />
                 {promptV2 ? <span className="sas-pill" data-prompt-v2-pill="" title={t("lab.pill.v2_name")}><span aria-hidden="true">{t("lab.pill.v2")}</span><span className="sas-sr">{t("lab.pill.v2_name")}</span></span> : null}
                 {onVoice ? <span className="sas-pill" data-voice-pill=""><Icon name="phone-call" />{t("voice.pill.call")}</span> : null}
                 {onVoice && voiceSummary?.mode === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
@@ -669,17 +676,12 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
             <div className="lab-fold__inner sas-stack-4">
               {versions.length === 0 ? <span className="sas-small">{t("lab.no_draft")}</span> : null}
               <VersionsList
-                slug={account.slug} versions={versions} lab={lab} day={day}
-                detail={(v) => {
-                  // The draft's changes from live; model and effort for platform admins (live review 7.1.3).
+                slug={account.slug} versions={versions} lab={lab} day={day} changesFromLive={draftVsLive} unsaved={unsavedChanges}
+                // Model and effort for platform admins only (live review 7.1.3).
+                detail={showModel ? (v) => {
                   const row = versions.find((x) => x.id === v.id)!;
-                  const changes = v.status === "draft" && liveVersion ? countChanges(liveVersion, row, showModel) : null;
-                  const parts = [
-                    ...(showModel ? [<span key="m" data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span>] : []),
-                    ...(changes !== null ? [<span key="c" data-changes-from-live="">{changes === 0 ? t("compare.same_as_live") : changes === 1 ? t("compare.changes_from_live_one") : t("compare.changes_from_live", { n: changes })}</span>] : []),
-                  ];
-                  return parts.length ? parts.map((x, i) => <Fragment key={i}>{i ? " · " : null}{x}</Fragment>) : null;
-                }}
+                  return <span data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span>;
+                } : undefined}
               />
             </div>
               ),

@@ -11,7 +11,7 @@ import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import {
   ensureDraftVersion, listVersions, makeLive, makeLiveProblems, publishDraftVersion, renameVersion, rollbackTo, saveAndMakeLive,
-  saveDraftPlaybook, saveVersion, startFromVersion, startTestConversation,
+  saveDraftPlaybook, saveVersion, startFromVersion, startTestConversation, undoMakeLive,
 } from "@/lib/agent/service";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
@@ -75,11 +75,11 @@ describe("saved agent versions", () => {
   it("Make live: any saved version, back and forth; the old live one goes back to saved; save dates stay; discount follows", async () => {
     const v = await byVersion(acc);
     const first = v[1], second = v[2];
-    expect(await makeLive(db, actor(), acc, first.id, { now: new Date("2026-12-04T11:00:00Z") })).toEqual({ ok: true, version: 1 });
+    expect(await makeLive(db, actor(), acc, first.id, { now: new Date("2026-12-04T11:00:00Z") })).toMatchObject({ ok: true, version: 1 });
     expect((await byVersion(acc))[1]).toMatchObject({ status: "live" });
     expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc)))[0].maxDiscountBp).toBe(700);
 
-    expect(await makeLive(db, actor(), acc, second.id)).toEqual({ ok: true, version: 2 });
+    expect(await makeLive(db, actor(), acc, second.id)).toMatchObject({ ok: true, version: 2 });
     let now = await byVersion(acc);
     expect(now[1].status).toBe("retired");
     expect(now[2].status).toBe("live");
@@ -87,10 +87,10 @@ describe("saved agent versions", () => {
     expect(now[1].updatedAt.toISOString()).toBe(first.updatedAt.toISOString());
     expect(now[2].updatedAt.toISOString()).toBe(second.updatedAt.toISOString());
 
-    expect(await makeLive(db, actor(), acc, first.id)).toEqual({ ok: true, version: 1 });
+    expect(await makeLive(db, actor(), acc, first.id)).toMatchObject({ ok: true, version: 1 });
     now = await byVersion(acc);
     expect([now[1].status, now[2].status]).toEqual(["live", "retired"]);
-    expect((await audits(acc, "agent.made_live")).at(-1)?.details).toEqual({ version: 1, previous: 2 });
+    expect((await audits(acc, "agent.made_live")).at(-1)?.details).toEqual({ version: 1, previous: 2, previousId: second.id });
 
     // Not a saved version: the live one or the draft.
     expect(await makeLive(db, actor(), acc, first.id)).toEqual({ ok: false, reason: "not_saved" });
@@ -98,6 +98,21 @@ describe("saved agent versions", () => {
     expect(await makeLive(db, actor(), acc, draft.id)).toEqual({ ok: false, reason: "not_saved" });
     // Another account's version is not found.
     expect(await makeLive(db, actor(), bare, first.id)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("Undo: the version live before goes live again, only while that Make live is the last one", async () => {
+    const v = await byVersion(acc);
+    const r = await makeLive(db, actor(), acc, v[2].id);
+    expect(r).toEqual({ ok: true, version: 2, previousId: v[1].id });
+    // Not the version this Make live replaced: refused.
+    expect(await undoMakeLive(db, actor(), acc, v[3].id)).toEqual({ ok: false, reason: "not_undoable" });
+    expect(await undoMakeLive(db, actor(), acc, v[1].id)).toMatchObject({ ok: true, version: 1, previousId: v[2].id });
+    expect((await byVersion(acc))[1].status).toBe("live");
+    // The undo is itself the last Make live: undoing v2 again works, the old one no longer does.
+    expect(await undoMakeLive(db, actor(), acc, v[1].id)).toEqual({ ok: false, reason: "not_undoable" });
+    expect(await undoMakeLive(db, actor(), bare, v[2].id)).toEqual({ ok: false, reason: "not_undoable" });
+    expect(await undoMakeLive(db, actor(), acc, v[2].id)).toMatchObject({ ok: true, version: 2 });
+    expect(await makeLive(db, actor(), acc, v[1].id)).toMatchObject({ ok: true, version: 1 });
   });
 
   it("Make live is refused by a failing check (no catalog, no live price list) and changes nothing", async () => {
@@ -123,7 +138,7 @@ describe("saved agent versions", () => {
   it("Save and make live: one step, with the name; a new draft is ready", async () => {
     const draft = await ensureDraftVersion(db, acc);
     const r = await saveAndMakeLive(db, actor(), acc, { name: "Short answers" });
-    expect(r).toEqual({ ok: true, version: draft.version, draftVersion: draft.version + 1 });
+    expect(r).toMatchObject({ ok: true, version: draft.version, draftVersion: draft.version + 1 });
     const v = await byVersion(acc);
     expect(v[draft.version]).toMatchObject({ status: "live", changeNote: "Short answers" });
     expect(v[draft.version + 1].status).toBe("draft");

@@ -1,42 +1,60 @@
-/* Agent versions in the test lab (./versions.tsx): calm, one compact row per version. */
+/* Agent versions in the test lab (./versions.tsx, ./versions-client.tsx): calm, one compact row per version. */
 
-/* Save version: the button opens a small inline dialog under it. */
-.lab-ver-dialog { position: relative; }
-.lab-ver-dialog > summary { list-style: none; }
-.lab-ver-dialog > summary::-webkit-details-marker { display: none; }
-.lab-ver-dialog__panel {
+/* Save version: the button opens a small dialog under it; off (same as live) with its reason next to it. */
+.lab-ver-save { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); }
+.lab-ver-save--off .sas-small { color: var(--ink-muted); }
+.lab-ver-pop {
   position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 6px); z-index: 30;
   width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: var(--space-4);
   background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
   text-align: start; white-space: normal;
 }
-.lab-ver-dialog__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-/* "Save and make live": a quiet text button next to Save. */
+.lab-ver-pop__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+/* "Save and make live", "Undo": quiet text buttons. */
 .sas-app .lab-ver-quiet {
-  padding: 0; border: 0; background: none; color: var(--ink-muted); font: 500 13px/20px var(--font-sans);
+  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ink-muted); font: 500 13px/20px var(--font-sans);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
 }
 .sas-app .lab-ver-quiet:hover { color: var(--ink); }
+.lab-ver-count { color: var(--ink-muted); }
 
-/* The list: one row per version, its ⋯ menu at the end. */
+/* The list: one row per version, its ⋯ button at the end. */
 .lab-ver-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.lab-ver-row { display: flex; flex-direction: column; gap: 2px; padding-block: 6px; border-block-start: 1px solid var(--line); }
+.lab-ver-row { display: flex; flex-direction: column; gap: var(--space-2); padding-block: 4px; border-block-start: 1px solid var(--line); }
 .lab-ver-list > .lab-ver-row:first-child { border-block-start: 0; }
-.lab-ver-row__main { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; }
-.lab-ver-row__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
+.lab-ver-row__main { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.lab-ver-row__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; flex: 1 1 auto; }
 .lab-ver-row__label { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.lab-ver-row__main .sas-pill { flex: none; }
+.lab-ver-row__num { flex: none; font-weight: 500; }
+.lab-ver-row__detail { color: var(--ink-muted); }
+.lab-ver-pill { flex: none; height: 20px; padding-inline: 8px; }
 .lab-ver-row__link { flex: none; }
-.lab-ver-row__menu { margin-inline-start: auto; flex: none; }
 
-/* Menu steps that ask first: a small dialog inside the menu. */
-.lab-ver-menu { min-width: 220px; }
-.lab-ver-step > summary { list-style: none; }
-.lab-ver-step > summary::-webkit-details-marker { display: none; }
-.lab-ver-step[open] > summary { background: var(--surface-sunken); }
-.lab-ver-step__panel { width: 260px; box-sizing: border-box; padding: var(--space-2) 10px var(--space-3); white-space: normal; }
-.lab-ver-step__panel form { display: block; }
+/* The ⋯ button: a 44px target; its menu of real buttons. */
+.lab-ver-more-wrap { position: relative; margin-inline-start: auto; flex: none; }
+.sas-app .lab-ver-dots { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); cursor: pointer; }
+.sas-app .lab-ver-dots:hover, .sas-app .lab-ver-dots[aria-expanded="true"] { background: var(--surface-sunken); color: var(--ink); }
+.lab-ver-menu {
+  position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 2px); z-index: 30; min-width: 220px; padding: 4px;
+  display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
+}
+.sas-app .lab-ver-menu__item {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--ink); font: 500 14px/20px var(--font-sans); text-align: start; cursor: pointer; white-space: nowrap;
+}
+.sas-app .lab-ver-menu__item:hover, .sas-app .lab-ver-menu__item:focus-visible { background: var(--surface-sunken); }
+
+/* A step that asks first: a small dialog under its row. */
+.lab-ver-ask { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); margin-block-end: var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-md); white-space: normal; }
+
+/* Rename in the row. */
+.lab-ver-rename { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
+.lab-ver-rename__input { flex: 1 1 140px; min-width: 0; height: 36px; }
 
 /* Older versions fold under "Show all versions". */
-.lab-ver-more > summary { cursor: pointer; padding-block: 6px; color: var(--ink-muted); }
+.lab-ver-more > summary { cursor: pointer; padding-block: 8px; color: var(--ink-muted); }
 .lab-ver-more[open] > summary { color: var(--ink); }
+
+/* After Make live: "v7 is live" and Undo. */
+.lab-ver-toast { align-items: center; }
+.lab-ver-toast__undo { margin-inline-start: auto; }

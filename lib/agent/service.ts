@@ -8,7 +8,7 @@ import { and, asc, count, desc, eq, inArray, like, max, ne, sql } from "drizzle-
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
-  agentVersions, catalogItems, catalogVersions, conversations, dealStates, knowledgeFacts, leadEvents, leads, messages, sellerAccounts, toolCalls,
+  agentVersions, auditLog, catalogItems, catalogVersions, conversations, dealStates, knowledgeFacts, leadEvents, leads, messages, sellerAccounts, toolCalls,
   type AgentVersion, type DealFieldValue, type Playbook,
 } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
@@ -152,7 +152,7 @@ export async function makeLiveProblems(db: Db, accountId: string): Promise<MakeL
 }
 
 export type MakeLiveResult =
-  | { ok: true; version: number }
+  | { ok: true; version: number; /** The version that was live before (Undo makes it live again), or null. */ previousId: string | null }
   | { ok: false; reason: "not_found" | "not_saved" }
   | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
 
@@ -179,12 +179,30 @@ export async function makeLive(
     q.update(agentVersions).set({ status: "live", publishedAt: now, publishedByUserId: actor.userId, updatedAt: keepUpdatedAt }).where(and(eq(agentVersions.id, target.id), eq(agentVersions.status, "retired"))),
     q.update(sellerAccounts).set({ maxDiscountBp: maxDiscountBpOf(target.playbook) }).where(eq(sellerAccounts.id, accountId)),
   ]);
-  await writeAudit(db, actor, { accountId, action: "agent.made_live", targetType: "agent_version", targetId: target.id, details: { version: target.version, previous: old?.version ?? null } });
-  return { ok: true, version: target.version };
+  await writeAudit(db, actor, { accountId, action: "agent.made_live", targetType: "agent_version", targetId: target.id, details: { version: target.version, previous: old?.version ?? null, previousId: old?.id ?? null } });
+  return { ok: true, version: target.version, previousId: old?.id ?? null };
+}
+
+/**
+ * Undo of Make live: the version that was live just before becomes live again.
+ * Allowed only while the account's last Make live is still in place and
+ * `versionId` is the version it replaced (from that audit entry). The checks
+ * are skipped: that version was live a moment ago, and a refused Undo would
+ * leave the seller stuck with the version they meant to take back.
+ */
+export async function undoMakeLive(
+  db: Db, actor: Actor, accountId: string, versionId: string, now = new Date(),
+): Promise<MakeLiveResult | { ok: false; reason: "not_undoable" }> {
+  const [last] = await db.select({ targetId: auditLog.targetId, details: auditLog.details }).from(auditLog)
+    .where(and(eq(auditLog.accountId, accountId), eq(auditLog.action, "agent.made_live")))
+    .orderBy(desc(auditLog.createdAt)).limit(1);
+  const live = await byStatus(db, accountId, "live");
+  if (!last || !live || last.targetId !== live.id || last.details?.previousId !== versionId) return { ok: false, reason: "not_undoable" };
+  return makeLive(db, actor, accountId, versionId, { now, checks: false });
 }
 
 export type SaveAndMakeLiveResult =
-  | { ok: true; version: number; draftVersion: number }
+  | { ok: true; version: number; draftVersion: number; previousId: string | null }
   | { ok: false; reason: "no_draft" }
   | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
 
@@ -203,7 +221,7 @@ export async function saveAndMakeLive(
   if (!saved) return { ok: false, reason: "no_draft" };
   const live = await makeLive(db, actor, accountId, saved.versionId, { now: opts.now, checks: false });
   if (!live.ok) return { ok: false, reason: "no_draft" };
-  return { ok: true, version: saved.version, draftVersion: saved.draftVersion };
+  return { ok: true, version: saved.version, draftVersion: saved.draftVersion, previousId: live.previousId };
 }
 
 /**

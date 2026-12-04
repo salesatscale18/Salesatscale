@@ -48,11 +48,25 @@ export function versionLabel(v: LabelVersion, date: (d: Date) => string, locale:
   return parts.join(" · ");
 }
 
+/** Rows shown before "Show all versions". */
+export const VERSIONS_SHOWN = 5;
+
+/** Which versions show before "Show all versions": the newest five, plus the live one when it is older (owner, 4 Dec). */
+export function foldVersions<T extends { status: string }>(versions: readonly T[], shown = VERSIONS_SHOWN): { first: T[]; rest: T[] } {
+  const first = versions.slice(0, shown);
+  const live = versions.find((v) => v.status === "live");
+  if (live && !first.includes(live)) first.push(live);
+  return { first, rest: versions.filter((v) => !first.includes(v)) };
+}
+
 /**
- * For version pickers: the label with the state at the end, "v6 · Value-first
- * pricing · 4 Dec · Live" / "… · Saved"; the draft's label already says Draft.
+ * For version pickers: the label with the live state at the end, "v6 ·
+ * Value-first pricing · 4 Dec · Live"; the draft's label already says Draft.
+ * A saved version gets "· Saved" only with `saved` (where the word is needed:
+ * Compare's picker, History); elsewhere no word stands for saved (owner, 4 Dec).
  */
-export function versionOptionLabel(v: LabelVersion, date: (d: Date) => string, locale: Locale = "en"): string {
+export function versionOptionLabel(v: LabelVersion, date: (d: Date) => string, locale: Locale = "en", opts: { saved?: boolean } = {}): string {
   const label = versionLabel(v, date, locale);
-  return v.status === "draft" ? label : `${label} · ${t(`status.agent_version.${v.status}`, undefined, locale)}`;
+  if (v.status === "draft" || (v.status === "retired" && !opts.saved)) return label;
+  return `${label} · ${t(`status.agent_version.${v.status}`, undefined, locale)}`;
 }
