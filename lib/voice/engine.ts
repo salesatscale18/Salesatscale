@@ -47,7 +47,7 @@ import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
 import { looksLikePriceQuestion, PriceAskCounter, UNIT_PRICES_FROM_ASK, withoutPriceFigures } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
-import { PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
+import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
 import { pricingContext } from "@/lib/quotes/pricing";
 import { CALL_RULES } from "./call-rules";
@@ -535,8 +535,13 @@ export const isPriceQuestion = (args: unknown): boolean => !!args && typeof args
 
 /** A result with a lean call's price question on it: its facts under price_question, its next action added to `next`. */
 export function withPriceQuestion(forModel: Record<string, unknown>, q: { facts: PriceQuestion; next: string }): Record<string, unknown> {
+  return withNext({ ...forModel, [PRICE_QUESTION_KEY]: q.facts }, q.next);
+}
+
+/** A result with one more next action, after the ones it has (`next` as a string or a list). */
+export function withNext(forModel: Record<string, unknown>, line: string): Record<string, unknown> {
   const next = typeof forModel.next === "string" ? [forModel.next] : Array.isArray(forModel.next) ? forModel.next : [];
-  return { ...forModel, [PRICE_QUESTION_KEY]: q.facts, next: [...next, q.next] };
+  return { ...forModel, next: [...next, line] };
 }
 
 /** lookup_knowledge's facts (the model's view) with their money figures held back; null when none has one. */
@@ -1055,6 +1060,11 @@ export class VoiceEngine {
   private pricePending: { line: number; facts: PriceQuestion; next: string } | null = null;
   /** The buyer line whose price question the agent's own save (update_deal_state price_asked) already answered. */
   private priceSavedLine = Number.NEGATIVE_INFINITY;
+  /**
+   * A lean test call: the buyer line (priceLineNow) during which create_quote was refused only for before-quote fields;
+   * a save in the same buyer turn that gives them points back to create_quote (quoteNowNext).
+   */
+  private quoteFieldsRefusedLine = Number.NEGATIVE_INFINITY;
   /** The browser said it can play the agent (`{t:"ready"}`). */
   private clientReady = false;
   /** When the first agent audio of the call went to the browser (the `heard` log line's delta). */
@@ -3769,17 +3779,40 @@ export class VoiceEngine {
     const { account, lead } = this.loaded!;
     if (await this.hasQuote()) return null;
     const asks = this.priceAsks.ask(line);
-    const fields = from === "words"
-      ? await this.stillNeededNow()
-      : Array.isArray(from.result.still_needed_before_quote) ? from.result.still_needed_before_quote.map(String) : [];
-    const needs = await this.quoteNeeds().catch(() => null);
-    const missing = [...fields, ...(needs?.notGiven ?? []).map((item) => `how many ${item}`)];
+    const missing = await this.quoteMissing(from === "words" ? null : from.result);
     const pricing = asks >= 2 && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
     const language = this.spokenLanguage === "he" ? "he" : "en";
     const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language) : null));
     const what = q.facts.unit_prices_before_vat ? "unit prices before VAT" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
     this.log.info(voiceLine(this.sessionId, from === "words" ? `price question by the buyer's words (#${asks}): ${what}` : `price question #${asks}: ${what}`));
     return q;
+  }
+
+  /**
+   * What a quote still needs: the deal-state fields (a save's still_needed_before_quote; null: the stage now) and the
+   * quantities the buyer has not given yet ("how many …").
+   */
+  private async quoteMissing(saved: Record<string, unknown> | null): Promise<string[]> {
+    const fields = saved === null
+      ? await this.stillNeededNow()
+      : Array.isArray(saved.still_needed_before_quote) ? saved.still_needed_before_quote.map(String) : [];
+    const needs = await this.quoteNeeds().catch(() => null);
+    return [...fields, ...(needs?.notGiven ?? []).map((item) => `how many ${item}`)];
+  }
+
+  /**
+   * A lean test call (live Gemini, 4 Dec 2026: check_fit, create_quote refused for a missing before-quote field, then
+   * the save that gave it, each on its own; the agent then asked "Does that sound right?"): a save that leaves nothing
+   * missing for a quote the buyer is waiting for points to create_quote. Waiting: create_quote was refused for
+   * before-quote fields in this buyer turn (PRICE_NEXT.quoteAgain), or the buyer asked the price (the server's count:
+   * the same next action as a price question with nothing missing). Null: something is still missing, a quote exists,
+   * or nobody is waiting for one.
+   */
+  private async quoteNowNext(saved: Record<string, unknown>): Promise<string | null> {
+    const refused = this.quoteFieldsRefusedLine === this.priceLineNow();
+    if (!refused && this.priceAsks.count < 1) return null;
+    if ((await this.quoteMissing(saved)).length || (await this.hasQuote())) return null;
+    return refused ? PRICE_NEXT.quoteAgain : priceQuestionResult(this.priceAsks.count, [], () => null).next;
   }
 
   /** The buyer has a quote in this conversation (not replaced, cancelled or a draft): its prices are the quote's. */
@@ -3985,6 +4018,10 @@ export class VoiceEngine {
     } else if (name === "create_quote" && r.outcome === "ok" && r.result.status === "ready") {
       this.heldQuote = null;
     }
+    // A lean test call: a quote refused only for before-quote fields waits for the save that gives them (quoteNowNext).
+    if (name === "create_quote" && r.outcome === "refused" && this.leanPriceOn() && (r.result.rule === "Before-quote fields missing" || r.result.rule === "Assumption needed")) {
+      this.quoteFieldsRefusedLine = this.priceLineNow();
+    }
     if (smallerGate === "no") this.log.info(voiceLine(this.sessionId, "tool create_quote held: a smaller quote the buyer did not ask for"));
     if (formGate === "no") this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the buyer has not agreed to it yet"));
     if (kept.length) {
@@ -4060,15 +4097,29 @@ export class VoiceEngine {
           this.log.info(voiceLine(this.sessionId, "tool lookup_knowledge: price figures held back (a price question before the second ask)"));
         }
       }
+      // A lean test call: a save (not a price question, not an objection) that leaves nothing missing for a quote the
+      // buyer is waiting for points to create_quote, not to a check question (quoteNowNext).
+      let quoteNow = name === "update_deal_state" && r.outcome === "ok" && this.leanPriceOn() && !isPriceQuestion(args) && !r.result.objection_recorded
+        ? await this.quoteNowNext(r.result).catch((e) => {
+          this.log.warn(voiceLine(this.sessionId, `tool update_deal_state quote-now not attached: ${errorSummary(e)}`));
+          return null;
+        })
+        : null;
       // A lean test call: the buyer's price question (their own words) the agent did not save rides on this result,
-      // whatever the tool; a quote just made answers it with its own prices.
+      // whatever the tool; a quote just made answers it with its own prices. On a save that leaves nothing missing, its
+      // next action is the quote (what was missing when the question was counted no longer is).
       if (this.pricePending && this.leanPriceOn() && r.outcome === "ok" && !contractBlock && !this.cancelledCalls.has(callId) && !(name === "update_deal_state" && isPriceQuestion(args))) {
         const p = this.pricePending;
         this.pricePending = null;
         if (name !== "create_quote") {
-          forModel = withPriceQuestion(forModel, p);
+          forModel = withPriceQuestion(forModel, quoteNow ? { facts: { asks: p.facts.asks }, next: quoteNow } : p);
           this.log.info(voiceLine(this.sessionId, `price question by the buyer's words (#${p.facts.asks}): on the ${clip(name, 40)} result`));
         }
+      }
+      if (quoteNow) {
+        // Once: a price question that rode on this result already carries it as its next action.
+        if (!(Array.isArray(forModel.next) && forModel.next.includes(quoteNow))) forModel = withNext(forModel, quoteNow);
+        this.log.info(voiceLine(this.sessionId, `tool update_deal_state: nothing missing for the quote the buyer waits for: next is create_quote${quoteNow === PRICE_NEXT.quoteAgain ? " again" : ""}`));
       }
       // A lean test call: a refused quote never asks for an assumption (the buyer is asked; price_asked_again instead).
       if (name === "create_quote" && this.leanCall && forModel.rule === "Assumption needed") forModel = { ...forModel, rule: "Before-quote fields missing" };

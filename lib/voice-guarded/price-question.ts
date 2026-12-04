@@ -20,6 +20,8 @@ const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.sli
 
 export const PRICE_NEXT = {
   quote: "say you will give the exact price in a moment, then call create_quote now",
+  /** A create_quote refused for before-quote fields this buyer turn, and the save that just gave them (no check question first). */
+  quoteAgain: "the buyer gave what the quote needed: call create_quote again now with the same items, then give the price",
   ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, so you can give the price`,
   unitPrices: (missing: readonly string[]) => `give the unit prices before VAT (price_question.unit_prices_before_vat, each said as before VAT) and briefly how the total is built, then ask for ${list(missing)}`,
 } as const;
