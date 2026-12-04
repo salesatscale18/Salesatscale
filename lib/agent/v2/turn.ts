@@ -25,6 +25,10 @@ import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFl
 import { v2ResultForModel } from "./tools";
 import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
+import { BEFORE_VAT_KEY, beforeVatFigures } from "./vat-view";
+
+/** The results that can carry list amounts including VAT (lib/agent/v2/vat-view.ts). */
+const VAT_FIGURE_TOOLS = new Set(["search_catalog", "check_fit", "check_offer", "create_quote"]);
 
 /** The "Already done" facts of the conversation now. */
 export async function doneFlagsOf(
@@ -179,6 +183,12 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
     if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
     const next = await priceQuestionV2(db, ctx, input, r, asks);
     if (next) extras.next = next;
+  }
+  // List amounts including VAT: their before-VAT amounts, stored with the result (lib/agent/v2/vat-view.ts).
+  if (r.outcome === "ok" && VAT_FIGURE_TOOLS.has(name) && !(BEFORE_VAT_KEY in r.result)) {
+    const p = await pricingOf(ctx).catch(() => null);
+    const figures = p?.priceList ? beforeVatFigures(name, r.result, p.priceList.list, p.priceList.entries) : null;
+    if (figures) r.result[BEFORE_VAT_KEY] = figures;
   }
   if (r.outcome === "failed" && typeof r.result.error === "string" && r.result.error.startsWith("The tool failed.")) {
     return { ...r.result, error: "The tool failed." };

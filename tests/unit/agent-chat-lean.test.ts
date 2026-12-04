@@ -16,6 +16,7 @@ import { quoteNext } from "@/lib/agent/v2/turn";
 import { quotePriceLogic, PRICE_LOGIC_ORDER } from "@/lib/agent/v2/price-logic";
 import { totalsBeforeVat, v2ResultForModel, VAT_MENTION } from "@/lib/agent/v2/tools";
 import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "@/lib/agent/v2/objection-once";
+import { amountBeforeVat, BEFORE_VAT_KEY, beforeVatFigures, beforeVatMinor, minorOf, moneyIn, textBeforeVat } from "@/lib/agent/v2/vat-view";
 import { NO_DONE } from "@/lib/agent/v2/stage";
 import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { leanStable } from "@/lib/voice-guarded/lean";
@@ -222,6 +223,74 @@ describe("chat lean: VAT in the V2 view of quote and price results (stored resul
     const v = v2ResultForModel("search_catalog", { ok: true, items: [], currency: "ILS", prices_include_tax: true, price_basis: "Prices include VAT 18%." });
     expect(v).not.toHaveProperty("price_basis");
     expect(v.vat).toEqual({ listed_prices: "Prices include VAT 18%.", mention: VAT_MENTION });
+  });
+});
+
+describe("chat lean: list amounts including VAT, before VAT in the V2 view", () => {
+  const inc = { currency: "ILS", pricesIncludeTax: true, taxRateBp: 1800 };
+
+  it("reads back formatMoney's amounts exactly, and takes the VAT out as the quote does", () => {
+    expect(minorOf("₪1,770.00", "ILS")).toEqual({ minor: 177_000 });
+    expect(minorOf("₪90.00/month", "ILS")).toEqual({ minor: 9_000, period: "month" });
+    expect(minorOf("about 1,770", "ILS")).toBeNull();
+    expect(beforeVatMinor(59_000, inc)).toBe(50_000);
+    expect(beforeVatMinor(59_000, { ...inc, pricesIncludeTax: false })).toBe(59_000);
+    expect(amountBeforeVat("₪1,770.00", inc)).toBe("₪1,500.00");
+    expect(amountBeforeVat("₪90.00/month", inc)).toBe("₪76.27/month");
+    expect(moneyIn("3 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3)", "ILS")).toEqual(["₪531.00", "₪590.00"]);
+    expect(textBeforeVat("12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3)", inc)).toBe("12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3)");
+  });
+
+  it("the before-VAT figures of each result, only on a list that includes VAT", () => {
+    const entries = [{ sku: "SNS-200", oneTimeCharged: true, oneTimeMinor: 59_000, oneTimeTiers: [{ minQty: 10, priceMinor: 53_100 }], recurringCharged: false, recurringMinor: null, recurringTiers: [], recurringPeriod: null }] as unknown as PriceListEntry[];
+    const search = { ok: true, items: [{ sku: "SNS-200", one_time_price: "₪590.00", recurring_price: null, volume_prices: ["one-time from 10: ₪531.00"] }, { sku: "X", sold_here: false }] };
+    expect(beforeVatFigures("search_catalog", search, inc, entries)).toEqual({ items: { "SNS-200": { one_time_price: "₪500.00", recurring_price: null, volume_prices: ["one-time from 10: ₪450.00"] } } });
+    expect(beforeVatFigures("search_catalog", search, { ...inc, pricesIncludeTax: false }, entries)).toBeNull();
+    expect(beforeVatFigures("search_catalog", { ok: true, items: [{ sku: "SNS-200" }], prices: "withheld" }, inc, entries)).toBeNull();
+    expect(beforeVatFigures("check_fit", { lines: [{ sku: "SNS-200", total_including_vat: "₪1,770.00" }, { sku: "SVC", total_including_vat: "included" }] }, inc)).toEqual({ lines: ["₪1,500.00", null] });
+    expect(beforeVatFigures("check_offer", { offer: { terms: "The volume price for more units: 12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3). No discount on top." } }, inc))
+      .toEqual({ terms: "The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top." });
+    expect(beforeVatFigures("check_offer", { offer: { terms: "8% off the one-time charges if the buyer signs within 14 days." } }, inc)).toBeNull();
+  });
+
+  it("search_catalog's view: the before-VAT prices in place, the list's own prices only under vat; an older row: under vat only", () => {
+    const stored = {
+      ok: true, currency: "ILS", prices_include_tax: true, price_basis: "Prices include VAT 18%.",
+      items: [{ sku: "SNS-200", one_time_price: "₪590.00", recurring_price: null, volume_prices: [] }],
+    };
+    const v = v2ResultForModel("search_catalog", { ...stored, [BEFORE_VAT_KEY]: { items: { "SNS-200": { one_time_price: "₪500.00", recurring_price: null, volume_prices: [] } } } });
+    expect(v).toEqual({
+      ok: true, currency: "ILS",
+      items: [{ sku: "SNS-200", one_time_price: "₪500.00", recurring_price: null, volume_prices: [] }],
+      vat: { listed_prices: "Prices include VAT 18%.", list_prices_including_vat: { "SNS-200": { one_time_price: "₪590.00", recurring_price: null, volume_prices: [] } }, mention: VAT_MENTION },
+    });
+    const old = v2ResultForModel("search_catalog", stored);
+    expect((old.items as Record<string, unknown>[])[0]).toEqual({ sku: "SNS-200" });
+    expect(JSON.stringify(old.items)).not.toContain("590");
+    // A list before VAT: its prices are already the ones to say.
+    const net = v2ResultForModel("search_catalog", { ...stored, prices_include_tax: false, price_basis: "Prices are before VAT; VAT 18% is added on the quote." });
+    expect((net.items as Record<string, unknown>[])[0].one_time_price).toBe("₪590.00");
+    expect(net.vat).toEqual({ listed_prices: "Prices are before VAT; VAT 18% is added on the quote.", mention: VAT_MENTION });
+  });
+
+  it("check_fit's view: lines before VAT under `total`, the amounts including VAT under vat; a list before VAT: `total` as it is", () => {
+    const lines = [{ sku: "SNS-200", qty: 3, charge: "one-time", total_including_vat: "₪1,770.00" }];
+    const v = v2ResultForModel("check_fit", { ok: true, lines, [BEFORE_VAT_KEY]: { lines: ["₪1,500.00"] } });
+    expect(v.lines).toEqual([{ sku: "SNS-200", qty: 3, charge: "one-time", total: "₪1,500.00" }]);
+    expect(v.vat).toEqual({ lines_including_vat: [{ sku: "SNS-200", total: "₪1,770.00" }], mention: VAT_MENTION });
+    expect(v2ResultForModel("check_fit", { ok: true, lines }).lines).toEqual([{ sku: "SNS-200", qty: 3, charge: "one-time" }]);
+    expect(v2ResultForModel("check_fit", { ok: true, lines: [{ sku: "SNS-200", total_before_vat: "₪1,500.00" }] }).lines).toEqual([{ sku: "SNS-200", total: "₪1,500.00" }]);
+  });
+
+  it("check_offer's view: a volume offer's terms before VAT, the terms including VAT under vat; terms with no amount stay", () => {
+    const terms = "The volume price for more units: 12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3). No discount on top.";
+    const stored = { ok: true, price_basis: "Prices include VAT 18%.", offer: { offer_id: "OF-1", trade: "more_units", terms } };
+    const v = v2ResultForModel("check_offer", { ...stored, [BEFORE_VAT_KEY]: { terms: "The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top." } });
+    expect((v.offer as { terms: string }).terms).toBe("The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top.");
+    expect(v.vat).toEqual({ offer_terms_including_vat: terms, mention: VAT_MENTION });
+    expect(v2ResultForModel("check_offer", stored).offer).toEqual({ offer_id: "OF-1", trade: "more_units" });
+    const pct = { ok: true, price_basis: "Prices include VAT 18%.", offer: { offer_id: "OF-2", terms: "8% off the one-time charges." } };
+    expect(v2ResultForModel("check_offer", pct)).toEqual({ ok: true, offer: { offer_id: "OF-2", terms: "8% off the one-time charges." } });
   });
 });
 

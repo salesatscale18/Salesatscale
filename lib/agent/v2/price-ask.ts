@@ -19,6 +19,7 @@ import { looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sal
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { missingForQuote } from "../core/stage";
+import { beforeVatMinor } from "./vat-view";
 
 /** The buyer's price questions of this chat: the server's count, and whether this turn's buyer line is in it. */
 export type PriceAsks = {
@@ -165,9 +166,6 @@ export type ChatUnitPrices = { items: ChatUnitPrice[]; total_built_from: string;
 /** When the VAT may be mentioned (the same words as the V2 tool results: lib/agent/v2/tools.ts VAT_MENTION). */
 const VAT_MENTION = "only if the buyer asks about VAT";
 
-/** An amount of the list before VAT (a list that includes VAT: the VAT taken out, rounded to the minor unit). */
-const beforeVat = (minor: number, l: Pick<PriceList, "pricesIncludeTax" | "taxRateBp">) =>
-  (l.pricesIncludeTax && l.taxRateBp > 0 ? Math.round((minor * 10_000) / (10_000 + l.taxRateBp)) : minor);
 
 /**
  * The unit prices before VAT of the items sold in this market (active, priced), in the catalog's order (pure); null
@@ -182,7 +180,7 @@ export function unitPricesOf(
 ): ChatUnitPrices | null {
   const relevant = (t: { minQty: number }) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
-  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
+  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVatMinor(minor, l), l.currency, period ? { period } : {});
   const out: ChatUnitPrice[] = [];
   for (const i of items) {
     const e = bySku.get(i.sku);

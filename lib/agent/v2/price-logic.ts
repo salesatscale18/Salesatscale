@@ -6,9 +6,10 @@
  * apart (the result's `vat`, lib/agent/v2/tools.ts totalsBeforeVat), for a buyer who asks.
  *
  * Pure. TODO(sales-core): Voice is moving the shared builder (main products, before-VAT amounts) into lib/sales-core;
- * once it lands this imports it and the local mainProducts / beforeVat go.
+ * once it lands this imports it, and the local mainProducts and beforeVatMinor (lib/agent/v2/vat-view.ts) go.
  */
 import { formatMoney } from "@/lib/domain/money";
+import { beforeVatMinor } from "./vat-view";
 
 /** One stored quote line (quote_lines): its charge, unit price and line total (null: not priced). */
 export type QuoteLogicLine = {
@@ -40,9 +41,6 @@ export type QuotePriceLogic = {
   totals: string[];
 };
 
-/** An amount of the quote before VAT (lines that include VAT: the VAT taken out, rounded to the minor unit). */
-const beforeVat = (minor: number, q: Pick<QuoteLogicInput, "pricesIncludeTax" | "taxRateBp">) =>
-  (q.pricesIncludeTax && q.taxRateBp > 0 ? Math.round((minor * 10_000) / (10_000 + q.taxRateBp)) : minor);
 
 type Item = { name: string; qty: number; service: boolean; oneUnit: number | null; recUnit: number | null };
 
@@ -71,7 +69,7 @@ const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.
 /** A ready quote's price logic for chat (pure): figures before VAT, no VAT words. */
 export function quotePriceLogic(q: QuoteLogicInput): QuotePriceLogic {
   const money = (m: number, period?: "month" | "year") => formatMoney(m, q.currency, period ? { period } : {});
-  const net = (m: number) => beforeVat(m, q);
+  const net = (m: number) => beforeVatMinor(m, q);
   const unit_prices = mainProducts(itemsOf(q.lines)).map((i) => {
     const parts = [
       i.oneUnit !== null && i.oneUnit > 0 ? money(net(i.oneUnit)) : "",

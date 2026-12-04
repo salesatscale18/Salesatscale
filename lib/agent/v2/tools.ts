@@ -12,6 +12,7 @@
 import type { ToolDef } from "../llm";
 import { HELD_EXCEPTION_MESSAGE, TOOL_DEFS } from "../tools";
 import { DONE_VALUES } from "./stage";
+import { BEFORE_VAT_KEY, type BeforeVatFigures } from "./vat-view";
 
 /** Descriptions V2 replaces (the rest are today's). */
 export const V2_DESCRIPTIONS: Record<string, string> = {
@@ -197,26 +198,78 @@ export function totalsBeforeVat(totals: unknown, more: Record<string, unknown> =
 
 const without = (r: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
 
+/** Money in a text, in any of the usual symbols (a stored row with no before-VAT amounts: the view cannot tell the currency). */
+const HAS_MONEY = /[₪$€£]\s?\d/;
+
+/** check_fit's or a held create_quote's lines: before-VAT amounts under `total`; the amounts including VAT under the fact. */
+function linesBeforeVat(lines: unknown, figures: BeforeVatFigures | null): { lines: unknown; including: Record<string, unknown>[] } {
+  if (!Array.isArray(lines)) return { lines, including: [] };
+  const including: Record<string, unknown>[] = [];
+  const out = lines.map((x, i) => {
+    if (!x || typeof x !== "object") return x;
+    const l = x as Record<string, unknown>;
+    if ("total_before_vat" in l) return { ...without(l, ["total_before_vat"]), total: l.total_before_vat };
+    if (!("total_including_vat" in l)) return l;
+    including.push({ sku: l.sku, total: l.total_including_vat });
+    const before = figures?.lines?.[i];
+    return { ...without(l, ["total_including_vat"]), ...(before ? { total: before } : {}) };
+  });
+  return { lines: out, including };
+}
+
 /**
- * create_quote, check_fit and check_offer as a V2 model reads them (pure): totals before VAT, every VAT figure (and
- * check_offer's current totals, which include VAT) under the `vat` fact only (totalsBeforeVat), no price_basis.
+ * create_quote, check_fit, check_offer and search_catalog as a V2 model reads them (pure): every amount to say before
+ * VAT (totals: totalsBeforeVat; list amounts: the turn's before-VAT figures, lib/agent/v2/vat-view.ts), and every
+ * amount including VAT, the rate and the list's basis under the `vat` fact only; no price_basis.
  */
 function vatAsFact(name: string, r: Record<string, unknown>): Record<string, unknown> {
+  const figures = (r[BEFORE_VAT_KEY] as BeforeVatFigures | undefined) ?? null;
+  const rest0 = without(r, [BEFORE_VAT_KEY, "price_basis", "prices_include_tax"]);
+  const basis = typeof r.price_basis === "string" ? { listed_prices: r.price_basis } : {};
+  const fact = (vat: Record<string, unknown> | null, more: Record<string, unknown>) =>
+    (vat || Object.keys(more).length ? { ...(vat ?? {}), ...more, mention: VAT_MENTION } : null);
   if (name === "create_quote" || name === "check_fit") {
     const { totals, vat } = totalsBeforeVat(r.totals);
-    return vat ? { ...without(r, ["price_basis"]), totals, vat } : r;
+    const { lines, including } = linesBeforeVat(r.lines, figures);
+    const v = fact(vat ? without(vat, ["mention"]) : null, including.length ? { lines_including_vat: including } : {});
+    if (!v && !("price_basis" in r) && !Array.isArray(r.lines)) return r;
+    return { ...rest0, ...("lines" in r ? { lines } : {}), ...("totals" in r ? { totals } : {}), ...(v ? { vat: v } : {}) };
   }
   if (name === "search_catalog") {
-    return typeof r.price_basis === "string" ? { ...without(r, ["price_basis"]), vat: { listed_prices: r.price_basis, mention: VAT_MENTION } } : r;
+    const including = r.prices_include_tax === true && typeof r.price_basis === "string" && !/^No VAT/.test(r.price_basis);
+    if (!including || !Array.isArray(r.items)) return "price_basis" in r ? { ...rest0, vat: { ...basis, mention: VAT_MENTION } } : r;
+    const listed: Record<string, unknown> = {};
+    const items = r.items.map((x) => {
+      if (!x || typeof x !== "object" || !("one_time_price" in x)) return x;
+      const i = x as Record<string, unknown>;
+      const sku = String(i.sku);
+      listed[sku] = { one_time_price: i.one_time_price, recurring_price: i.recurring_price, volume_prices: i.volume_prices };
+      const b = figures?.items?.[sku];
+      return { ...without(i, ["one_time_price", "recurring_price", "volume_prices"]), ...(b ?? {}) };
+    });
+    return { ...rest0, items, vat: { ...basis, ...(Object.keys(listed).length ? { list_prices_including_vat: listed } : {}), mention: VAT_MENTION } };
   }
   if (name !== "check_offer") return r;
   const nowVat = r.now && typeof r.now === "object" ? { current_quote: r.now } : {};
   const o = r.offer && typeof r.offer === "object" ? (r.offer as Record<string, unknown>) : null;
-  const delta = o ? { ...(o.saving_today_including_vat ? { offer_saving_today_including_vat: o.saving_today_including_vat } : {}), ...(o.more_today_including_vat ? { offer_more_today_including_vat: o.more_today_including_vat } : {}) } : {};
-  const { totals, vat } = o ? totalsBeforeVat(o.totals, { ...delta, ...nowVat }) : { totals: undefined, vat: null };
-  const rest = without(r, ["price_basis", "now"]);
-  if (o && vat) return { ...rest, offer: { ...without(o, ["saving_today_including_vat", "more_today_including_vat"]), totals }, vat };
-  return "now" in r ? { ...rest, vat: { ...nowVat, mention: VAT_MENTION } } : rest;
+  const includingList = typeof r.price_basis === "string" && r.price_basis.startsWith("Prices include VAT");
+  const terms = o && typeof o.terms === "string" && includingList && HAS_MONEY.test(o.terms) ? o.terms : null;
+  const more = {
+    ...(o?.saving_today_including_vat ? { offer_saving_today_including_vat: o.saving_today_including_vat } : {}),
+    ...(o?.more_today_including_vat ? { offer_more_today_including_vat: o.more_today_including_vat } : {}),
+    ...(terms ? { offer_terms_including_vat: terms } : {}),
+    ...nowVat,
+  };
+  const t = o ? totalsBeforeVat(o.totals) : { totals: undefined, vat: null };
+  const v = fact(t.vat ? without(t.vat, ["mention"]) : null, more);
+  const rest = without(rest0, ["now"]);
+  if (!o) return v ? { ...rest, vat: v } : rest;
+  const offer = {
+    ...without(o, ["saving_today_including_vat", "more_today_including_vat", ...(terms ? ["terms"] : [])]),
+    ...(terms && figures?.terms ? { terms: figures.terms } : {}),
+    ...(t.vat ? { totals: t.totals } : {}),
+  };
+  return { ...rest, offer, ...(v ? { vat: v } : {}) };
 }
 
 /** Keys of today's results whose text is a line to say, dropped in V2 (their data stays in other keys). */

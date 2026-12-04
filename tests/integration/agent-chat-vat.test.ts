@@ -8,6 +8,8 @@
  * 3. The rule line and the per-turn price block carry "no VAT words unless the buyer asks".
  * 4. Volume prices only when relevant (the buyer's quantity reaches a tier, or they ask).
  * 5. A second save of the same open objection in one turn is a no-op, server-side.
+ * 6. List amounts including VAT (search_catalog's item prices, check_fit's lines): before VAT in what the model reads,
+ *    the list's own amounts only under `vat`; the figure check accepts both.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -55,7 +57,7 @@ const VAT_CHAT: Scenario = {
     {
       buyer: "Just tell me the price please.",
       rounds: (v2) => [
-        () => ({ content: [use("vc-2a", "update_deal_state", deal(v2, { price_asked: true, asked: ["business_type"] }))] }),
+        () => ({ content: [use("vc-2a", "update_deal_state", deal(v2, { price_asked: true, asked: ["business_type"] })), use("vc-2b", "search_catalog", { query: "sensor gateway plan" })] }),
         (req) => ({ content: [say(`Sure: a fridge sensor is ${unitPrices(req).items[0].price} each, and ${unitPrices(req).items[0].volume?.[0] ?? ""}. What kind of business is it?`)] }),
       ],
     },
@@ -63,6 +65,7 @@ const VAT_CHAT: Scenario = {
       buyer: "A restaurant, one site.",
       rounds: (v2) => [
         () => ({ content: [use("vc-3a", "update_deal_state", deal(v2, { updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] }))] }),
+        () => ({ content: [use("vc-3c", "check_fit", { lines: SMALL, sites: 1 })] }),
         () => ({ content: [use("vc-3b", "create_quote", quoteArgs)] }),
         (req) => {
           const q = quoteOf(req);
@@ -72,7 +75,7 @@ const VAT_CHAT: Scenario = {
     },
     {
       buyer: "Is that with VAT? What is the total including VAT?",
-      rounds: () => [(req) => ({ content: [say(`Those amounts are before VAT. Including VAT (${vatOfQuote(req).rate}) it is ${vatOfQuote(req).one_time_including_vat} one time.`)] })],
+      rounds: () => [(req) => ({ content: [say(`Those amounts are before VAT. Including VAT (${vatOfQuote(req).rate}) it is ${vatOfQuote(req).one_time_including_vat} one time; a sensor is ₪590.00 with VAT.`)] })],
     },
   ],
 };
@@ -175,7 +178,7 @@ describe("V2 chat VAT: the unit-prices turn", () => {
 
 describe("V2 chat VAT: create_quote", () => {
   it("the model reads before-VAT totals and the price logic; every VAT figure only under the only-if-asked fact", () => {
-    const q = lastResults(req(vatRun, 3, 3))[0];
+    const q = lastResults(req(vatRun, 3, 4))[0];
     expect(q.status).toBe("ready");
     expect(q).not.toHaveProperty("price_basis");
     // 3 sensors at ₪500, a gateway at ₪559.32, installation (no price): ₪2,059.32 one time; the plan ₪76.27 a month.
@@ -203,8 +206,48 @@ describe("V2 chat VAT: create_quote", () => {
     expect(stored.totals.total_today_including_vat).toBe("₪2,430.00");
     expect(stored.price_basis).toBe("Prices include VAT 18%.");
     expect(stored.price_logic).toBeDefined();
-    expect(vatRun.turns[3].text).toBe("Those amounts are before VAT. Including VAT (18%) it is ₪2,430.00 one time.");
+    expect(vatRun.turns[3].text).toBe("Those amounts are before VAT. Including VAT (18%) it is ₪2,430.00 one time; a sensor is ₪590.00 with VAT.");
     expect(rows.some((r) => r.name === "reply_figures")).toBe(false);
+  });
+});
+
+describe("V2 chat VAT: list amounts (search_catalog, check_fit)", () => {
+  it("search_catalog: item prices before VAT (volume too); the list's own prices only under vat", async () => {
+    const search = lastResults(req(vatRun, 2, 2))[1];
+    const items = search.items as Record<string, unknown>[];
+    expect(items.find((i) => i.sku === "SNS-200")).toMatchObject({ one_time_price: "₪500.00", recurring_price: null, volume_prices: ["one-time from 10: ₪450.00"] });
+    expect(items.find((i) => i.sku === "PLAN-M")).toMatchObject({ one_time_price: null, recurring_price: "₪76.27/month" });
+    expect(search).not.toHaveProperty("price_basis");
+    expect(search).not.toHaveProperty("prices_include_tax");
+    expect(search).not.toHaveProperty("before_vat_figures");
+    expect(JSON.stringify(items)).not.toMatch(/590|531|90\.00/);
+    expect(search.vat).toMatchObject({
+      listed_prices: "Prices include VAT 18%.",
+      list_prices_including_vat: { "SNS-200": { one_time_price: "₪590.00", volume_prices: ["one-time from 10: ₪531.00"] }, "PLAN-M": { recurring_price: "₪90.00/month" } },
+      mention: VAT_MENTION,
+    });
+    // Stored: today's result (the list's prices) and the before-VAT amounts beside it, for the figure check and the replay.
+    const row = (await rowsOf(vatRun)).find((r) => r.name === "search_catalog")!;
+    expect((row.result.items as Record<string, unknown>[]).find((i) => i.sku === "SNS-200")!.one_time_price).toBe("₪590.00");
+    expect(row.result.before_vat_figures).toMatchObject({ items: { "SNS-200": { one_time_price: "₪500.00" } } });
+  });
+
+  it("check_fit: line amounts before VAT under `total`; the amounts including VAT only under vat", () => {
+    const fit = lastResults(req(vatRun, 3, 3))[0];
+    const lines = fit.lines as Record<string, unknown>[];
+    expect(lines.find((l) => l.sku === "SNS-200")).toMatchObject({ qty: 3, total: "₪1,500.00" });
+    expect(lines.find((l) => l.sku === "PLAN-M")).toMatchObject({ total: "₪76.27/month" });
+    expect(JSON.stringify(lines)).not.toMatch(/including|1,770/);
+    expect(fit.totals).toEqual({ one_time: "₪2,059.32", recurring: "₪76.27/month" });
+    expect(fit.vat).toMatchObject({ one_time_including_vat: "₪2,430.00", mention: VAT_MENTION });
+    expect((fit.vat as { lines_including_vat: unknown[] }).lines_including_vat).toContainEqual({ sku: "SNS-200", total: "₪1,770.00" });
+  });
+
+  it("the history replays the same view (from the stored before-VAT amounts)", () => {
+    const replayed = allResults(req(vatRun, 4, 1));
+    const search = replayed.find((r) => Array.isArray(r.items) && (r.items as { sku?: string }[]).some((i) => i.sku === "SNS-200"))!;
+    expect((search.items as Record<string, unknown>[]).find((i) => i.sku === "SNS-200")!.one_time_price).toBe("₪500.00");
+    expect(JSON.stringify(replayed)).not.toContain("before_vat_figures");
   });
 });
 
