@@ -52,6 +52,10 @@ import { callClock, callLimitShort, voiceLabAccess, voiceSettingsSummary } from 
 import { conversationVoiceModes, voiceSessionSummaries } from "@/lib/voice/service";
 import { maxCallSeconds, resolveVoiceSettings, versionModelId, voiceModelId, voiceModelLabel } from "@/lib/voice/settings";
 import { voiceModelChoices } from "@/lib/voice/model-choices";
+import { initialsOf } from "@/lib/voice/agent-picture";
+import { chatNames } from "@/lib/simulator/service";
+import { orderFormLinks, safeBrand } from "@/lib/simulator/rules";
+import { getOrderFormSettings } from "@/lib/orders/settings";
 import { ResultChip } from "./result-chip";
 import { countChanges } from "@/lib/agent/version-compare";
 import { statusDef } from "@/lib/domain/status";
@@ -106,6 +110,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // Voice calls (release 1): platform admins only, and only while VOICE_REALTIME is not off. Checked here, on the server.
   const voice = voiceLabAccess(user) === "ok";
   const onVoice = conv?.channel === "voice";
+  // The live call stage and Voice settings' "Your logo" preview: the agent's name, the seller's initials and brand colour.
+  const stageLook = voice ? await Promise.all([chatNames(appDb, account, "en"), getOrderFormSettings(appDb, account.id)])
+    .then(([names, form]) => ({ agentName: names.agent, initials: initialsOf(names.seller), brandColor: safeBrand(form.brandColor) })) : null;
   const [voiceSummaries, voiceModes] = await Promise.all([
     onVoice && conv ? voiceSessionSummaries(appDb, account.id, conv.id) : Promise.resolve([]),
     conversationVoiceModes(appDb, account.id, chats.filter((c) => c.channel === "voice").map((c) => c.id)),
@@ -165,6 +172,14 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const kinds = appMessageKinds(thread.flatMap((x) => x.calls));
   // The seller-only offer cards (board OfferTool), above the reply whose check_offer made them.
   const offerCards = offerCardsByMessage(thread);
+  // The live call stage: what the call's conversation produced (each test call has its own), with the thread's own cards.
+  const stageCards = onVoice && voice ? thread.flatMap(({ message: m }) => [
+    ...(view?.quoteCards[m.id] ? [{ key: m.id, title: t("buyer.voice.stage.card.quote"), node: <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} /> }] : []),
+    ...(m.actor === "agent" ? orderFormLinks(m.body).map((l) => ({
+      key: `${m.id} ${l.url}`, title: t("buyer.sim.form_label"), formUrl: l.url,
+      node: <a className={buttonClass("secondary", "sm")} href={l.url} target="_blank" rel="noopener noreferrer"><Icon name="file-text" />{t("buyer.sim.open_form")}</a>,
+    })) : []),
+  ]) : [];
   const notice = one(sp.notice) || undefined;
   const convVersion = conv ? versions.find((v) => v.id === conv.agentVersionId) : undefined;
   const error = one(sp.error);
@@ -466,7 +481,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 <span className="sas-steps-switch__slot"><AgentStepsSwitch slug={account.slug} scope="lab" show={showSteps} back={stepsBack} /></span>
               </div>
               {onVoice && voice ? (
-                <VoiceLabLive conversationId={conv.id} slug={account.slug} lab={lab} usageHref={usageHref}>
+                <VoiceLabLive conversationId={conv.id} slug={account.slug} lab={lab} usageHref={usageHref} stage={stageLook} cards={stageCards}>
                   {endedBar}
                   {threadEl}
                 </VoiceLabLive>
@@ -663,6 +678,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
           <VoiceSettingsForm
             action={saveVoiceSettingsAction} slug={account.slug} models={voiceModelChoices()} platformModel={voiceModelId()} initial={resolveVoiceSettings(draft.voiceSettings, versionModelId(draft.voiceSettings))}
             elevenForBuyers={ELEVEN_FOR_BUYER_CALLS} languages={account.languages}
+            logo={stageLook ? { initials: stageLook.initials, color: stageLook.brandColor } : null}
             version={draft.version} closeHref={voiceTab} deploymentLimitSec={callLimit}
           />
         </SidePanel>

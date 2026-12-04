@@ -10,6 +10,7 @@ import {
   type ElevenModelId, type ElevenStability, type ElevenVoiceId,
 } from "@/lib/voice-rt-eleven/catalog";
 import { isSalesProfile, type SalesProfileId } from "./sales-profile";
+import { isAgentPicture, type AgentPicture } from "./agent-picture";
 
 /**
  * A version's voice settings (agent_versions.voice_settings JSON) with `speech` ("Voice from", see VOICE_SPEECH).
@@ -38,6 +39,11 @@ export type VoiceSettings = StoredVoiceSettings & {
    * SALES_PROFILE_FOR_BUYER_CALLS). No key: "Default (no profile)".
    */
   salesProfile?: SalesProfileId;
+  /**
+   * Voice settings › Conversation › Agent picture (JSON only, no migration; lib/voice/agent-picture.ts): what fills the
+   * live call stage's circle, on test calls and buyer calls. Cosmetic. No key: "sparkle" (only another choice is stored).
+   */
+  agentPicture?: AgentPicture;
 };
 
 /** The valid ElevenLabs fields of a version's settings JSON (anything not in the catalog is left out). */
@@ -294,7 +300,7 @@ export function callVoiceInfo(settings: unknown): CallVoiceInfo {
  * `model` null: the platform default (VOICE_MODEL, else Gemini). `pauseMs` / `interrupt` null: the style's values.
  * `speech`: "elevenlabs" only with a GPT-Realtime model (else "model").
  */
-export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected" | "salesProfile">> & {
+export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "model" | "pauseMs" | "interrupt" | "speech" | "elevenModel" | "elevenVoice" | "elevenStability" | "turnEnd" | "thinking" | "openerProtected" | "salesProfile" | "agentPicture">> & {
   voice: string | null; model: VoiceModelId | null; pauseMs: number | null; interrupt: NonNullable<VoiceSettings["interrupt"]> | null;
   /** Always set by resolveVoiceSettings; optional in the type so the frozen Classic settings (lib/voice-classic) still build. */
   speech?: VoiceSpeech;
@@ -308,12 +314,14 @@ export type ResolvedVoiceSettings = Required<Omit<VoiceSettings, "voice" | "mode
   openerProtected?: boolean;
   /** The sales profile (null: none). Optional for the same reason. */
   salesProfile?: SalesProfileId | null;
+  /** The agent picture (default "sparkle"). Optional for the same reason. */
+  agentPicture?: AgentPicture;
 };
 
 export const DEFAULT_VOICE_SETTINGS: ResolvedVoiceSettings = {
   voice: null, pace: "normal", style: "balanced", fillers: true, maxCallSec: DEFAULT_MAX_CALL_SEC, model: null, pauseMs: null, interrupt: null, speech: "model",
   elevenModel: DEFAULT_ELEVEN_MODEL, elevenVoice: DEFAULT_ELEVEN_VOICE, elevenStability: DEFAULT_ELEVEN_STABILITY,
-  turnEnd: "pause", thinking: "default", openerProtected: true, salesProfile: null,
+  turnEnd: "pause", thinking: "default", openerProtected: true, salesProfile: null, agentPicture: "sparkle",
 };
 
 /** The silence before answering a seller may set, in ms (models with tunable turn detection). */
@@ -355,6 +363,7 @@ export function resolveVoiceSettings(s: VoiceSettings | null | undefined, modelI
     // A version that never stored it: on (UX review, 25 Nov). Buyer calls too since 26 Nov (OPENER_PROTECTION_FOR_BUYER_CALLS).
     openerProtected: s?.openerProtected !== false,
     salesProfile: isSalesProfile(s?.salesProfile) ? s.salesProfile : null,
+    agentPicture: isAgentPicture(s?.agentPicture) ? s.agentPicture : "sparkle",
   };
 }
 
@@ -474,6 +483,11 @@ export function validateVoiceSettings(
   if (posted(o.salesProfile)) {
     if (!isSalesProfile(o.salesProfile)) errors.salesProfile = "Pick one of the sales profiles offered.";
     else value.salesProfile = o.salesProfile;
+  }
+  // "Agent picture" (every model, test and buyer calls; cosmetic): only a choice other than the sparkle is stored.
+  if (posted(o.agentPicture)) {
+    if (!isAgentPicture(o.agentPicture)) errors.agentPicture = "Pick one of the pictures offered.";
+    else if (o.agentPicture !== "sparkle") value.agentPicture = o.agentPicture;
   }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
@@ -722,7 +736,7 @@ export const OPENER_PROTECT_CAP_MS = 20_000;
  * is a checkbox with a marker field (`openerProtectedShown`), so an unchecked box posts "off" and a form without it
  * keeps the version's value.
  */
-export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean; salesProfile?: string } {
+export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd?: string; thinking?: string; openerProtected?: boolean; salesProfile?: string; agentPicture?: string } {
   const str = (k: string) => { const v = form.get(k); return typeof v === "string" && v ? v : undefined; };
   return {
     ...(str("turnEnd") ? { turnEnd: str("turnEnd") } : {}),
@@ -730,6 +744,8 @@ export function voiceFormExtras(form: { get(name: string): unknown }): { turnEnd
     ...(str("openerProtectedShown") ? { openerProtected: form.get("openerProtected") === "on" } : {}),
     // "Sales profile": "" (Default) is not posted on, so nothing is stored.
     ...(str("salesProfile") ? { salesProfile: str("salesProfile") } : {}),
+    // "Agent picture": "sparkle" (the default) is stored as no key.
+    ...(str("agentPicture") ? { agentPicture: str("agentPicture") } : {}),
   };
 }
 

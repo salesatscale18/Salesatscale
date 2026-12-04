@@ -27,6 +27,8 @@ import { DEFAULT_ELEVEN_VOICE, elevenVoiceLabel } from "@/lib/voice-rt-eleven/ca
 import { pipelineThinkModelFor, SCRIPTED_THINK_MODEL } from "@/lib/voice-pipeline";
 import { minorPerUsd, voiceSocketUrl } from "./voice-server";
 import type { VoiceUnavailableReason } from "@/lib/voice/client/state";
+import type { AgentPicture } from "@/lib/voice/agent-picture";
+import type { SalesProfileId } from "@/lib/voice/sales-profile";
 import type { VoiceSettingsFormState } from "@/components/sas/voice/voice-settings-form";
 
 const path = (slug: string) => `/app/${slug}/setup/test-lab`;
@@ -42,6 +44,9 @@ export type StartVoiceCallResult =
       classicOnGemini?: boolean;
       /** The voice and fillers this call starts with ("default": no voice sent, the model's own). */
       voiceUsed: CallVoiceInfo;
+      /** The live call stage: the version's agent picture (Voice settings › Agent picture) and sales profile (null: none). */
+      agentPicture: AgentPicture;
+      salesProfile: SalesProfileId | null;
       fx: { currency: string; minorPerUsd: number | null };
     }
   /**
@@ -111,6 +116,7 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
       : voiceModelLabel(engine === "classic" ? classicModelId(versionModelId(conv.version.voiceSettings)) : versionModelId(conv.version.voiceSettings)),
     engine, ...(engine === "classic" && classicModelId(versionModelId(conv.version.voiceSettings)) !== versionModelId(conv.version.voiceSettings) ? { classicOnGemini: true } : {}),
     voiceUsed,
+    agentPicture: resolved.agentPicture ?? "sparkle", salesProfile: resolved.salesProfile ?? null,
     fx: { currency: a.account.currency, minorPerUsd: minorPerUsd(usdRate(a.account.currency)) },
   };
 }

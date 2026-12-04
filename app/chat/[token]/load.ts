@@ -18,10 +18,11 @@ import { smsState } from "@/lib/sms/service";
 import { stopPath, stopTokenFor } from "@/lib/sms/token";
 import { getMarket } from "@/lib/markets/service";
 import { marketTimezone } from "@/lib/markets/settings";
-import { buyerConversation, buyerVoiceGate, buyerVoiceView } from "@/lib/voice/buyer";
+import { buyerConversation, buyerStageLook, buyerVoiceGate, buyerVoiceView } from "@/lib/voice/buyer";
 import { voiceTabKey } from "@/lib/voice/tab-key";
 import { chatViewerIsStaff } from "@/lib/voice/chat-viewer";
 import { voiceMode } from "@/lib/voice/settings";
+import { initialsOf } from "@/lib/voice/agent-picture";
 import { chatReach } from "@/lib/chat/reach";
 import { talkNowFor } from "@/lib/follow-ups/named-time";
 import { storedBuyerZone } from "@/lib/team-calls/zone";
@@ -50,7 +51,7 @@ export async function chatFrame(ctx: ChatContext) {
   const lang: Locale = await currentBuyerLanguage(appDb, ctx.account.id, ctx.lead);
   // The agent's and the seller's names in the lead's language; the Hebrew texts about the agent follow its gender (decision 2).
   const names = await chatNames(appDb, ctx.account, lang);
-  const initials = names.seller.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const initials = initialsOf(names.seller);
   const rootStyle = { ...brandVars(ctx.brandColor), ["--bubble" as string]: buyerBubbleColor(ctx.brandColor) } as CSSProperties;
   return { lang, names, initials, rootStyle };
 }
@@ -88,6 +89,8 @@ export async function loadBuyerChat(
   // The voice bubble's link to an order form tab of this conversation: a name only the server can make.
   const conv = voiceOn ? await buyerConversation(appDb, ctx) : null;
   const tabKey = conv ? voiceTabKey(conv.id) : null;
+  // The live call stage: the version's agent picture and whether a person can join (lib/voice/buyer.ts buyerStageLook).
+  const stage = voiceOn ? await buyerStageLook(appDb, ctx.account.id, conv) : null;
   if (voiceOn) {
     const gate = await buyerVoiceGate(appDb, ctx);
     // The reason it is off: a simulated chat, or a viewer signed in as the seller's staff or a platform admin.
@@ -117,7 +120,10 @@ export async function loadBuyerChat(
       initial: chat, timeZone, rememberZone: !simulated && !(await viewerIsStaff()), simulated, sms, reach, talkNow,
       startOver: startOverHref ? { href: startOverHref, label: tr("buyer.lp.preview.start_over") } : null,
       // The call is English: the agent's English name, as it says it on the call.
-      voice: voiceOn ? { agentName: (await chatNames(appDb, ctx.account, "en")).agent, gender: names.gender, tabKey } : null,
+      voice: voiceOn ? {
+        agentName: (await chatNames(appDb, ctx.account, "en")).agent, gender: names.gender, tabKey,
+        picture: stage?.picture ?? "sparkle", canJoin: stage?.canJoin ?? false,
+      } : null,
     },
   };
 }

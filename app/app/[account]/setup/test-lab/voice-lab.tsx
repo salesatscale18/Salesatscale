@@ -17,6 +17,11 @@ import { buttonClass } from "@/components/sas/primitives";
 import { VoiceCall, useNow, useVoiceSnapshot } from "@/components/sas/voice/voice-call";
 import { VoiceCallBar } from "@/components/sas/voice/voice-call-bar";
 import { VoiceCallStats } from "@/components/sas/voice/voice-call-stats";
+import { VoiceTranscript } from "@/components/sas/voice/voice-transcript";
+import { LiveCallStage, type StageAction, type StageCard, type StageWords } from "@/components/sas/voice/live-call-stage";
+import { useLiveAgentText } from "@/app/chat/[token]/voice";
+import type { AgentPicture } from "@/lib/voice/agent-picture";
+import type { SalesProfileId } from "@/lib/voice/sales-profile";
 import type { CallVoiceInfo } from "@/lib/voice/settings";
 import { t, translator } from "@/lib/i18n";
 import { useBackGuard } from "@/lib/voice/client/back-guard";
@@ -43,6 +48,9 @@ type LabCall = {
   voiceUsed?: CallVoiceInfo | null;
   /** The voice engine the call runs on (the server's answer: Current unless a platform admin picked another). */
   engine?: VoiceEngineName;
+  /** The live call stage: the version's agent picture and sales profile (the start action's answer). */
+  agentPicture?: AgentPicture;
+  salesProfile?: SalesProfileId | null;
 } | null;
 
 let client: VoiceClient | null = null;
@@ -128,7 +136,7 @@ function useStartCall() {
         c.unavailable(r.reason, { retryAt: r.retryAt, ownCall: r.ownCall });
         return;
       }
-      setCall({ conversationId: r.conversationId, fx: r.fx, versionId: input.versionId, scenario: input.scenario, handedOff: false, model: r.model, engine: r.engine, voiceUsed: r.voiceUsed });
+      setCall({ conversationId: r.conversationId, fx: r.fx, versionId: input.versionId, scenario: input.scenario, handedOff: false, model: r.model, engine: r.engine, voiceUsed: r.voiceUsed, agentPicture: r.agentPicture, salesProfile: r.salesProfile });
       c.start({ wsUrl: r.wsUrl, sessionId: r.sessionId, ticket: r.ticket, maxSec: r.maxSec, mode: r.mode });
       router.push(`${input.lab}?c=${r.conversationId}`, { scroll: false });
     })();
@@ -320,8 +328,12 @@ function useThrottledRefresh(key: number, on: boolean) {
  * the saved thread has been refreshed after it ended), the live call; then
  * `children`, the saved thread from the server.
  */
-export function VoiceLabLive({ conversationId, slug, lab, usageHref, children }: {
+export function VoiceLabLive({ conversationId, slug, lab, usageHref, children, stage = null, cards = [] }: {
   conversationId: string; slug: string; lab: string; usageHref: string; children: ReactNode;
+  /** The live call stage: the agent's name and the seller's logo tile (initials on the brand colour). */
+  stage?: { agentName: string; initials: string; brandColor: string } | null;
+  /** What this call's conversation produced so far (quote cards, order form links), drawn by the page; refreshed during the call. */
+  cards?: (StageCard & { formUrl?: string })[];
 }) {
   const c = labClient();
   const s = useVoiceSnapshot(c);
@@ -330,6 +342,10 @@ export function VoiceLabLive({ conversationId, slug, lab, usageHref, children }:
   const [, startTransition] = useTransition();
   const start = useStartCall();
   const active = !!mine && mine.conversationId === conversationId && !mine.handedOff;
+  const now = useNow(s.phase === "live" || s.phase === "reconnecting" || s.phase === "ending");
+  const liveLines = useLiveAgentText(active ? c : null, active && !isIdlePhase(s.phase));
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   useThrottledRefresh(s.dealChanges + s.appMessages, active && s.phase === "live");
   const ended = s.phase === "ended";
   useEffect(() => {
@@ -344,14 +360,56 @@ export function VoiceLabLive({ conversationId, slug, lab, usageHref, children }:
     return () => clearTimeout(id);
   }, [active, ended, conversationId, router]);
   if (!active) return <>{children}</>;
+  const context = { savedNote: t("voice.ended.saved"), usageHref, fx: mine.fx };
+  const callAgain = () => start({ slug, lab, versionId: mine.versionId, scenario: mine.scenario, engine: mine.engine ?? null });
+  // The live call stage while the call is being set up, runs or has just ended (then the saved thread takes over); a
+  // refusal or the microphone steps keep the call bar.
+  if (!stage || !STAGE_PHASES.has(s.phase)) {
+    return <VoiceCall client={c} context={context} onStart={callAgain} emptyText={t("voice.transcript.empty")} />;
+  }
+  const voice = mine.voiceUsed?.voice;
+  const pills = [
+    ...(mine.salesProfile ? [t(`voice.settings.profile.${mine.salesProfile}`)] : []),
+    ...(voice ? [voice === "default" ? t("lab.voice.stage.default_voice") : t("lab.voice.stage.voice", { voice })] : []),
+  ];
+  const formUrl = cards.find((x) => x.formUrl)?.formUrl ?? null;
+  const actions: StageAction[] = [
+    ...(formUrl ? [{ key: "open_form", label: t("buyer.voice.stage.open_form"), primary: true, href: formUrl, icon: "file-text" as const }] : []),
+    { key: "call_again", label: t("voice.call_again"), primary: !formUrl, onClick: callAgain, icon: "phone-call" },
+  ];
   return (
-    <VoiceCall
-      client={c}
-      context={{ savedNote: t("voice.ended.saved"), usageHref, fx: mine.fx }}
-      onStart={() => start({ slug, lab, versionId: mine.versionId, scenario: mine.scenario, engine: mine.engine ?? null })}
-      emptyText={t("voice.transcript.empty")}
-    />
+    <div className="lab-stage" style={{ ["--lcs-brand" as string]: stage.brandColor }} data-lab-stage="">
+      <LiveCallStage
+        s={s} now={now} view={barView(s, now, context)} tone="agent" agentName={stage.agentName} pills={pills}
+        picture={mine.agentPicture ?? "sparkle"} initials={stage.initials} liveAgentText={liveLines.at(-1)?.text ?? null} words={labStageWords(stage.agentName)}
+        transcript={(
+          <VoiceTranscript
+            items={s.items} speakingKey={s.speakingKey} canType={s.phase === "live"} onSendText={(text) => c.sendText(text)}
+            emptyText={t("voice.transcript.empty")}
+          />
+        )}
+        transcriptOpen={transcriptOpen} onToggleTranscript={() => setTranscriptOpen((o) => !o)}
+        cards={cards.filter((x) => !closed.has(x.key))} onCloseCard={(k) => setClosed((cur) => new Set([...cur, k]))}
+        produced={cards} endedActions={actions}
+        onMute={(on) => c.mute(on)} onEnd={() => c.end()} endStyle="pill"
+      />
+    </div>
   );
+}
+
+/** Phases the lab's live call stage shows (the starter's own phases keep the call bar). */
+const STAGE_PHASES: ReadonlySet<string> = new Set(["starting", "connecting", "live", "reconnecting", "ending", "ended"]);
+
+/** The stage's words in the lab (English; the buyer page reads the same keys in the buyer's language). */
+function labStageWords(agent: string): StageWords {
+  return {
+    label: t("buyer.voice.stage.label", { agent }), live: t("buyer.voice.stage.live"),
+    speaking: t("buyer.voice.stage.speaking"), listening: t("buyer.voice.stage.listening"), connecting: t("buyer.voice.stage.connecting"),
+    showConversation: t("buyer.voice.stage.show"), hideConversation: t("buyer.voice.stage.hide"),
+    micOn: t("buyer.voice.stage.mic_on"), micOff: t("buyer.voice.stage.mic_off"), you: t("buyer.voice.stage.you"), agentSaid: t("buyer.voice.stage.said", { agent }),
+    mute: t("buyer.voice.stage.mute"), unmute: t("buyer.voice.stage.unmute"), end: t("buyer.voice.stage.end"),
+    closeCard: t("buyer.voice.stage.close_card"), ended: t("buyer.voice.stage.ended"), fromCall: t("buyer.voice.stage.from_call"), controls: t("buyer.voice.stage.controls"),
+  };
 }
 
 /** The live "This call" card while this page's call runs; otherwise `children` (the saved call's card). */
