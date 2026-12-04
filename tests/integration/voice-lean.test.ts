@@ -22,6 +22,7 @@ import {
 import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, PRICE_FIGURE_HELD, ruleLine } from "@/lib/sales-core";
 import { TOOL_RESULTS_LINE } from "@/lib/voice-guarded/instructions";
 import { PRICE_NEXT, PRICE_NOTE_HEAD, priceQuestionNote } from "@/lib/voice-guarded/price-question";
+import { CONTINUE } from "@/lib/voice-guarded/result-contract";
 import { guardedTools } from "@/lib/voice-guarded/profile";
 import { realtimeTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
@@ -29,12 +30,15 @@ import { VOICE_LEAN_FOR_TEST_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 // VOICE_LEAN_FOR_TEST_CALLS as lib/voice-guarded/lean.ts reads it: the real value unless a test switches it off.
-const leanSwitch = vi.hoisted(() => ({ forTests: null as boolean | null }));
+const leanSwitch = vi.hoisted(() => ({ forTests: null as boolean | null, contract: false }));
 vi.mock("@/lib/voice/settings", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/voice/settings")>();
-  return { ...real, RESULT_CONTRACT_PILOT: false, get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; } };
+  return {
+    ...real, get RESULT_CONTRACT_PILOT() { return leanSwitch.contract; },
+    get VOICE_LEAN_FOR_TEST_CALLS() { return leanSwitch.forTests ?? real.VOICE_LEAN_FOR_TEST_CALLS; },
+  };
 });
-afterEach(() => { leanSwitch.forTests = null; });
+afterEach(() => { leanSwitch.forTests = null; leanSwitch.contract = false; });
 
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
@@ -600,6 +604,105 @@ describe("price questions from the buyer's own words (lean test calls; the serve
     expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
     expect(k.model.notes).toEqual([]);
     expect(counted(k.logs)).toEqual([]);
+    await k.end();
+  });
+});
+
+describe("a save that gives what the quote needs points to create_quote (lean test calls; live Gemini, 4 Dec 2026)", () => {
+  const QUOTE = { lines: [{ sku: "SNS-200", qty: 20 }, { sku: "GW-10", qty: 3 }, { sku: "INST-1", qty: 3 }], discount_percent: 0, offer: null, sites: 3, remove_auto_added: null, exception: null, headline: null };
+  const FIT = { lines: QUOTE.lines, sites: 3 };
+  const SAVE = { updates: [{ key: "sites", value: "3", provenance: "buyer" }, { key: "fridges", value: "20", provenance: "buyer" }], next_step: null, objection: null, recommendation_confirmed: null, price_asked: null, asked: null };
+  const quoteNowLogs = (logs: string[]) => logs.filter((l) => l.includes("nothing missing for the quote the buyer waits for"));
+  const quotes = (logs: string[]) => logs.filter((l) => /tool create_quote (ok|refused)/.test(l));
+
+  /** The live call: the price asked twice (no save the second time), then the numbers, the tools one after another. */
+  async function theLiveCall(o: { buyer?: boolean } = {}) {
+    const k = await liveCall(o);
+    await k.buyer("How much does this cost?");
+    await k.priceAsked();
+    await k.agentSays("I'll give you the exact price in a moment. How many sites do you have?");
+    await k.buyer("I just want a rough idea of the price first. How much is it?");
+    await k.tool("search_catalog", { query: "sensor" });
+    await k.agentSays("It depends on the number of sites and fridges. How many do you have?");
+    await k.buyer("Okay, we have three sites and about twenty fridges in total.");
+    // Each its own batch (not one tick): the batch reorder does not apply.
+    const fit = await k.tool("check_fit", FIT);
+    const refused = await k.tool("create_quote", QUOTE);
+    const saved = await k.tool("update_deal_state", SAVE);
+    return { k, fit, refused, saved };
+  }
+
+  it("create_quote refused for the before-quote fields, then the save that gives them: the save's next is create_quote again", async () => {
+    const { k, refused, saved } = await theLiveCall();
+    expect(refused.rule).toBe("Before-quote fields missing");
+    expect(saved.still_needed_before_quote).toEqual([]);
+    expect(saved.next).toEqual([PRICE_NEXT.quoteAgain]);
+    expect(saved).not.toHaveProperty("price_question");
+    expect(quoteNowLogs(k.logs)).toEqual([expect.stringMatching(/next is create_quote again$/)]);
+    // The engine makes no quote by itself: one create_quote so far (refused); the model's next one is made.
+    expect(quotes(k.logs)).toEqual([expect.stringMatching(/tool create_quote refused/)]);
+    const made = await k.tool("create_quote", QUOTE);
+    expect(made.ok).not.toBe(false);
+    expect(quotes(k.logs)).toEqual([expect.stringMatching(/tool create_quote refused/), expect.stringMatching(/tool create_quote ok/)]);
+    // With a quote made, a later save points nowhere new.
+    await k.buyer("Great, and the installation is included?");
+    expect(await k.tool("update_deal_state", SAVE)).not.toHaveProperty("next");
+    expect(quoteNowLogs(k.logs)).toHaveLength(1);
+    await k.end();
+  });
+
+  it("the result contract on (as live): the quote step first in the save's next", async () => {
+    leanSwitch.contract = true;
+    const { k, saved } = await theLiveCall();
+    expect(saved.next).toEqual([PRICE_NEXT.quoteAgain, CONTINUE]);
+    expect((saved.facts as Record<string, unknown>).still_needed_before_quote).toEqual([]);
+    await k.end();
+  });
+
+  it("the price asked earlier, nothing missing after a save (no refused quote): the save's next is the price question's quote step", async () => {
+    const k = await liveCall();
+    await k.buyer("How much does this cost?");
+    await k.priceAsked();
+    await k.agentSays("How many sites and fridges do you have?");
+    await k.buyer("We have two sites and six fridges.");
+    await k.tool("check_fit", { lines: [{ sku: "SNS-200", qty: 6 }, { sku: "GW-10", qty: 2 }], sites: 2 });
+    const saved = await k.tool("update_deal_state", { ...SAVE, updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "6", provenance: "buyer" }] });
+    expect(saved.next).toEqual([PRICE_NEXT.quote]);
+    expect(quoteNowLogs(k.logs)).toEqual([expect.stringMatching(/next is create_quote$/)]);
+    await k.end();
+  });
+
+  it("the buyer asks the price and gives the numbers in one line, no price save: the price question rides with the quote as its next", async () => {
+    const k = await liveCall();
+    await k.buyer("We have two sites and six fridges. How much would it cost?");
+    const saved = await k.tool("update_deal_state", { ...SAVE, updates: [{ key: "sites", value: "2", provenance: "buyer" }, { key: "fridges", value: "6", provenance: "buyer" }] });
+    expect(saved.price_question).toEqual({ asks: 1 });
+    expect(saved.next).toEqual([PRICE_NEXT.quote]);
+    await k.end();
+  });
+
+  it("something still missing, or no price asked and no refused quote: no quote step on the save", async () => {
+    const k = await liveCall();
+    await k.buyer("How much does this cost?");
+    await k.priceAsked();
+    await k.agentSays("How many sites do you have?");
+    await k.buyer("Three sites.");
+    const partial = await k.tool("update_deal_state", { ...SAVE, updates: [{ key: "sites", value: "3", provenance: "buyer" }] });
+    expect(partial.still_needed_before_quote).toEqual(["Number of fridges and freezers"]);
+    expect(partial).not.toHaveProperty("next");
+    await k.end();
+    const quiet = await liveCall();
+    await quiet.buyer("We have three sites and twenty fridges.");
+    expect(await quiet.tool("update_deal_state", SAVE)).not.toHaveProperty("next");
+    expect(quoteNowLogs(quiet.logs)).toEqual([]);
+    await quiet.end();
+  });
+
+  it("a buyer call: the same sequence, results as today (no quote step, nothing counted)", async () => {
+    const { k, saved } = await theLiveCall({ buyer: true });
+    expect(saved).not.toHaveProperty("next");
+    expect(saved).not.toHaveProperty("price_question");
+    expect(quoteNowLogs(k.logs)).toEqual([]);
     await k.end();
   });
 });
