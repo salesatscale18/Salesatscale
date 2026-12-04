@@ -137,7 +137,9 @@ describe("V2 on the five scenarios: the request at each step", () => {
     const [saved, search] = lastResults(req("early-price", 1, 2));
     expect(saved.stage).toContain("Prices: allowed");
     expect(saved.stage).toContain("The buyer asked the price");
-    expect((search.items as { one_time_price?: string }[])[0].one_time_price).toBe("₪590.00");
+    // Before VAT (owner, 4 Dec 2026); the list's own price (including VAT 18%) only under the only-if-asked fact.
+    expect((search.items as { one_time_price?: string }[])[0].one_time_price).toBe("₪500.00");
+    expect(search.vat).toMatchObject({ list_prices_including_vat: { "SNS-200": { one_time_price: "₪590.00" } }, mention: "only if the buyer asks about VAT" });
   });
 
   it("quantity missing at the recommendation: the flag shows the recommendation is given; what is missing is state", () => {

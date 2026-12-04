@@ -29,7 +29,9 @@ import { describeCall } from "@/lib/agent/trace";
 import { offerCardsByMessage } from "@/lib/agent/offer-card";
 import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
-import { publishAction, rollbackAction, startChatAction } from "./actions";
+import { startChatAction } from "./actions";
+import { LIVE_PROBLEMS, LiveError, LiveNotice, SaveVersionDialog, VersionPill, VersionsList } from "./versions";
+import { versionOptionLabel } from "@/lib/agent/version-label";
 import { Composer } from "./composer";
 import { LabScrollEnd } from "./scroll-end";
 import { ConversationControls, MarkerEntry, deliveryLabel, splitMarkers, windowTimerProps } from "../../leads/[leadId]/conversation";
@@ -58,7 +60,6 @@ import { brandTextColors, orderFormLinks, safeBrand } from "@/lib/simulator/rule
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { ResultChip } from "./result-chip";
 import { countChanges } from "@/lib/agent/version-compare";
-import { statusDef } from "@/lib/domain/status";
 import { classicModelId } from "@/lib/voice-classic/settings";
 import { BUYER_VOICE_ENGINE, engineLabelKey, engineLabelVars, isPipelineEngine, LAB_ENGINE_SELECTOR, sessionEngine } from "@/lib/voice-classic/engine-choice";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
@@ -186,8 +187,20 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const notice = one(sp.notice) || undefined;
   const convVersion = conv ? versions.find((v) => v.id === conv.agentVersionId) : undefined;
   const error = one(sp.error);
+  // Make live refused by a check (./actions.ts): "catalog,prices".
+  const liveProblems = LIVE_PROBLEMS.filter((p) => one(sp.live_error).split(",").includes(p));
   const locale = conv && isLocale(conv.language) ? conv.language : "en";
-  const versionLabel = (v: (typeof versions)[number]) => `${t("lab.version", { version: v.version })} · ${t(`status.agent_version.${v.status}` as MessageKey)}`;
+  // "v6 · Value-first pricing · 4 Dec · Live" (lib/agent/version-label.ts): the name and save date of each version.
+  const day = (d: Date) => formatDayMonthIn(d, tz);
+  const versionLabel = (v: (typeof versions)[number]) => versionOptionLabel(v, day);
+  // History rows say "Saved" for a saved version (one of the two places the word is needed; Compare is the other).
+  const shortLabel = (v: (typeof versions)[number] | undefined) => (v ? versionOptionLabel(v, day, "en", { saved: true }) : t("lab.version", { version: "?" }));
+  // The draft's changes from live (Same as live: Save version is off) and since the newest saved version (Start from asks first).
+  const liveRow = versions.find((v) => v.status === "live");
+  const draftRow = versions.find((v) => v.status === "draft");
+  const lastSaved = versions.find((v) => v.status !== "draft");
+  const draftVsLive = draftRow && liveRow ? countChanges(liveRow, draftRow, showModel) : null;
+  const unsavedChanges = draftRow ? (lastSaved ? countChanges(lastSaved, draftRow, showModel) : 1) : 0;
   // The language is named only when the title does not already say it ("Hebrew buyer", not "Hebrew buyer (Hebrew)").
   const scenarioLabel = (s: (typeof scenarios)[number]) => {
     const lang = LANG_NAME[s.language] ?? s.language;
@@ -199,8 +212,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const liveVersion = versions.find((v) => v.status === "live");
   const callVersions = [
     ...(draft ? [] : [{ value: "", label: t("lab.new_draft"), settings: liveVersion?.voiceSettings ?? null, version: (versions[0]?.version ?? 0) + 1, status: "draft" as const }]),
-    // "v2 · Draft · 23 Nov": the version's date (published, else last changed) from the row already loaded.
-    ...versions.map((v) => ({ value: v.id, label: `${versionLabel(v)} · ${formatDayMonthIn(v.publishedAt ?? v.updatedAt ?? v.createdAt, tz)}`, settings: v.voiceSettings, version: v.version, status: v.status })),
+    // "v6 · Value-first pricing · 4 Dec · Saved" / "v7 · Draft": the version's name and save date from the row already loaded.
+    ...versions.map((v) => ({ value: v.id, label: versionLabel(v), settings: v.voiceSettings, version: v.version, status: v.status })),
   ];
   const callMax = Object.fromEntries(callVersions.map((v) => [v.value, maxCallSeconds({ settings: v.settings, deadlineSec: callLimit })]));
   // One source for the limit: the same maxCallSeconds the relay reports in `{t:'call', maxSec}` (lib/voice/socket.ts).
@@ -367,9 +380,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         <span className="lab-badge"><Icon name="flask-conical" />{t("lab.badge")}</span>
         <div className="sas-page-head__actions">
           <a className={buttonClass("secondary")} href={`${base}/setup/playbook`}><Icon name="scroll-text" />{t("lab.edit_playbook")}</a>
-          {draft ? (
-            <form action={publishAction}><input type="hidden" name="slug" value={account.slug} /><Button type="submit" variant="primary">{t("lab.publish", { version: draft.version })}</Button></form>
-          ) : null}
+          {draft ? <SaveVersionDialog slug={account.slug} draftVersion={draft.version} name={draft.changeNote} blocked={draftVsLive === 0 ? t("lab.save_off") : null} /> : null}
         </div>
       </header>
       <nav className="lab-modes" aria-label={t("lab.modes")}>
@@ -378,8 +389,12 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         <a className="lab-modes__tab" href={`${lab}?mode=history`} aria-current={mode === "history" ? "page" : undefined} data-lab-tab="history"><Icon name="history" />{t("lab.mode.history")}</a>
       </nav>
 
-      {sp.published ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.published", { version: one(sp.published) })}</span></div> : null}
-      {sp.rolledback ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.rolled_back", { version: one(sp.rolledback) })}</span></div> : null}
+      {sp.published ? <LiveNotice text={t("lab.made_live", { version: one(sp.published) })} slug={account.slug} undoId={isUuid(one(sp.undo)) ? one(sp.undo) : null} /> : null}
+      {sp.undone ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.undone", { version: one(sp.undone) })}</span></div> : null}
+      {sp.saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.saved_version", { version: one(sp.saved), draft: one(sp.draft) })}</span></div> : null}
+      {sp.from_version ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.started_from", { version: one(sp.from_version), draft: one(sp.draft) })}</span></div> : null}
+      {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
+      {liveProblems.length ? <LiveError base={base} version={versions.find((v) => v.id === one(sp.lv))?.version ?? null} problems={liveProblems} /> : null}
       {voice && sp.voice_saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: one(sp.voice_saved) })}</span></div> : null}
       {!llmConfigured() || error === "no_key" ? <div className="sas-alert sas-alert--warning" role="alert"><Icon name="alert-triangle" /><span>{t("lab.no_key")}</span></div> : null}
       {error === "model" ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("lab.error")}</span></div> : null}
@@ -413,7 +428,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                       <span className={`lab-kind lab-kind--${k}`}><Icon name={k === "call" ? "phone-call" : k === "whatsapp" ? "message-square" : "message-circle"} label={t(`lab.history.type.${k}`)} /></span>
                       <span className="sas-list__main">
                         <strong data-chat-name="">{scenarioById(c.scenario)?.title ?? t("lab.free_chat")}</strong>
-                        <span className="sas-small">{t(`lab.history.type.${k}`)} · {t("lab.version", { version: v?.version ?? "?" })} · {LANG_NAME[c.language] ?? c.language}</span>
+                        <span className="sas-small">{t(`lab.history.type.${k}`)} · {shortLabel(v)} · {LANG_NAME[c.language] ?? c.language}</span>
                       </span>
                       {voiceModes.get(c.id) === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
                       <time className="sas-small lab-history__when" dateTime={c.updatedAt.toISOString()} title={`${local(c.updatedAt)} · ${zoneTitle(c.updatedAt, tz)}`}>{timeAgo(c.updatedAt, now, tz)}</time>
@@ -490,7 +505,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
             <section className={onVoice ? "sas-panel lab-conv" : "sas-panel lab-conv lab-chat"} aria-labelledby="lab-chat-h" style={{ overflow: "clip" }}>
               <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <h2 id="lab-chat-h" className="sas-heading">{t("lab.chat_with", { version: convVersion.version })}</h2>
-                <StatusPill object="agent_version" state={convVersion.status} />
+                <VersionPill v={convVersion} />
                 {promptV2 ? <span className="sas-pill" data-prompt-v2-pill="" title={t("lab.pill.v2_name")}><span aria-hidden="true">{t("lab.pill.v2")}</span><span className="sas-sr">{t("lab.pill.v2_name")}</span></span> : null}
                 {onVoice ? <span className="sas-pill" data-voice-pill=""><Icon name="phone-call" />{t("voice.pill.call")}</span> : null}
                 {onVoice && voiceSummary?.mode === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
@@ -660,41 +675,14 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               body: (
             <div className="lab-fold__inner sas-stack-4">
               {versions.length === 0 ? <span className="sas-small">{t("lab.no_draft")}</span> : null}
-              <ul className="sas-stack-4" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                {versions.map((v) => {
-                  // Compare (board VersionCompareEntry): the draft against live, an earlier version against live (older on the left).
-                  const compareHref = liveVersion && v.id !== liveVersion.id
-                    ? `${lab}/compare?${v.status === "draft" ? `a=${liveVersion.id}&b=${v.id}` : `a=${v.id}&b=${liveVersion.id}`}`
-                    : null;
-                  const changes = v.status === "draft" && liveVersion ? countChanges(liveVersion, v, showModel) : null;
-                  return (
-                  <li key={v.id} className="sas-stack-2" data-version-row={v.status}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <strong className="sas-id">{t("lab.version", { version: v.version })}</strong>
-                      {/* The live version's pill is blue here (board VersionCompareEntry): the same word and icon, the info tone. */}
-                      {v.status === "live" ? (
-                        <span className="sas-pill sas-pill--info" data-status="agent_version.live"><Icon name={statusDef("agent_version", "live").icon} />{t("status.agent_version.live")}</span>
-                      ) : <StatusPill object="agent_version" state={v.status} />}
-                    </div>
-                    <span className="sas-small">{showModel ? <span data-version-model="">{t("lab.version_model", { model: v.model, effort: v.effort })}</span> : null}{showModel && v.publishedAt ? " · " : null}{v.publishedAt ? <><time dateTime={v.publishedAt.toISOString()} title={zoneTitle(v.publishedAt, tz)}>{t("lab.published_at", { date: local(v.publishedAt) })}</time></> : null}{changes !== null ? <span data-changes-from-live="">{showModel || v.publishedAt ? " · " : null}{changes === 0 ? t("compare.same_as_live") : changes === 1 ? t("compare.changes_from_live_one") : t("compare.changes_from_live", { n: changes })}</span> : null}</span>
-                    {compareHref || v.status === "retired" ? (
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        {compareHref ? (
-                          <a className={buttonClass(v.status === "draft" ? "secondary" : "ghost", "sm")} href={compareHref} aria-label={t("compare.with_live_label", { version: v.version })} data-compare-with-live="">{t("compare.with_live")}</a>
-                        ) : null}
-                        {v.status === "retired" ? (
-                          <form action={rollbackAction}>
-                            <input type="hidden" name="slug" value={account.slug} />
-                            <input type="hidden" name="versionId" value={v.id} />
-                            <Button type="submit" variant="ghost" size="sm">{t("lab.rollback")}</Button>
-                          </form>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </li>
-                  );
-                })}
-              </ul>
+              <VersionsList
+                slug={account.slug} versions={versions} lab={lab} day={day} changesFromLive={draftVsLive} unsaved={unsavedChanges}
+                // Model and effort for platform admins only (live review 7.1.3).
+                detail={showModel ? (v) => {
+                  const row = versions.find((x) => x.id === v.id)!;
+                  return <span data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span>;
+                } : undefined}
+              />
             </div>
               ),
             }}

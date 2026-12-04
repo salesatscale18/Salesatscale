@@ -30,7 +30,7 @@ import { resolveMarket } from "@/lib/markets/service";
 import { deliveryByPhrase } from "@/lib/agent/quote-message";
 import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
-import { beforeVat } from "./unit-prices";
+import { isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
 import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
 
 /**
@@ -136,173 +136,62 @@ export const ORDER_LABEL: Readonly<Record<QuoteOrder, string>> = {
   monthly_first: "monthly total, then items, then the total today",
 };
 
-/** An item: the lines of one SKU (one-time and recurring together), in the quote's order. */
-type Item = { sku: string; name: string; qty: number; oneUnit: number | null; recUnit: number | null; oneTotal: number | null; recTotal: number | null; one: boolean; rec: boolean; service: boolean };
-
 const spokenName = (l: { name: string; plainName?: string | null }) => l.plainName?.trim() || l.name;
 const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-function items(lines: readonly SpokenLine[]): Item[] {
-  const out = new Map<string, Item & { oneQty: number; recQty: number; oneUnits: Set<number | null>; recUnits: Set<number | null> }>();
-  for (const l of lines) {
-    const it = out.get(l.sku) ?? {
-      sku: l.sku, name: spokenName(l), qty: 0, oneUnit: null, recUnit: null, oneTotal: null, recTotal: null, one: false, rec: false,
-      oneQty: 0, recQty: 0, oneUnits: new Set(), recUnits: new Set(), service: false,
-    };
-    if (l.service) it.service = true;
-    const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
-    if (l.recurring) {
-      it.rec = true; it.recQty += l.qty; it.recUnits.add(l.unitMinor); it.recTotal = add(it.recTotal, l.totalMinor);
-    } else {
-      it.one = true; it.oneQty += l.qty; it.oneUnits.add(l.unitMinor); it.oneTotal = add(it.oneTotal, l.totalMinor);
-    }
-    out.set(l.sku, it);
-  }
-  return [...out.values()].map((it) => {
-    // One unit price per charge; lines of one SKU at different unit prices are said by their total only.
-    const unit = (s: Set<number | null>) => (s.size === 1 ? [...s][0] : null);
-    return {
-      sku: it.sku, name: it.name, qty: it.one ? it.oneQty : it.recQty, one: it.one, rec: it.rec, service: it.service,
-      oneUnit: it.one ? unit(it.oneUnits) : null, recUnit: it.rec ? unit(it.recUnits) : null, oneTotal: it.oneTotal, recTotal: it.recTotal,
-    };
-  });
-}
+/** A stored line as lib/sales-core/quote-words.ts takes it, by its spoken name. */
+const wordsLine = (l: SpokenLine): QuoteWordsLine => ({
+  sku: l.sku, name: spokenName(l), qty: l.qty, charge: l.recurring ? "recurring" : "one_time", unitMinor: l.unitMinor, totalMinor: l.totalMinor,
+  ...(l.service ? { service: true } : {}),
+});
 
-/** An item at no charge: every one of its prices is zero. */
-const isFree = (i: Item) => (i.oneTotal ?? 0) === 0 && (i.recTotal ?? 0) === 0 && (i.oneTotal !== null || i.recTotal !== null);
+/** The quote's lines as items (lib/sales-core quoteItems): one per SKU, one-time and recurring together. */
+const items = (lines: readonly SpokenLine[]): Item[] => quoteItems(lines.map(wordsLine));
 
-/** An item with its quantity in words ("three wireless fridge sensors"; a single service by its name alone in the short quote). */
-function countWords(i: Item, he: boolean, short: boolean): string {
-  if (short && i.service && i.qty === 1) return i.name;
+/** An item with its quantity in words ("three wireless fridge sensors"). */
+function countWords(qty: number, name: string, he: boolean): string {
   return he
-    ? (i.qty === 1 ? i.name : `${i.qty === 2 ? "שתי" : quantityWords(i.qty, "he")} יחידות ${i.name}`)
-    : `${quantityWords(i.qty, "en")} ${i.qty === 1 ? i.name : pluralName(i.name)}`;
+    ? (qty === 1 ? name : `${qty === 2 ? "שתי" : quantityWords(qty, "he")} יחידות ${name}`)
+    : `${quantityWords(qty, "en")} ${qty === 1 ? name : pluralName(name)}`;
 }
 
-/** The set in plain words: "a, b and c" ("א, ב וג"). */
-function setWords(xs: readonly string[], he: boolean): string {
-  if (xs.length < 2) return xs.join("");
-  return he ? `${xs.slice(0, -1).join(", ")} ו${xs.at(-1)}` : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
-}
-
-/** The order labels of the short quote's `sayInOrder` (the price logic: unit prices, then quantities, then totals). */
-export const SHORT_ORDER_LABEL: Readonly<Record<QuoteOrder, string>> = {
-  items_then_totals: "the price logic: each main product's unit price, then the quantities, then each total",
-  totals_then_items: "the totals, then the price logic: each main product's unit price, then the quantities",
-  monthly_first: "the monthly total, then the price logic: each main product's unit price, then the quantities, then the one-time total",
-};
-
-/**
- * The main priced products of a quote (the short quote names their unit prices): items that are not a service, have a
- * price above zero and one unit price per charge. A quote with only services: its priced items.
- */
-function mainProducts(all: readonly Item[]): Item[] {
-  const priced = all.filter((i) => !isFree(i) && ((i.oneUnit ?? 0) > 0 || (i.recUnit ?? 0) > 0));
-  const products = priced.filter((i) => !i.service);
-  return products.length ? products : priced;
-}
+/** The order labels of the short quote's `sayInOrder` (lib/sales-core/quote-words.ts). */
+export const SHORT_ORDER_LABEL = QUOTE_WORDS_ORDER_LABEL;
 
 /**
  * The short spoken quote (lean test calls, owner 4 Dec 2026), on top of the full one (`full`: its lines_spoken and
- * allowed phrases stay, for a later question). The price logic at a high level, every amount BEFORE VAT and no VAT
- * word: the unit price of each main priced product (no installation or small add-on), then the quantities (the set in
- * plain words), then a total per charge type (one-time, monthly), in the seller's order. Short labelled phrases (data,
- * no template sentence): the model says them in its own words. The VAT stays as facts (`vat`).
+ * allowed phrases stay, for a later question): the price logic of lib/sales-core/quote-words.ts (quoteWords), every
+ * amount BEFORE VAT and no VAT word, the amounts and quantities in words. The VAT stays as facts (`vat`).
  */
-function shortQuoteSpoken(q: SpokenInput, all: readonly Item[], full: QuoteSpoken): QuoteSpoken {
+function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
   const lang = q.language;
   const he = lang === "he";
   const scale = 10 ** minorDigits(q.currency);
-  const values = new Map<string, number>();
-  const money = (m: number) => {
-    const p = wholeMoneyWords(m, q.currency, lang);
-    values.set(p, m / scale);
-    return p;
-  };
-  const net = (m: number) => beforeVat(m, q);
-  const perWord = q.period === "year" ? (he ? "לשנה" : "a year") : (he ? "לחודש" : "a month");
-  // Before VAT: the total less its VAT (a list that includes VAT: the VAT taken out; else the total before it was added).
-  const todayNet = q.oneTimeTotalMinor - (q.oneTimeTaxMinor ?? 0);
-  const recNet = q.recurringTotalMinor - (q.recurringTaxMinor ?? 0);
-  const recurring = q.recurringTotalMinor > 0 ? money(recNet) : null;
-  const today = money(todayNet);
-  const nothingToPay = q.oneTimeTotalMinor === 0 && !recurring;
-  const oneTimePart = q.oneTimeTotalMinor > 0 || !recurring;
-  const totals: string[] = [];
-  if (!nothingToPay && oneTimePart) totals.push(today);
-  if (recurring) totals.push(recurring);
-  const discount = q.discountBp > 0;
-  // 1. Each main product's unit price (before VAT), its one-time price and its fee per period.
-  const main = mainProducts(all);
-  const itemMinor: number[] = [];
-  const unitEntries = main.map((i) => {
-    const one = i.oneUnit !== null && i.oneUnit > 0 ? net(i.oneUnit) : null;
-    const rec = i.recUnit !== null && i.recUnit > 0 ? net(i.recUnit) : null;
-    for (const m of [one, rec]) if (m !== null) itemMinor.push(m);
-    const price = [one !== null ? money(one) : "", rec !== null ? `${money(rec)} ${perWord}` : ""].filter(Boolean).join(he ? ", ועוד " : ", plus ");
-    return he ? `כל ${i.name}: ${price}` : `each ${i.name}: ${price}`;
+  const w = quoteWords({
+    lines: q.lines.map(wordsLine), pricesIncludeTax: q.pricesIncludeTax, taxRateBp: q.taxRateBp, discountBp: q.discountBp,
+    oneTimeTotalMinor: q.oneTimeTotalMinor, recurringTotalMinor: q.recurringTotalMinor, oneTimeTaxMinor: q.oneTimeTaxMinor, recurringTaxMinor: q.recurringTaxMinor,
+    period: q.period, language: lang, ...(q.order ? { order: q.order } : {}),
+    money: (m) => wholeMoneyWords(m, q.currency, lang), count: (qty, name) => countWords(qty, name, he),
   });
-  // 2. The quantities: the whole set in plain words (a single service by its name).
-  const set = setWords(all.map((i) => countWords(i, he, true)), he);
-  const setEntry = he ? `עבור ${set}` : `for ${set}`;
-  // 3. A total per charge type.
-  const oneTimeLabel = recurring ? (he ? "סך הכול חד-פעמי" : "the one-time total") : (he ? "סך הכול" : "the total");
-  const todayEntry = oneTimePart && !nothingToPay ? `${oneTimeLabel}: ${today}` : null;
-  const monthEntry = recurring
-    ? (he ? `סך הכול ${perWord}: ${recurring} ${perWord}` : `the ${q.period === "year" ? "yearly" : "monthly"} total: ${recurring} ${perWord}`)
-    : null;
-  const freeEntry = he ? "ללא עלות" : "free of charge";
-  const discountWords = discount ? (he ? "אחרי ההנחה, " : "with the discount, ") : "";
-  const firstWithDiscount = (xs: (string | null)[]) => {
-    const out = xs.filter((x): x is string => !!x);
-    const at = out.findIndex((x) => x === todayEntry || x === monthEntry);
-    if (discountWords && at >= 0) out[at] = `${discountWords}${out[at]}`;
-    return out;
-  };
-  const order = q.order ?? DEFAULT_QUOTE_ORDER;
-  const used: QuoteOrder = order === "totals_then_items" && !nothingToPay ? order : order === "monthly_first" && recurring && !nothingToPay ? order : "items_then_totals";
-  const sayInOrder = used === "totals_then_items"
-    ? firstWithDiscount([todayEntry, monthEntry, ...unitEntries, setEntry])
-    : used === "monthly_first"
-      ? firstWithDiscount([monthEntry, ...unitEntries, setEntry, todayEntry])
-      : firstWithDiscount([...unitEntries, setEntry, ...(nothingToPay ? [freeEntry] : [todayEntry, monthEntry])]);
-  // The fixed sentence (engine-side only: spoken on a text-output fallback), in the same order.
-  const unitLine = unitEntries.length ? `${capFirst(setWords(unitEntries.map((e) => e.replace(/^(each|כל) ([^:]+): /, he ? "כל $2 עולה " : "each $2 is ")), he))}.` : "";
-  const todayWords = he ? `${today} בתשלום חד-פעמי` : recurring ? `${today} one time` : today;
-  const monthWords = recurring ? `${recurring} ${perWord}` : "";
-  const totalsSay = nothingToPay ? "" : [oneTimePart ? todayWords : "", monthWords].filter(Boolean).join(he ? " ו" : " and ");
-  const forSet = he ? `עבור ${set}` : `For ${set}`;
-  const sum = nothingToPay ? (he ? "זה ללא עלות." : "That's free of charge.") : `${forSet}, ${discount ? (he ? "אחרי ההנחה, " : "with the discount, ") : ""}${he ? "זה" : "that's"} ${totalsSay}.`;
-  const parts = used === "items_then_totals" ? [unitLine, sum] : [sum, unitLine];
-  const tail = [q.deliveryBy ? (he ? `אספקה ${q.deliveryBy}.` : `Delivery ${q.deliveryBy}.`) : "", nothingToPay ? "" : EXACT_IN_CHAT[lang]];
-  const sayThis = [...parts, ...tail].filter(Boolean).join(" ");
-  // The VAT, as facts only (a buyer who asks): the rate and each total including VAT.
-  const vatOn = q.taxRateBp > 0;
-  const vat: Record<string, string> = vatOn
-    ? {
-      amounts_said: "before VAT",
-      rate: `${q.taxRateBp / 100}%`,
-      ...(oneTimePart && !nothingToPay ? { one_time_total_including_vat: money(q.oneTimeTotalMinor) } : {}),
-      ...(recurring ? { [`${q.period === "year" ? "yearly" : "monthly"}_total_including_vat`]: `${money(q.recurringTotalMinor)} ${perWord}` } : {}),
-      mention: "only if the buyer asks about VAT",
-    }
-    : { applies: "no VAT", mention: "only if the buyer asks about VAT" };
+  const values = new Map([...w.amounts].map(([p, m]) => [p, m / scale]));
+  const tail = [q.deliveryBy ? (he ? `אספקה ${q.deliveryBy}.` : `Delivery ${q.deliveryBy}.`) : "", w.nothingToPay ? "" : EXACT_IN_CHAT[lang]];
+  const sayThis = [w.sentence, ...tail].filter(Boolean).join(" ");
   const allowed = [...new Set([...full.allowed, ...values.keys()])];
   return {
     sayThis, linesSpoken: full.linesSpoken,
-    linesBasis: vatOn ? (he ? "כל הסכומים לפני מע״מ" : "item prices and totals are before VAT") : null,
-    sayExactly: [...new Set(sayInOrder.flatMap((e) => [...values.keys()].filter((p) => e.includes(p))))], totals, totalsSay, allowed,
+    linesBasis: q.taxRateBp > 0 ? (he ? "כל הסכומים לפני מע״מ" : "item prices and totals are before VAT") : null,
+    sayExactly: [...new Set(w.parts.flatMap((e) => [...values.keys()].filter((p) => e.includes(p))))], totals: w.totals, totalsSay: w.totalsSay, allowed,
     allowedValues: [...new Set([...full.allowedValues, ...values.values()])],
-    totalValues: totals.map((p) => values.get(p)).filter((v): v is number => v !== undefined),
+    totalValues: w.totals.map((p) => values.get(p)).filter((v): v is number => v !== undefined),
     // W4: the main products' unit prices are said (by value, major units).
-    itemValues: [...new Set(itemMinor.map((m) => m / scale))],
-    sayInOrder, orderLabel: SHORT_ORDER_LABEL[used], deliveryBy: q.deliveryBy, vat,
+    itemValues: [...new Set(w.unitMinors.map((m) => m / scale))],
+    sayInOrder: w.parts, orderLabel: w.orderLabel, deliveryBy: q.deliveryBy, vat: w.vat,
   };
 }
 
 /** The spoken quote of a test call (pure); `short`: the short quote of a lean test call (shortQuoteSpoken). */
 export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
-  if (q.short) return shortQuoteSpoken(q, items(q.lines), quoteSpokenText({ ...q, short: false }));
+  if (q.short) return shortQuoteSpoken(q, quoteSpokenText({ ...q, short: false }));
   const lang = q.language;
   const he = lang === "he";
   const all = items(q.lines);
@@ -324,7 +213,7 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
   const linesSpoken: LineSpoken[] = [];
   const lineTotals: string[] = [];
   const said = all.map((i) => {
-    const count = countWords(i, he, false);
+    const count = countWords(i.qty, i.name, he);
     const each = i.qty > 1 ? (he ? " ליחידה" : " each") : "";
     const one = i.oneUnit !== null && i.oneUnit > 0 ? note(money(i.oneUnit)) : null;
     const rec = i.recUnit !== null && i.recUnit > 0 ? note(money(i.recUnit)) : null;

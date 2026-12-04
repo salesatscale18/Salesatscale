@@ -29,7 +29,7 @@ export const PRICE_BEFORE_QUOTE: SalesRule = {
 export const PRICE_ASKED_AGAIN: SalesRule = {
   key: "price_asked_again",
   title: "Price asked again",
-  text: "Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
+  text: "Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned unless the buyer asks) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
 };
 
 /**

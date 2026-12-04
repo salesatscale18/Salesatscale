@@ -14,7 +14,7 @@ const DESIGN_SYSTEM: Record<string, [string, string][]> = {
   offer: [["Offered", "neutral"], ["Accepted", "success"], ["Not taken", "neutral"], ["Expired", "neutral"], ["Needs your approval", "warning"]],
   order_form: [["Sent", "neutral"], ["Opened", "neutral"], ["Signed", "success"], ["Link expired", "neutral"]],
   payment: [["Not started", "neutral"], ["Pending", "warning"], ["Paid", "success"], ["Failed", "danger"], ["Refunded", "neutral"], ["Bank transfer expected", "warning"]],
-  agent_version: [["Draft", "neutral"], ["Testing", "warning"], ["Live", "success"], ["Retired", "neutral"]],
+  agent_version: [["Draft", "neutral"], ["Testing", "warning"], ["Live", "success"], ["Saved", "neutral"]],
   account: [["Setting up", "warning"], ["Live", "success"], ["Paused", "neutral"]],
   tool_call: [["Refused", "warning"], ["Failed", "danger"]],
   catalog_version: [["Draft", "neutral"], ["Live", "success"]],

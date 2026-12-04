@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { AnthropicLlm, llmConfigured } from "@/lib/agent/llm";
-import { getConversation, publishDraftVersion, rollbackTo } from "@/lib/agent/service";
+import { getConversation, makeLive, renameVersion, saveAndMakeLive, saveVersion, startFromVersion, undoMakeLive } from "@/lib/agent/service";
 import { startTestLabChat } from "@/lib/chat/start";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { scenarioById } from "@/lib/agent/scenarios";
@@ -15,19 +15,83 @@ import { rateLimit } from "@/lib/security/rate-limit";
 const path = (slug: string) => `/app/${slug}/setup/test-lab`;
 const access = (form: FormData) => requireAccount(String(form.get("slug") ?? ""));
 
-export async function publishAction(form: FormData) {
+/*
+ * Agent versions (owner, 4 Dec): Save version, Save and make live, Make live
+ * (with Undo), Start from this version, Rename. Every action resolves the
+ * account on the server (requireAccount), as Publish and Rollback did; the
+ * service functions check the version belongs to the account.
+ */
+
+/** After Make live: "v7 is live" with Undo when another version was live before. */
+const liveHref = (slug: string, version: number, previousId: string | null) =>
+  `${path(slug)}?published=${version}${previousId ? `&undo=${previousId}` : ""}`;
+
+/** "Save version": the draft becomes a saved version with the submitted name (≤40 characters; empty = none). */
+export async function saveVersionAction(form: FormData) {
   const a = await access(form);
-  const v = await publishDraftVersion(appDb, actorOf(a), a.account.id);
+  const r = await saveVersion(appDb, actorOf(a), a.account.id, String(form.get("name") ?? ""));
   revalidatePath(path(a.account.slug));
-  redirect(v ? `${path(a.account.slug)}?published=${v}` : path(a.account.slug));
+  redirect(r ? `${path(a.account.slug)}?saved=${r.version}&draft=${r.draftVersion}` : path(a.account.slug));
 }
 
-export async function rollbackAction(form: FormData) {
+/**
+ * "Save and make live" (Save version's dialog, the Playbook draft bar, Compare): the version checks first, then
+ * both steps. A posted name is the version's name; without one the draft's name stays.
+ */
+export async function publishAction(form: FormData) {
+  const a = await access(form);
+  const r = await saveAndMakeLive(appDb, actorOf(a), a.account.id, { name: form.has("name") ? String(form.get("name") ?? "") : undefined });
+  revalidatePath(path(a.account.slug));
+  if (!r.ok && r.reason === "checks") redirect(`${path(a.account.slug)}?live_error=${r.problems.join(",")}`);
+  redirect(r.ok ? liveHref(a.account.slug, r.version, r.previousId) : path(a.account.slug));
+}
+
+/** "Make live" on a saved version (the old live one goes back to saved). */
+export async function makeLiveAction(form: FormData) {
   const a = await access(form);
   const versionId = String(form.get("versionId") ?? "");
-  const v = isUuid(versionId) ? await rollbackTo(appDb, actorOf(a), a.account.id, versionId) : null;
+  const r = isUuid(versionId) ? await makeLive(appDb, actorOf(a), a.account.id, versionId) : null;
   revalidatePath(path(a.account.slug));
-  redirect(v ? `${path(a.account.slug)}?rolledback=${v}` : path(a.account.slug));
+  if (r && !r.ok && r.reason === "checks") redirect(`${path(a.account.slug)}?live_error=${r.problems.join(",")}&lv=${versionId}`);
+  redirect(r?.ok ? liveHref(a.account.slug, r.version, r.previousId) : path(a.account.slug));
+}
+
+/** Undo on "v7 is live": the version live before becomes live again (lib/agent/service.ts undoMakeLive). */
+export async function undoMakeLiveAction(form: FormData) {
+  const a = await access(form);
+  const versionId = String(form.get("versionId") ?? "");
+  const r = isUuid(versionId) ? await undoMakeLive(appDb, actorOf(a), a.account.id, versionId) : null;
+  revalidatePath(path(a.account.slug));
+  redirect(r?.ok ? `${path(a.account.slug)}?undone=${r.version}` : path(a.account.slug));
+}
+
+/** The old "Make live again" form: Make live. */
+export async function rollbackAction(form: FormData) {
+  return makeLiveAction(form);
+}
+
+/**
+ * "Start from this version": the draft becomes a copy of a saved or the live version. `save=1` ("Save and
+ * continue") first saves the draft's unsaved changes as a version (no name); otherwise they are discarded, which
+ * the page only offers after asking.
+ */
+export async function startFromVersionAction(form: FormData) {
+  const a = await access(form);
+  const versionId = String(form.get("versionId") ?? "");
+  if (!isUuid(versionId)) redirect(path(a.account.slug));
+  const saved = form.get("save") === "1" ? await saveVersion(appDb, actorOf(a), a.account.id, "") : null;
+  const r = await startFromVersion(appDb, actorOf(a), a.account.id, versionId);
+  revalidatePath(path(a.account.slug));
+  redirect(r ? `${path(a.account.slug)}?from_version=${r.version}&draft=${r.draftVersion}${saved ? `&saved=${saved.version}` : ""}` : path(a.account.slug));
+}
+
+/** "Rename" a saved or the live version (≤40 characters; empty = no name). */
+export async function renameVersionAction(form: FormData) {
+  const a = await access(form);
+  const versionId = String(form.get("versionId") ?? "");
+  const r = isUuid(versionId) ? await renameVersion(appDb, actorOf(a), a.account.id, versionId, String(form.get("name") ?? "")) : null;
+  revalidatePath(path(a.account.slug));
+  redirect(r ? `${path(a.account.slug)}?renamed=${r.version}` : path(a.account.slug));
 }
 
 export async function startChatAction(form: FormData) {

@@ -164,7 +164,7 @@ describe("Compare versions", () => {
     // Not run = a result on live and none on the draft (no_approved_answer); never run in both is not counted.
     expect(html).toMatch(/data-count="not_run">1</);
     expect(html).toContain("1 scenario got worse and 1 was not run in the draft.");
-    expect(html).toContain("You can still publish; &quot;Make live again&quot; brings v");
+    expect(html).toContain("You can still make it live; &quot;Make live&quot; on v");
     expect(html).toMatch(/data-run-the="" href="[^"]*change=run_it#vc-scen-h">Run the 1</);
     expect(html).toContain('<del class="vc-del">5%</del>');
     expect(html).toContain('<ins class="vc-ins">8%</ins>');
@@ -178,7 +178,7 @@ describe("Compare versions", () => {
     expect(html).toMatch(/data-scenario="card_in_chat"[^]*?data-start-test/);
     expect(html).toContain("Knowledge, catalog and price lists are shared by all versions, so they are not compared here.");
     expect(html).toContain("Scenarios run only when you start them, because each reply costs money.");
-    expect(html).toContain("Publish draft v");
+    expect(html).toContain("Save and make live");
     expect(html).toContain("data-open-chats");
     // Sellers never see the text model or effort, nor a full email.
     expect(html).not.toContain('data-change="model"');
@@ -220,17 +220,33 @@ describe("Compare versions", () => {
       expect(same).not.toContain("data-compare-scenarios");
       expect(same).not.toContain("data-compare-counts");
     }
-    // Right side not the draft: no Publish action.
-    expect(await render(ComparePage as unknown as Page, account.slug, { a: live.id, b: live.id })).not.toContain("Publish draft v");
+    // Right side not the draft: no Save and make live.
+    expect(await render(ComparePage as unknown as Page, account.slug, { a: live.id, b: live.id })).not.toContain("Save and make live");
   });
 
-  it("the test lab's Versions panel: changes from live, Compare with live, a blue Live pill, one Publish", async () => {
+  it("the test lab's Versions panel: changes from live, Compare with live, a blue Live pill, Save version and no Publish", async () => {
     const html = await render(TestLabPage as unknown as Page, account.slug);
     save("testlab-versions", html);
     expect(html).toContain("6 changes from live");
     expect(html).toContain(`href="/app/${account.slug}/setup/test-lab/compare?a=${live.id}&amp;b=${draft.id}"`);
-    expect(html).toMatch(/class="sas-pill sas-pill--info" data-status="agent_version.live"/);
-    // One Publish only: the header's; the draft row keeps Compare with live and the change count.
-    expect(html.match(/Publish draft v/g)).toHaveLength(1);
+    expect(html).toMatch(/class="sas-pill sas-pill--info lab-ver-pill" data-status="agent_version.live"/);
+    // Save version in the head (its dialog, with "Save and make live", opens on click); no Publish anywhere.
+    expect(html).toContain("Save version");
+    expect(html).not.toMatch(/Publish/);
+  });
+
+  it("a draft the same as live: 'Same as live', no Compare on its row, Save version off with its reason", async () => {
+    try {
+      await db.update(agentVersions).set({ model: live.model, effort: live.effort, playbook: live.playbook, voiceSettings: live.voiceSettings }).where(eq(agentVersions.id, draft.id));
+      const html = await render(TestLabPage as unknown as Page, account.slug);
+      save("testlab-same-as-live", html);
+      const row = /<li class="lab-ver-row" data-version-row="draft"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
+      expect(row).toContain("Same as live");
+      expect(row).toMatch(/data-draft-mark="">Draft</);
+      expect(row).not.toContain("data-compare-with-live");
+      expect(html).toMatch(/<button type="button" class="sas-btn sas-btn--secondary" disabled="" aria-describedby="[^"]+">[\s\S]*?Save version<\/button><span class="sas-small" id="[^"]+">No changes to save<\/span>/);
+    } finally {
+      await db.update(agentVersions).set({ model: draft.model, effort: draft.effort, playbook: draft.playbook, voiceSettings: draft.voiceSettings }).where(eq(agentVersions.id, draft.id));
+    }
   });
 });

@@ -9,7 +9,8 @@ import { llmConfigured } from "@/lib/agent/llm";
 import { listVersions } from "@/lib/agent/service";
 import { defaultPlaybook } from "@/lib/agent/playbook";
 import { languageName } from "@/lib/agent/core/names";
-import { formatLocalDateTime, zoneTitle } from "@/lib/format";
+import { formatDayMonthIn, formatLocalDateTime, zoneTitle } from "@/lib/format";
+import { versionLabel, versionOptionLabel } from "@/lib/agent/version-label";
 import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
@@ -164,7 +165,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
     return shell(
       <section className="sas-panel" aria-labelledby="practice-new-h">
         <PracticeStartForm
-          slug={account.slug} languages={account.languages} versions={versions} voiceOn={voiceOn} recorded={recorded}
+          slug={account.slug} languages={account.languages} versions={versions.map((v) => ({ ...v, label: versionOptionLabel(v, (d) => formatDayMonthIn(d, tz)) }))} voiceOn={voiceOn} recorded={recorded}
           profiles={profiles.map((p) => ({ id: p.id, title: p.title, language: p.language }))} notes={notes}
         />
       </section>,
@@ -225,7 +226,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
               {buyer.level ? <span className="sas-pill" data-practice-level={buyer.level}>{t(`practice.level.${buyer.level}`)}</span> : null}
               <span className={`sas-pill ${statusTone[session.status]}`} data-practice-status-pill="">{t(`practice.status.${session.status}`)}</span>
               <span className="sas-small">
-                {languageName(session.language)}{version ? ` · ${t("lab.version", { version: version.version })}` : ""} · <time dateTime={session.createdAt.toISOString()} title={zoneTitle(session.createdAt, tz)}>{formatLocalDateTime(session.createdAt, tz)}</time>
+                {languageName(session.language)}{version ? ` · ${versionLabel(version, (d) => formatDayMonthIn(d, tz))}` : ""} · <time dateTime={session.createdAt.toISOString()} title={zoneTitle(session.createdAt, tz)}>{formatLocalDateTime(session.createdAt, tz)}</time>
               </span>
             </div>
             {/* A chat session's brief (a call shows it beside the stage): the customer and the chosen objections, or "Read the buyer". */}

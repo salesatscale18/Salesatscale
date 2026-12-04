@@ -216,7 +216,7 @@ describe("R4-4: Sales plays, Company, Settings, Go live, Test lab", () => {
       const seller = renderToStaticMarkup(await (TestLabPage as Page)({ params: Promise.resolve({ account: acc.slug }), searchParams: Promise.resolve({ c: c!.conversationId }) }));
       expect(seller).not.toContain("data-version-model");
       expect(seller).not.toMatch(/claude-|effort/i);
-      expect(seller).toMatch(/Published \d/);
+      expect(seller).toMatch(/Live since \d/);
       expect(await render(TestLabPage, {}, { c: c!.conversationId }, true)).toContain("data-version-model");
     });
   });

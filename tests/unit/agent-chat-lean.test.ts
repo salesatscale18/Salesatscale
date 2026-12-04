@@ -11,8 +11,12 @@ import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { PRICE_ASKED_KEY } from "@/lib/agent/core/facts";
 import { chatStablePromptV2, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER_CARD, CHAT_PRICES_LINE } from "@/lib/agent/v2/prompt";
 import { CARD_STEP_WHEN, cardOrder, withMethod } from "@/lib/agent/v2/card-steps";
-import { chatPriceAsks, chatPriceNext, chatPriceStep, priceQuestionBlock, recordThisLine, unitPricesOf, CHAT_PRICE_NEXT } from "@/lib/agent/v2/price-ask";
+import { chatPriceAsks, chatPriceNext, chatPriceStep, priceQuestionBlock, recordThisLine, unitPricesOf, volumeAskOf, CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { quoteNext } from "@/lib/agent/v2/turn";
+import { quotePriceLogic } from "@/lib/agent/v2/price-logic";
+import { totalsBeforeVat, v2ResultForModel, VAT_MENTION } from "@/lib/agent/v2/tools";
+import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "@/lib/agent/v2/objection-once";
+import { amountBeforeVat, BEFORE_VAT_KEY, beforeVatFigures, minorOf, moneyIn, textBeforeVat } from "@/lib/agent/v2/vat-view";
 import { NO_DONE } from "@/lib/agent/v2/stage";
 import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { leanStable } from "@/lib/voice-guarded/lean";
@@ -109,7 +113,9 @@ describe("chat lean: the price question, counted by the app", () => {
   it("the per-turn block says the count and the step; none while there is no question or there is a quote", () => {
     expect(priceQuestionBlock(0, false, [])).toBe("");
     expect(priceQuestionBlock(1, true, [{ label: "Number of sites", asked: 0 }]))
-      .toBe("## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Number of sites in your own words, saying it is so you can give the price.");
+      .toBe(`## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Number of sites in your own words, saying it is so you can give the price. ${PRICE_VAT_LINE}`);
+    expect(PRICE_VAT_LINE).toBe("Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.");
+    expect(priceQuestionBlock(1, false, [{ label: "Number of sites", asked: 1 }])).toContain(PRICE_VAT_LINE);
     expect(priceQuestionBlock(2, true, [{ label: "Number of sites", asked: 1 }])).toContain("Now: give the unit prices (price_question.unit_prices)");
     expect(priceQuestionBlock(1, false, [{ label: "Number of sites", asked: 1 }])).toContain("1 time before this message (counted by the app). If they ask again now: give the unit prices");
     const a = chatPriceAsks(lines("How much is it?"), {});
@@ -117,25 +123,227 @@ describe("chat lean: the price question, counted by the app", () => {
     expect(turnContextV2(REALISTIC, null, { agentMessages: 1, done: NO_DONE, stage: { ...NO_STAGE_FACTS, quote: "ready" }, priceAsks: a })).not.toContain("## Price question");
   });
 
-  it("unit prices are before VAT, from the price list, with no VAT words in the amounts", () => {
-    const entry = (sku: string, e: Partial<PriceListEntry>) => ({
-      sku, oneTimeCharged: false, oneTimeMinor: null, oneTimeTiers: [], recurringCharged: false, recurringMinor: null, recurringTiers: [], recurringPeriod: "month", ...e,
-    }) as unknown as PriceListEntry;
-    const u = unitPricesOf(
-      [
-        { sku: "SNS-200", name: "Sensor", plainName: "fridge sensor", unit: "device", active: true },
-        { sku: "PLAN-M", name: "Plan", plainName: "monitoring plan", unit: "site", active: true },
-        { sku: "OLD", name: "Old", unit: "device", active: false },
-      ],
-      [entry("SNS-200", { oneTimeCharged: true, oneTimeMinor: 59_000, oneTimeTiers: [{ minQty: 10, priceMinor: 53_100 }] }), entry("PLAN-M", { recurringCharged: true, recurringMinor: 9_000 }), entry("OLD", { oneTimeCharged: true, oneTimeMinor: 100 })],
-      { currency: "ILS", pricesIncludeTax: true, taxRateBp: 1800 },
-    )!;
+  const entry = (sku: string, e: Partial<PriceListEntry>) => ({
+    sku, oneTimeCharged: false, oneTimeMinor: null, oneTimeTiers: [], recurringCharged: false, recurringMinor: null, recurringTiers: [], recurringPeriod: "month", ...e,
+  }) as unknown as PriceListEntry;
+  const catalog = [
+    { sku: "SNS-200", name: "Sensor", plainName: "fridge sensor", unit: "device", active: true },
+    { sku: "PLAN-M", name: "Plan", plainName: "monitoring plan", unit: "site", active: true },
+    { sku: "OLD", name: "Old", unit: "device", active: false },
+  ];
+  const entries = [
+    entry("SNS-200", { oneTimeCharged: true, oneTimeMinor: 59_000, oneTimeTiers: [{ minQty: 10, priceMinor: 53_100 }, { minQty: 50, priceMinor: 47_200 }] }),
+    entry("PLAN-M", { recurringCharged: true, recurringMinor: 9_000 }),
+    entry("OLD", { oneTimeCharged: true, oneTimeMinor: 100 }),
+  ];
+  const list = { currency: "ILS", pricesIncludeTax: true, taxRateBp: 1800 };
+
+  it("unit prices are before VAT, from the price list, plain amounts; the VAT a fact apart, only if the buyer asks", () => {
+    const u = unitPricesOf(catalog, entries, list)!;
     expect(u.items).toEqual([
-      { item: "fridge sensor", per: "device", price: "₪500.00", volume: ["from 10: ₪450.00"] },
+      { item: "fridge sensor", per: "device", price: "₪500.00" },
       { item: "monitoring plan", per: "site", fee: "₪76.27/month" },
     ]);
     expect(JSON.stringify(u.items)).not.toMatch(/VAT/);
-    expect(u.vat).toContain("before VAT; VAT 18% is added on the quote");
+    expect(u.total_built_from).not.toMatch(/VAT/);
+    // Voice's pattern: the VAT as a separate fact, marked use-only-if-asked; no sentence that invites VAT words.
+    expect(u.vat).toEqual({ amounts: "before VAT", rate: "18%", mention: "only if the buyer asks about VAT" });
+    expect(unitPricesOf(catalog, entries, { ...list, taxRateBp: 0 })!.vat).toEqual({ applies: "no VAT", mention: "only if the buyer asks about VAT" });
+  });
+
+  it("volume prices only when relevant: the buyer's quantity reaches a tier, or the buyer asked", () => {
+    const sensor = (q: number | null, asked = false) => unitPricesOf(catalog, entries, list, { quantity: q, asked })!.items[0];
+    expect(sensor(null)).not.toHaveProperty("volume");
+    expect(sensor(3)).not.toHaveProperty("volume");
+    expect(sensor(9)).not.toHaveProperty("volume");
+    expect(sensor(12).volume).toEqual(["from 10: ₪450.00"]);
+    expect(sensor(60).volume).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
+    expect(sensor(2, true).volume).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
+  });
+
+  it("the buyer's quantity and volume question, from their lines (money, dates, times, phones and years are not quantities)", () => {
+    expect(volumeAskOf(["How much is it?"])).toEqual({ quantity: null, asked: false });
+    expect(volumeAskOf(["We have 3 fridges", "How much for 12 sensors?"])).toEqual({ quantity: 12, asked: false });
+    expect(volumeAskOf(["Budget is ₪5,000 and 500 NIS a month, 10% off?"])).toEqual({ quantity: null, asked: false });
+    expect(volumeAskOf(["Call me 050-1234567 on 15/12 at 10:30, before 2027"])).toEqual({ quantity: null, asked: false });
+    expect(volumeAskOf(["I need 10."])).toEqual({ quantity: 10, asked: false });
+    expect(volumeAskOf(["Is there a bulk price?"]).asked).toBe(true);
+    expect(volumeAskOf(["יש הנחת כמות?"]).asked).toBe(true);
+    expect(chatPriceAsks(lines("We need 20 sensors", "How much?"), {}).volume).toEqual({ quantity: 20, asked: false });
+  });
+});
+
+describe("chat lean: VAT in the V2 view of quote and price results (stored results unchanged)", () => {
+  const totals = {
+    subtotal_before_vat: "₪5,360.00", vat_rate: "18%", vat_amount: "₪964.80", total_today_including_vat: "₪6,324.80",
+    recurring_before_vat: "₪180.00/month", recurring_vat_amount: "₪32.40/month", recurring_total_including_vat: "₪212.40/month",
+  };
+  const VAT_WORDS = /VAT|including/i;
+
+  it("totals: before-VAT amounts to say under keys with no VAT words; every VAT figure only under the only-if-asked fact", () => {
+    const t = totalsBeforeVat(totals);
+    expect(t.totals).toEqual({ one_time: "₪5,360.00", recurring: "₪180.00/month" });
+    expect(JSON.stringify(t.totals)).not.toMatch(VAT_WORDS);
+    expect(t.vat).toEqual({
+      amounts_in_totals: "before VAT", rate: "18%", one_time_vat: "₪964.80", one_time_including_vat: "₪6,324.80",
+      recurring_vat: "₪32.40/month", recurring_including_vat: "₪212.40/month", mention: VAT_MENTION,
+    });
+    expect(VAT_MENTION).toBe("only if the buyer asks about VAT");
+    expect(totalsBeforeVat({ ...totals, vat_rate: "no VAT", vat_amount: "₪0.00" }).vat).toEqual({ applies: "no VAT", mention: VAT_MENTION });
+    expect(totalsBeforeVat("not final: the seller must approve this quote first")).toEqual({ totals: "not final: the seller must approve this quote first", vat: null });
+  });
+
+  it("create_quote and check_fit: no price_basis, totals before VAT, the VAT apart; the stored result keeps the including-VAT total", () => {
+    const stored = { ok: true, status: "ready", price_basis: "Prices include VAT 18%.", totals, quote_id: "q", quote_version: 1 };
+    for (const name of ["create_quote", "check_fit"]) {
+      const v = v2ResultForModel(name, stored);
+      expect(v).not.toHaveProperty("price_basis");
+      expect(v.totals).toEqual({ one_time: "₪5,360.00", recurring: "₪180.00/month" });
+      expect((v.vat as Record<string, unknown>).mention).toBe(VAT_MENTION);
+    }
+    // The figure check reads the stored result: the total including VAT is still there for a buyer who asks.
+    expect(stored.totals.total_today_including_vat).toBe("₪6,324.80");
+  });
+
+  it("check_offer: the offer's totals before VAT; its saving and the current totals (including VAT) only under the fact", () => {
+    const stored = {
+      ok: true, quote: "Q-1 v1", price_basis: "Prices include VAT 18%.", now: { total_today_including_vat: "₪6,324.80", recurring_total_including_vat: "₪212.40/month" },
+      offer: { offer_id: "OF-1", trade: "decide_now", discount_percent: 8, totals, saving_today_including_vat: "₪505.98" },
+    };
+    const v = v2ResultForModel("check_offer", stored);
+    expect(v).not.toHaveProperty("now");
+    expect(v).not.toHaveProperty("price_basis");
+    expect(v.offer).toEqual({ offer_id: "OF-1", trade: "decide_now", discount_percent: 8, totals: { one_time: "₪5,360.00", recurring: "₪180.00/month" } });
+    expect(v.vat).toMatchObject({ offer_saving_today_including_vat: "₪505.98", current_quote: stored.now, mention: VAT_MENTION });
+    const none = v2ResultForModel("check_offer", { ok: true, offer: null, now: stored.now, tried: "next" });
+    expect(none).toEqual({ ok: true, offer: null, tried: "next", vat: { current_quote: stored.now, mention: VAT_MENTION } });
+  });
+
+  it("search_catalog: the VAT basis is a fact apart", () => {
+    const v = v2ResultForModel("search_catalog", { ok: true, items: [], currency: "ILS", prices_include_tax: true, price_basis: "Prices include VAT 18%." });
+    expect(v).not.toHaveProperty("price_basis");
+    expect(v.vat).toEqual({ listed_prices: "Prices include VAT 18%.", mention: VAT_MENTION });
+  });
+});
+
+describe("chat lean: list amounts including VAT, before VAT in the V2 view", () => {
+  const inc = { currency: "ILS", pricesIncludeTax: true, taxRateBp: 1800 };
+
+  it("reads back formatMoney's amounts exactly, and takes the VAT out as the quote does", () => {
+    expect(minorOf("₪1,770.00", "ILS")).toEqual({ minor: 177_000 });
+    expect(minorOf("₪90.00/month", "ILS")).toEqual({ minor: 9_000, period: "month" });
+    expect(minorOf("about 1,770", "ILS")).toBeNull();
+    expect(amountBeforeVat("₪1,770.00", inc)).toBe("₪1,500.00");
+    expect(amountBeforeVat("₪90.00/month", inc)).toBe("₪76.27/month");
+    expect(moneyIn("3 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3)", "ILS")).toEqual(["₪531.00", "₪590.00"]);
+    expect(textBeforeVat("12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3)", inc)).toBe("12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3)");
+  });
+
+  it("the before-VAT figures of each result, only on a list that includes VAT", () => {
+    const entries = [{ sku: "SNS-200", oneTimeCharged: true, oneTimeMinor: 59_000, oneTimeTiers: [{ minQty: 10, priceMinor: 53_100 }], recurringCharged: false, recurringMinor: null, recurringTiers: [], recurringPeriod: null }] as unknown as PriceListEntry[];
+    const search = { ok: true, items: [{ sku: "SNS-200", one_time_price: "₪590.00", recurring_price: null, volume_prices: ["one-time from 10: ₪531.00"] }, { sku: "X", sold_here: false }] };
+    expect(beforeVatFigures("search_catalog", search, inc, entries)).toEqual({ items: { "SNS-200": { one_time_price: "₪500.00", recurring_price: null, volume_prices: ["one-time from 10: ₪450.00"] } } });
+    expect(beforeVatFigures("search_catalog", search, { ...inc, pricesIncludeTax: false }, entries)).toBeNull();
+    expect(beforeVatFigures("search_catalog", { ok: true, items: [{ sku: "SNS-200" }], prices: "withheld" }, inc, entries)).toBeNull();
+    expect(beforeVatFigures("check_fit", { lines: [{ sku: "SNS-200", total_including_vat: "₪1,770.00" }, { sku: "SVC", total_including_vat: "included" }] }, inc)).toEqual({ lines: ["₪1,500.00", null] });
+    expect(beforeVatFigures("check_offer", { offer: { terms: "The volume price for more units: 12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3). No discount on top." } }, inc))
+      .toEqual({ terms: "The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top." });
+    expect(beforeVatFigures("check_offer", { offer: { terms: "8% off the one-time charges if the buyer signs within 14 days." } }, inc)).toBeNull();
+  });
+
+  it("search_catalog's view: the before-VAT prices in place, the list's own prices only under vat; an older row: under vat only", () => {
+    const stored = {
+      ok: true, currency: "ILS", prices_include_tax: true, price_basis: "Prices include VAT 18%.",
+      items: [{ sku: "SNS-200", one_time_price: "₪590.00", recurring_price: null, volume_prices: [] }],
+    };
+    const v = v2ResultForModel("search_catalog", { ...stored, [BEFORE_VAT_KEY]: { items: { "SNS-200": { one_time_price: "₪500.00", recurring_price: null, volume_prices: [] } } } });
+    expect(v).toEqual({
+      ok: true, currency: "ILS",
+      items: [{ sku: "SNS-200", one_time_price: "₪500.00", recurring_price: null, volume_prices: [] }],
+      vat: { listed_prices: "Prices include VAT 18%.", list_prices_including_vat: { "SNS-200": { one_time_price: "₪590.00", recurring_price: null, volume_prices: [] } }, mention: VAT_MENTION },
+    });
+    const old = v2ResultForModel("search_catalog", stored);
+    expect((old.items as Record<string, unknown>[])[0]).toEqual({ sku: "SNS-200" });
+    expect(JSON.stringify(old.items)).not.toContain("590");
+    // A list before VAT: its prices are already the ones to say.
+    const net = v2ResultForModel("search_catalog", { ...stored, prices_include_tax: false, price_basis: "Prices are before VAT; VAT 18% is added on the quote." });
+    expect((net.items as Record<string, unknown>[])[0].one_time_price).toBe("₪590.00");
+    expect(net.vat).toEqual({ listed_prices: "Prices are before VAT; VAT 18% is added on the quote.", mention: VAT_MENTION });
+  });
+
+  it("check_fit's view: lines before VAT under `total`, the amounts including VAT under vat; a list before VAT: `total` as it is", () => {
+    const lines = [{ sku: "SNS-200", qty: 3, charge: "one-time", total_including_vat: "₪1,770.00" }];
+    const v = v2ResultForModel("check_fit", { ok: true, lines, [BEFORE_VAT_KEY]: { lines: ["₪1,500.00"] } });
+    expect(v.lines).toEqual([{ sku: "SNS-200", qty: 3, charge: "one-time", total: "₪1,500.00" }]);
+    expect(v.vat).toEqual({ lines_including_vat: [{ sku: "SNS-200", total: "₪1,770.00" }], mention: VAT_MENTION });
+    expect(v2ResultForModel("check_fit", { ok: true, lines }).lines).toEqual([{ sku: "SNS-200", qty: 3, charge: "one-time" }]);
+    expect(v2ResultForModel("check_fit", { ok: true, lines: [{ sku: "SNS-200", total_before_vat: "₪1,500.00" }] }).lines).toEqual([{ sku: "SNS-200", total: "₪1,500.00" }]);
+  });
+
+  it("check_offer's view: a volume offer's terms before VAT, the terms including VAT under vat; terms with no amount stay", () => {
+    const terms = "The volume price for more units: 12 × SNS-200 at ₪531.00 each instead of ₪590.00 (now 3). No discount on top.";
+    const stored = { ok: true, price_basis: "Prices include VAT 18%.", offer: { offer_id: "OF-1", trade: "more_units", terms } };
+    const v = v2ResultForModel("check_offer", { ...stored, [BEFORE_VAT_KEY]: { terms: "The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top." } });
+    expect((v.offer as { terms: string }).terms).toBe("The volume price for more units: 12 × SNS-200 at ₪450.00 each instead of ₪500.00 (now 3). No discount on top.");
+    expect(v.vat).toEqual({ offer_terms_including_vat: terms, mention: VAT_MENTION });
+    expect(v2ResultForModel("check_offer", stored).offer).toEqual({ offer_id: "OF-1", trade: "more_units" });
+    const pct = { ok: true, price_basis: "Prices include VAT 18%.", offer: { offer_id: "OF-2", terms: "8% off the one-time charges." } };
+    expect(v2ResultForModel("check_offer", pct)).toEqual({ ok: true, offer: { offer_id: "OF-2", terms: "8% off the one-time charges." } });
+  });
+});
+
+describe("chat lean: a ready quote's price logic (as the lean voice call gives it)", () => {
+  // Polar demo figures (tests/unit/voice-spoken-prices.test.ts): 3 sensors at 590, 1 kitchen hub at 660 + 90 a month,
+  // 1 installation at 250: 2,680 today and 90 a month before VAT (3,162.40 and 106.20 with VAT 18%).
+  const polar = {
+    lines: [
+      { sku: "SNS-200", name: "Wireless fridge sensor", plainName: "wireless fridge sensor", qty: 3, recurring: false, unitMinor: 59_000, totalMinor: 177_000 },
+      { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 1, recurring: false, unitMinor: 66_000, totalMinor: 66_000 },
+      { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", qty: 1, recurring: true, unitMinor: 9_000, totalMinor: 9_000 },
+      { sku: "INST-1", name: "Installation", plainName: "installation", qty: 1, recurring: false, unitMinor: 25_000, totalMinor: 25_000, service: true },
+    ],
+    currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800, discountBp: 0, period: "month" as const,
+    oneTimeTotalMinor: 316_240, oneTimeTaxMinor: 48_240, recurringTotalMinor: 10_620, recurringTaxMinor: 1_620,
+  };
+
+  it("each main product's unit price, then the quantities, then each total (lib/sales-core quoteWords, chat's figures); before VAT, no VAT words", () => {
+    const l = quotePriceLogic(polar);
+    expect(l).toEqual({
+      order: "the price logic: each main product's unit price, then the quantities, then each total",
+      amounts: "before VAT, said with no VAT words",
+      parts: [
+        "each wireless fridge sensor: ₪590.00",
+        "each kitchen hub: ₪660.00, plus ₪90.00 a month",
+        "for 3 × wireless fridge sensor, 1 × kitchen hub and installation",
+        "the one-time total: ₪2,680.00",
+        "the monthly total: ₪90.00 a month",
+      ],
+    });
+    expect(JSON.stringify(l.parts)).not.toMatch(/VAT|3,162|106\.20/);
+  });
+
+  it("lines that include VAT: the unit prices with the VAT taken out; the seller's order is followed", () => {
+    const inc = { ...polar, pricesIncludeTax: true, lines: polar.lines.map((x) => ({ ...x, unitMinor: Math.round(x.unitMinor * 1.18) })) };
+    expect(quotePriceLogic(inc).parts.slice(0, 2)).toEqual(["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00 a month"]);
+    const totalsFirst = quotePriceLogic({ ...polar, order: "totals_then_items" });
+    expect(totalsFirst.order).toBe("the totals, then the price logic: each main product's unit price, then the quantities");
+    expect(totalsFirst.parts[0]).toBe("the one-time total: ₪2,680.00");
+  });
+});
+
+describe("chat lean: an objection is saved once per turn", () => {
+  const save = (step: number | null, status = "open", play = "too_expensive") => ({ facts: null, objection: { play, buyer_words: "too much", step, attempt: true, status } });
+
+  it("a second save of the same open objection is a no-op (taken off the input); a step after a save without one, or a new status, still saves", () => {
+    const t = new TurnObjectionSaves();
+    expect(t.check(save(null))).toEqual({ input: save(null), repeat: false });
+    expect(t.check(save(1))).toEqual({ input: save(1), repeat: false });
+    expect(t.check(save(1))).toEqual({ input: { ...save(1), objection: null }, repeat: true });
+    expect(t.check(save(2))).toEqual({ input: { ...save(2), objection: null }, repeat: true });
+    expect(t.check(save(null, "settled"))).toEqual({ input: save(null, "settled"), repeat: false });
+    expect(t.check(save(1, "open", "need_time")).repeat).toBe(false);
+    expect(t.check({ facts: null, objection: null })).toEqual({ input: { facts: null, objection: null }, repeat: false });
+    expect(OBJECTION_ALREADY_SAVED).toBe("already saved in this turn: nothing changed");
   });
 });
 
@@ -144,6 +352,10 @@ describe("chat lean: create_quote's next", () => {
     expect(quoteNext({ rule: "Before-quote fields missing", not_asked_yet: ["Number of sites"] })).toBe("ask for Number of sites in one short question, and record it in update_deal_state asked");
     expect(quoteNext({ rule: "Before-quote fields missing", asked_once: ["Number of sites"] })).toContain("ask once more for Number of sites, in other words");
     expect(quoteNext({ status: "ready" })).toContain("offer the order form as the next step");
+    // With the price logic: it leads, before VAT and with no VAT words; then the close.
+    expect(quoteNext({ status: "ready", price_logic: {} })).toBe(
+      "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
+    );
     expect(quoteNext({ status: "ready", quoted_on_assumption: [{ field: "Number of sites", value: "1" }] })).toContain("what you assumed");
     expect(quoteNext({ status: "awaiting_seller_approval" })).toBeNull();
   });

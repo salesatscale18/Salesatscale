@@ -135,9 +135,9 @@ describe("test lab: the voice engine selector, Classic + guards", () => {
     // One helper line under the row for the selected engine (what it is based on, whether buyers get it).
     expect(html).toMatch(/<p class="sas-small lab-choices__why lab-choices__help" id="lab-engine-help" data-voice-engine-help="">The engine every buyer call runs on \(since 26 Nov\): [^<]*Buyers get it\. The model and voice come from the version&#x27;s Voice settings\.<\/p>/);
     expect(html).toMatch(/<select[^>]*aria-describedby="lab-engine-help"/);
-    // The Version select names each version's date: "v1 · Draft · 23 Nov".
+    // The Version select names each version (lib/agent/version-label.ts): the draft has no save date, "v1 · Draft".
     const ver = /<select[^>]*id="lab-ver"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
-    expect(ver).toMatch(/<option value="[0-9a-f-]+"[^>]*>v1 · Draft · \d{1,2} [A-Z][a-z]{2}<\/option>/);
+    expect(ver).toMatch(/<option value="[0-9a-f-]+"[^>]*>v1 · Draft<\/option>/);
   });
 
   it("the helper line of each engine", async () => {

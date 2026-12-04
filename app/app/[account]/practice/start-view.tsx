@@ -40,7 +40,8 @@ function AutoChoice({ name, hint }: { name: string; hint: MessageKey }) {
 export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded, profiles = [], notes = null }: {
   slug: string;
   languages: readonly string[];
-  versions: readonly Pick<AgentVersion, "id" | "version" | "status" | "playbook">[];
+  /** `label`: the version's shown name (lib/agent/version-label.ts versionOptionLabel); without it "v4 · Draft". */
+  versions: readonly (Pick<AgentVersion, "id" | "version" | "status" | "playbook"> & { label?: string })[];
   voiceOn: boolean;
   recorded: boolean;
   /** The company's active customer profiles (P2); one written for a language shows only while it is chosen. */
@@ -190,7 +191,7 @@ export function PracticeStartForm({ slug, languages, versions, voiceOn, recorded
             <label htmlFor="practice-ver">{t("practice.version")}</label>
             <select className="sas-select" id="practice-ver" name="versionId" defaultValue={draft?.id ?? ""}>
               {draft ? null : <option value="">{t("lab.new_draft")}</option>}
-              {versions.map((v) => <option key={v.id} value={v.id}>{`${t("lab.version", { version: v.version })} · ${t(`status.agent_version.${v.status}` as MessageKey)}`}</option>)}
+              {versions.map((v) => <option key={v.id} value={v.id}>{v.label ?? `${t("lab.version", { version: v.version })} · ${t(`status.agent_version.${v.status}` as MessageKey)}`}</option>)}
             </select>
           </span>
         </span>

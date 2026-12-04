@@ -297,7 +297,8 @@ describe("agent turns (scripted model)", () => {
     const v1 = (await listVersions(db, acc)).find((v) => v.version === 1)!;
     expect(await rollbackTo(db, actor, acc, v1.id)).toBe(1);
     const statuses = Object.fromEntries((await listVersions(db, acc)).map((v) => [v.version, v.status]));
-    expect(statuses).toEqual({ 1: "live", 2: "retired" });
+    // Each publish leaves a new draft (saved versions, 4 Dec): v3 is the draft after publishing v2.
+    expect(statuses).toEqual({ 1: "live", 2: "retired", 3: "draft" });
     expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc)))[0].maxDiscountBp).toBe(700);
   });
 
