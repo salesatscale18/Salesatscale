@@ -3948,7 +3948,9 @@ export class VoiceEngine {
         if (!this.speaker) this.outQ?.end("tool");
       }
       this.conn?.sendToolResult(callId, name, forModel);
-      if (staged && this.conn && stageWhole) this.stageSentConn = staged.key;
+      // Test calls: a block cut short next to words to say is not the block received (the next result, update_deal_state's
+      // included, carries it whole).
+      if (staged && this.conn && stageWhole && !(staged.trimmed && this.testCallFixes())) this.stageSentConn = staged.key;
     }
     this.traceCallAt.delete(callId);
     turn.awaitingContinuation = true;
@@ -4031,7 +4033,7 @@ export class VoiceEngine {
    * update_deal_state already carries its own block (the tool derived it); any other tool: the stage derived here
    * exactly as update_deal_state derives it (loadStageFacts + deriveStage on the deal state now), in call wording.
    */
-  private async callStage(name: string, forModel: Record<string, unknown>): Promise<{ forModel: Record<string, unknown>; key: string } | null> {
+  private async callStage(name: string, forModel: Record<string, unknown>): Promise<{ forModel: Record<string, unknown>; key: string; trimmed: boolean } | null> {
     const profile = this.profile!;
     const { account, conv, version } = this.loaded!;
     // The block as the profile words it for a call (guarded: the quote flow, what a quote needs); on a test call, the
@@ -4043,7 +4045,8 @@ export class VoiceEngine {
     };
     if (name === "update_deal_state" && typeof forModel.stage === "string") {
       const block = await hinted(forModel.stage);
-      return callStageResult({ forModel: { ...forModel, stage: block }, block, title: null, own: true, last: this.stageSentConn });
+      // Test calls: the short "unchanged" line when the model already has this block (buyer calls: the whole block).
+      return callStageResult({ forModel: { ...forModel, stage: block }, block, title: null, own: true, ownShort: this.testCallFixes(), last: this.stageSentConn });
     }
     const [facts, deal] = await Promise.all([loadStageFacts(this.db, account.id, conv.leadId), readDealState(this.db, account.id, conv.leadId)]);
     const st = deriveStage({

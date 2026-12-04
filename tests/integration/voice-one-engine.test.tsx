@@ -170,7 +170,8 @@ function expectBuyersEngine(r: Awaited<ReturnType<typeof runCall>>, o: { test?: 
   expect(callEngineOf(r.row)).toBe("guarded");
   expect(r.lines.some((l) => l.endsWith("engine=guarded"))).toBe(true);
   // The guarded instructions builder (lib/voice-guarded/instructions.ts): its own lines, in every call's instructions.
-  for (const line of [READ_AS_GIVEN_LINE, NO_INTERNALS_LINE, TOOLS_FIRST_LINE]) expect(r.conn.cfg.instructions).toContain(line);
+  // (A lean test call says read-as-given once, in the tool-results line: lib/voice-guarded/lean.ts LEAN_DROPPED_LINES.)
+  for (const line of [...(o.test ? [] : [READ_AS_GIVEN_LINE]), NO_INTERNALS_LINE, TOOLS_FIRST_LINE]) expect(r.conn.cfg.instructions).toContain(line);
   // Tool results never quoted: the test call's line only (a buyer call's instructions as before).
   if (o.test) expect(r.conn.cfg.instructions).toContain(`${TOOLS_FIRST_LINE}\n${TOOL_RESULTS_LINE}\n`);
   else expect(r.conn.cfg.instructions).not.toContain(TOOL_RESULTS_LINE);
