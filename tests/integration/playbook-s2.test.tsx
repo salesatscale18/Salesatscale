@@ -266,13 +266,13 @@ describe("Playbook S2: the list parts", () => {
       await publishDraftVersion(db, { userId: me.id, actingAs: false }, acc.id);
       const none = await part("never");
       expect(none).toContain('data-changes="0"');
-      expect(none).toMatch(/<button type="button" class="sas-btn sas-btn--secondary sas-btn--sm" disabled="" data-publish="" data-publish-off="">Publish draft v\d+<\/button>/);
+      expect(none).toMatch(/<button type="button" class="sas-btn sas-btn--secondary sas-btn--sm" disabled="" data-publish="" data-publish-off="">Save and make live<\/button>/);
       expect(none).toContain("data-compare-with-live");
       await row({ kind: "set", values: { tone: "Calm." } });
       const one = await part("never");
       // Exactly the one row (no phantom keys such as default reminders: fixed by the S1 hotfix 19652cd).
       expect(one).toContain('data-changes="1"');
-      expect(one).toMatch(/<button type="submit" class="sas-btn sas-btn--primary sas-btn--sm" data-publish="">Publish draft v\d+<\/button>/);
+      expect(one).toMatch(/<button type="submit" class="sas-btn sas-btn--primary sas-btn--sm" data-publish="">Save and make live<\/button>/);
       expect(await compareRows()).toEqual([["agent", "Tone", "Friendly, short and direct. One question at a time. No pressure.", "Calm."]]);
     });
 

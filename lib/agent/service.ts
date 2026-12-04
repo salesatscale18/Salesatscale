@@ -8,7 +8,7 @@ import { and, asc, count, desc, eq, inArray, like, max, ne, sql } from "drizzle-
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
-  agentVersions, conversations, dealStates, knowledgeFacts, leadEvents, leads, messages, sellerAccounts, toolCalls,
+  agentVersions, catalogItems, catalogVersions, conversations, dealStates, knowledgeFacts, leadEvents, leads, messages, sellerAccounts, toolCalls,
   type AgentVersion, type DealFieldValue, type Playbook,
 } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
@@ -21,6 +21,8 @@ import { answeredQuestionKey, normalizeQuestion, QUESTION_PREFIX, questionSource
 import { deliverTeamAnswers, openTeamQuestions, recordTeamAnswer } from "@/lib/team-questions/service";
 import { defaultTransport, type TwilioTransport } from "@/lib/channels/twilio";
 import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
+import { homePriceListLive } from "@/lib/accounts/home-prices";
+import { cleanVersionName } from "./version-label";
 
 /** The agent model for new versions: AGENT_MODEL, else the role default (lib/ai/models.ts). */
 export const DEFAULT_MODEL = modelFor("agent");
@@ -85,33 +87,170 @@ export async function listVersions(db: Db, accountId: string) {
   return db.select().from(agentVersions).where(eq(agentVersions.accountId, accountId)).orderBy(desc(agentVersions.version));
 }
 
-/**
- * Publishes the draft: it becomes live, the old live version retires, and
- * the playbook's discount limit becomes the account's quote limit.
+/*
+ * Saved versions (owner, 4 Dec). Saves to the playbook and Voice settings go to
+ * the working draft, as before. "Save version" turns the draft row itself into
+ * a saved version (status "retired" in the database; the UI says "Saved") with
+ * an optional name (its changeNote) and starts a new draft as a copy of it.
+ * "Make live" moves any saved version to live and the old live one back to
+ * saved, after the checks that apply to a version. A saved row is never edited
+ * after its save except its name and its live state, and those writes keep its
+ * `updatedAt`, which is therefore its save date (lib/agent/version-label.ts).
  */
-export async function publishDraftVersion(db: Db, actor: Actor, accountId: string, now = new Date()) {
+
+/** Keeps a row's updatedAt as it is (the save date of a saved or live version). */
+const keepUpdatedAt = sql`${agentVersions.updatedAt}`;
+
+export type SaveVersionResult = { version: number; versionId: string; draftVersion: number };
+
+/**
+ * Saves the working draft as a version and starts a new draft as its copy
+ * (playbook, model, effort, voice settings). `name`: undefined keeps the
+ * draft's changeNote; a string is cleaned (≤40 characters, empty → no name).
+ * Test chats and calls on the draft stay with the saved version. Null when
+ * there is no draft (or another save won the race).
+ */
+export async function saveVersion(db: Db, actor: Actor, accountId: string, name?: string | null, now = new Date()): Promise<SaveVersionResult | null> {
   const draft = await byStatus(db, accountId, "draft");
   if (!draft) return null;
-  await atomic(db, (q) => [
-    q.update(agentVersions).set({ status: "retired" }).where(and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live"))),
-    q.update(agentVersions).set({ status: "live", publishedAt: now, publishedByUserId: actor.userId }).where(and(eq(agentVersions.id, draft.id), eq(agentVersions.status, "draft"))),
-    q.update(sellerAccounts).set({ maxDiscountBp: maxDiscountBpOf(draft.playbook) }).where(eq(sellerAccounts.id, accountId)),
-  ]);
-  await writeAudit(db, actor, { accountId, action: "agent.published", targetType: "agent_version", targetId: draft.id, details: { version: draft.version } });
-  return draft.version;
+  const changeNote = name === undefined ? draft.changeNote : cleanVersionName(name);
+  const [{ top }] = await db.select({ top: max(agentVersions.version) }).from(agentVersions).where(eq(agentVersions.accountId, accountId));
+  const next = Math.max(top ?? 0, draft.version) + 1;
+  try {
+    await atomic(db, (q) => [
+      q.update(agentVersions).set({ status: "retired", changeNote, updatedAt: now }).where(and(eq(agentVersions.id, draft.id), eq(agentVersions.status, "draft"))),
+      q.insert(agentVersions).values({
+        id: randomUUID(), accountId, version: next, status: "draft",
+        playbook: draft.playbook, model: draft.model, effort: draft.effort, voiceSettings: draft.voiceSettings ?? null,
+      }),
+    ]);
+  } catch {
+    // A save at the same moment took this draft (the version number or the one-draft index): nothing was written.
+    return null;
+  }
+  await writeAudit(db, actor, { accountId, action: "agent.version_saved", targetType: "agent_version", targetId: draft.id, details: { version: draft.version, name: changeNote } });
+  return { version: draft.version, versionId: draft.id, draftVersion: next };
 }
 
-/** One-step rollback: an older version becomes live again (mvp-plan 3.10). */
-export async function rollbackTo(db: Db, actor: Actor, accountId: string, versionId: string, now = new Date()) {
+/** A check that keeps a version from going live: no published catalog with an active product, no live home price list. */
+export type MakeLiveProblem = "catalog" | "prices";
+
+/**
+ * The go-live checks that apply to an agent version (lib/accounts/go-live.ts
+ * "catalog" and "prices"): the agent needs products to sell and a live price
+ * list to quote from. The playbook names no catalog items, so there is no
+ * per-version item check beyond these.
+ */
+export async function makeLiveProblems(db: Db, accountId: string): Promise<MakeLiveProblem[]> {
+  const [[items], prices] = await Promise.all([
+    db.select({ n: count() }).from(catalogItems)
+      .innerJoin(catalogVersions, and(eq(catalogVersions.id, catalogItems.catalogVersionId), eq(catalogVersions.status, "published")))
+      .where(and(eq(catalogItems.accountId, accountId), eq(catalogItems.active, true))),
+    homePriceListLive(db, accountId),
+  ]);
+  return [...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const])];
+}
+
+export type MakeLiveResult =
+  | { ok: true; version: number }
+  | { ok: false; reason: "not_found" | "not_saved" }
+  | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
+
+/**
+ * A saved version becomes live; the live one goes back to saved; the
+ * playbook's discount limit becomes the account's quote limit. Runs the
+ * version checks first (makeLiveProblems) unless `checks: false` (the
+ * one-step publish of existing callers). Both rows keep their save dates.
+ */
+export async function makeLive(
+  db: Db, actor: Actor, accountId: string, versionId: string, opts: { now?: Date; checks?: boolean } = {},
+): Promise<MakeLiveResult> {
+  const now = opts.now ?? new Date();
   const [target] = await db.select().from(agentVersions).where(and(eq(agentVersions.id, versionId), eq(agentVersions.accountId, accountId)));
-  if (!target || target.status !== "retired") return null;
+  if (!target) return { ok: false, reason: "not_found" };
+  if (target.status !== "retired") return { ok: false, reason: "not_saved" };
+  if (opts.checks !== false) {
+    const problems = await makeLiveProblems(db, accountId);
+    if (problems.length) return { ok: false, reason: "checks", problems };
+  }
+  const old = await byStatus(db, accountId, "live");
   await atomic(db, (q) => [
-    q.update(agentVersions).set({ status: "retired" }).where(and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live"))),
-    q.update(agentVersions).set({ status: "live", publishedAt: now, publishedByUserId: actor.userId }).where(eq(agentVersions.id, target.id)),
+    q.update(agentVersions).set({ status: "retired", updatedAt: keepUpdatedAt }).where(and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live"))),
+    q.update(agentVersions).set({ status: "live", publishedAt: now, publishedByUserId: actor.userId, updatedAt: keepUpdatedAt }).where(and(eq(agentVersions.id, target.id), eq(agentVersions.status, "retired"))),
     q.update(sellerAccounts).set({ maxDiscountBp: maxDiscountBpOf(target.playbook) }).where(eq(sellerAccounts.id, accountId)),
   ]);
-  await writeAudit(db, actor, { accountId, action: "agent.rolled_back", targetType: "agent_version", targetId: target.id, details: { version: target.version } });
-  return target.version;
+  await writeAudit(db, actor, { accountId, action: "agent.made_live", targetType: "agent_version", targetId: target.id, details: { version: target.version, previous: old?.version ?? null } });
+  return { ok: true, version: target.version };
+}
+
+export type SaveAndMakeLiveResult =
+  | { ok: true; version: number; draftVersion: number }
+  | { ok: false; reason: "no_draft" }
+  | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
+
+/**
+ * "Save and make live" in one step. With `checks` (default on) nothing is
+ * saved when a check fails, so a refusal leaves the draft as it was.
+ */
+export async function saveAndMakeLive(
+  db: Db, actor: Actor, accountId: string, opts: { name?: string | null; now?: Date; checks?: boolean } = {},
+): Promise<SaveAndMakeLiveResult> {
+  if (opts.checks !== false) {
+    const problems = await makeLiveProblems(db, accountId);
+    if (problems.length) return { ok: false, reason: "checks", problems };
+  }
+  const saved = await saveVersion(db, actor, accountId, opts.name, opts.now);
+  if (!saved) return { ok: false, reason: "no_draft" };
+  const live = await makeLive(db, actor, accountId, saved.versionId, { now: opts.now, checks: false });
+  if (!live.ok) return { ok: false, reason: "no_draft" };
+  return { ok: true, version: saved.version, draftVersion: saved.draftVersion };
+}
+
+/**
+ * Publishes the draft (existing callers: the demo seed, tests): Save version
+ * and Make live in one step, without the version checks, as before. The
+ * playbook's discount limit becomes the account's quote limit. A new draft
+ * (a copy) is ready afterwards. Returns the published version number.
+ */
+export async function publishDraftVersion(db: Db, actor: Actor, accountId: string, now = new Date()) {
+  const r = await saveAndMakeLive(db, actor, accountId, { now, checks: false });
+  return r.ok ? r.version : null;
+}
+
+/** One-step rollback (mvp-plan 3.10): Make live for an older saved version, without the checks (existing callers). */
+export async function rollbackTo(db: Db, actor: Actor, accountId: string, versionId: string, now = new Date()) {
+  const r = await makeLive(db, actor, accountId, versionId, { now, checks: false });
+  return r.ok ? r.version : null;
+}
+
+/**
+ * "Start from this version": the draft takes a saved or live version's
+ * playbook, model, effort and voice settings (the draft is made when missing;
+ * its unsaved changes are replaced). Returns the version and the draft numbers.
+ */
+export async function startFromVersion(db: Db, actor: Actor, accountId: string, versionId: string): Promise<{ version: number; draftVersion: number } | null> {
+  const [source] = await db.select().from(agentVersions).where(and(eq(agentVersions.id, versionId), eq(agentVersions.accountId, accountId)));
+  if (!source || (source.status !== "retired" && source.status !== "live")) return null;
+  const draft = await ensureDraftVersion(db, accountId);
+  const [row] = await db.update(agentVersions)
+    .set({ playbook: source.playbook, model: source.model, effort: source.effort, voiceSettings: source.voiceSettings ?? null, changeNote: null })
+    .where(and(eq(agentVersions.id, draft.id), eq(agentVersions.status, "draft")))
+    .returning({ id: agentVersions.id });
+  if (!row) return null;
+  await writeAudit(db, actor, { accountId, action: "agent.draft_from_version", targetType: "agent_version", targetId: draft.id, details: { version: source.version, draftVersion: draft.version } });
+  return { version: source.version, draftVersion: draft.version };
+}
+
+/** Renames a saved or live version (≤40 characters; empty → no name). Its save date stays. */
+export async function renameVersion(db: Db, actor: Actor, accountId: string, versionId: string, name: string | null): Promise<{ version: number; name: string | null } | null> {
+  const changeNote = cleanVersionName(name);
+  const [row] = await db.update(agentVersions)
+    .set({ changeNote, updatedAt: keepUpdatedAt })
+    .where(and(eq(agentVersions.id, versionId), eq(agentVersions.accountId, accountId), ne(agentVersions.status, "draft")))
+    .returning({ version: agentVersions.version });
+  if (!row) return null;
+  await writeAudit(db, actor, { accountId, action: "agent.version_renamed", targetType: "agent_version", targetId: versionId, details: { version: row.version, name: changeNote } });
+  return { version: row.version, name: changeNote };
 }
 
 // ---------------------------------------------------------------------------

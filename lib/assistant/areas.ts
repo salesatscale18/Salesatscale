@@ -6,7 +6,7 @@
  * - `apply`: saves through the area's EXISTING save function (which validates again, as the form does).
  * Publishing (owner decision 1 Dec, reverses D5) is a card too: prices {"action": "publish"}, catalog
  * {"action": "publish"} and playbook {"kind": "publish"} show the draft against the live version and, on Confirm,
- * call the EXISTING publish function (publishPriceList, publishDraft, publishDraftVersion) with its own checks
+ * call the EXISTING publish function (publishPriceList, publishDraft, saveAndMakeLive) with its own checks
  * (entryProblems, an active product, a draft) and its own audit. The version live before is kept.
  */
 import type { Db } from "@/db/types";
@@ -18,7 +18,7 @@ import { parseCompany, saveCompany, saveDeliveryLeadTime } from "@/lib/accounts/
 import { parseMajorToMinor } from "@/lib/accounts/rules";
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { leadTimeOrNull, leadTimeText, parseLeadTime } from "@/lib/delivery/eta";
-import { addFact, getFact, listVersions, publishDraftVersion, setFactStatus } from "@/lib/agent/service";
+import { addFact, getFact, listVersions, saveAndMakeLive, setFactStatus } from "@/lib/agent/service";
 import { parseFactInput } from "@/lib/agent/knowledge";
 import { openContradictions, resolveContradiction } from "@/lib/pipeline/service";
 import { formatMoney } from "@/lib/domain/money";
@@ -704,8 +704,10 @@ const playbook: AreaAdapter = {
   },
   async apply(db, actor, account, op) {
     if (op.kind === "publish") {
-      const v = await publishDraftVersion(db, actor, account.id);
-      return v === null ? fail(RESULT_TEXT.noAgentDraft) : { ok: true };
+      // "Save and make live", with the checks the test lab's button runs (nothing is saved when one fails).
+      const r = await saveAndMakeLive(db, actor, account.id);
+      if (r.ok) return { ok: true };
+      return r.reason === "checks" ? fail(RESULT_TEXT.agentLiveProblems(r.problems.map((p) => t(`lab.live_problem.${p}`)))) : fail(RESULT_TEXT.noAgentDraft);
     }
     // No `names` option: a new agent name gets its automatic language versions on the next form save (no model call here).
     const r = await savePlaybookChange(db, account.id, op as unknown as PlaybookChange);

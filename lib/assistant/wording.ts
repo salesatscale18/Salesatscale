@@ -150,5 +150,6 @@ export const RESULT_TEXT = {
   noCatalogDraft: "The catalog has no draft: nothing to publish.",
   noActiveItems: "The catalog draft has no active product: it cannot be published.",
   noAgentDraft: "The agent has no draft version: nothing to publish.",
+  agentLiveProblems: (problems: string[]) => `The draft cannot go live yet: ${problems.join(" ")}`,
   notPublishable: "Only a confirmed change in prices, the catalog, the playbook or the sales plays can be published.",
 } as const;

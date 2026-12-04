@@ -399,7 +399,7 @@ describe("Playbook S1 against the database", () => {
       const n = draftChangeCount(live, draft, true);
       expect(n).toBe((await loadVersionComparison(db, accNew.id, { languages: ["en", "he"], platformDetails: true }))!.changes.length);
       expect(html).toContain(`data-changes="${n}"`);
-      expect(html).toContain(`${n} changes not published.`);
+      expect(html).toContain(`${n} changes not live.`);
       expect(html).toContain(`href="/app/${accNew.slug}/setup/test-lab/compare?a=${live.id}&amp;b=${draft.id}"`);
     });
   });
@@ -435,7 +435,7 @@ describe("Playbook S1 against the database", () => {
       expect(html).toContain("Hi Rina, this is Maya, the automated assistant of Polar. You asked about alerts at night. How do you check them today?");
       // Sells in English and Hebrew: the switch.
       expect(html).toContain('aria-pressed="true">English</button>');
-      expect(html).toMatch(/<form action=[^>]*><input type="hidden" name="slug" value="polar"\/><button type="submit" class="sas-btn sas-btn--primary sas-btn--sm" data-publish="">Publish draft v\d+<\/button>/);
+      expect(html).toMatch(/<form action=[^>]*><input type="hidden" name="slug" value="polar"\/><button type="submit" class="sas-btn sas-btn--primary sas-btn--sm" data-publish="">Save and make live<\/button>/);
       // A live version exists (published above): the bar says which one buyers get and links Compare with live.
       expect(html).toMatch(/Buyers still get v\d+\.|No changes since v\d+/);
       expect(html).toContain("data-compare-with-live");

@@ -1,0 +1,42 @@
+/* Agent versions in the test lab (./versions.tsx): calm, one compact row per version. */
+
+/* Save version: the button opens a small inline dialog under it. */
+.lab-ver-dialog { position: relative; }
+.lab-ver-dialog > summary { list-style: none; }
+.lab-ver-dialog > summary::-webkit-details-marker { display: none; }
+.lab-ver-dialog__panel {
+  position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 6px); z-index: 30;
+  width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: var(--space-4);
+  background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
+  text-align: start; white-space: normal;
+}
+.lab-ver-dialog__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+/* "Save and make live": a quiet text button next to Save. */
+.sas-app .lab-ver-quiet {
+  padding: 0; border: 0; background: none; color: var(--ink-muted); font: 500 13px/20px var(--font-sans);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.sas-app .lab-ver-quiet:hover { color: var(--ink); }
+
+/* The list: one row per version, its ⋯ menu at the end. */
+.lab-ver-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lab-ver-row { display: flex; flex-direction: column; gap: 2px; padding-block: 6px; border-block-start: 1px solid var(--line); }
+.lab-ver-list > .lab-ver-row:first-child { border-block-start: 0; }
+.lab-ver-row__main { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; }
+.lab-ver-row__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
+.lab-ver-row__label { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.lab-ver-row__main .sas-pill { flex: none; }
+.lab-ver-row__link { flex: none; }
+.lab-ver-row__menu { margin-inline-start: auto; flex: none; }
+
+/* Menu steps that ask first: a small dialog inside the menu. */
+.lab-ver-menu { min-width: 220px; }
+.lab-ver-step > summary { list-style: none; }
+.lab-ver-step > summary::-webkit-details-marker { display: none; }
+.lab-ver-step[open] > summary { background: var(--surface-sunken); }
+.lab-ver-step__panel { width: 260px; box-sizing: border-box; padding: var(--space-2) 10px var(--space-3); white-space: normal; }
+.lab-ver-step__panel form { display: block; }
+
+/* Older versions fold under "Show all versions". */
+.lab-ver-more > summary { cursor: pointer; padding-block: 6px; color: var(--ink-muted); }
+.lab-ver-more[open] > summary { color: var(--ink); }

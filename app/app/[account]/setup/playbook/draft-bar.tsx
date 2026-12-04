@@ -28,11 +28,11 @@ export function DraftBar({ bar }: { bar: DraftBarData }) {
         {bar.compareHref ? <a className={buttonClass("secondary", "sm")} href={bar.compareHref} data-compare-with-live="">{t("compare.with_live")}</a> : null}
         {bar.changes === 0 ? (
           // Nothing to publish: Publish stays visible but off (the action and its checks are unchanged).
-          <button type="button" className={buttonClass("secondary", "sm")} disabled data-publish="" data-publish-off="">{t("lab.publish", { version: bar.draftVersion })}</button>
+          <button type="button" className={buttonClass("secondary", "sm")} disabled data-publish="" data-publish-off="">{t("lab.save_and_live")}</button>
         ) : (
           <form action={publishAction}>
             <input type="hidden" name="slug" value={bar.slug} />
-            <button type="submit" className={buttonClass("primary", "sm")} data-publish="">{t("lab.publish", { version: bar.draftVersion })}</button>
+            <button type="submit" className={buttonClass("primary", "sm")} data-publish="">{t("lab.save_and_live")}</button>
           </form>
         )}
       </span>

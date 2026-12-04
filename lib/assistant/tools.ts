@@ -10,6 +10,8 @@ import { ASSISTANT_AREAS, knowledgeFacts, PLAY_KEYS, sellerAccounts, type Assist
 import type { ToolDef } from "@/lib/agent/llm";
 import { approvedFacts, listVersions } from "@/lib/agent/service";
 import { defaultPlaybook } from "@/lib/agent/playbook";
+import { versionOptionLabel } from "@/lib/agent/version-label";
+import { formatDayMonthIn } from "@/lib/format";
 import { storedRowsInput } from "@/lib/agent/playbook-save";
 import { offerRowsOf, offersOf } from "@/lib/agent/offer-settings";
 import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
@@ -94,7 +96,9 @@ async function shownPlaybook(db: Db, account: SellerAccount) {
   const versions = await listVersions(db, account.id);
   const draft = versions.find((v) => v.status === "draft");
   const live = versions.find((v) => v.status === "live");
-  return { playbook: (draft ?? live)?.playbook ?? defaultPlaybook(account.tradeName, account.maxDiscountBp), hasDraft: !!draft, liveVersion: live?.version ?? null };
+  // "v6 · Value-first pricing · 4 Dec · Live": the saved versions as the test lab names them (newest first, up to 10).
+  const saved = versions.filter((v) => v.status !== "draft").slice(0, 10).map((v) => versionOptionLabel(v, (d) => formatDayMonthIn(d, account.timezone)));
+  return { playbook: (draft ?? live)?.playbook ?? defaultPlaybook(account.tradeName, account.maxDiscountBp), hasDraft: !!draft, liveVersion: live?.version ?? null, versions: saved };
 }
 
 /** read_settings: the area's current values as data. */
@@ -139,10 +143,10 @@ export async function readSettings(db: Db, account: SellerAccount, area: Assista
       return { priceLists: out };
     }
     case "playbook": {
-      const { playbook, hasDraft, liveVersion } = await shownPlaybook(db, account);
+      const { playbook, hasDraft, liveVersion, versions } = await shownPlaybook(db, account);
       const rows = storedRowsInput(playbook);
       return {
-        shown: hasDraft ? "draft" : liveVersion ? "live" : "default (nothing saved yet)",
+        shown: hasDraft ? "draft" : liveVersion ? "live" : "default (nothing saved yet)", versions,
         agentName: rows.agentName, goal: rows.goal, tone: rows.tone, maxDiscountPercent: rows.maxDiscount,
         offerMeetingWhen: rows.offerMeetingWhen, handOffWhen: rows.handOffWhen, questionBudget: rows.questionBudget, objectionAttempts: rows.objectionAttempts,
         objections: rows.objections.map((o, index) => ({ index, objection: o.objection, answer: o.answer })),

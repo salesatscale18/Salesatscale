@@ -8,6 +8,7 @@ import { appDb, requireAccount } from "@/lib/auth/account";
 import { seesPlatformDetails } from "@/lib/auth/display";
 import type { AgentVersion } from "@/db/schema";
 import { loadVersionComparison } from "@/lib/agent/version-compare";
+import { versionLabel, versionName } from "@/lib/agent/version-label";
 import { areaCounts, changeCounts, CHANGE_ORDER, scenarioNotice, scenarioNoticeText, DIFF_AREAS, type ChangeRow, type DiffArea, type ScenarioChange, type Seg } from "@/lib/agent/version-diff";
 import { formatDayMonthIn } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
@@ -103,11 +104,12 @@ export default async function CompareVersionsPage({ params, searchParams }: { pa
 
   const { versions, before, after, changes, scenarios } = data;
   const statusWord = (v: AgentVersion) => t(`status.agent_version.${v.status}` as MessageKey);
-  const sideLabel = (v: AgentVersion) => t("compare.side", { status: statusWord(v), version: v.version });
-  const optionLabel = (v: AgentVersion) => t("compare.option", {
-    status: statusWord(v), version: v.version,
-    when: v.publishedAt ? t("compare.when.published", { date: formatDayMonthIn(v.publishedAt, tz) }) : t("compare.when.edited", { date: formatDayMonthIn(v.updatedAt, tz) }),
-  });
+  // A saved version's name follows its number (lib/agent/version-label.ts).
+  const sideLabel = (v: AgentVersion) => [t("compare.side", { status: statusWord(v), version: v.version }), versionName(v)].filter(Boolean).join(" · ");
+  // "Saved · v6 · Value-first pricing · 4 Dec" (its save date); the draft: "Draft · v7 · edited 4 Dec".
+  const optionLabel = (v: AgentVersion) => v.status === "draft"
+    ? t("compare.option", { status: statusWord(v), version: v.version, when: t("compare.when.edited", { date: formatDayMonthIn(v.updatedAt, tz) }) })
+    : `${statusWord(v)} · ${versionLabel(v, (d) => formatDayMonthIn(d, tz))}`;
   const afterIsDraft = after.status === "draft";
   const live = versions.find((v) => v.status === "live");
   const where = afterIsDraft ? t("compare.where.draft") : t("compare.where.version", { version: after.version });
@@ -142,7 +144,7 @@ export default async function CompareVersionsPage({ params, searchParams }: { pa
         <>
           <a className={buttonClass("secondary")} href={`${base}/setup/playbook`}><Icon name="scroll-text" />{t("lab.edit_playbook")}</a>
           {afterIsDraft ? (
-            <form action={publishAction}><input type="hidden" name="slug" value={account.slug} /><Button type="submit" variant="primary"><Icon name="rocket" />{t("lab.publish", { version: after.version })}</Button></form>
+            <form action={publishAction}><input type="hidden" name="slug" value={account.slug} /><Button type="submit" variant="primary"><Icon name="rocket" />{t("lab.save_and_live")}</Button></form>
           ) : null}
         </>,
       )}
