@@ -85,15 +85,18 @@ helper and keeps a generated fallback line).
 | `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | defined, no effect yet |
 | `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices | yes | defined, no effect yet |
 | `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
-| `volume_prices` | `never`, `when_relevant`, **`always`** | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet |
+| `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet (known gap: voice still attaches volume tiers whenever unit prices are given, until plan step 5 wires this setting) |
 | `callback_when_stuck` | **`on`**, `off` | instructions (callback when stuck), request_callback | no | defined, no effect yet |
 
-Why each default is today's behaviour: `amounts_said` and `mention_vat` follow `quoteWords`/`beforeVat` and
+Why each default is today's behaviour (all but `volume_prices`, below): `amounts_said` and `mention_vat` follow `quoteWords`/`beforeVat` and
 `price_asked_again` (amounts before VAT, VAT only for a buyer who asks); `unit_prices_when` is `UNIT_PRICES_FROM_ASK`
-(2); `quote_style` is `quoteWords` (the price logic); `volume_prices`: today every item's volume tiers come with its
-unit prices whenever unit prices are given (voice `unitPricesBeforeVat`, chat `unitPricesOf` and search_catalog's
-`volume_prices`), whatever the buyer's quantity, so the default is `always`; `callback_when_stuck` is the
-`CALLBACK_WHEN_STUCK` rule, on for everyone.
+(2); `quote_style` is `quoteWords` (the price logic); `callback_when_stuck` is the `CALLBACK_WHEN_STUCK` rule, on for
+everyone.
+
+The one exception is `volume_prices`: its default `when_relevant` is the owner's target (agreed with the MVP session;
+chat adopts it), not today's behaviour. **Known gap:** voice still attaches every item's volume tiers whenever unit
+prices are given (`unitPricesBeforeVat`), whatever the buyer's quantity, which is what `always` describes, until plan
+step 5 wires this setting. Nothing reads the setting yet, so no output changes.
 
 ## Who uses what
 

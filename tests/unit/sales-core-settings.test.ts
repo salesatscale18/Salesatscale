@@ -12,7 +12,7 @@ import {
 const GROUPS = ["prices_quote", "objections", "handover", "stages"];
 
 describe("the list", () => {
-  it("the keys, unique, with defaults equal to today's behaviour", () => {
+  it("the keys, unique, with defaults equal to today's behaviour (volume_prices: the owner's target)", () => {
     const keys = SALES_SETTINGS.map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(DEFAULT_SALES_SETTINGS).toEqual({
@@ -20,7 +20,9 @@ describe("the list", () => {
       mention_vat: "only_if_asked",
       unit_prices_when: "second_ask",
       quote_style: "price_logic",
-      volume_prices: "always",
+      // The owner's target, not today's behaviour: voice still attaches volume tiers with every unit price (a known
+      // gap) until plan step 5 wires this setting.
+      volume_prices: "when_relevant",
       callback_when_stuck: "on",
     });
     // unit_prices_when "second_ask" is the server's count today.

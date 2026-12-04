@@ -34,7 +34,10 @@ export type SalesSettingDef = {
   readonly money: boolean;
 };
 
-/** Every sales setting, in the order an admin sees them. Defaults are today's behaviour on voice and chat. */
+/**
+ * Every sales setting, in the order an admin sees them. Defaults are today's behaviour on voice and chat, except
+ * `volume_prices` (see there).
+ */
 export const SALES_SETTINGS = [
   {
     key: "amounts_said",
@@ -95,7 +98,10 @@ export const SALES_SETTINGS = [
       { value: "when_relevant", label: "When relevant", description: "Only when the buyer's quantity is close to a volume price." },
       { value: "always", label: "Always", description: "An item's volume prices come with its unit price whenever unit prices are given." },
     ],
-    default: "always",
+    // The owner's target (agreed with the MVP session, Dec 2026), not today's behaviour. Known gap: voice still attaches
+    // every item's volume tiers whenever unit prices are given (unitPricesBeforeVat), as "always" would, until plan
+    // step 5 wires this setting. Nothing reads it yet, so no output changes.
+    default: "when_relevant",
     acts_in: ["unit prices (price asked again)", "search_catalog (chat, when prices are open)"],
     money: true,
   },
