@@ -64,7 +64,7 @@ async function main() {
   const page = await b.newPage({ viewport: { width: 1280, height: 1400 } });
   await page.goto(`file://${path.join(dir, "pipeline-page-call.html")}`);
   const stats = page.locator("[data-voice-stats]");
-  check((await stats.locator("[data-voice-engine]").innerText()) === "Pipeline: Gemini Flash + ElevenLabs (testing)", "This call: Engine is the pipeline");
+  check((await stats.locator("[data-voice-engine]").getAttribute("title")) === "Pipeline: Gemini Flash + ElevenLabs (testing)", "This call: Engine is the pipeline");
   check((await stats.locator("[data-voice-pipeline-listen]").count()) === 1 && (await stats.locator("[data-voice-pipeline-speak]").count()) === 1, "This call: the listening and speaking models");
   await stats.screenshot({ path: path.join(dir, "pipeline-this-call.png") });
   await b.close();

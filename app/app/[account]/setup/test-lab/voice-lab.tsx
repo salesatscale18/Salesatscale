@@ -413,7 +413,7 @@ function labStageWords(agent: string): StageWords {
 }
 
 /** The live "This call" card while this page's call runs; otherwise `children` (the saved call's card). */
-export function VoiceLabStats({ conversationId, children }: { conversationId: string; children: ReactNode }) {
+export function VoiceLabStats({ conversationId, children, bare = false }: { conversationId: string; children: ReactNode; bare?: boolean }) {
   const c = labClient();
   const s = useVoiceSnapshot(c);
   const mine = useLabCall();
@@ -423,7 +423,7 @@ export function VoiceLabStats({ conversationId, children }: { conversationId: st
     <VoiceCallStats
       durationSec={elapsedSec(s, now)} maxSec={s.maxSec} costMicros={s.costMicros} scripted={s.mode === "scripted"} fx={mine.fx}
       answerMsAvg={s.answerMsAvg} live={s.phase !== "ended"} endReason={s.phase === "ended" ? s.endReason : null} errorCode={s.errorCode}
-      model={mine.model ?? null} engine={engineLabel(mine.engine)} voiceUsed={mine.voiceUsed ?? null}
+      model={mine.model ?? null} engine={engineLabel(mine.engine)} engineBuyers={mine.engine === BUYER_VOICE_ENGINE} voiceUsed={mine.voiceUsed ?? null} bare={bare}
     />
   );
 }

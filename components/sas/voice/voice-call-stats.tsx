@@ -44,6 +44,8 @@ export function VoiceCallStats({
   pipeline = null,
   rtEleven = null,
   toolsOff = false,
+  engineBuyers = false,
+  bare = false,
 }: {
   durationSec: number;
   maxSec: number | null;
@@ -63,8 +65,15 @@ export function VoiceCallStats({
   headingId?: string;
   /** The voice model's label ("Gemini 3.8 Live"): the call's own (its session row), so calls on different models are told apart. */
   model?: string | null;
-  /** Test lab: the voice engine's label ("Classic (20 Nov)"), when the page shows it. */
+  /**
+   * Test lab: the voice engine's label ("Old baseline (20 Nov)"), when the page shows it. The row reads "Call engine:
+   * Same as buyer calls" (`engineBuyers`) or "Test engine", with this label on hover (UX sign-off, 4 Dec 2026).
+   */
   engine?: string | null;
+  /** The call ran on the engine buyer calls run on (BUYER_VOICE_ENGINE). */
+  engineBuyers?: boolean;
+  /** Inside the test lab's foldable "This call" section: no card and no heading of its own. */
+  bare?: boolean;
   /** The voice and fillers the call ran with (the session's, or the call being started's), next to the model. */
   voiceUsed?: CallVoiceInfo | null;
   /** Test lab, a pipeline-proof call: its three models (listening, thinking, speaking) and its median answer time. */
@@ -79,9 +88,10 @@ export function VoiceCallStats({
   const cost = scripted ? t("voice.no_cost") : live ? t("voice.stats.cost_so_far", { cost: money }) : costEstimated ? t("voice.stats.cost_estimated", { cost: money }) : money;
   const ended = endReasonText(endReason);
   const error = errorText(errorCode);
+  const Box = bare ? "div" : "section";
   return (
-    <section className="sas-panel sas-panel__body sas-stack-2 sas-vstats" aria-labelledby={headingId} data-voice-stats="">
-      <h2 id={headingId} className="sas-heading">{t("voice.stats.title")}</h2>
+    <Box className={bare ? "sas-stack-2 sas-vstats" : "sas-panel sas-panel__body sas-stack-2 sas-vstats"} aria-labelledby={bare ? undefined : headingId} data-voice-stats="">
+      {bare ? null : <h2 id={headingId} className="sas-heading">{t("voice.stats.title")}</h2>}
       {/* Model, Voice, Engine, in that order (owner, 24 Nov 2026): what ran, never what was only asked for. */}
       <dl className="sas-vstats__kv">
         {pipeline ? (
@@ -118,7 +128,7 @@ export function VoiceCallStats({
             </dd>
           </>
         ) : null}
-        {engine ? <><dt>{t("voice.stats.engine")}</dt><dd data-voice-engine="">{engine}</dd></> : null}
+        {engine ? <><dt>{t("lab.panel.call.engine")}</dt><dd data-voice-engine={engineBuyers ? "buyers" : "test"} title={engine}>{t(engineBuyers ? "lab.panel.call.engine_same" : "lab.panel.call.engine_test")}</dd></> : null}
         {voiceUsed ? <><dt>{t("voice.stats.fillers")}</dt><dd data-voice-fillers="">{callFillersText(voiceUsed.fillers)}</dd></> : null}
         {/* The sales profile the call ran with (test calls; lib/voice/sales-profile.ts). Default (no profile): no row. */}
         {salesProfileLabel(voiceUsed?.salesProfile) ? <><dt>{t("voice.stats.sales_profile")}</dt><dd data-voice-sales-profile={voiceUsed!.salesProfile!}>{salesProfileLabel(voiceUsed?.salesProfile)}</dd></> : null}
@@ -150,6 +160,6 @@ export function VoiceCallStats({
         {error ? <><dt>{t("voice.stats.error")}</dt><dd data-voice-error="">{error}</dd></> : null}
       </dl>
       <span className="sas-small">{scripted ? t("voice.stats.note_scripted") : t("voice.stats.note")}</span>
-    </section>
+    </Box>
   );
 }
