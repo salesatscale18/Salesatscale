@@ -772,8 +772,8 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     closeCard: tr("buyer.voice.stage.close_card"), ended: tr("buyer.voice.stage.ended"), fromCall: tr("buyer.voice.stage.from_call"),
     controls: tr("buyer.voice.stage.controls"), minLeft: tr("buyer.voice.stage.min_left"),
   };
-  // The heading is the seller (the agent's name is in this line: no name twice). The chat's own disclosure ("Maya · automated assistant"); "a person can join if you ask" only when hand-over is set.
-  const stageSubtitle = voice?.canJoin ? `${strings.automated} · ${tr("buyer.voice.stage.can_join")}` : strings.automated;
+  // The heading is the seller; one line under it: the chat's own neutral disclosure ("Maya · automated assistant"), owner 4 Dec.
+  const stageSubtitle = strings.automated;
   const logEl = (
     <div className="c-log" ref={logRef} role="log" aria-label={strings.messages} dir={dir}>
       {items.length === 0 && !closedAt ? <p className="c-empty" dir={dir}>{strings.empty}</p> : rows}
