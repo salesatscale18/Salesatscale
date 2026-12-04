@@ -535,7 +535,8 @@ step("D3 Playbook: agent name and discount limit", async () => {
 
 step("E1 Publish the agent version", async () => {
   await page.goto(`${S.appBase}/setup/test-lab`);
-  await page.getByRole("button", { name: /^Publish draft v\d+$/ }).click();
+  await page.getByText("Save version", { exact: true }).click();
+  await page.getByRole("button", { name: "Save and make live" }).click();
   await expect(page.getByText(/Version \d+ is live\./)).toBeVisible();
   note("agent.published", await page.getByText(/Version \d+ is live\./).innerText());
   await shot("E1-published");

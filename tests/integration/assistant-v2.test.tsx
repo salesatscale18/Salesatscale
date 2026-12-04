@@ -209,7 +209,8 @@ describe("assistant v2", () => {
       if (!first.ok) throw new Error(first.error);
       expect(first.change).toMatchObject({ risk: "money", before: { "Live version": null }, after: { "Live version": "v1", Playbook: "the whole playbook (first live version)" } });
       expect((await confirmChange(db, owns(), acc, first.change.id)).ok).toBe(true);
-      expect((await listVersions(db, acc)).map((v) => v.status)).toEqual(["live"]);
+      // Save and make live leaves a new draft (a copy) ready (saved versions, 4 Dec).
+      expect((await listVersions(db, acc)).map((v) => v.status)).toEqual(["draft", "live"]);
 
       const cap = await proposeChange(db, acc, conv, { area: "playbook", change: { kind: "set", values: { maxDiscount: "10" } }, evidence: { from: "owner", quote: "Max discount is now 10%" } });
       if (!cap.ok) throw new Error(cap.error);
@@ -225,13 +226,15 @@ describe("assistant v2", () => {
       expect((await confirmChange(db, owns(), acc, next.change.id)).ok).toBe(true);
       expect((await accountRow(acc)).maxDiscountBp).toBe(1000);
       const versions = await listVersions(db, acc);
-      expect(versions.map((v) => [v.version, v.status])).toEqual([[2, "live"], [1, "retired"]]);
+      expect(versions.map((v) => [v.version, v.status])).toEqual([[3, "draft"], [2, "live"], [1, "retired"]]);
       const audits = (await db.select().from(auditLog).where(eq(auditLog.accountId, acc))).map((a) => a.action);
-      expect(audits).toContain("agent.published");
+      expect(audits).toEqual(expect.arrayContaining(["agent.version_saved", "agent.made_live"]));
     });
 
     it("the model can propose a publish card through propose_change; the prompt says so", async () => {
       expect(ASSISTANT_PROMPT).toMatch(/Publishing is a card too/);
+      // The publish above left a new draft (saved versions, 4 Dec); this case is about an agent with none.
+      await db.delete(agentVersions).where(and(eq(agentVersions.accountId, acc), eq(agentVersions.status, "draft")));
       const conv = await talk(acc, "tone: calm");
       await runAssistantTool(db, { accountId: acc, conversationId: conv }, "propose_change", { area: "playbook", change: { kind: "set", values: { tone: "Calm." } } });
       const [open] = await db.select().from(agentVersions).where(and(eq(agentVersions.accountId, acc), eq(agentVersions.status, "draft")));

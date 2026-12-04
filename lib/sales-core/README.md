@@ -57,6 +57,47 @@ own. A channel follows it through its card's moves, in order, with their kinds (
 the gate that opens concessions only after a move to understand and a move to answer. A seller who edits the card in
 the Playbook replaces the order: its moves are followed as written.
 
+## Settings
+
+Every company-configurable sales behaviour is a **setting**, defined once in `settings.ts` (`SALES_SETTINGS`; owner,
+Dec 2026). A setting has a stable `key`, a `title` in plain words, a `group` (`prices_quote`, `objections`,
+`handover`, `stages`), 2–3 named `options` (value, label, one-line description), a `default` equal to today's
+behaviour, `acts_in` (the tool answers or moments it changes) and `money` (needs one-by-one confirmation in the AI
+helper and keeps a generated fallback line).
+
+- **Stored** in the agent version's playbook data under an optional `settings` object; absent means the platform
+  default for every key.
+- **Resolved once per conversation** by `resolveSalesSettings(input)`: pure and total (never throws); unknown keys are
+  ignored and an invalid value falls back to its default. `DEFAULT_SALES_SETTINGS` is every default.
+- **Validated before a save** by `validateSalesSettings(input)`: absent is fine; otherwise only known keys, each with
+  one of its option values (errors keyed by setting key).
+- **Market facts are not settings**: the VAT rate and whether list prices include VAT come from the market and its
+  price list and are never copied into settings.
+- Voice resolves them when a call loads (`lib/voice/engine.ts`, `Loaded.sales`, the log line `sales settings:
+  defaults` or the keys that differ). Chat: not yet.
+- Tests: `tests/unit/sales-core-settings.test.ts` (the list, the resolver, the validator, this README) and
+  `tests/integration/voice-sales-settings.test.ts` (a call with no settings and one with only defaults: the same
+  instructions and tool answers).
+
+| Setting | Options (default first in bold) | Acts in | Money | Status |
+| --- | --- | --- | --- | --- |
+| `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | defined, no effect yet |
+| `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | defined, no effect yet |
+| `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices | yes | defined, no effect yet |
+| `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
+| `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet (known gap: voice still attaches volume tiers whenever unit prices are given, until plan step 5 wires this setting) |
+| `callback_when_stuck` | **`on`**, `off` | instructions (callback when stuck), request_callback | no | defined, no effect yet |
+
+Why each default is today's behaviour (all but `volume_prices`, below): `amounts_said` and `mention_vat` follow `quoteWords`/`beforeVat` and
+`price_asked_again` (amounts before VAT, VAT only for a buyer who asks); `unit_prices_when` is `UNIT_PRICES_FROM_ASK`
+(2); `quote_style` is `quoteWords` (the price logic); `callback_when_stuck` is the `CALLBACK_WHEN_STUCK` rule, on for
+everyone.
+
+The one exception is `volume_prices`: its default `when_relevant` is the owner's target (agreed with the MVP session;
+chat adopts it), not today's behaviour. **Known gap:** voice still attaches every item's volume tiers whenever unit
+prices are given (`unitPricesBeforeVat`), whatever the buyer's quantity, which is what `always` describes, until plan
+step 5 wires this setting. Nothing reads the setting yet, so no output changes.
+
 ## Who uses what
 
 | Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat (V2, `lib/agent/v2`) |

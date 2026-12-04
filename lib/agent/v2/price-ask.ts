@@ -15,7 +15,7 @@
  * Pure (lib/agent/v2/turn.ts reads the price list and the messages).
  */
 import type { DealFieldValue, Playbook, PriceList, PriceListEntry } from "@/db/schema";
-import { looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sales-core";
+import { beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { missingForQuote } from "../core/stage";
@@ -27,7 +27,41 @@ export type PriceAsks = {
   readonly line: number;
   /** Whether this turn's buyer line is counted (its words ask the price, or a save of this turn recorded it). */
   thisLine: boolean;
+  /** When volume prices are relevant (owner, 4 Dec 2026): the buyer's quantity reaches a tier, or they asked. */
+  readonly volume: VolumeAsk;
 };
+
+/** What the buyer said about quantity: the largest quantity named (not an amount of money), and a volume-price question. */
+export type VolumeAsk = { quantity: number | null; asked: boolean };
+
+/** A question about volume, bulk or quantity prices (English and Hebrew). */
+const VOLUME_WORDS = /\b(volume|bulk|wholesale|quantity discount|discount for (?:more|quantity)|price (?:per|for) (?:more|larger)|tier(?:s|ed)?)\b|כמות|סיטונא|בכמויות/i;
+/** A number that is money or a share, not a quantity (₪500, 500 ₪, $5, 500 NIS, 10%). */
+const MONEY_BEFORE = /[₪$€£]\s?$/;
+const MONEY_AFTER = /^\s*(?:₪|\$|€|£|%|nis\b|ils\b|shekel|ש"ח|ש״ח|שח|שקל)/i;
+/** A number that is part of a date, a time or a phone number (15/12, 10:30, 050-1234567). */
+const PART_BEFORE = /[/:.\-]$/;
+const PART_AFTER = /^(?:[/:\-]|\.\d)/;
+
+/** The buyer's quantity and volume question in their recent lines (pure; the largest whole number that is not money). */
+export function volumeAskOf(lines: readonly string[]): VolumeAsk {
+  let quantity: number | null = null;
+  let asked = false;
+  for (const body of lines) {
+    if (VOLUME_WORDS.test(body)) asked = true;
+    for (const m of body.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+      const at = m.index ?? 0;
+      const before = body.slice(Math.max(0, at - 2), at);
+      const after = body.slice(at + m[0].length);
+      if (MONEY_BEFORE.test(before) || MONEY_AFTER.test(after) || PART_BEFORE.test(before) || PART_AFTER.test(after) || m[0].startsWith("0")) continue;
+      const n = Number(m[0].replace(/,/g, ""));
+      // A year (2027) is not a quantity either.
+      if (!Number.isInteger(n) || n <= 0 || n >= 100_000 || (n >= 1900 && n <= 2100)) continue;
+      if (quantity === null || n > quantity) quantity = n;
+    }
+  }
+  return { quantity, asked };
+}
 
 /** A price question recorded on this turn's buyer line (update_deal_state price_asked true): counted once; returns the count. */
 export function recordThisLine(a: PriceAsks): number {
@@ -56,7 +90,7 @@ export function chatPriceAsks(buyerLines: readonly { body: string; at: Date }[],
   const counter = new PriceAskCounter();
   for (const i of [...lines].sort((a, b) => a - b)) counter.ask(i);
   const line = buyerLines.length - 1;
-  return { counter, line, thisLine: line >= 0 && lines.has(line) };
+  return { counter, line, thisLine: line >= 0 && lines.has(line), volume: volumeAskOf(buyerLines.map((l) => l.body)) };
 }
 
 /** A field still needed for the quote, with how often it was asked. */
@@ -88,7 +122,8 @@ const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.sli
 export const CHAT_PRICE_NEXT = {
   quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)",
   ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, saying it is so you can give the price`,
-  unitPrices: (missing: readonly string[]) => `give the unit prices (price_question.unit_prices) and briefly how a total is built from them, then ask for ${list(missing)}`,
+  unitPrices: (missing: readonly string[]) =>
+    `give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even "before VAT") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for ${list(missing)}`,
   assume: (missing: readonly string[]) => `make the quote now on a stated assumption for ${list(missing)} (create_quote with assumed), and say the assumption in one short clause`,
 } as const;
 
@@ -106,6 +141,9 @@ export function chatPriceNext(step: ChatPriceStep, unitPrices = true): string {
   }
 }
 
+/** The VAT line of the per-turn price block (owner, 4 Dec 2026; PRICE_ASKED_AGAIN, lib/sales-core). */
+export const PRICE_VAT_LINE = "Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.";
+
 /** The per-turn "## Price question" block (pure): only while there is no quote and the buyer has asked the price. */
 export function priceQuestionBlock(asks: number, counted: boolean, missing: readonly MissingField[]): string {
   if (asks < 1) return "";
@@ -113,28 +151,33 @@ export function priceQuestionBlock(asks: number, counted: boolean, missing: read
   if (counted) {
     const step = chatPriceStep(asks, missing);
     const unit = step.kind === "unit_prices" ? " (record price_asked with update_deal_state: its result gives them)" : "";
-    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step)}${unit}.`;
+    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step)}${unit}. ${PRICE_VAT_LINE}`;
   }
-  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing))}.`;
+  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing))}. ${PRICE_VAT_LINE}`;
 }
 
 /** One item's unit prices before VAT, as figures (chat writes amounts as figures). */
 export type ChatUnitPrice = { item: string; per: string; price?: string; fee?: string; volume?: string[] };
-export type ChatUnitPrices = { items: ChatUnitPrice[]; total_built_from: string; vat: string };
+/** The VAT as a fact apart from the amounts (as Voice's quote results give it), to use only if the buyer asks. */
+export type ChatVatFact = { amounts: "before VAT"; rate: string; mention: string } | { applies: "no VAT"; mention: string };
+export type ChatUnitPrices = { items: ChatUnitPrice[]; total_built_from: string; vat: ChatVatFact };
 
-/** An amount of the list before VAT (a list that includes VAT: the VAT taken out, rounded to the minor unit). */
-const beforeVat = (minor: number, l: Pick<PriceList, "pricesIncludeTax" | "taxRateBp">) =>
-  (l.pricesIncludeTax && l.taxRateBp > 0 ? Math.round((minor * 10_000) / (10_000 + l.taxRateBp)) : minor);
+/** When the VAT may be mentioned (the same words as the V2 tool results: lib/agent/v2/tools.ts VAT_MENTION). */
+const VAT_MENTION = "only if the buyer asks about VAT";
+
 
 /**
  * The unit prices before VAT of the items sold in this market (active, priced), in the catalog's order (pure); null
- * when none has a price. The amounts carry no VAT words (owner, 4 Dec 2026); the VAT basis is a fact for a buyer who
- * asks (`vat`).
+ * when none has a price. The amounts carry no VAT words (owner, 4 Dec 2026); the VAT is a fact apart, to use only if
+ * the buyer asks (`vat`). Volume prices only when relevant (owner, 4 Dec 2026): every tier when the buyer asked about
+ * volume prices, else the tiers the buyer's quantity reaches; none otherwise.
  */
 export function unitPricesOf(
   items: readonly { sku: string; name: string; plainName?: string | null; unit: string; active: boolean }[],
   entries: readonly PriceListEntry[], l: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">,
+  volume: VolumeAsk = { quantity: null, asked: false },
 ): ChatUnitPrices | null {
+  const relevant = (t: { minQty: number }) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
   const out: ChatUnitPrice[] = [];
@@ -146,19 +189,16 @@ export function unitPricesOf(
     if (e.oneTimeCharged) line.price = e.oneTimeMinor === null ? "priced by the seller on request" : money(e.oneTimeMinor);
     if (e.recurringCharged) line.fee = e.recurringMinor === null ? "priced by the seller on request" : money(e.recurringMinor, period);
     const volume = [
-      ...(e.oneTimeCharged ? [...e.oneTimeTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor)}`) : []),
-      ...(e.recurringCharged ? [...e.recurringTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor, period)}`) : []),
+      ...(e.oneTimeCharged ? [...e.oneTimeTiers].filter(relevant).sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor)}`) : []),
+      ...(e.recurringCharged ? [...e.recurringTiers].filter(relevant).sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor, period)}`) : []),
     ];
     if (volume.length) line.volume = volume;
     out.push(line);
   }
   if (!out.length) return null;
-  const pct = `${l.taxRateBp / 100}%`;
   return {
     items: out,
     total_built_from: `each item's unit price times how many${out.some((x) => x.fee) ? ", plus the fees for each period" : ""}`,
-    vat: l.taxRateBp > 0
-      ? `these amounts are before VAT; VAT ${pct} is added on the quote. Mention VAT only if the buyer asks about it`
-      : "no VAT applies. Mention VAT only if the buyer asks about it",
+    vat: l.taxRateBp > 0 ? { amounts: "before VAT", rate: `${l.taxRateBp / 100}%`, mention: VAT_MENTION } : { applies: "no VAT", mention: VAT_MENTION },
   };
 }

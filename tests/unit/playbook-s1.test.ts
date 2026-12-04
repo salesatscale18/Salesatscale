@@ -157,9 +157,9 @@ describe("one change, applied to the editor's input (pure)", () => {
 
 describe("the draft bar's text", () => {
   it("counts, singular, none, nothing live", () => {
-    expect(draftBarText({ changes: 3, live: { version: 4 }, draftVersion: 5 })).toEqual({ lead: "3 changes not published.", rest: "Buyers still get v4." });
-    expect(draftBarText({ changes: 1, live: { version: 4 }, draftVersion: 5 }).lead).toBe("1 change not published.");
+    expect(draftBarText({ changes: 3, live: { version: 4 }, draftVersion: 5 })).toEqual({ lead: "3 changes not live.", rest: "Buyers still get v4." });
+    expect(draftBarText({ changes: 1, live: { version: 4 }, draftVersion: 5 }).lead).toBe("1 change not live.");
     expect(draftBarText({ changes: 0, live: { version: 4 }, draftVersion: 5 })).toEqual({ lead: "No changes since v4, the live version.", rest: "" });
-    expect(draftBarText({ changes: null, live: null, draftVersion: 1 })).toEqual({ lead: "Nothing is live yet.", rest: "Buyers get the agent once you publish v1." });
+    expect(draftBarText({ changes: null, live: null, draftVersion: 1 })).toEqual({ lead: "Nothing is live yet.", rest: "Buyers get the agent once you make v1 live." });
   });
 });

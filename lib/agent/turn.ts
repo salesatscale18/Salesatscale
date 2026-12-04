@@ -44,6 +44,7 @@ import { chatRunsPromptV2 } from "./v2/switch";
 import { chatStablePromptV2, turnContextV2 } from "./v2/prompt";
 import { chatPriceAsks } from "./v2/price-ask";
 import { splitDone, toolDefsV2 } from "./v2/tools";
+import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "./v2/objection-once";
 import { afterReplyV2, afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
 import { storeV2View } from "./v2/trace";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
@@ -218,6 +219,8 @@ export async function runBuyerTurn(
   // V2: what is already done and the latest quote (for the open objection's card), read once for the turn.
   // V2: the buyer's price questions, counted by the app from the recent buyer messages (lib/agent/v2/price-ask.ts).
   const priceAsks = v2 ? chatPriceAsks(recent.filter(({ m }) => m.actor === "buyer").map(({ m }) => ({ body: m.body, at: m.createdAt })), deal?.fields) : null;
+  // V2: an objection is saved once per turn (lib/agent/v2/objection-once.ts).
+  const objectionSaves = v2 ? new TurnObjectionSaves() : null;
   const v2Extra = v2
     ? { done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId), priceAsks: priceAsks! }
     : null;
@@ -413,9 +416,11 @@ export async function runBuyerTurn(
         const input = split.get(u.id)?.input ?? u.input;
         // V2: update_deal_state's `done` is taken off its input (the handler never sees it) and stored after it ran.
         const v2Done = v2 && u.name === "update_deal_state" ? splitDone(input) : null;
+        const once = v2Done && objectionSaves ? objectionSaves.check(v2Done.input) : null;
         let r: ToolResult;
         try {
-          r = await runTool(u.name, v2Done ? v2Done.input : input, ctx(u.id));
+          r = await runTool(u.name, once ? once.input : v2Done ? v2Done.input : input, ctx(u.id));
+          if (once?.repeat && r.outcome === "ok") r.result.objection_already_saved = OBJECTION_ALREADY_SAVED;
           if (v2) await afterToolV2(db, ctx(u.id), u.name, r, v2Done?.done ?? []);
           if (u.name === "record_opt_out" && r.outcome === "ok") optedOut = true;
         } catch (e) {

@@ -106,7 +106,7 @@ describe("test lab side panel: summaries", () => {
       "Ended · 1:15 · ₪0.14",
       "2 of 8 known · next: Create the quote",
       "Last: 12 min ago · v5 · 1:15",
-      "v5 draft · v4 live · 2 retired",
+      "v5 draft · v4 live · 2 saved",
     ]);
     // "N changes from live" is primary (not a warning colour); the voice model stays out of the closed line.
     expect(html).toContain('<span class="lab-fold__sumparts">Zephyr · Energetic seller · Avatar 4</span><span class="lab-fold__changes" data-lab-changes=""> · 1 change from live</span>');

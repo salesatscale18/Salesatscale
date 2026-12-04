@@ -486,7 +486,8 @@ test("B4 Edits survive a refused save", async () => {
 test("B5 Publish the agent version", async () => {
   need(S.appBase);
   await page.goto(`${S.appBase}/setup/test-lab`);
-  await page.getByRole("button", { name: "Publish draft v1" }).click();
+  await page.getByText("Save version", { exact: true }).click();
+  await page.getByRole("button", { name: "Save and make live" }).click();
   await expect(page.getByText("Version 1 is live.")).toBeVisible();
   await expect(page.locator("li, tr").filter({ hasText: "v1" }).filter({ hasText: "Live" }).first()).toBeVisible();
 });

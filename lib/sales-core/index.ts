@@ -6,3 +6,8 @@ export {
   beforeVat, isFreeItem, mainProducts, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, setWords,
   type QuoteItem, type QuoteWords, type QuoteWordsInput, type QuoteWordsLanguage, type QuoteWordsLine,
 } from "./quote-words";
+/** Sales settings (settings.ts): each company-configurable sales behaviour, defined once; the resolver and validator. */
+export {
+  DEFAULT_SALES_SETTINGS, nonDefaultSalesSettings, resolveSalesSettings, SALES_SETTINGS, salesSettingDef, salesSettingsSummary, validateSalesSettings,
+  type SalesSettingDef, type SalesSettingGroup, type SalesSettingKey, type SalesSettingOption, type SalesSettings, type SalesSettingsInput, type SalesSettingValue,
+} from "./settings";

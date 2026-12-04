@@ -203,7 +203,8 @@ test("3. Company, knowledge, playbook and agent version", async () => {
   await expect(general.locator("[data-offer-numbers]")).toHaveText("10% off at most");
 
   await page.goto(`${appBase}/setup/test-lab`);
-  await page.getByRole("button", { name: /^Publish draft v\d+$/ }).click();
+  await page.getByText("Save version", { exact: true }).click();
+  await page.getByRole("button", { name: "Save and make live" }).click();
   await expect(page.getByText(/is live/)).toBeVisible();
 });
 

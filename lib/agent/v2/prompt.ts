@@ -122,7 +122,7 @@ function chatPlays(p: Playbook): string {
 }
 
 /** The prices line of a V2 chat's "Before you act": where a price may come from (the shared price rules follow it). */
-export const CHAT_PRICES_LINE = "- Prices: a price, total or discount only from a tool result, never from memory. A price question: record price_asked with update_deal_state first; its result (price_question, next) says what is open.";
+export const CHAT_PRICES_LINE = "- Prices: a price, total or discount only from a tool result, never from memory. A price question: record price_asked with update_deal_state first; its result (price_question, next) says what is open. Amounts are said before VAT, with no VAT words (not even \"before VAT\") unless the buyer asks about VAT; then answer from the result's vat facts.";
 
 type Seller = { tradeName: string; currency: string; languages: string[] };
 
