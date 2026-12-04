@@ -21,7 +21,7 @@
  * state is render-tested with a faked snapshot (tests/unit/live-call-stage.test.tsx). Logical CSS properties only (RTL
  * mirrors; the clock stays left to right); no motion with prefers-reduced-motion.
  */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "@/components/sas/icon";
 import { captionOf } from "@/lib/voice/client/bubble";
 import { elapsedSec, type VoiceSnapshot } from "@/lib/voice/client/state";
@@ -59,7 +59,11 @@ export type StageWords = {
 };
 
 /** A card that arrived during the call (the page renders it with its existing component). */
-export type StageCard = { key: string; title: string; node: ReactNode };
+/**
+ * `bare`: the card has its own coloured header (the quote card): no stage frame or title, full width, and the close sits
+ * inside that header at its end, drawn in `onColor` (the header's text colour). `closeLabel`: the close's name ("Close quote").
+ */
+export type StageCard = { key: string; title: string; node: ReactNode; bare?: boolean; onColor?: string; closeLabel?: string };
 /** An action of the ended view (a button, or a link with `href`). */
 export type StageAction = { key: string; label: string; primary?: boolean; icon?: IconName; onClick?: () => void; href?: string };
 
@@ -218,17 +222,30 @@ export function LiveCallStage({
       {cards.length ? (
         <div className="lcs__cards" data-stage-cards="">
           {cards.map((c) => (
+            c.bare ? (
+              // The card has its own coloured header (the quote card): the close sits inside it, at its end, in the header's text colour.
+              <section key={c.key} className="lcs__card lcs__card--bare" aria-label={c.title} data-stage-card={c.key}
+                style={c.onColor ? ({ ["--lcs-card-on" as string]: c.onColor } as CSSProperties) : undefined}>
+                {c.node}
+                {onCloseCard ? (
+                  <button type="button" className="lcs__card-close lcs__card-close--inside" aria-label={c.closeLabel ?? `${words.closeCard}: ${c.title}`} onClick={() => onCloseCard(c.key)} data-stage-card-close="">
+                    <Icon name="x" />
+                  </button>
+                ) : null}
+              </section>
+            ) : (
             <section key={c.key} className="lcs__card" aria-label={c.title} data-stage-card={c.key}>
               <header className="lcs__card-head">
                 <span className="lcs__card-title">{c.title}</span>
                 {onCloseCard ? (
-                  <button type="button" className="lcs__card-close" aria-label={`${words.closeCard}: ${c.title}`} onClick={() => onCloseCard(c.key)} data-stage-card-close="">
+                  <button type="button" className="lcs__card-close" aria-label={c.closeLabel ?? `${words.closeCard}: ${c.title}`} onClick={() => onCloseCard(c.key)} data-stage-card-close="">
                     <Icon name="x" />
                   </button>
                 ) : null}
               </header>
               <div className="lcs__card-body">{c.node}</div>
             </section>
+            )
           ))}
         </div>
       ) : null}

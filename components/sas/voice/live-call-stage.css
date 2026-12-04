@@ -115,7 +115,8 @@
 .lcs--compact .lcs__status { font-size: 13px; line-height: 18px; min-height: 20px; gap: 8px; }
 .lcs--compact .lcs__sound { height: 18px; }
 .lcs--compact .lcs__sound i { max-height: 18px; }
-.lcs--compact .lcs__caption { padding: 6px 10px; font-size: 14px; line-height: 19px; text-align: start; border-radius: 10px;
+/* Two lines at most: the block padding is a border in the caption's colour, so a third line can't show through it. */
+.lcs--compact .lcs__caption { padding: 0 10px; border-block: 6px solid var(--lcs-raised); font-size: 14px; line-height: 19px; text-align: start; border-radius: 10px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* The controls: Mute, End call (red, larger), Chat; captions under each; then "You · mic on". Never move during a call. */
@@ -151,6 +152,15 @@
 .lcs__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 999px;
   border: 1px solid var(--lcs-line); background: var(--lcs-raised); color: var(--lcs-ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; text-decoration: none; }
 .lcs__btn--primary { background: var(--lcs-accent); border-color: var(--lcs-accent); color: var(--lcs-logo-on, #ffffff); }
+/* A button that is a link: over the app's link colour (.sas-app a). */
+.lcs a.lcs__btn { color: var(--lcs-ink); }
+.lcs a.lcs__btn--primary { color: var(--lcs-logo-on, #ffffff); }
+/* A card with its own coloured header (the quote card): full width, no stage frame, the close inside that header. */
+.lcs__card--bare { position: relative; border: 0; border-radius: 0; background: none; overflow: visible; }
+.lcs__card--bare .sas-qc { width: auto; }
+.lcs__card--bare .sas-qc__top { padding-inline-end: 52px; }
+.lcs__card-close--inside { position: absolute; inset-block-start: 5px; inset-inline-end: 4px; color: var(--lcs-card-on, #ffffff); }
+.lcs__card-close--inside:hover { color: var(--lcs-card-on, #ffffff); background: rgba(255, 255, 255, .14); }
 .lcs--agent .lcs__ended-actions { flex-direction: row; flex-wrap: wrap; justify-content: center; }
 
 @media (max-width: 420px) {

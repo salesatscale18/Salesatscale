@@ -181,3 +181,20 @@ describe("the live call stage", () => {
     expect(stageStatus({ state: "listening", title: "Listening" }, words)).toBe("Listening to you");
   });
 });
+
+describe("live call stage: cards with their own header", () => {
+  it("a bare card (the quote card): no stage frame or title, the close inside its own header in its header colour", () => {
+    const cards: StageCard[] = [
+      { key: "q1", title: "Your quote", node: <div>QUOTE</div>, bare: true, onColor: "#ffffff", closeLabel: "Close quote" },
+      { key: "f1", title: "Order form", node: <div>FORM</div> },
+    ];
+    const h = render(snap({ live: "speaking" }), { cards, onCloseCard: () => undefined });
+    const quote = h.slice(h.indexOf('lcs__card lcs__card--bare'), h.indexOf('data-stage-card="f1"'));
+    expect(quote).toContain("lcs__card--bare");
+    expect(quote).not.toContain("lcs__card-head");
+    expect(quote).toContain("--lcs-card-on:#ffffff");
+    expect(quote).toContain('class="lcs__card-close lcs__card-close--inside" aria-label="Close quote"');
+    expect(h.match(/lcs__card-title/g)?.length).toBe(1);
+    expect(h).toContain('aria-label="Close: Order form"');
+  });
+});

@@ -6,7 +6,7 @@ import { boldSegments } from "@/lib/agent/app-message";
 import { QuoteCard } from "@/components/sas/quote-card";
 import { replyButtonsAfter } from "@/lib/agent/quote-replies";
 import { isQuoteMessageText } from "@/lib/agent/quote-message";
-import { QUOTE_CARD_WAIT_MS } from "@/lib/simulator/rules";
+import { QUOTE_CARD_WAIT_MS, brandTextColors } from "@/lib/simulator/rules";
 import { translator, type Locale, type MessageKey } from "@/lib/i18n";
 import { VoiceClient, type CallFailReason, type VoiceCallEvents } from "@/lib/voice/client/voice-client";
 import { CALL_PHASES, callLength, composerAfterVoice, flushQueued, routeBuyerText } from "@/lib/voice/client/buyer-ui";
@@ -739,7 +739,7 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
   if (showStage && callBase.current) {
     for (const m of items) {
       if (callBase.current.has(m.id) || m.pending) continue;
-      if (cards[m.id]) produced.push({ key: m.id, title: tr("buyer.voice.stage.card.quote"), node: <QuoteCard card={cards[m.id]} /> });
+      if (cards[m.id]) produced.push({ key: m.id, title: tr("buyer.voice.stage.card.quote"), node: <QuoteCard card={cards[m.id]} />, bare: true, onColor: brandTextColors(cards[m.id].brand).onBrand, closeLabel: tr("buyer.voice.stage.close_quote") });
       if (m.kind === "booking" && reach?.booking && reach.booking.offerMessageId === m.id) {
         produced.push({
           key: m.id, title: tr("buyer.voice.stage.card.booking"),
@@ -772,7 +772,7 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
     closeCard: tr("buyer.voice.stage.close_card"), ended: tr("buyer.voice.stage.ended"), fromCall: tr("buyer.voice.stage.from_call"),
     controls: tr("buyer.voice.stage.controls"),
   };
-  // The chat's own disclosure ("Maya · automated assistant"); "a person can join if you ask" only when hand-over is set.
+  // The heading is the seller (the agent's name is in this line: no name twice). The chat's own disclosure ("Maya · automated assistant"); "a person can join if you ask" only when hand-over is set.
   const stageSubtitle = voice?.canJoin ? `${strings.automated} · ${tr("buyer.voice.stage.can_join")}` : strings.automated;
   const logEl = (
     <div className="c-log" ref={logRef} role="log" aria-label={strings.messages} dir={dir}>
@@ -822,7 +822,7 @@ export function ChatClient({ token, lang, seller, initials, strings, initial, ti
         // The live call stage in the chat's place; the chat itself stays reachable ("Show the whole conversation").
         <LiveCallStage
           s={callSnap} now={stageNow} view={barView(callSnap, stageNow, { audience: "buyer", tr, agentName: voice.agentName })} tone="brand"
-          agentName={voice.agentName} subtitle={stageSubtitle} picture={voice.picture ?? "sparkle"} initials={initials}
+          agentName={seller} subtitle={stageSubtitle} picture={voice.picture ?? "sparkle"} initials={initials}
           liveAgentText={liveLines.at(-1)?.text ?? null} words={stageWords} dir={dir}
           transcript={logEl} transcriptOpen={transcriptOpen} onToggleTranscript={() => setTranscriptOpen((o) => !o)}
           cards={produced.filter((c) => !closedCards.has(c.key))} onCloseCard={(k) => setClosedCards((cur) => new Set([...cur, k]))}

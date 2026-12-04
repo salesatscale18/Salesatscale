@@ -54,7 +54,7 @@ import { maxCallSeconds, resolveVoiceSettings, versionModelId, voiceModelId, voi
 import { voiceModelChoices } from "@/lib/voice/model-choices";
 import { initialsOf } from "@/lib/voice/agent-picture";
 import { chatNames } from "@/lib/simulator/service";
-import { orderFormLinks, safeBrand } from "@/lib/simulator/rules";
+import { brandTextColors, orderFormLinks, safeBrand } from "@/lib/simulator/rules";
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { ResultChip } from "./result-chip";
 import { countChanges } from "@/lib/agent/version-compare";
@@ -174,7 +174,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const offerCards = offerCardsByMessage(thread);
   // The live call stage: what the call's conversation produced (each test call has its own), with the thread's own cards.
   const stageCards = onVoice && voice ? thread.flatMap(({ message: m }) => [
-    ...(view?.quoteCards[m.id] ? [{ key: m.id, title: t("buyer.voice.stage.card.quote"), node: <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} /> }] : []),
+    ...(view?.quoteCards[m.id] ? [{ key: m.id, title: t("buyer.voice.stage.card.quote"), node: <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} />, bare: true, onColor: brandTextColors(view.quoteCards[m.id].brand).onBrand, closeLabel: t("buyer.voice.stage.close_quote") }] : []),
     ...(m.actor === "agent" ? orderFormLinks(m.body).map((l) => ({
       key: `${m.id} ${l.url}`, title: t("buyer.sim.form_label"), formUrl: l.url,
       node: <a className={buttonClass("secondary", "sm")} href={l.url} target="_blank" rel="noopener noreferrer"><Icon name="file-text" />{t("buyer.sim.open_form")}</a>,

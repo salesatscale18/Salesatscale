@@ -5395,6 +5395,7 @@
   "buyer.voice.stage.end": "End call",
   "buyer.voice.stage.chat": "Chat",
   "buyer.voice.stage.close_card": "Close",
+  "buyer.voice.stage.close_quote": "Close quote",
   "buyer.voice.stage.ended": "Call ended",
   "buyer.voice.stage.from_call": "From this call",
   "buyer.voice.stage.controls": "Call controls",

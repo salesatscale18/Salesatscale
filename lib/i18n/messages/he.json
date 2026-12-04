@@ -544,6 +544,7 @@
   "buyer.voice.stage.end": "סיום שיחה",
   "buyer.voice.stage.chat": "צ'אט",
   "buyer.voice.stage.close_card": "סגירה",
+  "buyer.voice.stage.close_quote": "סגירת ההצעה",
   "buyer.voice.stage.ended": "השיחה הסתיימה",
   "buyer.voice.stage.from_call": "מהשיחה הזו",
   "buyer.voice.stage.controls": "פקדי השיחה",
