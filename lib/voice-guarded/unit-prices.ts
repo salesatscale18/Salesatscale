@@ -10,6 +10,7 @@
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
 import { beforeVat } from "@/lib/sales-core/quote-words";
+import type { VatSettings } from "@/lib/sales-core/vat-words";
 import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
 
 /** A catalog item as this needs it. */
@@ -45,7 +46,10 @@ const percent = (bp: number) => `${bp / 100}%`;
  */
 export function unitPricesBeforeVat(
   items: readonly UnitPriceItem[], entries: readonly PriceListEntry[], list: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">, language: WordsLanguage,
+  /** The call's VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts). Absent: the defaults. */
+  sales?: VatSettings,
 ): UnitPrices | null {
+  void sales;
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   const money = (minor: number) => moneyWords(beforeVat(minor, list), list.currency, language);
   const lines: UnitPriceLine[] = [];

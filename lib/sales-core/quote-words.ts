@@ -13,6 +13,7 @@
  * passes words ("five hundred and ninety shekels"), chat may pass digits ("₪590"). The labels are English or Hebrew.
  */
 import type { QuoteOrder } from "@/lib/agent/quote-presentation";
+import type { VatSettings } from "./vat-words";
 
 export type QuoteWordsLanguage = "en" | "he";
 
@@ -113,6 +114,8 @@ export type QuoteWordsInput = {
   money: (minor: number) => string;
   /** An item with its quantity ("three wireless fridge sensors", "3 × sensor"); a single service is said by its name. */
   count: (qty: number, name: string) => string;
+  /** The VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts). Absent: the defaults. */
+  sales?: VatSettings;
 };
 
 export type QuoteWords = {

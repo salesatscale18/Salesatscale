@@ -32,6 +32,7 @@ import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from 
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
 import { isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
 import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
+import type { VatSettings } from "@/lib/sales-core/vat-words";
 
 /**
  * Q (call wiring v2, test calls): "how we present a quote", the seller's setting on the agent version's playbook
@@ -75,6 +76,8 @@ export type SpokenInput = {
   short?: boolean;
   oneTimeTaxMinor?: number;
   recurringTaxMinor?: number;
+  /** The call's VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts), for the short quote. Absent: the defaults. */
+  sales?: VatSettings;
 };
 
 /** One line's prices as fixed phrases, for the model (C2). */
@@ -171,7 +174,7 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
     lines: q.lines.map(wordsLine), pricesIncludeTax: q.pricesIncludeTax, taxRateBp: q.taxRateBp, discountBp: q.discountBp,
     oneTimeTotalMinor: q.oneTimeTotalMinor, recurringTotalMinor: q.recurringTotalMinor, oneTimeTaxMinor: q.oneTimeTaxMinor, recurringTaxMinor: q.recurringTaxMinor,
     period: q.period, language: lang, ...(q.order ? { order: q.order } : {}),
-    money: (m) => wholeMoneyWords(m, q.currency, lang), count: (qty, name) => countWords(qty, name, he),
+    money: (m) => wholeMoneyWords(m, q.currency, lang), count: (qty, name) => countWords(qty, name, he), ...(q.sales ? { sales: q.sales } : {}),
   });
   const values = new Map([...w.amounts].map(([p, m]) => [p, m / scale]));
   const tail = [q.deliveryBy ? (he ? `אספקה ${q.deliveryBy}.` : `Delivery ${q.deliveryBy}.`) : "", w.nothingToPay ? "" : EXACT_IN_CHAT[lang]];
@@ -322,7 +325,7 @@ export function quoteSpokenText(q: SpokenInput): QuoteSpoken {
  * phrase as create_quote works it out. Null when the version is not found.
  */
 export async function loadQuoteSpoken(
-  db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: WordsLanguage; now?: Date; order?: QuoteOrder; short?: boolean },
+  db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: WordsLanguage; now?: Date; order?: QuoteOrder; short?: boolean; sales?: VatSettings },
 ): Promise<QuoteSpoken | null> {
   const accountId = a.account.id;
   const [v] = await db.select().from(quoteVersions)
@@ -353,5 +356,6 @@ export async function loadQuoteSpoken(
     oneTimeTotalMinor: v.oneTimeTotalMinor, recurringTotalMinor: v.recurringTotalMinor,
     period: v.recurringPeriod === "year" ? "year" : "month", deliveryBy, language: a.language, ...(a.order ? { order: a.order } : {}),
     ...(a.short ? { short: true, oneTimeTaxMinor: v.oneTimeTaxMinor, recurringTaxMinor: v.recurringTaxMinor } : {}),
+    ...(a.sales ? { sales: a.sales } : {}),
   });
 }

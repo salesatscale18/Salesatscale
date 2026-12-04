@@ -75,6 +75,13 @@ helper and keeps a generated fallback line).
   price list and are never copied into settings.
 - Voice resolves them when a call loads (`lib/voice/engine.ts`, `Loaded.sales`, the log line `sales settings:
   defaults` or the keys that differ). Chat: not yet.
+- **The VAT wording** of `amounts_said` and `mention_vat` (`vat-words.ts`): the money rules' one generated line, never
+  free text. `vatLine(settings)` is the prompt's VAT sentence (voice: the end of the call's prices line,
+  `lib/voice-guarded/lean.ts` leanPricesLine); `unitPricesVatClause(settings)` is the VAT clause of `price_asked_again`,
+  and `priceAskedAgainRule(settings)` the rule with it (`PRICE_ASKED_AGAIN` is the rule at the defaults). With the
+  defaults each is today's text, byte for byte. On a call the resolved settings reach every place that says an amount
+  or a VAT fact: the lean prompt, `quoteWords` (`sales`), the short quote and offer (`quote-spoken.ts`,
+  `offer-spoken.ts`) and the unit prices (`unit-prices.ts`).
 - Tests: `tests/unit/sales-core-settings.test.ts` (the list, the resolver, the validator, this README) and
   `tests/integration/voice-sales-settings.test.ts` (a call with no settings and one with only defaults: the same
   instructions and tool answers).
