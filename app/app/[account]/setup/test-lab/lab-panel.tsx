@@ -26,7 +26,7 @@ export function LabPanel({ phase, version, call, deal, recent, versions }: {
     const common = { key: `${phase}:${id}`, id, phase, defaultOpen: open[id] };
     switch (id) {
       case "version":
-        return <LabFold {...common} title={t("lab.panel.version.title")} pill={<span className="sas-pill lab-fold__pill" data-lab-version-pill="">{version!.pill}</span>} summary={version!.summary}>{version!.body}</LabFold>;
+        return <LabFold {...common} title={t("lab.panel.version.title")} pill={<span className="sas-pill lab-fold__pill" data-lab-version-pill="" title={version!.pill}>{version!.pill}</span>} summary={version!.summary}>{version!.body}</LabFold>;
       case "call":
         return <LabFold {...common} title={t("voice.stats.title")} summary={call!.summary}>{call!.body}</LabFold>;
       case "deal":

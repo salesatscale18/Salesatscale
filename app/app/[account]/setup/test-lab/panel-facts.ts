@@ -8,6 +8,7 @@
  */
 import { PLAY_KEYS, type AgentVersion, type Playbook } from "@/db/schema";
 import { t, type MessageKey } from "@/lib/i18n";
+import { versionOptionLabel } from "@/lib/agent/version-label";
 import { STAGE_STEPS } from "@/lib/leads/stage";
 import { callClock, callLimitShort, defaultVoiceOf, elevenChosen } from "@/lib/voice/lab";
 import { salesProfileLabel } from "@/lib/voice/sales-profile";
@@ -141,9 +142,12 @@ export function versionFacts(i: VersionFactsInput): FactGroup[] {
   return groups;
 }
 
-/** "v5 · Draft": the version pill. */
-export function versionPill(v: Pick<PanelVersion, "version" | "status">): string {
-  return `${t("lab.version", { version: v.version })} · ${t(`status.agent_version.${v.status}` as MessageKey)}`;
+/**
+ * The version pill, with the shared label (lib/agent/version-label.ts versionOptionLabel): "v7 · Draft",
+ * "v6 · Value-first pricing · 4 Dec · Live", "v5 · 2 Dec". `date` formats a day (formatDayMonthIn(d, tz)).
+ */
+export function versionPill(v: Pick<AgentVersion, "version" | "status" | "changeNote" | "updatedAt">, date: (d: Date) => string): string {
+  return versionOptionLabel(v, date);
 }
 
 /** "1 change from live", "3 changes from live". */

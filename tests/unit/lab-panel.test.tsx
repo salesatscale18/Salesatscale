@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Playbook } from "@/db/schema";
+import { t } from "@/lib/i18n";
 import { LabPanel, VersionFacts, VersionSummary } from "@/app/app/[account]/setup/test-lab/lab-panel";
 import {
   applyStored, callSummary, dealSummary, defaultOpen, foldStoreKey, recentLength, recentSummary, sectionsFor, versionFacts, versionPill,
@@ -31,6 +32,9 @@ const facts = (version: PanelVersion, against: PanelVersion | null, voice = true
   version, live: against, voice, modelId: (v) => v.voiceSettings?.model ?? GEMINI, maxSec: () => 360,
   priceLists: [{ name: "Israel prices", live: true, draft: false }], catalogItems: 3,
 });
+// The pill's label (lib/agent/version-label.ts): the version's name (changeNote) and save day.
+const day = (d: Date) => `${d.getUTCDate()} Dec`;
+const labelled = (v: PanelVersion, changeNote: string | null, updatedAt = new Date("2026-12-04T10:00:00Z")) => ({ ...v, changeNote, updatedAt });
 const sections = (html: string) => [...html.matchAll(/data-lab-section="(\w+)"/g)].map((m) => m[1]);
 const expanded = (html: string) => Object.fromEntries([...html.matchAll(/data-lab-section="(\w+)"[\s\S]*?aria-expanded="(true|false)"/g)].map((m) => [m[1], m[2] === "true"]));
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
@@ -38,7 +42,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "
 const panel = (phase: "before" | "during") => renderToStaticMarkup(
   <LabPanel
     phase={phase}
-    version={{ pill: versionPill(draft), summary: <VersionSummary {...versionSummary(facts(draft, live), 1)} />, body: <p>version body</p> }}
+    version={{ pill: versionPill(labelled(draft, null), day), summary: <VersionSummary {...versionSummary(facts(draft, live), 1)} />, body: <p>version body</p> }}
     call={{ summary: callSummary({ status: "ended", durationSec: 75, cost: "₪0.14" }), body: <p>call body</p> }}
     deal={{ summary: dealSummary(2, 8, "Create the quote"), body: <p>deal body</p>, className: "lab-deal lab-deal--side", data: { "data-deal-card": "side" } }}
     recent={{ title: "Recent test calls", summary: recentSummary({ when: "12 min ago", version: 5, length: recentLength({ durationSec: 75 }) }, "No test calls yet."), body: <p>recent body</p> }}
@@ -94,6 +98,27 @@ describe("test lab side panel: default open state", () => {
     // Anything unreadable falls back to the defaults.
     expect(applyStored(defaultOpen("before"), "{not json")).toEqual(defaultOpen("before"));
     expect(applyStored(defaultOpen("before"), JSON.stringify({ version: "yes", recent: false }))).toEqual({ ...defaultOpen("before"), recent: false });
+  });
+});
+
+describe("test lab side panel: This version's pill and the voice settings lines use the shared version label", () => {
+  it("draft, named draft, live and saved versions", () => {
+    expect(versionPill(labelled(draft, null), day)).toBe("v5 · Draft");
+    expect(versionPill(labelled(draft, "Value-first pricing"), day)).toBe("v5 · Value-first pricing · Draft");
+    expect(versionPill(labelled(live, "Value-first pricing", new Date("2026-12-02T10:00:00Z")), day)).toBe("v4 · Value-first pricing · 2 Dec · Live");
+    expect(versionPill(labelled({ ...live, id: "old", version: 3, status: "retired" }, null, new Date("2026-12-01T10:00:00Z")), day)).toBe("v3 · 1 Dec");
+  });
+
+  it("the pill carries the full label as its title (a long name is cut with an ellipsis)", () => {
+    const html = renderToStaticMarkup(
+      <LabPanel phase="before" version={{ pill: versionPill(labelled(live, "Value-first pricing"), day), summary: "s", body: null }} call={null} deal={null} recent={{ title: "Recent", summary: "r", body: null }} versions={{ summary: "v", body: null }} />,
+    );
+    expect(html).toContain('data-lab-version-pill="" title="v4 · Value-first pricing · 4 Dec · Live">v4 · Value-first pricing · 4 Dec · Live</span>');
+  });
+
+  it("the voice settings panel's meta line and saved alert take the label", () => {
+    expect(t("voice.settings.meta", { version: versionPill(labelled(draft, "Calmer voice"), day) })).toBe("Agent v5 · Calmer voice · Draft · English");
+    expect(t("voice.settings.saved", { version: versionPill(labelled(draft, null), day) })).toBe("Voice settings saved in v5 · Draft.");
   });
 });
 

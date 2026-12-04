@@ -30,7 +30,7 @@ import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
 import { startChatAction } from "./actions";
 import { LIVE_PROBLEMS, LiveError, LiveNotice, SaveVersionDialog, VersionPill, VersionsList } from "./versions";
-import { versionOptionLabel } from "@/lib/agent/version-label";
+import { versionLabel as sharedVersionLabel, versionOptionLabel } from "@/lib/agent/version-label";
 import { Composer } from "./composer";
 import { LabScrollEnd } from "./scroll-end";
 import { ConversationControls, MarkerEntry, deliveryLabel, splitMarkers, windowTimerProps } from "../../leads/[leadId]/conversation";
@@ -237,6 +237,12 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const voicePanel = voice && settingsVersion && one(sp.panel) === "voice";
   // The draft's number, or the one the first save will create.
   const draftNumber = draft?.version ?? Math.max(0, ...versions.map((v) => v.version)) + 1;
+  // The draft as the shared label names it ("v7 · Value-first pricing · Draft"; "v7 · Draft" before the first save).
+  const draftLabel = sharedVersionLabel(draft ?? { version: draftNumber, status: "draft", changeNote: null, updatedAt: now }, day);
+  // "Voice settings saved in v7 · Draft.": the saved version's label (the redirect carries its number).
+  const savedVoiceNumber = Number(one(sp.voice_saved));
+  const savedVoiceRow = versions.find((v) => v.version === savedVoiceNumber);
+  const savedVoiceLabel = savedVoiceRow ? sharedVersionLabel(savedVoiceRow, day) : t("lab.version", { version: one(sp.voice_saved) });
   // The saved call (a voice conversation opened later): its ended bar and "This call" card.
   const savedEnded = voiceSummary?.status === "ended" ? voiceSummary : null;
   const endedView = savedEnded ? barView({
@@ -392,7 +398,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       {sp.from_version ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.started_from", { version: one(sp.from_version), draft: one(sp.draft) })}</span></div> : null}
       {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
       {liveProblems.length ? <LiveError base={base} version={versions.find((v) => v.id === one(sp.lv))?.version ?? null} problems={liveProblems} /> : null}
-      {voice && sp.voice_saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: one(sp.voice_saved) })}</span></div> : null}
+      {voice && sp.voice_saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: savedVoiceLabel })}</span></div> : null}
       {!llmConfigured() || error === "no_key" ? <div className="sas-alert sas-alert--warning" role="alert"><Icon name="alert-triangle" /><span>{t("lab.no_key")}</span></div> : null}
       {error === "model" ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("lab.error")}</span></div> : null}
       {error === "spend_cap" ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("lab.spend_cap")}</span></div> : null}
@@ -586,7 +592,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
           <LabPanel
             phase={phase}
             version={panelVersion ? {
-              pill: versionPill(panelVersion),
+              pill: versionPill(panelVersion, day),
               summary: <VersionSummary {...versionSummary(facts, panelChanges)} />,
               body: (
                 <div className="lab-fold__inner sas-stack-4">
@@ -699,7 +705,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       )}
       {voicePanel && settingsVersion ? (
         <SidePanel
-          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draftNumber })}
+          id="lab-voice-settings" title={t("voice.settings.title")} meta={t("voice.settings.meta", { version: draftLabel })}
           closeHref={voiceTab}
         >
           <VoiceSettingsForm
