@@ -83,12 +83,12 @@
 .lcs__sound--on i:nth-child(4n) { animation-duration: .7s; }
 @keyframes lcs-sound { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
-/* Three lines at most, the newest words at the bottom: older lines leave at the top (bottom-aligned, the overflow is cut
-   at the top and faded), never "…" at the end. The block padding is a border in the caption's colour, so no cut line
+/* The newest words at the bottom: older lines leave at the top (bottom-aligned, the overflow is cut at the top and
+   faded), never "…" at the end. Up to five lines on the buyer stage (three on a very short one, two in the strip). The block padding is a border in the caption's colour, so no cut line
    shows through it. */
 .lcs__caption { margin: 0; align-self: stretch; padding: 0 16px; border-block: 12px solid var(--lcs-raised); border-radius: 16px; background: var(--lcs-raised);
   color: var(--lcs-ink); font-size: 17px; line-height: 24px; text-align: center; overflow-wrap: anywhere;
-  display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(3 * 24px + 24px); overflow: hidden; flex: none;
+  display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(5 * 24px + 24px); overflow: hidden; flex: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 22px); mask-image: linear-gradient(to bottom, transparent 4px, #000 22px); }
 .lcs__caption--you { color: var(--lcs-muted); }
 .lcs__caption-who { display: block; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-block-end: 4px; }
@@ -151,6 +151,10 @@
 .lcs--ended { justify-content: flex-start; gap: 18px; }
 /* After the call the page may scroll (the cards it made can be long); during the call it never does. */
 .lcs--brand.lcs--ended { overflow-y: auto; }
+/* A very short stage: three caption lines, so the controls still fit. */
+@container (max-height: 560px) {
+  .lcs--brand:not(.lcs--compact) .lcs__caption { max-height: calc(3 * 24px + 24px); }
+}
 .lcs__ended-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-block-start: 12px; }
 .lcs__ended-pic { width: 88px; height: 88px; border-radius: 999px; overflow: hidden; display: block; }
 .lcs__ended-title { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
@@ -182,10 +186,11 @@
 /* The buyer stage: the picture follows the stage's own height (a short phone, the lead-page preview frame), never the
    controls; the lab stage is tall enough. */
 @container (max-height: 1000px) {
-  /* About 440px of the stage is fixed (top row, name, line, status, a three-line caption, the link, the controls): the
-     picture takes what is left, between 72px and 212px. */
-  .lcs--brand:not(.lcs--compact) .lcs__face { width: clamp(72px, calc(100cqh - 440px), 212px); height: clamp(72px, calc(100cqh - 440px), 212px); }
-  .lcs--brand:not(.lcs--compact) .lcs__disc { width: calc(clamp(72px, calc(100cqh - 440px), 212px) * .87); height: calc(clamp(72px, calc(100cqh - 440px), 212px) * .87); }
+  /* About 490px of the stage is kept for the rest (top row, name, line, status, a five-line caption, the link, the
+     controls): the picture takes what is left, between 72px and 212px, so a short screen shows a smaller picture and
+     the caption's lines, never pushed controls. */
+  .lcs--brand:not(.lcs--compact) .lcs__face { width: clamp(72px, calc(100cqh - 490px), 212px); height: clamp(72px, calc(100cqh - 490px), 212px); }
+  .lcs--brand:not(.lcs--compact) .lcs__disc { width: calc(clamp(72px, calc(100cqh - 490px), 212px) * .87); height: calc(clamp(72px, calc(100cqh - 490px), 212px) * .87); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lcs--speaking .lcs__ring, .lcs__sound--on i { animation: none; }
