@@ -7,7 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
-import { agentVersions, conversations, leadEvents, leads, rateLimits, sellerAccounts, users, voiceSessions, type User } from "@/db/schema";
+import { agentVersions, conversations, knowledgeFacts, leadEvents, leads, rateLimits, sellerAccounts, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, markVoicePromptV2, startVoiceTestConversation } from "@/lib/voice/service";
@@ -19,9 +19,9 @@ import {
   LEAN_DROPPED_LINES, LEAN_DROPPED_OPENER, LEAN_MUST_HOLD, LEAN_NO_ANSWER_CARD, LEAN_PLAYS_HEAD, LEAN_PRICES_LINE, LEAN_TOOL_OVERRIDES, LEAN_V2_SWAPS, LEAN_VOICE_HEAD, LEAN_VOICE_LINES,
   leanCallInstructions, leanDroppedCallLanguageLine, leanLanguageLines, leanPlays, leanRecordingLine, leanStage, loadCallInstructions,
 } from "@/lib/voice-guarded/lean";
-import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, ruleLine } from "@/lib/sales-core";
+import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, PRICE_FIGURE_HELD, ruleLine } from "@/lib/sales-core";
 import { TOOL_RESULTS_LINE } from "@/lib/voice-guarded/instructions";
-import { PRICE_NEXT } from "@/lib/voice-guarded/price-question";
+import { PRICE_NEXT, PRICE_NOTE_HEAD, priceQuestionNote } from "@/lib/voice-guarded/price-question";
 import { guardedTools } from "@/lib/voice-guarded/profile";
 import { realtimeTools, SWITCH_LANGUAGE_TOOL } from "@/lib/voice/tool-schema";
 import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
@@ -40,9 +40,10 @@ const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
 const DUMP = process.env.VOICE_LEAN_DUMP;
 /**
- * The Polar demo lean test call (Gemini, recorded, fresh, the result contract pilot off as mocked here): 11,984 chars
- * after step 2 of 4 Dec 2026 (each rule once, the shared sales rules, the owner-approved extra cuts; 17,168 after step
- * 1, 18,414 before; Classic's call: ~33.2k), plus about 300 chars of margin.
+ * The Polar demo lean test call (Gemini, recorded, fresh, the result contract pilot off as mocked here): 12,048 chars
+ * with the quote's reading clause back in the spoken line (4 Dec 2026; 11,984 after step 2 of 4 Dec 2026: each rule
+ * once, the shared sales rules, the owner-approved extra cuts; 17,168 after step 1, 18,414 before; Classic's call:
+ * ~33.2k), plus about 230 chars of margin.
  */
 const LEAN_MAX_CHARS = 12_280;
 
@@ -318,27 +319,32 @@ describe("dump for review", () => {
   });
 });
 
-/** A fake model that keeps every tool result it is sent. */
+/** A fake model that keeps every tool result and every quiet note it is sent. */
 class ResultsModel extends FakeModel {
   readonly results: { name: string; result: Record<string, unknown> }[] = [];
+  readonly notes: string[] = [];
   override async connect(cfg: RealtimeSessionConfig, onEvent: (e: RealtimeEvent) => void): Promise<RealtimeConnection> {
     const conn = await super.connect(cfg, onEvent);
-    return { ...conn, sendToolResult: (_id: string, name: string, result: unknown) => void this.results.push({ name, result: result as Record<string, unknown> }) };
+    return {
+      ...conn, sendToolResult: (_id: string, name: string, result: unknown) => void this.results.push({ name, result: result as Record<string, unknown> }),
+      sendNote: (note: string) => void this.notes.push(note),
+    };
   }
 }
 
 /** A live engine on a fresh Polar demo test call (or a buyer call), driven by buyer lines and tool calls. */
-async function liveCall(o: { buyer?: boolean } = {}) {
+async function liveCall(o: { buyer?: boolean; modelId?: string } = {}) {
   await db.delete(rateLimits);
   const c = (await startVoiceTestConversation(db, acc, admin.id, { scenario: null, language: "en" }))!;
   const s = await createVoiceSession(db, { accountId: acc, conversationId: c.conversationId, userId: admin.id, isTest: true }, { env: SCRIPTED, engine: "guarded" });
   if (!s.ok) throw new Error(s.reason);
   if (o.buyer) await db.update(voiceSessions).set({ isTest: false }).where(eq(voiceSessions.id, s.sessionId));
-  const model = new ResultsModel("google/gemini-3.8-live");
+  const model = new ResultsModel(o.modelId ?? "google/gemini-3.8-live");
   const logs: string[] = [];
   const log = { info: (l: string) => logs.push(l), warn: (l: string) => logs.push(l), error: (l: string) => logs.push(l) };
+  const clock = new ManualClock(Date.UTC(2026, 10, 26, 10, 0, 0));
   const engine = new VoiceEngine({
-    db, model, sessionId: s.sessionId, clock: new ManualClock(Date.UTC(2026, 10, 26, 10, 0, 0)), send: () => undefined, log, limits: LIMITS,
+    db, model, sessionId: s.sessionId, clock, send: () => undefined, log, limits: LIMITS,
     recording: { store: new MemoryRecordingStore(), reason: "test store" }, profile: GUARDED_PROFILE,
   });
   const settle = async () => { for (let i = 0; i < 6; i++) { await flushAsync(); await engine.idle(); } };
@@ -353,9 +359,42 @@ async function liveCall(o: { buyer?: boolean } = {}) {
   return {
     model, logs,
     async buyer(text: string) {
+      // A second between lines: each line has its own time in the call.
+      await clock.advance(1000, settle);
       emit({ type: "speech-started" });
       emit({ type: "buyer-transcript", text, final: true });
       await settle();
+    },
+    /** The agent says a line and its turn ends (no tool). */
+    async agentSays(text: string) {
+      emit({ type: "agent-transcript", text, final: true } as RealtimeEvent);
+      emit({ type: "turn-done" } as RealtimeEvent);
+      await settle();
+    },
+    /** The buyer's line whose transcript comes only after the agent's answer to it (OpenAI). */
+    async buyerLate(text: string, answer: string) {
+      await clock.advance(1000, settle);
+      emit({ type: "speech-started" });
+      emit({ type: "agent-transcript", text: answer, final: true } as RealtimeEvent);
+      emit({ type: "turn-done" } as RealtimeEvent);
+      emit({ type: "buyer-transcript", text, final: true });
+      await settle();
+    },
+    /** OpenAI: the agent saves the price question before the buyer's line is transcribed; returns the save's result. */
+    async priceAskedBeforeTranscript(text: string) {
+      await clock.advance(1000, settle);
+      emit({ type: "speech-started" });
+      emit({ type: "tool-call", callId: `p${++n}`, name: "update_deal_state", args: { updates: [], next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null } });
+      await settle();
+      emit({ type: "buyer-transcript", text, final: true });
+      await settle();
+      return model.results.filter((r) => r.name === "update_deal_state").at(-1)!.result;
+    },
+    /** Any tool call; returns the result the model got. */
+    async tool(name: string, args: Record<string, unknown>) {
+      emit({ type: "tool-call", callId: `t${++n}`, name, args });
+      await settle();
+      return model.results.filter((r) => r.name === name).at(-1)!.result;
     },
     async priceAsked(updates: { key: string; value: string }[] = []) {
       emit({ type: "tool-call", callId: `p${++n}`, name: "update_deal_state", args: { updates: updates.map((u) => ({ ...u, provenance: "buyer" })), next_step: null, objection: null, recommendation_confirmed: null, price_asked: true, asked: null } });
@@ -423,6 +462,144 @@ describe("price questions on a lean test call (lib/sales-core price_before_quote
     expect(r).not.toHaveProperty("price_question");
     expect(k.logs.some((l) => l.includes("price question"))).toBe(false);
     expect(k.model.conns[0].cfg.tools).toEqual(guardedTools("gemini"));
+    await k.end();
+  });
+});
+
+describe("price questions from the buyer's own words (lean test calls; the server counts, whatever tool the agent calls)", () => {
+  const MISSING = ["Number of sites", "Number of fridges and freezers"];
+  const UNIT_PRICES = expect.objectContaining({ items: expect.any(Array), vat: "before VAT; VAT 18% is added on the quote" });
+  const counted = (logs: string[]) => logs.filter((l) => l.includes("price question"));
+
+  it("the live call of 4 Dec: a second price question with no save gets the unit prices before VAT on the next tool result, once", async () => {
+    const k = await liveCall();
+    await k.buyer("How much does this cost?");
+    expect((await k.priceAsked()).price_question).toEqual({ asks: 1, missing: MISSING });
+    await k.agentSays("I'll give you the exact price in a moment. How many sites do you have?");
+    // The buyer asks again; the agent searches the catalog and the knowledge (no update_deal_state).
+    await k.buyer("I just want a rough idea of the price first. How much is it?");
+    const search = await k.tool("search_catalog", { query: "sensor" });
+    expect(search.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect(search.next).toEqual(expect.arrayContaining([PRICE_NEXT.unitPrices(MISSING)]));
+    // Once per ask: the next result of the same turn does not carry it again.
+    const knowledge = await k.tool("lookup_knowledge", { query: "price" });
+    expect(knowledge).not.toHaveProperty("price_question");
+    expect(k.model.notes).toEqual([]);
+    expect(counted(k.logs)).toEqual([
+      expect.stringMatching(/price question by the buyer's words \(#1\): ask for 2 missing$/),
+      expect.stringMatching(/price question #1: ask for 2 missing$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices before VAT$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): on the search_catalog result$/),
+    ]);
+    await k.end();
+  });
+
+  it("a first price question with no save: the first-ask price_question rides on the next result", async () => {
+    const k = await liveCall();
+    await k.buyer("כמה זה עולה?");
+    const r = await k.tool("lookup_knowledge", { query: "price" });
+    expect(r.price_question).toEqual({ asks: 1, missing: MISSING });
+    expect(r.next).toEqual(expect.arrayContaining([PRICE_NEXT.ask(MISSING)]));
+    await k.end();
+  });
+
+  it("no double count: the agent's save for the same line is the same ask (words first, then the save, then words again)", async () => {
+    const k = await liveCall();
+    await k.buyer("What would it cost?");
+    expect((await k.priceAsked()).price_question).toEqual({ asks: 1, missing: MISSING });
+    // The save answered this line: the next tool of the turn has no second delivery.
+    expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
+    await k.buyer("Just tell me the price, please.");
+    const second = await k.priceAsked();
+    expect(second.price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect(second.next).toEqual([PRICE_NEXT.unitPrices(MISSING)]);
+    expect(await k.tool("search_catalog", { query: "hub" })).not.toHaveProperty("price_question");
+    expect(k.model.notes).toEqual([]);
+    await k.end();
+  });
+
+  it("a line that is not a price question counts nothing (an objection, a plain mention)", async () => {
+    const k = await liveCall();
+    await k.buyer("That sounds too expensive.");
+    await k.buyer("We already talked about the price with your colleague.");
+    expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
+    expect(counted(k.logs)).toEqual([]);
+    await k.end();
+  });
+
+  it("no tool at all (OpenAI): one quiet note with the facts when the agent's turn ends; never answered as a note", async () => {
+    const k = await liveCall({ modelId: "openai/gpt-realtime-2.1" });
+    await k.buyer("How much does this cost?");
+    await k.agentSays("Happy to help with the price. How many sites do you have?");
+    expect(k.model.notes).toHaveLength(1);
+    expect(k.model.notes[0]).toBe(priceQuestionNote({ asks: 1, missing: MISSING }, PRICE_NEXT.ask(MISSING)));
+    expect(k.model.notes[0].startsWith(PRICE_NOTE_HEAD)).toBe(true);
+    // The second ask, transcribed after the answer (OpenAI's late transcript): the note goes at once, with the unit prices.
+    await k.buyerLate("I just want a rough idea of the price first. How much is it?", "It depends on your setup.");
+    expect(k.model.notes).toHaveLength(2);
+    expect(k.model.notes[1]).toContain(`price_question: {"asks":2,"missing":["Number of sites","Number of fridges and freezers"],"unit_prices_before_vat":{`);
+    expect(k.model.notes[1]).toContain(`next: ${PRICE_NEXT.unitPrices(MISSING)})`);
+    // Delivered once: the next tool result does not carry it again.
+    expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
+    await k.end();
+  });
+
+  it("OpenAI: a save that comes before the line's late transcript and the line's own words are one ask", async () => {
+    const k = await liveCall({ modelId: "openai/gpt-realtime-2.1" });
+    expect((await k.priceAskedBeforeTranscript("How much does this cost?")).price_question).toEqual({ asks: 1, missing: MISSING });
+    await k.agentSays("How many sites do you have?");
+    expect(k.model.notes).toEqual([]);
+    await k.buyer("What's the price?");
+    expect((await k.tool("search_catalog", { query: "sensor" })).price_question).toEqual({ asks: 2, missing: MISSING, unit_prices_before_vat: UNIT_PRICES });
+    expect(counted(k.logs)).toEqual([
+      expect.stringMatching(/price question #1: ask for 2 missing$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): unit prices before VAT$/),
+      expect.stringMatching(/price question by the buyer's words \(#2\): on the search_catalog result$/),
+    ]);
+    await k.end();
+  });
+
+  it("Gemini: no note mid-call; the facts wait for the next tool result before the buyer's next line", async () => {
+    const k = await liveCall();
+    await k.buyer("How much does this cost?");
+    await k.agentSays("How many sites do you have?");
+    expect(k.model.notes).toEqual([]);
+    expect((await k.tool("search_catalog", { query: "sensor" })).price_question).toEqual({ asks: 1, missing: MISSING });
+    // A new buyer line drops an undelivered one.
+    await k.buyer("What's the price?");
+    await k.buyer("Two sites.");
+    expect(await k.tool("search_catalog", { query: "hub" })).not.toHaveProperty("price_question");
+    await k.end();
+  });
+
+  it("knowledge with a money figure: held back from the model while a price question is open before the second ask", async () => {
+    const [fact] = await db.insert(knowledgeFacts).values({ accountId: acc, topic: "Price of the sensor", statement: "The sensor is 590 ILS before VAT.", status: "approved" }).returning();
+    try {
+      const k = await liveCall();
+      await k.buyer("How much is the sensor?");
+      const first = await k.tool("lookup_knowledge", { query: "price of the sensor" });
+      const facts = first.facts as { topic: string; fact: string }[];
+      const sensor = facts.find((f) => f.topic === "Price of the sensor")!;
+      expect(sensor.fact).toBe(`The sensor is ${PRICE_FIGURE_HELD} before VAT.`);
+      expect(k.logs.some((l) => l.includes("tool lookup_knowledge: price figures held back"))).toBe(true);
+      // From the second ask the figure is the seller's to give (the unit prices are released).
+      await k.buyer("Just give me a rough idea of the price.");
+      const second = await k.tool("lookup_knowledge", { query: "price of the sensor" });
+      expect((second.facts as { topic: string; fact: string }[]).find((f) => f.topic === "Price of the sensor")!.fact).toBe("The sensor is 590 ILS before VAT.");
+      await k.end();
+    } finally {
+      await db.delete(knowledgeFacts).where(eq(knowledgeFacts.id, fact.id));
+    }
+  });
+
+  it("a buyer call: nothing counted from the buyer's words, no note, results as today", async () => {
+    const k = await liveCall({ buyer: true, modelId: "openai/gpt-realtime-2.1" });
+    await k.buyer("How much does this cost?");
+    await k.agentSays("How many sites do you have?");
+    await k.buyer("I just want a rough idea of the price first. How much is it?");
+    expect(await k.tool("search_catalog", { query: "sensor" })).not.toHaveProperty("price_question");
+    expect(k.model.notes).toEqual([]);
+    expect(counted(k.logs)).toEqual([]);
     await k.end();
   });
 });

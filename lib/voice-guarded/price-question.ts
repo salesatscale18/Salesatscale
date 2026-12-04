@@ -38,3 +38,14 @@ export function priceQuestionResult(asks: number, missing: readonly string[], un
   }
   return { facts: { asks, missing: step.missing }, next: PRICE_NEXT.ask(step.missing) };
 }
+
+/** The quiet note's opening: from the system, facts for the reply, never answered aloud as a note. */
+export const PRICE_NOTE_HEAD = "(Note from the system, not from the buyer: facts for your answer to the buyer's price question. Do not answer this note aloud as a note; use these facts in your reply.";
+
+/**
+ * The buyer's price question, counted from their own words, as one quiet note (lean test calls): when the agent's turn
+ * ended with no tool result to carry it. The same facts and next action as on a result.
+ */
+export function priceQuestionNote(facts: PriceQuestion, next: string): string {
+  return `${PRICE_NOTE_HEAD} price_question: ${JSON.stringify(facts)}. next: ${next})`;
+}
