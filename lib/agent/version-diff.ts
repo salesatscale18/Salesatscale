@@ -18,6 +18,8 @@ import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
 import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/agent/offer-settings";
 import { quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { salesSettingsOf } from "@/lib/agent/sales-settings";
+import { SALES_SETTINGS, type SalesSettingDef } from "@/lib/sales-core";
 import { t, type MessageKey } from "@/lib/i18n";
 import { callLimitShort } from "@/lib/voice/lab";
 import { callVoice, resolveVoiceSettings, voiceCapabilities, voiceModelLabel } from "@/lib/voice/settings";
@@ -170,7 +172,7 @@ export function alignList<T>(before: readonly T[], after: readonly T[], key: (x:
 // ---------------------------------------------------------------------------
 
 /** The areas of a version, in the order the page shows them. */
-export const DIFF_AREAS = ["plays", "questions", "limits", "never", "agent", "opening", "objections", "offers", "close", "after", "other", "model", "voice"] as const;
+export const DIFF_AREAS = ["plays", "questions", "limits", "never", "agent", "opening", "objections", "offers", "close", "settings", "after", "other", "model", "voice"] as const;
 export type DiffArea = (typeof DIFF_AREAS)[number];
 
 /**
@@ -428,6 +430,19 @@ function diffObjections(r: Rows, a: Playbook, b: Playbook) {
 }
 
 /**
+ * Sales settings (lib/sales-core/settings.ts), compared as the agent reads them (salesSettingsOf: absent or invalid =
+ * the default). So a version without `settings` and one that stores exactly the defaults compare equal. One row per
+ * setting that changed: the setting's title, its option labels on each side.
+ */
+function diffSettings(r: Rows, a: Playbook, b: Playbook) {
+  r.in("settings");
+  const sa = salesSettingsOf(a) as Record<string, string>;
+  const sb = salesSettingsOf(b) as Record<string, string>;
+  const label = (d: SalesSettingDef, v: string) => d.options.find((o) => o.value === v)?.label ?? v;
+  for (const d of SALES_SETTINGS as readonly SalesSettingDef[]) r.text(d.title, label(d, sa[d.key]), label(d, sb[d.key]));
+}
+
+/**
  * After the order: "Signed, not paid yet", compared as the reminder runner reads
  * it (unpaidRemindersOf: missing = the defaults 2 / 5 / 7, all on). So a version
  * without the setting and one that holds exactly the defaults compare equal
@@ -448,7 +463,7 @@ function diffAfter(r: Rows, a: Playbook, b: Playbook) {
 const COVERED = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation",
+  "quotePresentation", "settings",
 ]);
 
 /** Anything else a playbook holds (a part added later): compared as its stored value. */
@@ -500,6 +515,7 @@ export function diffVersions(a: VersionContent, b: VersionContent, opts: DiffOpt
   diffObjections(r, a.playbook, b.playbook);
   diffOffers(r, a.playbook, b.playbook);
   diffClose(r, a.playbook, b.playbook);
+  diffSettings(r, a.playbook, b.playbook);
   diffAfter(r, a.playbook, b.playbook);
   diffOther(r, a.playbook, b.playbook);
   if (opts.platformDetails) {

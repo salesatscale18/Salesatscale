@@ -25,6 +25,7 @@ import { localDateIso } from "@/lib/format";
 import { createOrderForm } from "@/lib/orders/service";
 import { pricesAllowed } from "./core/facts";
 import type { ToolDef } from "./llm";
+import type { SalesSettings } from "@/lib/sales-core";
 import { missingFields } from "./playbook";
 import { deliveryByPhrase, percentText, quoteMessageText } from "./quote-message";
 import { validHeadline } from "./quote-card";
@@ -296,6 +297,12 @@ export type ToolContext = {
   memo?: TurnMemo;
   /** Agent messages already in the conversation, for the stage returned by update_deal_state. */
   agentMessages?: number;
+  /**
+   * The version's sales settings (lib/sales-core/settings.ts), resolved once per chat turn from the playbook's
+   * `settings` (lib/agent/sales-settings.ts salesSettingsOf); undefined = every default. The V2 result builders read
+   * them (lib/agent/v2/turn.ts); today only `volume_prices` changes anything (the unit prices of a price question).
+   */
+  salesSettings?: SalesSettings;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */

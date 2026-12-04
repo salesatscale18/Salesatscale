@@ -15,7 +15,7 @@
  * Pure (lib/agent/v2/turn.ts reads the price list and the messages).
  */
 import type { DealFieldValue, Playbook, PriceList, PriceListEntry } from "@/db/schema";
-import { beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep } from "@/lib/sales-core";
+import { beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep, type SalesSettingValue } from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { missingForQuote } from "../core/stage";
@@ -166,18 +166,35 @@ export type ChatUnitPrices = { items: ChatUnitPrice[]; total_built_from: string;
 const VAT_MENTION = "only if the buyer asks about VAT";
 
 
+/** The `volume_prices` sales setting (lib/sales-core/settings.ts): never, when_relevant (the default) or always. */
+export type VolumePricesMode = SalesSettingValue<"volume_prices">;
+
+/**
+ * Which volume tiers a chat price answer gives (pure), by the `volume_prices` setting: `never` none, `always` every
+ * tier, `when_relevant` (the default; chat's rule since 4 Dec 2026): every tier when the buyer asked about volume
+ * prices, else the tiers the buyer's quantity reaches.
+ * TODO(sales settings): switch `when_relevant` to sales-core's `volumeRelevant` once Voice adds it (the owner's
+ * definition: the quantity within about 20% of a tier, or the buyer asks for a better price or a discount). Until then
+ * chat keeps today's rule, so its output does not change by default.
+ */
+export function volumeTierFilter(mode: VolumePricesMode, volume: VolumeAsk): (t: { minQty: number }) => boolean {
+  if (mode === "never") return () => false;
+  if (mode === "always") return () => true;
+  return (t) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
+}
+
 /**
  * The unit prices before VAT of the items sold in this market (active, priced), in the catalog's order (pure); null
  * when none has a price. The amounts carry no VAT words (owner, 4 Dec 2026); the VAT is a fact apart, to use only if
- * the buyer asks (`vat`). Volume prices only when relevant (owner, 4 Dec 2026): every tier when the buyer asked about
- * volume prices, else the tiers the buyer's quantity reaches; none otherwise.
+ * the buyer asks (`vat`). Volume prices by the `volume_prices` setting (volumeTierFilter; default when_relevant).
  */
 export function unitPricesOf(
   items: readonly { sku: string; name: string; plainName?: string | null; unit: string; active: boolean }[],
   entries: readonly PriceListEntry[], l: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">,
   volume: VolumeAsk = { quantity: null, asked: false },
+  mode: VolumePricesMode = "when_relevant",
 ): ChatUnitPrices | null {
-  const relevant = (t: { minQty: number }) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
+  const relevant = volumeTierFilter(mode, volume);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
   const out: ChatUnitPrice[] = [];

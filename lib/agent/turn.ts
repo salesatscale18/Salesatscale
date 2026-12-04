@@ -43,6 +43,7 @@ import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyA
 import { chatRunsPromptV2 } from "./v2/switch";
 import { chatStablePromptV2, turnContextV2 } from "./v2/prompt";
 import { chatPriceAsks } from "./v2/price-ask";
+import { salesSettingsOf } from "./sales-settings";
 import { splitDone, toolDefsV2 } from "./v2/tools";
 import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "./v2/objection-once";
 import { afterReplyV2, afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
@@ -245,9 +246,11 @@ export async function runBuyerTurn(
     })}${afterCall ? "\nThe voice call has just ended, and the buyer's last line from it is unanswered. Answer it now, here in the chat, in writing, as a natural continuation: answer the question directly, without referring back to the call unless that is needed to make the answer clear. Do not mention a technical problem." : ""}\nReply language: ${lang} (the language of the buyer's latest message). Write your reply and any text you pass to tools in it.${callLine ? `\n${callLine}` : ""}`,
   ];
   const memo: TurnMemo = { account, catalog: catalogRead };
+  // The version's sales settings (lib/sales-core/settings.ts), resolved once for the turn (absent: every default).
+  const salesSettings = salesSettingsOf(version.playbook);
   const ctx = (callId: string): ToolContext => ({
     db, accountId: args.accountId, conversationId: conv.id, leadId: lead.id, playbook: version.playbook, currency: account.currency,
-    callId, language: lang, memo, agentMessages,
+    callId, language: lang, memo, agentMessages, salesSettings,
   });
   // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
   // v2View: V2 turns, what the model read for this call (its result's V2 view; lib/agent/v2/trace.ts).

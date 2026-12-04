@@ -15,6 +15,7 @@ import { questionBudgetOf } from "./core/stage";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
 import type { PlaybookWithQuotePresentation } from "./quote-presentation";
+import { parsePlaybookSettings, withPlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 import type { LlmClient } from "./llm";
 import type { Actor } from "@/lib/accounts/audit";
 
@@ -47,6 +48,22 @@ export async function savePlayForm(db: Db, accountId: string, key: string, entri
   return { ok: true };
 }
 
+export type SalesSettingsSave = { ok: true } | { ok: false; errors: PlaybookErrors };
+
+/**
+ * Saves the sales settings (lib/sales-core/settings.ts) into the account's draft: `input` replaces the stored
+ * `settings` and holds only the keys set explicitly (an empty object or null removes them: every default). Checked
+ * with validateSalesSettings first (errors keyed `settings.<key>`); the rest of the playbook is left as stored.
+ */
+export async function saveDraftSalesSettings(db: Db, accountId: string, input: unknown): Promise<SalesSettingsSave> {
+  const errors: PlaybookErrors = {};
+  const value = parsePlaybookSettings(input, errors);
+  if (Object.keys(errors).length) return { ok: false, errors };
+  const current = (await ensureDraftVersion(db, accountId)).playbook;
+  await saveDraftPlaybook(db, accountId, withPlaybookSettings(current, value));
+  return { ok: true };
+}
+
 type SaveOpts = { names?: LlmClient | null; actor?: Actor | null };
 
 /**
@@ -69,7 +86,7 @@ export async function savePlaybookForm(db: Db, accountId: string, entries: [stri
  * the approved exceptions still shown (null: keep every stored one).
  */
 async function saveRowsInput(db: Db, accountId: string, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null, opts: SaveOpts): Promise<PlaybookFormSave> {
-  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation = (await ensureDraftVersion(db, accountId)).playbook;
+  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings = (await ensureDraftVersion(db, accountId)).playbook;
   const built = buildRowsDraft(current, input, keptExceptions);
   if (!built.ok) return { ok: false, errors: built.errors, values: input };
   await saveDraftPlaybook(db, accountId, withoutDefaultUnpaid(built.value));
@@ -83,12 +100,12 @@ async function saveRowsInput(db: Db, accountId: string, input: PlaybookRowsInput
  * `current` (pure): every value as parsed, with what the form did not show
  * kept as stored. Only the editor's keys are written (EDITOR_KEYS).
  */
-function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null): { ok: true; value: PlaybookWithUnpaid } | { ok: false; errors: PlaybookErrors } {
+function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings, input: PlaybookRowsInput, keptExceptions: ReadonlySet<string> | null): { ok: true; value: PlaybookWithUnpaid } | { ok: false; errors: PlaybookErrors } {
   const parsed = parsePlaybookRows(input);
   if (!parsed.ok) return parsed;
   const stored = current.exceptions ?? [];
   const exceptions = keptExceptions ? stored.filter((x) => keptExceptions.has(x.id)) : stored;
-  const { exceptions: _x, opener, plays, agentNameLocal, agentGender, questionBudget, objectionAttempts, callRole, unpaidReminders, offers, quotePresentation, ...rest } = parsed.value;
+  const { exceptions: _x, opener, plays, agentNameLocal, agentGender, questionBudget, objectionAttempts, callRole, unpaidReminders, offers, quotePresentation, settings, ...rest } = parsed.value;
   void _x;
   const keepOpener = input.opener === undefined ? current.opener : opener;
   const keepPlays = input.plays === undefined ? current.plays : plays;
@@ -108,6 +125,8 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
   const keepUnpaid = input.unpaidReminders === undefined ? current.unpaidReminders : unpaidReminders;
   // "How we present a quote" (How a deal closes): likewise; the default is not stored (absent = the default).
   const keepQuote = input.quotePresentation === undefined ? current.quotePresentation : quotePresentation;
+  // Sales settings (lib/sales-core/settings.ts): likewise; only the keys set explicitly are stored (absent = the default).
+  const keepSettings = input.settings === undefined ? current.settings : settings;
   // Automatic name versions are kept; they are stale (and remade) when the name changed (lib/agent/names-auto.ts).
   const keepAuto = current.agentNameAuto;
   // Offers (23 Nov): the rows sent replace the list; a form without them keeps a stored list, its General row moved to the limit sent.
@@ -128,6 +147,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
       ...(keepPlays ? { plays: keepPlays } : {}),
       ...(keepUnpaid ? { unpaidReminders: keepUnpaid } : {}),
       ...(keepQuote ? { quotePresentation: keepQuote } : {}),
+      ...(keepSettings ? { settings: keepSettings } : {}),
     },
   };
 }
@@ -136,7 +156,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
 const EDITOR_KEYS = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation",
+  "quotePresentation", "settings",
 ]);
 
 /** Structural equality of stored JSON values; a property set to undefined counts as missing. */
@@ -408,7 +428,7 @@ export type PlaybookChangeSave = { ok: true } | { ok: false; errors: PlaybookErr
  * so the caller can say which part needs the fix (partOfKey).
  */
 export async function savePlaybookChange(db: Db, accountId: string, change: PlaybookChange, opts: SaveOpts = {}): Promise<PlaybookChangeSave> {
-  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation = (await ensureDraftVersion(db, accountId)).playbook;
+  const current: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings = (await ensureDraftVersion(db, accountId)).playbook;
   const applied = applyPlaybookChange(storedRowsInput(current), change, current);
   if (!applied.ok) return applied;
   let kept: ReadonlySet<string> | null = null;
