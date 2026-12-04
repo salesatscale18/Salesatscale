@@ -66,6 +66,9 @@
 .lcs-pic--logo { background: var(--lcs-logo, var(--brand, #0f6b5a)); color: var(--lcs-logo-on, #ffffff); container-type: inline-size; }
 .lcs-pic__initials { font-weight: 700; font-size: 34cqi; line-height: 1; letter-spacing: .02em; }
 .lcs-pic--face .lcs-face { display: block; width: 100%; height: 100%; }
+/* Avatar 4, a photo: fills the round frame as it is, no brand or violet fill or overlay (the rings keep the accent). */
+.lcs-pic--photo { background: none; overflow: hidden; }
+.lcs-pic--photo .lcs-photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 999px; }
 
 .lcs__who { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .lcs__name { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -198,8 +201,9 @@
   .lcs__sound--on i { transform: scaleY(.7); }
 }
 
-/* Voice settings › Agent picture (components/sas/voice/voice-settings-form.tsx): five round previews as radio cards. */
-.lcs-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Voice settings › Agent picture (components/sas/voice/voice-settings-form.tsx): six round previews as radio cards. They
+   wrap onto a second line on a narrow screen, never scroll sideways. */
+.lcs-pick { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; overflow-x: visible; }
 .lcs-pick__opt { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 76px; min-height: 44px; padding: 8px 6px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-md, 8px); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: center; }
 .lcs-pick__opt:hover { background: var(--surface-sunken); }

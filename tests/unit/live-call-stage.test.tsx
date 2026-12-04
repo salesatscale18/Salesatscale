@@ -35,8 +35,11 @@ const render = (s: VoiceSnapshot, extra: Partial<Parameters<typeof LiveCallStage
 const controlsOf = (h: string) => h.slice(h.indexOf("data-stage-controls"), h.indexOf("data-stage-mic"));
 
 describe("agent picture setting", () => {
-  it("five pictures; no key or anything unknown reads as the sparkle", () => {
-    expect(AGENT_PICTURES).toEqual(["sparkle", "logo", "avatar1", "avatar2", "avatar3"]);
+  it("six pictures; no key or anything unknown reads as the sparkle", () => {
+    expect(AGENT_PICTURES).toEqual(["sparkle", "logo", "avatar1", "avatar2", "avatar3", "avatar4"]);
+    expect(isAgentPicture("avatar4")).toBe(true);
+    expect(agentPictureOf({ agentPicture: "avatar4" })).toBe("avatar4");
+    expect(resolveVoiceSettings({ agentPicture: "avatar4" }).agentPicture).toBe("avatar4");
     expect(isAgentPicture("avatar2")).toBe(true);
     expect(isAgentPicture("avatar9")).toBe(false);
     expect(agentPictureOf(null)).toBe("sparkle");
@@ -53,9 +56,19 @@ describe("agent picture setting", () => {
     expect(validateVoiceSettings({ agentPicture: "avatar1" })).toEqual({ ok: true, value: { agentPicture: "avatar1" } });
     expect(validateVoiceSettings({ agentPicture: "sparkle" })).toEqual({ ok: true, value: {} });
     expect(validateVoiceSettings({})).toEqual({ ok: true, value: {} });
-    const bad = validateVoiceSettings({ agentPicture: "avatar4" });
+    const bad = validateVoiceSettings({ agentPicture: "avatar5" });
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.errors.agentPicture).toBe("Pick one of the pictures offered.");
+  });
+
+  it("Avatar 4 (the photo) is accepted on save and round-trips through the stored JSON and the form", () => {
+    const saved = validateVoiceSettings({ agentPicture: "avatar4" });
+    expect(saved).toEqual({ ok: true, value: { agentPicture: "avatar4" } });
+    const stored = JSON.parse(JSON.stringify(saved.ok ? saved.value : null));
+    expect(agentPictureOf(stored)).toBe("avatar4");
+    expect(resolveVoiceSettings(stored).agentPicture).toBe("avatar4");
+    const form = new Map<string, string>([["agentPicture", "avatar4"]]);
+    expect(voiceFormExtras({ get: (k) => form.get(k) ?? null })).toEqual({ agentPicture: "avatar4" });
   });
 
   it("the form's field is posted to the save action", () => {
@@ -74,14 +87,17 @@ describe("agent picture setting", () => {
     expect(rows.indexOf("picture")).toBe(rows.indexOf("profile") + 1);
     const row = h.slice(h.indexOf('data-vs-row="picture"'), h.indexOf("</fieldset>", h.indexOf('data-vs-row="picture"')));
     expect(row).toContain('<legend class="sas-input-label">Agent picture</legend>');
-    expect([...row.matchAll(/<input type="radio" class="sas-sr" name="agentPicture"[^>]*value="([a-z0-9]+)"/g)].map((m) => m[1])).toEqual(["sparkle", "logo", "avatar1", "avatar2", "avatar3"]);
-    expect([...row.matchAll(/<span class="lcs-pick__label">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Sparkle", "Your logo", "Avatar 1", "Avatar 2", "Avatar 3"]);
+    expect([...row.matchAll(/<input type="radio" class="sas-sr" name="agentPicture"[^>]*value="([a-z0-9]+)"/g)].map((m) => m[1])).toEqual(["sparkle", "logo", "avatar1", "avatar2", "avatar3", "avatar4"]);
+    expect([...row.matchAll(/<span class="lcs-pick__label">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Sparkle", "Your logo", "Avatar 1", "Avatar 2", "Avatar 3", "Avatar 4"]);
     expect(row).toMatch(/<input[^>]*checked=""[^>]*value="sparkle"/);
     expect(row).toContain(">AS</span>");
     expect(row).toContain("--lcs-logo:#aa3366");
     expect(panel({ agentPicture: "avatar2" })).toMatch(/<input[^>]*checked=""[^>]*value="avatar2"/);
     // Three distinct drawn faces.
     expect([...row.matchAll(/data-agent-face="(avatar\d)"/g)].map((m) => m[1])).toEqual(["avatar1", "avatar2", "avatar3"]);
+    // And the photo, last.
+    expect(row).toMatch(/data-vs-picture="avatar4"[^]*<img class="lcs-photo" src="\/agents\/avatar-4.webp" alt=""\/>/);
+    expect(panel({ agentPicture: "avatar4" })).toMatch(/<input[^>]*checked=""[^>]*value="avatar4"/);
   });
 });
 
@@ -174,6 +190,20 @@ describe("the live call stage", () => {
     const empty = render(s, { endedActions: [{ key: "back_to_chat", label: "Back to chat", primary: true, onClick: () => undefined }] });
     expect(empty).not.toContain("data-stage-from");
     expect(empty).toContain('class="lcs__btn lcs__btn--primary" data-stage-action="back_to_chat"');
+  });
+
+  it("Avatar 4: the photo fills the round frame on every state, the rings stay, the disclosure always shows", () => {
+    const img = '<span class="lcs-pic lcs-pic--photo" aria-hidden="true" data-agent-picture="avatar4"><img class="lcs-photo" src="/agents/avatar-4.webp" alt=""/></span>';
+    const speaking = render(snap({ live: "speaking", items: [line("a1", "agent", "Hello")] }), { picture: "avatar4" });
+    expect(speaking).toContain(`<span class="lcs__disc">${img}</span>`);
+    expect(speaking).toContain('data-stage-rings="on"');
+    expect(speaking).toContain('data-stage-subtitle="">Maya · automated assistant</p>');
+    expect(render(snap({ muted: true }), { picture: "avatar4" })).toContain(img);
+    const strip = render(snap({}), { picture: "avatar4", cards: [{ key: "q1", title: "Quote", node: <div>QUOTE</div> }], onCloseCard: () => undefined });
+    expect(strip).toContain('data-live-stage="compact"');
+    expect(strip).toContain(img);
+    expect(render(snap({ phase: "ended", live: null, durationSec: 5 }), { picture: "avatar4" })).toContain(`<span class="lcs__ended-pic">${img}</span>`);
+    expect(render(snap({}), { picture: "avatar4", tone: "agent" })).toContain(img);
   });
 
   it("the helpers: clock, caption and status words", () => {
