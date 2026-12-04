@@ -45,7 +45,7 @@ import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, leanSales
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
-import { looksLikePriceQuestion, PriceAskCounter, UNIT_PRICES_FROM_ASK, withoutPriceFigures } from "@/lib/sales-core";
+import { looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, UNIT_PRICES_FROM_ASK, withoutPriceFigures, type SalesSettings } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
@@ -842,7 +842,12 @@ export function grownFrom(next: string, prev: string): boolean {
 /** A line the buyer cut short, as stored: the words actually said, then one "…" (lib/voice/cut-line.ts). */
 export { cutLine };
 
-type Loaded = { session: VoiceSession; conv: Conversation; lead: Lead; version: AgentVersion; account: SellerAccount };
+/**
+ * What a call runs on, loaded once at its start. `sales`: the version's sales settings (lib/sales-core/settings.ts),
+ * resolved once per call from the playbook's optional `settings` (absent or invalid: the platform default), for the
+ * tools to read. Step 1: read and logged only; no setting changes what the call does yet.
+ */
+type Loaded = { session: VoiceSession; conv: Conversation; lead: Lead; version: AgentVersion; account: SellerAccount; sales: SalesSettings };
 
 /** The engine's closing system note, "Voice call ended · m:ss" (exported for the demo seeds). */
 export const CALL_ENDED_TEXT = voiceCallEndedLine;
@@ -1004,6 +1009,10 @@ export class VoiceEngine {
    */
   private toolsDropped = false;
   private loaded: Loaded | null = null;
+  /** This call's resolved sales settings (lib/sales-core/settings.ts), or null before the call has loaded. */
+  get salesSettings(): SalesSettings | null {
+    return this.loaded?.sales ?? null;
+  }
   private conn: RealtimeConnection | null = null;
   private gen = 0;
   private started = false;
@@ -1674,7 +1683,11 @@ export class VoiceEngine {
       if (await spendCapped(this.db, accountId)) return this.fail("budget", "spend_cap", "gate");
       if ((await platformBudget(this.db)).exceeded) return this.fail("budget", "platform_budget", "gate");
     }
-    this.loaded = { session, conv, lead, version, account };
+    // Once per call: the version's sales settings (lib/sales-core), read defensively from the playbook (the playbook
+    // type does not declare `settings` yet); the log says "defaults" or the keys that differ.
+    const sales = resolveSalesSettings((version.playbook as { settings?: unknown } | null)?.settings);
+    this.loaded = { session, conv, lead, version, account, sales };
+    this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
     if (this.limits.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) {
       this.outQ = new OutputQueue({ clock: this.clock, log: (line) => this.log.info(voiceLine(this.sessionId, `${line} t=${this.offsetMs()}`)), gate: () => this.outGate() });
       this.log.info(voiceLine(this.sessionId, "output queue: on (one numbered queue; notes wait for the browser's played)"));
