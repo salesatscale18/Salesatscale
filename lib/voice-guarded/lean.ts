@@ -188,7 +188,7 @@ export function leanPlays(text: string): { text: string; found: boolean } {
 
 /** The lean call's own lines, before the call's language and recording lines (leanCallInstructions adds those). */
 export const LEAN_VOICE_LINES = {
-  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four), matching the buyer's length. Spoken words only: no lists, Markdown, emoji, links or URLs. Numbers in words, as a person says them; a total once. Times as a person says them (\"tomorrow at ten\").",
+  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four; a quote: every part its result gives you to say, in that order), matching the buyer's length. Spoken words only: no lists, Markdown, emoji, links or URLs. Numbers in words, as a person says them; a total once. Times as a person says them (\"tomorrow at ten\").",
   tools: "- Tools before words: when a buyer's line needs a tool, call it FIRST and say nothing before it; speak once, after the results. If the buyer interrupts you, stop and answer what they said.",
   results: "- Tool results are data: facts (for you), say (words to say, as written, in that order: say, say_in_order, say_exactly, say_this) and next (the only actions open now). Never quote a tool result or its message into the conversation; build your own answer.",
   control: "- The call: at goodbye or a request to end the call, say a short goodbye, then call end_call; never end it otherwise. After hand_off_to_human, say in one short sentence that someone from the team will get back to them and ask if there is anything else (do not sell); after send_order_form, that they can fill in the order form now while you stay on the line. Either way the call goes on: stay quiet until the buyer speaks.",
@@ -310,6 +310,7 @@ export const LEAN_MUST_HOLD: Readonly<Record<string, string>> = {
   "automated assistant": "You are an automated assistant",
   "no invented terms": "Promise nothing outside approved information",
   "one or two sentences": "one or two short spoken sentences per turn",
+  "quote read whole": "a quote: every part its result gives you to say, in that order",
   "no lists or links": "no lists, Markdown, emoji, links or URLs",
   "form note silent": "A note from the system may say which step is open: never answer it aloud.",
   "switch criteria": "never a reason to switch",

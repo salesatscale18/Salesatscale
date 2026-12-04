@@ -7,7 +7,9 @@ sessions, owned jointly). Changes to a rule's wording are agent-facing and need 
 - **One rule, one constant** (`rules.ts`), with a stable `key` and its `text`; `ruleLine()` makes it one prompt line.
 - **A channel adds only a thin layer** (for example spoken style on a call) and never restates a rule in other words.
 - **Server-side logic** that a rule needs is here too when it is pure (`price-ask.ts`: what a price question opens,
-  and the count of price questions, kept by the server, never by the model's memory).
+  and the count of price questions, kept by the server, never by the model's memory; `price-words.ts`: whether a
+  buyer line asks the price, in English or Hebrew (`looksLikePriceQuestion`), and money figures held back from a text
+  (`withoutPriceFigures`)).
 - Tests: `tests/unit/sales-core.test.ts` (texts, channel-neutral wording, this README) and
   `tests/integration/voice-lean.test.ts` (the voice lean prompt and the price questions on a call).
 
@@ -29,6 +31,8 @@ quote" fields and the quantities of the items), never from example wording writt
 
 Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
 (`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices before VAT are released by a tool result.
+The count comes from the buyer's own words too (`looksLikePriceQuestion`), not only from the agent's record of the
+question: one ask per buyer line either way.
 
 ### `callback_when_stuck` (`CALLBACK_WHEN_STUCK`, title "Callback when stuck")
 
@@ -38,7 +42,7 @@ Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`
 
 | Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat |
 | --- | --- | --- | --- |
-| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`) | later |
+| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | later |
 | `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | later |
 | `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | later |
 
