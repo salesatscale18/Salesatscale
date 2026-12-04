@@ -19,7 +19,6 @@ import { getConversation, getDealState, listTestConversations, listVersions } fr
 import { conversationView } from "@/lib/agent/conversation";
 import { nextBuyerText, SCENARIOS, scenarioById } from "@/lib/agent/scenarios";
 import { conversationScenarioCheck } from "@/lib/agent/scenario-results";
-import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
 import { v2ViewsOf, type V2TurnView } from "@/lib/agent/v2/trace";
 import { getLead } from "@/lib/leads/service";
 import { formatDayMonthIn, formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
@@ -129,12 +128,10 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const waWindow = onWhatsapp && conv && conv.status !== "closed" ? await conversationWindow(appDb, account.id, conv.id) : null;
   const draft = versions.find((v) => v.status === "draft");
   const scenario = conv?.isTest ? scenarioById(conv.scenario) : null;
-  // A test chat that runs on the lean prompt (its marker; lib/agent/v2/switch.ts) shows a "V2" tag. Not a voice call:
-  // every voice test call is lean (VOICE_LEAN_FOR_TEST_CALLS, lib/voice/settings.ts), so the tag would tell nothing.
-  const promptV2 = conv?.isTest && conv.channel === "testlab" ? await hasPromptV2Marker(appDb, account.id, conv) : false;
-  // V2: what the model actually read each turn (the per-turn context and each result's V2 view; lib/agent/v2/trace.ts),
-  // shown next to the stored results. Platform details: only for whoever sees them.
-  const v2Views = promptV2 && conv && seesPlatformDetails(access) ? await v2ViewsOf(appDb, account.id, conv) : new Map<string, V2TurnView>();
+  // V2 (every chat since 4 Dec 2026; lib/agent/v2/switch.ts): what the model actually read each turn (the per-turn
+  // context and each result's V2 view; lib/agent/v2/trace.ts), shown next to the stored results. Turns without a
+  // trace show none. Platform details: only for whoever sees them.
+  const v2Views = conv && seesPlatformDetails(access) ? await v2ViewsOf(appDb, account.id, conv) : new Map<string, V2TurnView>();
   const scenarios = SCENARIOS.filter((s) => account.languages.includes(s.language));
   // Chat or Voice call (tabs): the URL's ?mode=, else the open conversation's channel. Voice only for whoever may call.
   const modeParam = one(sp.mode);
@@ -486,16 +483,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                     {versions.map((v) => <option key={v.id} value={v.id}>{versionLabel(v)}</option>)}
                   </select>
                 </div>
-                {/* The lean prompt (lib/agent/v2/switch.ts): super admins only; the action checks the role again. */}
-                {isAdmin ? (
-                  <div className="sas-input-group" data-prompt-v2="">
-                    <label className="sas-input-label" htmlFor="lab-prompt">{t("lab.prompt_label")}</label>
-                    <select className="sas-select" id="lab-prompt" name="promptV2" defaultValue="" title={t("lab.prompt_v2_hint")}>
-                      <option value="">{t("lab.prompt_current")}</option>
-                      <option value="1">{t("lab.prompt_v2")}</option>
-                    </select>
-                  </div>
-                ) : null}
                 <Button type="submit" variant="primary"><Icon name="plus" />{t("lab.start")}</Button>
               </form>
             </section>
@@ -506,7 +493,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               <div className="sas-panel__body" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <h2 id="lab-chat-h" className="sas-heading">{t("lab.chat_with", { version: convVersion.version })}</h2>
                 <VersionPill v={convVersion} />
-                {promptV2 ? <span className="sas-pill" data-prompt-v2-pill="" title={t("lab.pill.v2_name")}><span aria-hidden="true">{t("lab.pill.v2")}</span><span className="sas-sr">{t("lab.pill.v2_name")}</span></span> : null}
                 {onVoice ? <span className="sas-pill" data-voice-pill=""><Icon name="phone-call" />{t("voice.pill.call")}</span> : null}
                 {onVoice && voiceSummary?.mode === "scripted" ? <span className="sas-pill" data-scripted-pill=""><Icon name="flask-conical" />{t("voice.pill.scripted")}</span> : null}
                 {/* The model this call ran on (its session row): calls on different models of one draft stay apart. */}

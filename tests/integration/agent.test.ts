@@ -85,7 +85,8 @@ describe("agent turns (scripted model)", () => {
     // system[1] (deal-state context) is computed once per turn: identical in every round.
     expect(llm.requests).toHaveLength(3);
     expect(new Set(llm.requests.map((q) => q.system[1])).size).toBe(1);
-    expect(llm.requests[0].system[1]).toContain("Still missing for a quote: Business type, Number of sites.");
+    // Every chat runs the lean (V2) prompt since 4 Dec 2026: its stage block names what is missing for the quote.
+    expect(llm.requests[0].system[1]).toContain("Missing for the quote: not asked yet: Business type, Number of sites.");
     // One cache breakpoint on the last history block of every request, none earlier.
     for (const q of llm.requests) {
       const blocks = q.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])) as { cache_control?: unknown }[];
@@ -262,7 +263,8 @@ describe("agent turns (scripted model)", () => {
       (req: LlmRequest) => ({ content: [use("s1", "send_order_form", { quote: String(last(req).quote).split(" ")[0] })] }),
       (req: LlmRequest) => {
         const res = last(req);
-        expect(res.message).toContain("fill in their company details, sign and pay");
+        // The lean (V2) view of the result (every chat since 4 Dec 2026); the stored row keeps today's result.
+        expect(res).toMatchObject({ buyer_does_there: "company details, signature and payment", link_in_reply: "the app puts it on its own line" });
         return { content: [use("p", "check_payment", {}), say(res.link ? "Here is your order form." : `no link: ${JSON.stringify(res)}`)] };
       },
       step(say("Here is your order form.")),
@@ -308,7 +310,8 @@ describe("agent turns (scripted model)", () => {
       step(use("o", "record_opt_out", { reason: "Please never write to me again" })),
       (req: LlmRequest) => {
         const res = JSON.parse(((req.messages.at(-1)!.content as { content: string }[])[0]).content);
-        expect(res).toMatchObject({ ok: true, reply: "Understood. We won't contact you again. Have a good day." });
+        // The lean (V2) view (every chat since 4 Dec 2026): the app sends the fixed reply, so the model gets none to say.
+        expect(res).toMatchObject({ ok: true, opted_out: true, reply_needed: false });
         return { content: [say("Sorry to see you go! Maybe a discount?")] };
       },
     ]);

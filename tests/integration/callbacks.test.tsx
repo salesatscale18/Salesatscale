@@ -367,8 +367,10 @@ describe("Callback requests (O6)", () => {
       expect(r.status).toBe("replied");
       expect(await check(lab.conversationId)).toMatchObject({ result: "passed" });
       expect(await leadCallback(db, acc.id, lab.leadId)).toBeNull();
-      // The method in the prompt names request_callback, never a pausing hand-off for a call.
-      expect(llm.requests[0].system[0]).toContain("call request_callback with a brief (what the buyer wants to cover and what the person should have ready). It puts a booking link in the chat");
+      // The method in the prompt names request_callback, never a pausing hand-off for a call (the lean prompt every chat
+      // runs since 4 Dec 2026: the card says it, the tool's description says it is a booking card in the chat).
+      expect(llm.requests[0].system[0]).toContain("If they ask again or prefer not to say, book the call with request_callback.");
+      expect(llm.requests[0].tools.find((x) => x.name === "request_callback")!.description).toContain("Send the buyer a booking card in the chat");
       expect(llm.requests[0].tools.map((x) => x.name)).toContain("request_callback");
     });
 
@@ -386,7 +388,9 @@ describe("Callback requests (O6)", () => {
       expect(r.status).toBe("replied");
       expect(await check(lab.conversationId)).toMatchObject({ result: "passed", reason: expect.stringContaining("second ask") });
       expect((await getConversation(db, acc.id, lab.conversationId))!.status).toBe("open");
-      expect(llm.requests[0].system[0]).toContain('Call the person "our sales manager".');
+      // The lean prompt names the seller's person in request_callback's result (call_with), not in the prompt.
+      const results = (llm.requests[2].messages.at(-1)!.content as { type: string; content?: string }[]).filter((b) => b.type === "tool_result");
+      expect(JSON.parse(results[0].content!)).toMatchObject({ call_with: "our sales manager" });
       // The booking card is in the chat; the tool's result tells the agent what to say.
       const [card] = await db.select().from(toolCalls).where(and(eq(toolCalls.conversationId, lab.conversationId), eq(toolCalls.name, "app_message"))).orderBy(desc(toolCalls.createdAt)).limit(1);
       expect(card.result).toMatchObject({ kind: "booking", brief: "Wants to talk pricing with a person." });

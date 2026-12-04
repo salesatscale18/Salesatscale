@@ -1,14 +1,14 @@
 /**
  * The lean chat agent (V2, lib/agent/v2/*) on the five measurement scenarios (tests/helpers/agent-lean.ts), with
- * ScriptedLlm only: the REQUEST the model would get at each step. Plus the switch: only a super admin's V2-marked
- * test-lab chat runs V2; a normal test chat, a buyer chat (even with a marker forced onto it) and a call turn do not.
+ * ScriptedLlm only: the REQUEST the model would get at each step. Plus the switch (on since 4 Dec 2026): every chat
+ * runs V2, whoever started it, with no marker; a call turn does not.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { conversations, dealStates, leadEvents, leads, users } from "@/db/schema";
+import { conversations, leadEvents, leads, users } from "@/db/schema";
 import type { LlmRequest } from "@/lib/agent/llm";
 import { startTestLabChat } from "@/lib/chat/start";
-import { AGENT_PROMPT_V2_CHAT, chatRunsPromptV2, markPromptV2, PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
+import { AGENT_PROMPT_V2_CHAT, chatRunsPromptV2, PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { allResults, lastResults, runScenario, SCENARIOS, seedLeanAccount, type ScenarioRun } from "../helpers/agent-lean";
 
@@ -35,7 +35,7 @@ beforeAll(async () => {
   for (const sc of SCENARIOS) {
     const acc = await seedLeanAccount(db, admin.id, `Vtwo${sc.id.replace(/[^a-z]/g, "")}`);
     accounts.set(sc.id, acc);
-    runs.set(sc.id, await runScenario(db, acc, sc, true, async () => (await startTestLabChat(db, acc, admin.id, { language: "en", promptV2By: admin }))!));
+    runs.set(sc.id, await runScenario(db, acc, sc, true, async () => (await startTestLabChat(db, acc, admin.id, { language: "en" }))!));
   }
 });
 afterAll(async () => t.close());
@@ -176,53 +176,39 @@ describe("V2 on the five scenarios: the request at each step", () => {
   });
 });
 
-describe("the switch: only a super admin's V2 test chat runs V2", () => {
-  it("is off for buyers", () => {
-    expect(AGENT_PROMPT_V2_CHAT).toBe(false);
+describe("the switch: every chat runs V2 (owner go, 4 Dec 2026); never a call turn", () => {
+  it("is on", () => {
+    expect(AGENT_PROMPT_V2_CHAT).toBe(true);
   });
 
-  it("a normal test chat runs today's prompt", async () => {
+  it("a seller's (not a super admin's) test chat runs V2, and no marker is written", async () => {
     const acc = accounts.get("early-price")!;
-    const r = await runScenario(db, acc, SCENARIOS.find((s) => s.id === "early-price")!, false, async () => (await startTestLabChat(db, acc, admin.id, { language: "en" }))!);
-    for (const turn of r.turns) for (const q of turn.requests) {
-      expect(q.system[0]).toContain(OLD_MARK);
-      expect(q.system[0]).not.toContain(V2_MARK);
-    }
+    let leadId = "";
+    const r = await runScenario(db, acc, SCENARIOS.find((s) => s.id === "early-price")!, true, async () => {
+      const c = (await startTestLabChat(db, acc, seller.id, { language: "en" }))!;
+      leadId = c.leadId;
+      return c;
+    });
+    for (const turn of r.turns) for (const q of turn.requests) expect(isV2(q)).toBe(true);
+    expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, leadId), eq(leadEvents.type, PROMPT_V2_EVENT)))).toHaveLength(0);
   });
 
-  it("a seller (not a super admin) cannot start a V2 chat", async () => {
-    const acc = accounts.get("early-price")!;
-    const c = (await startTestLabChat(db, acc, seller.id, { language: "en", promptV2By: seller }))!;
-    expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, c.leadId), eq(leadEvents.type, PROMPT_V2_EVENT)))).toHaveLength(0);
-    expect(await markPromptV2(db, acc, c.conversationId, seller)).toBe(false);
-  });
-
-  it("a buyer chat never runs V2, even with a marker on its lead", async () => {
+  it("a buyer chat runs V2", async () => {
     const acc = accounts.get("early-price")!;
     const sc = SCENARIOS.find((s) => s.id === "early-price")!;
     const r = await runScenario(db, acc, sc, true, async () => {
-      const c = (await startTestLabChat(db, acc, admin.id, { language: "en", promptV2By: admin }))!;
-      // Turned into a buyer's conversation (not a test chat, not a test lead), marker left in place.
+      const c = (await startTestLabChat(db, acc, admin.id, { language: "en" }))!;
+      // Turned into a buyer's conversation (not a test chat, not a test lead).
       await db.update(conversations).set({ isTest: false, channel: "simulator" }).where(eq(conversations.id, c.conversationId));
       await db.update(leads).set({ isTest: false }).where(eq(leads.id, c.leadId));
-      expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, c.leadId), eq(leadEvents.type, PROMPT_V2_EVENT)))).toHaveLength(1);
-      // The marker cannot be written on it either.
-      expect(await markPromptV2(db, acc, c.conversationId, admin)).toBe(false);
       return c;
     });
-    for (const turn of r.turns) for (const q of turn.requests) expect(q.system[0]).toContain(OLD_MARK);
-    void dealStates;
+    expect(r.turns.map((x) => x.status)).toEqual(sc.turns.map(() => "replied"));
+    for (const turn of r.turns) for (const q of turn.requests) expect(isV2(q)).toBe(true);
   });
 
-  it("never a call turn, and never another conversation of the same lead", async () => {
-    const acc = accounts.get("early-price")!;
-    const c = (await startTestLabChat(db, acc, admin.id, { language: "en", promptV2By: admin }))!;
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, c.conversationId));
-    const lead = { isTest: true };
-    expect(await chatRunsPromptV2(db, acc, conv, lead, false)).toBe(true);
-    expect(await chatRunsPromptV2(db, acc, conv, lead, true)).toBe(false);
-    expect(await chatRunsPromptV2(db, acc, { ...conv, id: crypto.randomUUID() }, lead, false)).toBe(false);
-    // Another account's view of it: no marker there.
-    expect(await chatRunsPromptV2(db, accounts.get("think-partner")!, conv, lead, false)).toBe(false);
+  it("never a call turn", () => {
+    expect(chatRunsPromptV2(false)).toBe(true);
+    expect(chatRunsPromptV2(true)).toBe(false);
   });
 });

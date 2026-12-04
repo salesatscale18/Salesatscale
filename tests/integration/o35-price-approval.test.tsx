@@ -130,9 +130,9 @@ describe("O1 part 5: special-price approval as a step", () => {
     const llm = new ScriptedLlm([() => ({ content: [{ type: "text", text: "Yes, it works with your app. The team is checking that price." }] })]);
     const turn = await runBuyerTurn(db, llm, { accountId: acc.id, conversationId: b.conversationId, text: "Does it work with our app?" });
     expect(turn).toMatchObject({ status: "replied" });
-    expect(llm.requests[0].system[1]).toContain("The quote waits for the seller's approval: you asked the team for that price.");
-    expect(llm.requests[0].system[1]).toContain("then keep going: answer questions and handle anything else they raise.");
-    expect(llm.requests[0].system[0]).toContain("Tell the buyer you have asked the team to approve that price, and keep going");
+    // The lean (V2) prompt every chat runs since 4 Dec 2026: the waiting stage in the per-turn context.
+    expect(llm.requests[0].system[1]).toContain("The quote waits for the seller's approval (a price you asked the team for). Its prices are not final; the order form cannot be sent yet.");
+    expect(llm.requests[0].system[1]).toContain("Moves on when: the team decides.");
   });
 
   it("Approve: the buyer is told the team approved it, in English and Hebrew", async () => {

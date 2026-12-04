@@ -155,10 +155,12 @@ describe("Park and continue: questions to the team (O4)", () => {
     expect(await runTool("ask_team", { question: "x?", buyer_words: "x", must_have: null }, await ctxFor(acc, c, other.id))).toMatchObject({ outcome: "refused", rule: "Conversation not found" });
     expect(await runTool("ask_team", { question: "  ", buyer_words: "x", must_have: null }, await ctxFor(acc, c))).toMatchObject({ outcome: "refused", rule: "No question" });
 
-    // The old hand-off is gone from the prompt and the tool's no-result message.
+    // The old hand-off is gone from the prompt and the tool's no-result message. Every chat runs the lean (V2) prompt
+    // since 4 Dec 2026: its no-answer card sends the question with ask_team, and the tool says it is not a hand-off.
     const system = llm.requests[0].system as unknown as string[];
-    expect(system[0]).toContain("call ask_team with the question, the buyer's own words and must_have");
+    expect(system[0]).toContain("send it to the team with ask_team");
     expect(system[0]).not.toContain("the team sees the question in their list; do nothing more");
+    expect(llm.requests[0].tools.find((x) => x.name === "ask_team")!.description).toContain("the buyer is not told and the conversation does not pause");
     const lookup = calls.find((x) => x.name === "lookup_knowledge")!;
     expect(String(lookup.result.message)).toContain("call ask_team");
     expect(String(lookup.result.message)).not.toMatch(/hand_off|pass you|colleague/);

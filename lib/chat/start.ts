@@ -32,7 +32,6 @@ import type { Actor } from "@/lib/accounts/audit";
 import { WEB_CHAT_CHANNELS } from "@/lib/simulator/rules";
 import { postSimulatorOpener, prepareConversationOpener, prepareTestLabOpener, startSimulatorConversation, type SimOpenerOptions, type SimOpenerRefusal } from "@/lib/simulator/service";
 import { startTestConversation } from "@/lib/agent/service";
-import { markPromptV2 } from "@/lib/agent/v2/switch";
 import type { Locale } from "@/lib/i18n";
 import { activeCallOn } from "@/lib/voice/one-agent";
 import { continuationText, leadContinuation, postContinuationCard, type ContinuationState } from "./continuation";
@@ -227,12 +226,10 @@ export async function ensureWrittenOpener(db: Db, accountId: string, conversatio
  */
 export async function startTestLabChat(
   db: Db, accountId: string, userId: string | null,
-  opts: { language: string; scenario?: string | null; versionId?: string; promptV2By?: { id: string; role: string } | null },
+  opts: { language: string; scenario?: string | null; versionId?: string },
 ) {
   const r = await startTestConversation(db, accountId, userId, { language: opts.language, scenario: opts.scenario ?? null, versionId: opts.versionId });
   if (!r) return null;
-  // V2 chat (lib/agent/v2/switch.ts): a super admin's test chat on the lean prompt; anyone else's request is ignored.
-  if (opts.promptV2By) await markPromptV2(db, accountId, r.conversationId, opts.promptV2By);
   const opener = opts.scenario ? { posted: false } : await ensureWrittenOpener(db, accountId, r.conversationId, { versionId: r.version.id });
   return { ...r, openerPosted: opener.posted };
 }

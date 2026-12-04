@@ -1,8 +1,9 @@
 /**
  * The test lab's Voice call tab after the owner's decision of 1 Dec 2026 (VOICE_LEAN_FOR_TEST_CALLS,
  * lib/voice/settings.ts): every voice test call runs the lean prompt, so the Voice call tab has no "Prompt: Current /
- * Lean prompt (V2)" select, a call writes no `testlab.prompt_v2` marker and its header shows no "V2" pill. The Chat
- * tab keeps its own Prompt select. Scripted mode, PGlite; no model call.
+ * Lean prompt (V2)" select, a call writes no `testlab.prompt_v2` marker and its header shows no "V2" pill. Since
+ * 4 Dec 2026 the Chat tab has no Prompt select either (every chat runs V2; tests/integration/lab-prompt-v2.test.tsx).
+ * Scripted mode, PGlite; no model call.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -64,7 +65,7 @@ afterAll(async () => tdb.close());
 afterEach(() => vi.unstubAllEnvs());
 
 describe("test lab: voice test calls are all lean", () => {
-  it("the Voice call tab has no Prompt select for a super admin; the Chat tab keeps its own", async () => {
+  it("neither the Voice call tab nor the Chat tab has a Prompt select for a super admin", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
     const voice = await page({ mode: "voice" });
     expect(voice).toContain("data-new-call");
@@ -72,10 +73,10 @@ describe("test lab: voice test calls are all lean", () => {
     expect(voice).not.toContain("data-prompt-v2");
     expect(voice).not.toContain(">Lean prompt (V2)</option>");
     const chat = await page({ mode: "chat" });
-    expect(chat).toContain("id=\"lab-prompt\"");
-    expect(chat).toContain("name=\"promptV2\"");
-    expect(chat).toContain(">Current</option>");
-    expect(chat).toContain(">Lean prompt (V2)</option>");
+    expect(chat).toContain("data-new-chat");
+    expect(chat).not.toContain("id=\"lab-prompt\"");
+    expect(chat).not.toContain("name=\"promptV2\"");
+    expect(chat).not.toContain(">Lean prompt (V2)</option>");
   });
 
   it("a call writes no marker and shows no V2 pill, even when an old client still posts promptV2", async () => {

@@ -124,9 +124,10 @@ describe("Contact hours: a time the buyer names is allowed at any hour", () => {
     const r = await runBuyerTurn(db, llm, { accountId: acc.id, conversationId: c.conversationId, text: "Call me Saturday at 21:00" });
     expect(r.status).toBe("replied");
     // The prompt lines and the tool's flag reach the model (reach boards: the text message is how the agent reaches them).
-    expect(llm.requests[0].system[0]).toContain("If the buyer names a time, request that time; when you suggest a time yourself, suggest one inside contact hours.");
-    expect(llm.requests[0].system[0]).toContain("If the buyer asks you to call or write at a time, call schedule_follow_up with that time;");
-    const tool = llm.requests[0].tools.find((x) => x.name === "schedule_follow_up") as { input_schema: { properties: Record<string, unknown>; required: string[] } };
+    // Every chat runs the lean (V2) prompt since 4 Dec 2026: these rules are in schedule_follow_up's description there.
+    const tool = llm.requests[0].tools.find((x) => x.name === "schedule_follow_up") as { description: string; input_schema: { properties: Record<string, unknown>; required: string[] } };
+    expect(tool.description).toContain("You may propose a time inside contact hours; the buyer may name any time.");
+    expect(tool.description).toContain("Use it also when the buyer asks you to call or write at a time.");
     expect(tool.input_schema.required).toContain("buyer_named_time");
     const [call] = await db.select().from(toolCalls).where(and(eq(toolCalls.conversationId, c.conversationId), eq(toolCalls.name, "schedule_follow_up")));
     expect(call).toMatchObject({ outcome: "ok", input: { buyer_named_time: true } });
