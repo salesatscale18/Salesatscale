@@ -9,7 +9,6 @@ import { PreviewProvider } from "./preview";
 import { PART_LABEL, PART_SUB } from "./summaries";
 import type { PlaybookData } from "./data";
 import "./playbook.css";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 export const PART_ICON: Record<PlaybookPart, IconName> = {
   agent: "user", opening: "message-circle", asks: "list-checks", plays: "book-open", objections: "shield-check", offers: "tags",
@@ -30,7 +29,6 @@ export function PlaybookHeader({ data }: { data: PlaybookData }) {
           <span className="sas-small">{t("playbook.home.sub")}</span>
         </div>
         <div className="sas-page-head__actions pb-head-actions">
-          <TalkButton scope="playbook" />
           <a className={buttonClass("secondary")} href={`${data.home}/draft`}><Icon name="sparkles" />{t("playbook.from_sources")}</a>
           <a className={buttonClass("secondary")} href={data.lab}><Icon name="flask-conical" />{t("playbook.test_in_lab")}</a>
         </div>

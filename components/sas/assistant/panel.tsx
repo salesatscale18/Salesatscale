@@ -1,10 +1,12 @@
 "use client";
 
 /**
- * The setup assistant's side panel (design note section 3): the conversation, and the pending change cards with
- * before/after, Confirm / Edit / Discard and a link to the form. Opened by "?talk=<scope>" in the URL (the
- * "Talk to change this" buttons, the nav entry, the setup start screen), so every entry point is a plain link.
- * Confirm, Discard and sending are checked again on the server; the buttons are only conveniences.
+ * The assistant's side panel: the conversation, and the pending change cards with before/after, Confirm / Edit /
+ * Discard and a link to the form. Publish cards show where the version live now is kept; a confirmed draft change
+ * offers "Publish now" (a publish card made by code, confirmed like any other). Opened by "?talk=<scope>" in the URL
+ * (the launcher in the corner of every page, scoped to the page). In setup, its first line is a greeting built by
+ * code that names the next missing item. Confirm, Discard and sending are checked again on the server; the buttons
+ * are only conveniences.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -13,13 +15,19 @@ import { Icon } from "../icon";
 import { buttonClass } from "../primitives";
 import { AssistantMicSlot } from "./mic-slot";
 import { assistantChatApi } from "./chat-api";
-import { isAssistantScope, TALK_PARAM, type AssistantScope, type AssistantView, type ChangeCardView, type ChatMessageView, type TurnEvent } from "@/lib/assistant/types";
+import {
+  isAssistantScope, TALK_PARAM, type AssistantScope, type AssistantView, type ChangeCardView, type ChatMessageView, type PublishKind, type TurnEvent,
+} from "@/lib/assistant/types";
 import "./assistant.css";
 
 const k = (key: string) => key as MessageKey;
 
-function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit }: {
-  c: ChangeCardView; canConfirm: boolean; busy: boolean; onConfirm: () => void; onDiscard: () => void; onEdit: () => void;
+/** What a draft card's "Publish now" would publish (to hide it once a later publish card exists). */
+const draftKind = (c: ChangeCardView): PublishKind | null =>
+  c.publish ? null : c.area === "prices" ? "prices" : c.area === "catalog" ? "catalog" : c.area === "playbook" || c.area === "plays" ? "agent" : null;
+
+function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit, onPublishNext }: {
+  c: ChangeCardView; canConfirm: boolean; busy: boolean; onConfirm: () => void; onDiscard: () => void; onEdit: () => void; onPublishNext?: () => void;
 }) {
   // Stored as jsonb, whose key order is not the order written: rows sorted by label, so one item's rows stay together.
   const labels = [...new Set([...Object.keys(c.before ?? {}), ...Object.keys(c.after)])].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
@@ -32,7 +40,8 @@ function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit }: {
           <Icon name={c.risk === "plain" ? "check-circle" : "shield-alert"} />{t(k(`assistant.risk.${c.risk}`))}
         </span>
       </header>
-      <p className="sas-asst-card__summary">{c.summary}</p>
+      <p className="sas-asst-card__summary">{c.publish ? <Icon name="rocket" /> : null}{c.summary}</p>
+      {c.publish ? <p className="sas-small sas-asst-card__goes-live">{t("assistant.publish.what")}</p> : null}
       <table className="sas-asst-diff">
         <thead><tr><th scope="col">{t("assistant.change.setting")}</th><th scope="col">{t("assistant.change.before")}</th><th scope="col">{t("assistant.change.after")}</th></tr></thead>
         <tbody>
@@ -54,10 +63,15 @@ function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit }: {
           {c.evidence.from === "owner" ? t("assistant.evidence.owner", { quote: c.evidence.quote }) : t("assistant.evidence.source", { quote: c.evidence.quote, locator: c.evidence.locator ?? "" })}
         </p>
       ) : null}
+      {c.publish ? (
+        <p className="sas-small sas-asst-card__rollback" data-rollback={c.publish.rollback}>
+          {t(k(`assistant.publish.rollback.${c.publish.rollback}`))} <a href={c.publish.pageHref}>{t(k(`assistant.publish.page.${c.publish.kind}`))}</a>
+        </p>
+      ) : null}
       {open ? (
         <div className="sas-asst-card__actions">
           <button type="button" className={buttonClass("primary", "sm")} onClick={onConfirm} disabled={!canConfirm || busy} data-confirm={c.id}>
-            <Icon name="check" />{t("assistant.change.confirm")}
+            <Icon name={c.publish ? "rocket" : "check"} />{t(c.publish ? "assistant.change.confirm_publish" : "assistant.change.confirm")}
           </button>
           <button type="button" className={buttonClass("secondary", "sm")} onClick={onEdit} disabled={!canConfirm || busy} data-edit={c.id}>
             <Icon name="pencil" />{t("assistant.change.edit")}
@@ -70,10 +84,18 @@ function ChangeCard({ c, canConfirm, busy, onConfirm, onDiscard, onEdit }: {
       ) : (
         <div className="sas-asst-card__result" role="status">
           {c.status === "confirmed" ? (
-            c.publishHref ? (
+            c.publish ? <span data-published=""><Icon name="check-circle" />{t("assistant.status.published")}</span>
+            : c.publishHref ? (
               <>
                 <span><Icon name="check-circle" />{t("assistant.status.confirmed_draft")}</span>
-                <a className={buttonClass("secondary", "sm")} href={c.publishHref} data-publish-link="">{t("assistant.status.publish")}<Icon name="arrow-right" /></a>
+                <span className="sas-asst-card__next">
+                  {onPublishNext && c.canPublishNext && canConfirm ? (
+                    <button type="button" className={buttonClass("secondary", "sm")} onClick={onPublishNext} disabled={busy} data-publish-next={c.id}>
+                      <Icon name="rocket" />{t("assistant.status.publish_now")}
+                    </button>
+                  ) : null}
+                  <a href={c.publishHref} data-publish-link="">{t("assistant.status.publish")}</a>
+                </span>
               </>
             ) : <span><Icon name="check-circle" />{t("assistant.status.confirmed")}</span>
           ) : c.status === "failed" ? <span>{t("assistant.status.failed", { error: c.error ?? "" })}</span>
@@ -101,6 +123,10 @@ export type PanelViewProps = {
   onConfirmAll: (ids: string[]) => void;
   onDiscard: (id: string) => void;
   onEdit: (c: ChangeCardView) => void;
+  /** "Publish now" on a confirmed draft card. */
+  onPublishNext?: (id: string) => void;
+  /** The code-built setup greeting from opening (shown instead of the page's opening line). */
+  greeting?: string | null;
   mic?: React.ReactNode;
   inputRef?: React.Ref<HTMLTextAreaElement>;
 };
@@ -142,7 +168,7 @@ export function AssistantPanelView(p: PanelViewProps) {
       </header>
       <div className="sas-asst__body">
         <div className="sas-asst__thread" aria-live="polite">
-          <Message m={{ role: "assistant", text: t(k(`assistant.opening.${p.scope}`)) }} />
+          <Message m={{ role: "assistant", text: p.greeting || t(k(`assistant.opening.${p.scope}`)) }} />
           {p.view ? p.view.messages.map((m) => <Message key={m.id} m={m} />) : <p className="sas-small">{t("assistant.loading")}</p>}
           {p.pending ? (
             <>
@@ -165,12 +191,19 @@ export function AssistantPanelView(p: PanelViewProps) {
           {!canConfirm ? <p className="sas-small" data-view-only="">{t("assistant.view_only")}</p> : null}
           {changes.length === 0 ? <p className="sas-small">{t("assistant.changes.none")}</p> : null}
           {/* Waiting cards first, in the order they were proposed; then the settled ones, newest first. */}
-          {[...proposed, ...changes.filter((c) => c.status !== "proposed").reverse()].map((c) => (
-            <ChangeCard
-              key={c.id} c={c} canConfirm={canConfirm} busy={p.busy}
-              onConfirm={() => p.onConfirm(c.id)} onDiscard={() => p.onDiscard(c.id)} onEdit={() => p.onEdit(c)}
-            />
-          ))}
+          {[...proposed, ...changes.filter((c) => c.status !== "proposed").reverse()].map((c) => {
+            // "Publish now" until a later publish card for the same draft exists.
+            const at = changes.indexOf(c);
+            const kind = draftKind(c);
+            const later = !!kind && changes.slice(at + 1).some((x) => x.publish?.kind === kind && x.status !== "discarded" && x.status !== "superseded");
+            return (
+              <ChangeCard
+                key={c.id} c={c} canConfirm={canConfirm} busy={p.busy}
+                onConfirm={() => p.onConfirm(c.id)} onDiscard={() => p.onDiscard(c.id)} onEdit={() => p.onEdit(c)}
+                onPublishNext={p.onPublishNext && !later ? () => p.onPublishNext?.(c.id) : undefined}
+              />
+            );
+          })}
         </section>
       </div>
       <form className="sas-asst__composer" onSubmit={submit}>
@@ -206,6 +239,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [greeting, setGreeting] = useState<string | null>(null);
   const convRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -221,7 +255,8 @@ export function AssistantPanel({ slug }: { slug: string }) {
     if (!scope) return;
     let live = true;
     setView(null);
-    api.open(scope).then((r) => { if (live) apply(r); }).catch(() => live && setError(t("assistant.error")));
+    setGreeting(null);
+    api.open(scope).then((r) => { if (live) { apply(r); setGreeting(r.view?.greeting ?? null); } }).catch(() => live && setError(t("assistant.error")));
     return () => { live = false; };
   }, [scope, api, apply]);
 
@@ -244,7 +279,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
     setPending({ text, reply: "" });
     setDraft("");
     const done = await api.send(conv, text, {
-      language, signal: ctl.signal,
+      language, signal: ctl.signal, page: pathname,
       onEvent: (e) => {
         if (e.type === "text_delta") setPending((p) => (p ? { ...p, reply: p.reply + e.text } : p));
         for (const l of listeners.current) l(e);
@@ -266,14 +301,15 @@ export function AssistantPanel({ slug }: { slug: string }) {
   if (!scope) return null;
   return (
     <AssistantPanelView
-      scope={scope} view={view} pending={pending} busy={busy} error={error} draft={draft} setDraft={setDraft} inputRef={inputRef}
+      scope={scope} view={view} pending={pending} busy={busy} error={error} draft={draft} setDraft={setDraft} inputRef={inputRef} greeting={greeting}
       onSend={() => void send(draft)}
       onStop={() => abortRef.current?.abort()}
       onClose={close}
-      onNew={() => { setView(null); api.open(scope, { fresh: true }).then(apply).catch(() => setError(t("assistant.error"))); }}
+      onNew={() => { setView(null); api.open(scope, { fresh: true }).then((r) => { apply(r); setGreeting(r.view?.greeting ?? null); }).catch(() => setError(t("assistant.error"))); }}
       onConfirm={(id) => void act(() => api.confirm(id))}
       onConfirmAll={(ids) => void act(() => api.confirmAll(ids))}
       onDiscard={(id) => void act(() => api.discard(id))}
+      onPublishNext={(id) => void act(() => api.proposePublish(id))}
       onEdit={(c) => { setDraft(t("assistant.change.edit_prefill", { summary: c.summary })); inputRef.current?.focus(); }}
       mic={
         <AssistantMicSlot

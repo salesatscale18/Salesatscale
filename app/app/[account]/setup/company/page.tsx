@@ -21,7 +21,6 @@ import { estimateDelivery, formatDeliveryShort, leadTimeOrNull, leadTimeText, MA
 import { listMarkets } from "@/lib/markets/service";
 import { deliveryPlanFor } from "@/lib/delivery/plan";
 import { leadAfterSigning } from "@/lib/delivery/text";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const LANG_NAME: Record<string, string> = { en: "English", he: "עברית Hebrew" };
@@ -61,7 +60,6 @@ export default async function CompanyPage({ params, searchParams }: { params: Pr
       <header className="sas-stack-2">
         <div className="sas-page-head">
           <h1 className="sas-title">{t("company.title")}</h1>
-          <div className="sas-page-head__actions"><TalkButton scope="company" /></div>
         </div>
         <span className="sas-small">{t("company.intro")}</span>
         <SetupSteps basePath={base} current="company" completed={progress} />

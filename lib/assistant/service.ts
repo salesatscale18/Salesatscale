@@ -18,7 +18,9 @@ import { modelFor } from "@/lib/ai/models";
 import type { Block, LlmClient } from "@/lib/agent/llm";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { isUuid } from "@/lib/security/ids";
-import { AREAS } from "./areas";
+import { t, type MessageKey } from "@/lib/i18n";
+import { AREAS, publishChangeFor } from "./areas";
+import { missingSettings } from "./missing";
 import { canConfirm, changesOf } from "./changes";
 import { ASSISTANT_TOOLS, runAssistantTool } from "./tools";
 import { ASSISTANT_PROMPT, RESULT_TEXT, turnContext } from "./wording";
@@ -59,25 +61,46 @@ export async function openConversation(db: Db, accountId: string, userId: string
   return row;
 }
 
+const ROLLBACK = { agent: "agent", prices: "history", catalog: "archived" } as const;
+
 /** One change as the panel's card, with its form and Publish links under /app/<slug>. */
 export function changeCard(c: AssistantChange, slug: string): ChangeCardView {
   const a = AREAS[c.area];
   const publish = a.publishPath(c.change);
+  const kind = a.publishKind?.(c.change) ?? null;
   return {
     id: c.id, area: c.area, summary: c.summary, risk: c.risk, status: c.status, before: c.before, after: c.after, evidence: c.evidence, error: c.error,
     formHref: `/app/${slug}${a.formPath(c.change)}`, publishHref: publish ? `/app/${slug}${publish}` : null, appliedAt: c.appliedAt?.toISOString() ?? null,
+    publish: kind ? { kind, pageHref: `/app/${slug}${a.formPath(c.change)}`, rollback: ROLLBACK[kind] } : null,
+    canPublishNext: c.status === "confirmed" && !!publishChangeFor(c.area, c.change),
   };
 }
 
-/** The panel's view of a conversation. */
-export async function conversationView(db: Db, access: Pick<AccountAccess, "role" | "actingAs"> & { account: { id: string; slug: string } }, conversationId: string): Promise<AssistantView | null> {
+/**
+ * While the account is in setup: the panel's first line, built by code (no model call), naming the next missing
+ * item ("Missing in settings", lib/assistant/missing.ts). Null once live or when nothing is missing.
+ */
+export async function setupGreeting(db: Db, accountId: string): Promise<string | null> {
+  const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
+  if (!account || account.status === "live") return null;
+  const [first] = await missingSettings(db, account, 1);
+  if (!first) return null;
+  const item = t(`assistant.missing.${first.id}` as MessageKey);
+  return t(first.essential ? "assistant.greeting.essential" : "assistant.greeting.more", { item });
+}
+
+/** The panel's view of a conversation. `greeting`: work out the setup greeting too (when the panel opens). */
+export async function conversationView(
+  db: Db, access: Pick<AccountAccess, "role" | "actingAs"> & { account: { id: string; slug: string } }, conversationId: string, opts: { greeting?: boolean } = {},
+): Promise<AssistantView | null> {
   const conv = await getConversation(db, access.account.id, conversationId);
   if (!conv) return null;
-  const [rows, changes] = await Promise.all([
+  const [rows, changes, greeting] = await Promise.all([
     db.select().from(assistantMessages)
       .where(and(eq(assistantMessages.accountId, access.account.id), eq(assistantMessages.conversationId, conv.id), inArray(assistantMessages.role, ["user", "assistant"])))
       .orderBy(asc(assistantMessages.createdAt), asc(assistantMessages.id)),
     changesOf(db, access.account.id, conv.id),
+    opts.greeting ? setupGreeting(db, access.account.id) : Promise.resolve(null),
   ]);
   return {
     conversationId: conv.id,
@@ -85,6 +108,7 @@ export async function conversationView(db: Db, access: Pick<AccountAccess, "role
     messages: rows.filter((m) => m.content.trim()).map((m) => ({ id: m.id, role: m.role as "user" | "assistant", text: m.content, at: m.createdAt.toISOString() })),
     changes: changes.map((c) => changeCard(c, access.account.slug)),
     canConfirm: canConfirm(access),
+    greeting,
   };
 }
 
@@ -134,7 +158,18 @@ export type TurnOptions = {
   onEvent?: (e: TurnEvent) => void;
   /** Turns a stored change into its card (with the account's paths) for the "change" event. */
   card?: (c: AssistantChange) => ChangeCardView;
+  /** The app page the owner is on (a path under /app/<slug>): for the context only. Anything else is left out. */
+  page?: string;
 };
+
+/** The owner's page for the turn context: a path of this account's app (no query, at most 200 characters), else null. */
+export function pageOf(raw: unknown, slug: string): string | null {
+  if (typeof raw !== "string") return null;
+  const path = raw.split(/[?#]/)[0].slice(0, 200);
+  const base = `/app/${slug}`;
+  if (path !== base && !path.startsWith(`${base}/`)) return null;
+  return /^[\w\-/.%]*$/.test(path) ? path : null;
+}
 
 /**
  * One owner message and the assistant's reply: model rounds with tool calls until it answers in text (at most
@@ -174,8 +209,10 @@ async function turn(db: Db, args: TurnOptions, emit: (e: TurnEvent) => void): Pr
 
   const open = await db.select({ id: assistantChanges.id, summary: assistantChanges.summary, risk: assistantChanges.risk }).from(assistantChanges)
     .where(and(eq(assistantChanges.accountId, args.accountId), eq(assistantChanges.conversationId, conv.id), eq(assistantChanges.status, "proposed")));
+  const missing = await missingSettings(db, account);
   const context = turnContext({
     company: account.tradeName, currency: account.currency, languages: account.languages, scope: conv.scope, today: clock().toISOString().slice(0, 10), open, language,
+    live: account.status === "live", page: pageOf(args.page, account.slug), missing: missing.map((m) => `${m.text} Page: /app/${account.slug}${m.path}`),
   });
 
   const llm = budgetGuarded(db, args.llm, clock);

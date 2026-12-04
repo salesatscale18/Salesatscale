@@ -1,0 +1,181 @@
+/*
+ * The live call stage (components/sas/voice/live-call-stage.tsx), modelled on the Simulation room's stage
+ * (components/sas/practice/practice.css .sas-pstage). Works inside the buyer chat (app/chat/[token]/chat.css tokens:
+ * --brand, --ink, --muted, --raised, --surface; light only) and inside the app (.sas-app tokens, light and dark): every
+ * colour reads the app token first and the chat token as its fallback. "brand": a soft tint of the seller's colour
+ * fading to the page; "agent": agent violet (#6a43c7 on #efeafc). Logical properties only (RTL mirrors; the clock stays
+ * left to right). Touch targets at least 44px. Motion (rings, sound bars) only while the agent speaks, and none with
+ * prefers-reduced-motion.
+ */
+.lcs {
+  --lcs-ink: var(--ink, #0f1420);
+  --lcs-muted: var(--ink-muted, var(--muted, #566073));
+  --lcs-raised: var(--surface-raised, var(--raised, #ffffff));
+  --lcs-page: var(--surface, #f5f6f8);
+  --lcs-line: var(--line, #dde1e8);
+  --lcs-danger: #c23a2b;
+  --lcs-mic: #7d8697;
+  display: flex; flex-direction: column; align-items: stretch; gap: 14px; min-height: 0; min-width: 0;
+  padding: 14px 16px 16px; color: var(--lcs-ink); text-align: center;
+}
+.lcs--brand {
+  --lcs-accent: var(--brand, #0f6b5a);
+  --lcs-accent-text: var(--brand-text, var(--brand, #0f6b5a));
+  --lcs-tint: color-mix(in srgb, var(--brand, #0f6b5a) 16%, var(--lcs-page));
+  --lcs-logo: var(--brand, #0f6b5a);
+  --lcs-logo-on: var(--brand-on, #ffffff);
+  flex: 1 1 auto; overflow-y: auto;
+  background: linear-gradient(to bottom, var(--lcs-tint), var(--lcs-page) 70%);
+}
+.lcs--agent {
+  --lcs-accent: var(--agent, #6a43c7);
+  --lcs-accent-text: var(--agent, #6a43c7);
+  --lcs-tint: var(--agent-soft, #efeafc);
+  --lcs-logo: var(--lcs-brand, var(--agent, #6a43c7));
+  --lcs-logo-on: #ffffff;
+  border-radius: 18px; min-height: 520px;
+  background: linear-gradient(to bottom, var(--lcs-tint), var(--lcs-page) 75%);
+}
+.lcs__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lcs .sas-ico { width: 20px; height: 20px; flex: none; }
+
+/* Top: the Live pill and the clock. */
+.lcs__top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 26px; }
+.lcs__live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--lcs-raised); color: var(--lcs-ink);
+  font-weight: 600; font-size: 12px; line-height: 16px; }
+.lcs__live-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--lcs-danger); }
+.lcs__clock { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600;
+  direction: ltr; unicode-bidi: isolate; }
+
+/* The agent: the picture with two rings, the name and its line, the state, the caption. */
+.lcs__hero { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lcs__info { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; align-self: stretch; }
+.lcs__face { position: relative; width: 212px; height: 212px; max-width: 100%; display: grid; place-items: center; flex: none; }
+.lcs__ring { position: absolute; inset: 0; border-radius: 999px; border: 3px solid var(--lcs-accent); opacity: .25; }
+.lcs__ring + .lcs__ring { inset: 9px; opacity: .45; }
+.lcs__disc { position: relative; width: 184px; height: 184px; border-radius: 999px; overflow: hidden; background: var(--lcs-raised); display: block; }
+.lcs--speaking .lcs__ring { inset: 0; animation: lcs-ring 2.4s ease-out infinite; }
+.lcs--speaking .lcs__ring + .lcs__ring { animation-delay: 1.2s; }
+@keyframes lcs-ring { 0% { transform: scale(.88); opacity: .9; } 100% { transform: scale(1.16); opacity: 0; } }
+
+.lcs-pic { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 999px; }
+.lcs-pic--sparkle { background: var(--lcs-accent, var(--agent, #6a43c7)); color: #ffffff; }
+.lcs-pic--sparkle .sas-ico { width: 44%; height: 44%; stroke-width: 1.8; }
+.lcs-pic--logo { background: var(--lcs-logo, var(--brand, #0f6b5a)); color: var(--lcs-logo-on, #ffffff); container-type: inline-size; }
+.lcs-pic__initials { font-weight: 700; font-size: 34cqi; line-height: 1; letter-spacing: .02em; }
+.lcs-pic--face .lcs-face { display: block; width: 100%; height: 100%; }
+
+.lcs__who { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.lcs__name { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.lcs__sub { margin: 0; font-size: 13px; line-height: 18px; color: var(--lcs-muted); }
+.lcs__pills { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lcs__pill { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--lcs-raised); color: var(--lcs-accent-text);
+  font-size: 12px; line-height: 18px; font-weight: 600; border: 1px solid var(--lcs-line); }
+
+.lcs__status { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-size: 15px; line-height: 22px; min-height: 28px; }
+.lcs__sound { display: inline-flex; align-items: center; gap: 3px; height: 28px; }
+.lcs__sound i { display: block; width: 4px; border-radius: 2px; background: var(--lcs-accent); transform: scaleY(.3); transform-origin: center; }
+.lcs__sound--on i { animation: lcs-sound .85s ease-in-out infinite; }
+.lcs__sound--on i:nth-child(4n+2) { animation-duration: 1s; }
+.lcs__sound--on i:nth-child(4n+3) { animation-duration: 1.15s; }
+.lcs__sound--on i:nth-child(4n) { animation-duration: .7s; }
+@keyframes lcs-sound { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+
+.lcs__caption { margin: 0; align-self: stretch; padding: 14px 16px; border-radius: 16px; background: var(--lcs-raised); color: var(--lcs-ink);
+  font-size: 17px; line-height: 24px; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.lcs__caption--you { color: var(--lcs-muted); }
+.lcs__caption-who { display: block; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-block-end: 4px; }
+
+.lcs__link { align-self: center; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--lcs-accent-text); font: inherit; font-weight: 600;
+  font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lcs__link:focus-visible, .lcs__ctl-btn:focus-visible, .lcs__end-pill:focus-visible, .lcs__card-close:focus-visible, .lcs__btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--focus, #2357d0)); outline-offset: 2px; }
+.lcs__transcript { display: flex; flex-direction: column; flex: 1 1 0; min-height: 160px; overflow: hidden; border-radius: 14px; background: var(--lcs-raised);
+  border: 1px solid var(--lcs-line); text-align: start; }
+.lcs__transcript[hidden] { display: none; }
+
+/* A card that arrived during the call: its own header with the close, the existing card under it. */
+.lcs__cards { display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-height: 120px; overflow-y: auto; text-align: start; }
+.lcs__card { border-radius: 14px; background: var(--lcs-raised); border: 1px solid var(--lcs-line); overflow: hidden; flex: none; }
+.lcs__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 12px; border-block-end: 1px solid var(--lcs-line); }
+.lcs__card-title { font-size: 13px; line-height: 18px; font-weight: 700; }
+.lcs__card-close { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--lcs-muted); cursor: pointer; border-radius: 10px; }
+.lcs__card-close:hover { color: var(--lcs-ink); }
+.lcs__card-body { padding: 10px; }
+
+/* Compact: the picture shrinks to a strip at the top that keeps captioning; the cards or the transcript fill the rest. */
+.lcs--compact .lcs__hero { flex-direction: row; align-items: center; gap: 12px; text-align: start; }
+.lcs--compact .lcs__face { width: 64px; height: 64px; }
+.lcs--compact .lcs__ring + .lcs__ring { inset: 4px; }
+.lcs--compact .lcs__disc { width: 54px; height: 54px; }
+.lcs--compact .lcs__info { align-items: flex-start; gap: 4px; }
+.lcs--compact .lcs__who { align-items: flex-start; }
+.lcs--compact .lcs__name { font-size: 16px; line-height: 20px; }
+.lcs--compact .lcs__sub, .lcs--compact .lcs__pills { display: none; }
+.lcs--compact .lcs__status { font-size: 13px; line-height: 18px; min-height: 20px; gap: 8px; }
+.lcs--compact .lcs__sound { height: 18px; }
+.lcs--compact .lcs__sound i { max-height: 18px; }
+.lcs--compact .lcs__caption { padding: 6px 10px; font-size: 14px; line-height: 19px; text-align: start; border-radius: 10px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* The controls: Mute, End call (red, larger), Chat; captions under each; then "You · mic on". Never move during a call. */
+.lcs__controls { display: flex; align-items: flex-start; justify-content: center; gap: 28px; margin-block-start: auto; padding-block-start: 4px; }
+.lcs__ctl { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; min-width: 56px; }
+.lcs__ctl-btn { width: 56px; height: 56px; border-radius: 999px; border: 1px solid var(--lcs-line); background: var(--lcs-raised); color: var(--lcs-ink);
+  display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
+.lcs__ctl-btn:hover { background: var(--lcs-page); }
+.lcs__ctl-btn[aria-pressed="true"] { background: var(--lcs-ink); border-color: var(--lcs-ink); color: var(--lcs-raised); }
+.lcs__ctl-btn--end { width: 68px; height: 68px; background: var(--lcs-danger); border-color: var(--lcs-danger); color: #ffffff; }
+.lcs__ctl-btn--end:hover { background: color-mix(in srgb, var(--lcs-danger) 85%, #000); }
+.lcs__ctl-btn--end .sas-ico { width: 26px; height: 26px; }
+.lcs__ctl-btn[disabled], .lcs__end-pill[disabled] { opacity: .5; cursor: not-allowed; }
+.lcs__ctl-label { font-weight: 600; color: var(--lcs-ink); }
+.lcs__end-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 22px; border-radius: 999px; border: 0; background: var(--lcs-danger);
+  color: #ffffff; font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+.lcs__end-pill:hover { background: color-mix(in srgb, var(--lcs-danger) 85%, #000); }
+.lcs__mic { margin: 0; display: inline-flex; align-self: center; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--lcs-muted); }
+.lcs__mic-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--lcs-mic); }
+.lcs__mic-dot--off { background: var(--lcs-danger); }
+
+/* After the call. */
+.lcs--ended { justify-content: flex-start; gap: 18px; }
+.lcs__ended-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-block-start: 12px; }
+.lcs__ended-pic { width: 88px; height: 88px; border-radius: 999px; overflow: hidden; display: block; }
+.lcs__ended-title { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
+.lcs__clock--ended { color: var(--lcs-muted); }
+.lcs__from { display: flex; flex-direction: column; gap: 8px; text-align: start; }
+.lcs__from-title { margin: 0; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--lcs-muted); }
+.lcs__from-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.lcs__from-row { min-width: 0; }
+.lcs__ended-actions { display: flex; flex-direction: column; gap: 10px; margin-block-start: auto; }
+.lcs__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 999px;
+  border: 1px solid var(--lcs-line); background: var(--lcs-raised); color: var(--lcs-ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; text-decoration: none; }
+.lcs__btn--primary { background: var(--lcs-accent); border-color: var(--lcs-accent); color: var(--lcs-logo-on, #ffffff); }
+.lcs--agent .lcs__ended-actions { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+
+@media (max-width: 420px) {
+  .lcs:not(.lcs--compact) .lcs__face { width: 188px; height: 188px; }
+  .lcs:not(.lcs--compact) .lcs__disc { width: 160px; height: 160px; }
+  .lcs__controls { gap: 20px; }
+}
+/* A short phone (or the 780px desktop phone frame with a banner): the picture gets smaller, never the controls. */
+@media (max-height: 700px) {
+  .lcs--brand:not(.lcs--compact) .lcs__face { width: 172px; height: 172px; }
+  .lcs--brand:not(.lcs--compact) .lcs__disc { width: 148px; height: 148px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lcs--speaking .lcs__ring, .lcs__sound--on i { animation: none; }
+  .lcs--speaking .lcs__ring { opacity: .45; }
+  .lcs__sound--on i { transform: scaleY(.7); }
+}
+
+/* Voice settings › Agent picture (components/sas/voice/voice-settings-form.tsx): five round previews as radio cards. */
+.lcs-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.lcs-pick__opt { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 76px; min-height: 44px; padding: 8px 6px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md, 8px); background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: center; }
+.lcs-pick__opt:hover { background: var(--surface-sunken); }
+.lcs-pick__opt[data-on] { border-color: var(--agent, #6a43c7); box-shadow: inset 0 0 0 1px var(--agent, #6a43c7); background: var(--agent-soft, #efeafc); }
+.lcs-pick__opt:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.lcs-pick__pic { --lcs-accent: var(--agent, #6a43c7); --lcs-logo-on: #ffffff; width: 44px; height: 44px; border-radius: 999px; overflow: hidden; display: block; }
+.lcs-pick__pic .sas-ico { width: 44%; height: 44%; }
+.lcs-pick__label { font-size: 12px; line-height: 16px; font-weight: 600; }

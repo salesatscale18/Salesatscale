@@ -148,7 +148,7 @@ describe("knowledge sources", () => {
     });
 
     it("refuses audio files", async () => {
-      await expect(addCall(db, actor, acc, { title: "x", consent: true, file: { name: "call.mp3", type: "audio/mpeg", bytes: new Uint8Array([1]) } })).rejects.toThrow(/Audio recordings are coming soon/);
+      await expect(addCall(db, actor, acc, { title: "x", consent: true, file: { name: "call.mp3", type: "audio/mpeg", bytes: new Uint8Array([1]) } })).rejects.toThrow(/use Upload recording/);
     });
   });
 

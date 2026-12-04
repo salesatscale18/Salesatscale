@@ -474,7 +474,8 @@ export async function voiceSessionSummaries(db: Db, accountId: string, conversat
     wakes: s.usage?.wakes ?? 0,
     endDetail: s.usage?.endDetail ?? null,
     engine: sessionEngine(s.settings),
-    voiceUsed: rtElevenVoiceUsed(s.settings, s.usage) ?? callVoiceInfo(s.settings),
+    // The sales profile that ran (test calls) rides with the voice, whoever spoke.
+    voiceUsed: { ...(rtElevenVoiceUsed(s.settings, s.usage) ?? callVoiceInfo(s.settings)), ...(callVoiceInfo(s.settings).salesProfile ? { salesProfile: callVoiceInfo(s.settings).salesProfile } : {}) },
     toolsOff: callToolsOff(s.settings),
     pipeline: pipelineCallInfo(s.settings, s.usage),
     rtEleven: rtElevenCallInfo(s.settings, s.usage),

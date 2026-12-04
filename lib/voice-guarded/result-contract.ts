@@ -5,16 +5,21 @@
  * - `say` (optional): only when the wording or the order matters: the exact words (`exact`) or the order to say things
  *   in (`order`, `parts`, `then`);
  * - `next`: the actions open now, as short names; `closed` (optional): an action closed now, with one short reason.
- * Converted: create_quote (ready and held), update_deal_state (with and without an objection card), request_callback
- * and schedule_follow_up. Any other result is as before. Live problems it targets: the quote's totals said without its
- * items; "my partner decides" answered with a call with the team while concessions were closed; the agent continuing
- * by itself after a plain save. Pure (the engine reads the deal state and the buyer's lines and passes them in).
+ * Converted: every tool of a call (CONTRACT_TOOLS; a test pins it to lib/voice/tool-schema.ts VOICE_TOOL_NAMES), ok
+ * results and refusals or failures, except create_quote refused or failed and update_deal_state refused, which stay
+ * as before. Their facts are the results as data (lib/voice-guarded/results-data.ts); the tools' own sentences
+ * (`message`) become short `next` labels. Live problems it targets: the quote's totals said without its items; "my
+ * partner decides" answered with a call with the team while concessions were closed; the agent continuing by itself
+ * after a plain save; a result's sentence read aloud. Pure (the engine reads the deal state and the buyer's lines and
+ * passes them in).
  */
 import type { PlayKey, StoredObjection } from "@/db/schema";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
-import { readObjections } from "@/lib/agent/core/objections";
+import { applyObjection, objectionAttemptsOf, parseObjectionInput, readObjections } from "@/lib/agent/core/objections";
 import { callObjectionCard, STEP_KINDS, type CallObjectionCard, type LatestQuote, type ObjectionCardInput } from "./objection-card";
 import { withoutSentences } from "./results-data";
+import { languageNameEn } from "@/lib/voice-classic/instructions";
+import { namesOr } from "./language";
 
 export type ResultContract = {
   facts: Record<string, unknown>;
@@ -23,8 +28,12 @@ export type ResultContract = {
   closed?: Record<string, string>;
 };
 
-/** The tools whose results the pilot converts. */
-export const CONTRACT_TOOLS: readonly string[] = ["create_quote", "update_deal_state", "request_callback", "schedule_follow_up"];
+/** The tools whose results the pilot converts: every tool a call offers (tests pin it to the voice tool schema). */
+export const CONTRACT_TOOLS: readonly string[] = [
+  "create_quote", "update_deal_state", "request_callback", "schedule_follow_up",
+  "search_catalog", "check_fit", "check_offer", "lookup_knowledge", "ask_team", "send_order_form", "check_payment", "record_opt_out",
+  "hand_off_to_human", "end_call", "order_form_status", "switch_language",
+];
 
 /** The tools closed while an open objection's concessions are (a default card only). */
 export const GATED_TOOLS: readonly string[] = ["schedule_follow_up", "request_callback"];
@@ -101,6 +110,20 @@ function contract(facts: Record<string, unknown>, say: Record<string, unknown> |
 /** What a ready quote opens. */
 export const QUOTE_NEXT = ["send_order_form when the buyer agrees", "answer a price question from facts.lines", "update_deal_state for an objection"] as const;
 
+/** The stage lines a ready quote's facts keep: its title, what moves it on, where prices come from, the latest quote. */
+const QUOTE_STAGE_KEEP = /^(## Stage now:|Moves on when:|Prices:|Latest quote )/;
+
+/**
+ * The stage block on a ready quote's facts without its "Do:" and "If …" lines: they sat (about 700 characters) ahead
+ * of `say` in the payload and asked for words of their own (the close, the order form) while `say` gives the words and
+ * `next` the actions. The block comes whole again on the next result.
+ */
+export function quoteStage(block: string): string {
+  // Only a whole block is cut (a short "unchanged: …" or title-only stage stays as it is).
+  if (!block.startsWith("## Stage now:")) return block;
+  return block.split("\n").filter((l) => QUOTE_STAGE_KEEP.test(l)).join("\n");
+}
+
 /**
  * create_quote ready (its framed result: say_in_order in the seller's order; or the fallback summary, say_this): the
  * order and the parts to say, then one closing question.
@@ -109,6 +132,7 @@ export function readyQuoteContract(forModel: Record<string, unknown>): ResultCon
   const parts = Array.isArray(forModel.say_in_order) ? forModel.say_in_order : null;
   const facts = without(forModel, ["say_in_order", "say_this", "order", "after_quote", "lines_spoken", "item_price_asked_later"]);
   if (Array.isArray(forModel.lines_spoken)) facts.lines = forModel.lines_spoken;
+  if (typeof facts.stage === "string") facts.stage = quoteStage(facts.stage);
   const say = parts
     ? { order: typeof forModel.order === "string" ? forModel.order : "items, then totals", parts: [...parts], then: "one closing question" }
     : { exact: forModel.say_this, then: "one closing question" };
@@ -173,11 +197,188 @@ export function notAvailableContract(why: string, next: readonly string[]): Resu
   return contract({ not_available_now: true, why }, null, next.length ? [...next] : [CONTINUE]);
 }
 
+/** A research result (catalog, fit, form step): answered from its facts. */
+export const FROM_FACTS = "answer the buyer from these facts";
+
+/** What a refusal or failure opens when nothing more specific applies (as results-data words it). */
+export const WHAT_NEXT = "what happens next, in one short sentence";
+
+/** A tool that failed on its input (not a refusal): it is called again with what it asks for. */
+export const RETRY_INPUT = "the same tool again, with the input facts.error asks for";
+
+/** A refusal's rule when the quote waits for the team's approval (check_offer's, and the engine's held order form). */
+const HELD_RULE = "Quote waits for the seller's approval";
+
 /**
- * The contract for a converted result, or null (not converted: another tool, a refused or failed quote, a refused
- * save). `held`: create_quote held for approval; `ok`: the tool's outcome was ok.
+ * What a refusal opens, by tool and rule: each tool's own message (lib/agent/tools.ts, lib/team-questions) as short
+ * labels. A result that carries its own `next` (results-data: the order form, a failed tool) keeps it instead.
  */
-export function toContract(name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean }): ResultContract | null {
+export const REFUSAL_NEXT: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  search_catalog: {
+    "No published catalog yet": ["you will check product details with the team"],
+    "No price list for this buyer's market": ["you will confirm prices with the team; no guessed price"],
+  },
+  check_fit: { "No published catalog yet": ["you will check product details with the team"] },
+  check_offer: {
+    "Quote not found for this buyer": ["create_quote first, without a discount"],
+    [HELD_RULE]: ["the team is checking that price"],
+    "Quote is no longer current": ["check_offer on the buyer's current quote"],
+    "No price objection recorded": ["the buyer raised one: update_deal_state objection (too_expensive, open), then check_offer again", "otherwise: offer nothing"],
+    "Lines needed": ["check_offer again with the smaller set's lines and sites"],
+    "Not a smaller set": ["check_offer again with fewer units, items or sites than the quote"],
+    "Not a larger set": ["check_offer again with more units than the quote"],
+    "Fit check failed": ["check_offer again with a set that fits (facts.problems)"],
+    "No published catalog yet": ["you will check product details with the team"],
+    "No price list for this buyer's market": ["you will confirm prices with the team; no guessed price"],
+  },
+  ask_team: { "No question": ["ask_team again with the question as the team should read it, short"] },
+  send_order_form: { [HELD_RULE]: ["the team is checking the price"] },
+};
+
+/** A refused or failed result (any converted tool but create_quote and update_deal_state): why, and what is open. */
+export function notOkContract(name: string, forModel: Record<string, unknown>): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  const rule = typeof forModel.rule === "string" ? forModel.rule : null;
+  const own = nextOf(forModel);
+  const labels = rule ? REFUSAL_NEXT[name]?.[rule] : undefined;
+  const failedInput = !rule && typeof forModel.error === "string";
+  const next = own.length ? own : labels?.length ? [...labels] : failedInput ? [RETRY_INPUT] : [WHAT_NEXT];
+  // The quote waits for the team's approval: the tool stays closed until the app says it was approved.
+  const closed = rule === HELD_RULE ? { [name]: HELD_CLOSED.send_order_form } : undefined;
+  return contract(facts, null, next, closed);
+}
+
+/** What the order form in the chat opens. */
+export const ORDER_FORM_NEXT = ["stay on the line while the buyer fills it in", "order_form_status when the buyer says done"] as const;
+
+/** search_catalog, check_fit, order_form_status: their facts as they are, answered from. */
+function researchContract(name: string, forModel: Record<string, unknown>): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  if (name === "order_form_status" && forModel.open === true && forModel.submitted !== true) {
+    return contract(facts, null, [...nextOf(forModel), FROM_FACTS, ORDER_FORM_NEXT[0]]);
+  }
+  return contract(facts, null, [...nextOf(forModel), FROM_FACTS]);
+}
+
+/** What check_offer opens: an offer made; none that fits (or none left). Figures come only from facts.offer. */
+export const OFFER_MADE_NEXT = [
+  "offer facts.offer: its terms, every figure as facts.offer gives it", "create_quote with facts.accept_with when the buyer accepts",
+  "check_offer next when the buyer declines",
+] as const;
+export const NO_OFFER_NEXT = "no new offer now: answer from facts.why";
+export const ANOTHER_OFFER_NEXT = "check_offer next if the buyer asks for another option";
+
+/** What an offer said item by item opens (its figures in say.parts and facts.offer: nothing is worked out). */
+export const OFFER_SAID_NEXT = [
+  "offer it: its terms in a few words, then say.parts", "answer a price question from facts.offer (lines, totals)",
+  "create_quote with facts.accept_with when the buyer accepts", "check_offer next when the buyer declines",
+] as const;
+
+/**
+ * The offer's figures as create_quote's (lib/voice-guarded/offer-spoken.ts): each item by plain name with its
+ * quantity and unit price (`lines`, the quote's lines_spoken), the parts to say in the seller's order, the basis.
+ */
+export type OfferSpoken = { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null };
+
+/**
+ * check_offer ok: the offer and its figures as data; next by the outcome. An offer said item by item (`spoken`, test
+ * calls): facts.offer.lines are its items with quantity and unit price (as a quote's facts.lines), its totals stay
+ * (before VAT, VAT, today, recurring), and say gives the parts in order like a ready quote's, so no amount is worked
+ * out. Without it: no say (the figures as the tool gives them).
+ */
+export function offerContract(forModel: Record<string, unknown>, spoken?: OfferSpoken | null): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  const own = nextOf(forModel);
+  if (forModel.offer && typeof forModel.offer === "object") {
+    if (!spoken) return contract(facts, null, [...own, ...OFFER_MADE_NEXT]);
+    const offer = { ...(forModel.offer as Record<string, unknown>), lines: [...spoken.linesSpoken], ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}) };
+    const say = { order: `the offer, then ${spoken.orderLabel}`, parts: [...spoken.sayInOrder], then: "one closing question" };
+    return contract({ ...facts, offer }, say, [...own, ...OFFER_SAID_NEXT]);
+  }
+  return contract(facts, null, [...own, NO_OFFER_NEXT, ...(forModel.next_available === true ? [ANOTHER_OFFER_NEXT] : [])]);
+}
+
+/** lookup_knowledge with no approved answer: its message as labels (the card "A question with no approved answer"). */
+export const NO_ANSWER_NEXT = [
+  "ask_team with the question and the buyer's words (do not tell the buyer)",
+  "in one line: you don't have that detail yet; ask if it is a must-have or good to know",
+  "promise an exact answer in one short line, then carry on with the sale",
+] as const;
+export const NO_ANSWER_CLOSED = { "a guessed answer": "no approved answer" } as const;
+
+/**
+ * lookup_knowledge: the approved answers under facts.approved_answers (a fact has no approved wording to say as
+ * written, so no say); none: ask_team, silently.
+ */
+export function knowledgeContract(forModel: Record<string, unknown>): ResultContract {
+  const hits = Array.isArray(forModel.facts) ? forModel.facts : [];
+  const facts = { ...without(withoutSentences(forModel), ["facts"]), found: hits.length > 0, approved_answers: hits };
+  return hits.length
+    ? contract(facts, null, [...nextOf(forModel), "answer the buyer from facts.approved_answers, in your own words"])
+    : contract(facts, null, [...nextOf(forModel), ...NO_ANSWER_NEXT], { ...NO_ANSWER_CLOSED });
+}
+
+/** ask_team: runs silently (noted, the buyer not told); the team's earlier answer when it already answered. */
+export function askTeamContract(forModel: Record<string, unknown>): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  if (forModel.sent === false) return contract(facts, null, [...nextOf(forModel), "answer the buyer from facts.answer, in your own words"]);
+  return contract({ ...facts, noted: true, silent: true }, null, [...nextOf(forModel), CONTINUE]);
+}
+
+/** send_order_form sent (orderFormInChatForCall): the form in the chat, valid until; the agent stays on the line. */
+export function orderFormContract(forModel: Record<string, unknown>): ResultContract {
+  return contract(without(withoutSentences(forModel), []), null, [...nextOf(forModel), ...ORDER_FORM_NEXT]);
+}
+
+/** check_payment: signed or not, paid or not; never "paid" before the status is paid. */
+export function paymentContract(forModel: Record<string, unknown>): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  if (forModel.signed === true && forModel.payment === "paid") return contract({ ...facts, paid: true }, null, [...nextOf(forModel), "thank the buyer: the order is confirmed"]);
+  if (forModel.signed === true) return contract({ ...facts, paid: false }, null, [...nextOf(forModel), FROM_FACTS], { "saying it is paid": "payment not confirmed yet" });
+  return contract(facts, null, [...nextOf(forModel), FROM_FACTS]);
+}
+
+/** record_opt_out (optOutForCall): the exact reply, nothing else, then end_call. */
+export function optOutContract(forModel: Record<string, unknown>): ResultContract {
+  const reply = forModel.say_exactly ?? forModel.reply;
+  const facts = without(withoutSentences(forModel), ["say_exactly", "say_nothing_else"]);
+  return contract(facts, { exact: reply, then: "nothing else" }, ["end_call"]);
+}
+
+/** What a hand-off opens (handoffForCall's facts: the call goes on until the buyer's goodbye). */
+export const HANDOFF_NEXT = ["tell the buyer briefly", "end_call after the goodbye"] as const;
+
+/**
+ * What end_call opens: nothing (the goodbye was said), or the goodbye (the response that called it had no words).
+ * One word each: a label that reads as a sentence ("nothing more: the call is ending") was spoken aloud on live
+ * Gemini test calls ("Goodbye. The call has ended.", 3 Dec 2026).
+ */
+export const END_CALL_NEXT = { said: "none", notSaid: "goodbye" } as const;
+
+/** end_call: the call is ending (facts only); a goodbye only when the response had no words yet. */
+export function endCallContract(forModel: Record<string, unknown>): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  return contract(facts, null, [forModel.goodbye_said === false ? END_CALL_NEXT.notSaid : END_CALL_NEXT.said]);
+}
+
+/** switch_language: the language set (its name), or refused (the languages offered). */
+export function switchLanguageContract(forModel: Record<string, unknown>, ok: boolean): ResultContract {
+  const facts = without(withoutSentences(forModel), []);
+  if (ok && typeof forModel.language === "string") {
+    const nameEn = languageNameEn(forModel.language);
+    return contract({ ...facts, language_name: nameEn }, null, [`continue in ${nameEn} from your next sentence`]);
+  }
+  const allowed = Array.isArray(forModel.allowed) ? forModel.allowed.filter((x): x is string => typeof x === "string") : [];
+  return contract(facts, null, ["stay in the call's language", ...(allowed.length ? [`the buyer asked for another language: you can continue in ${namesOr(allowed)}`] : [])]);
+}
+
+/**
+ * The contract for a converted result, or null (not converted: a tool outside CONTRACT_TOOLS, a refused or failed
+ * quote, a refused save). `held`: create_quote held for approval; `ok`: the tool's outcome was ok.
+ */
+export function toContract(
+  name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean; offerSpoken?: OfferSpoken | null },
+): ResultContract | null {
   if (name === "create_quote") {
     if (o.held) return heldQuoteContract(forModel);
     if (o.ok && (Array.isArray(forModel.say_in_order) || typeof forModel.say_this === "string")) return readyQuoteContract(forModel);
@@ -186,7 +387,22 @@ export function toContract(name: string, forModel: Record<string, unknown>, o: {
   if (name === "update_deal_state") return o.ok ? dealStateContract(forModel, { replyNeeded: o.replyNeeded }) : null;
   if (name === "request_callback") return callbackContract(forModel);
   if (name === "schedule_follow_up") return followUpContract(forModel, o.ok);
-  return null;
+  if (!CONTRACT_TOOLS.includes(name)) return null;
+  if (name === "switch_language") return switchLanguageContract(forModel, o.ok);
+  // check_fit's own ok:false is a set that does not fit (its problems), answered from its facts.
+  if (!o.ok || (forModel.ok === false && name !== "check_fit")) return notOkContract(name, forModel);
+  switch (name) {
+    case "search_catalog": case "check_fit": case "order_form_status": return researchContract(name, forModel);
+    case "check_offer": return offerContract(forModel, o.offerSpoken);
+    case "lookup_knowledge": return knowledgeContract(forModel);
+    case "ask_team": return askTeamContract(forModel);
+    case "send_order_form": return orderFormContract(forModel);
+    case "check_payment": return paymentContract(forModel);
+    case "record_opt_out": return optOutContract(forModel);
+    case "hand_off_to_human": return contract(without(withoutSentences(forModel), []), null, [...HANDOFF_NEXT]);
+    case "end_call": return endCallContract(forModel);
+    default: return null;
+  }
 }
 
 /** The log line of a converted result. */
@@ -201,12 +417,21 @@ export const notAvailableLogLine = (name: string, why: string) => `contract: ${n
  * The buyer asked for a call back, a call with a person, or a time to come back, in their own words (English and
  * Hebrew; simple keyword match, as asksForConcession).
  */
+/** The parts of ASKS_CALL_OR_TIME that ask for a person (someone from the team), as written there. */
+const PERSON_PARTS = [
+  String.raw`\b(have|get) (someone|somebody|a person|your team|the team|them) (to )?call\b`,
+  String.raw`\b(talk|speak) (to|with) (someone|somebody|a person|a human|a real person|your team|the team|a manager|a rep)\b`,
+  "לדבר עם (מישהו|נציג|בן אדם|הצוות)",
+];
+
+/** The buyer asked for a person (the person parts of ASKS_CALL_OR_TIME). */
+export const ASKS_FOR_PERSON = new RegExp(PERSON_PARTS.join("|"), "i");
+
 const ASKS_CALL_OR_TIME = new RegExp([
+  ...PERSON_PARTS,
   String.raw`\b(call me|ring me|phone me)\b`,
   String.raw`\bcall (me )?back\b`, String.raw`\bcallback\b`,
   String.raw`\b(can|could|would) (you|someone|somebody|they|your team|the team) (please )?call\b`,
-  String.raw`\b(have|get) (someone|somebody|a person|your team|the team|them) (to )?call\b`,
-  String.raw`\b(talk|speak) (to|with) (someone|somebody|a person|a human|a real person|your team|the team|a manager|a rep)\b`,
   String.raw`\b(book|schedule|set up|arrange) (a |the )?(call|meeting)\b`,
   String.raw`\ba call with\b`,
   String.raw`\b(come|get) back to (me|us)\b`,
@@ -215,7 +440,7 @@ const ASKS_CALL_OR_TIME = new RegExp([
   String.raw`\b(remind|contact|reach|text|message) (me|us) (later|tomorrow|next|on|after|in)\b`,
   String.raw`\b(try|ask) (me|us) again\b`,
   "תתקשר", "תתקשרו", "שיתקשרו", "תחזור אליי", "תחזרו אליי", "לחזור אליי", "שיחזרו אליי", "תחזור אלי", "תחזרו אלי", "לחזור אלי",
-  "לדבר עם (מישהו|נציג|בן אדם|הצוות)", "לקבוע שיחה", "שיחה עם", "נדבר (מחר|אחר כך|בשבוע הבא|בהמשך)", "תזכיר לי",
+  "לקבוע שיחה", "שיחה עם", "נדבר (מחר|אחר כך|בשבוע הבא|בהמשך)", "תזכיר לי",
 ].join("|"), "i");
 
 /** Whether one of the buyer's last lines (the newest few) asks for a call or a time to come back. */
@@ -229,11 +454,32 @@ export function buyerAskedForCallOrTime(lines: readonly { role: string; text: st
  */
 export function gateNow(
   objections: readonly StoredObjection[] | null | undefined, playbook: ObjectionCardInput["playbook"], quote: LatestQuote,
+  pending: readonly unknown[] = [],
 ): { why: string; next: string[] } | null {
-  const open = readObjections(objections).find((o) => o.status === "open");
+  const open = readObjections(withPendingObjections(objections, pending, playbook)).find((o) => o.status === "open");
   if (!open?.play || !STEP_KINDS[open.play]) return null;
   const card = callObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook, quote });
   if (card.concessions_open !== false) return null;
   return { why: CLOSED_REASON, next: cardNext(card, open.play).next };
 }
 
+
+/**
+ * The stored objections with the `objection` inputs of update_deal_state calls the model made in the same batch (or
+ * since the buyer's last line) applied on top, whether those calls already ran, failed or wait their turn: the gate
+ * reads the objection the model just raised, not only the stored one. A step the tool would refuse (0, out of range)
+ * counts as none; an input with an unknown play or status is skipped. Pure.
+ */
+export function withPendingObjections(
+  objections: readonly StoredObjection[] | null | undefined, pending: readonly unknown[], playbook: ObjectionCardInput["playbook"],
+): readonly StoredObjection[] | null | undefined {
+  let out = objections;
+  for (const raw of pending) {
+    if (!raw || typeof raw !== "object") continue;
+    let parsed = parseObjectionInput(raw, playbook);
+    if (!parsed.ok) parsed = parseObjectionInput({ ...(raw as Record<string, unknown>), step: null, attempt: false }, playbook);
+    if (!parsed.ok) continue;
+    out = applyObjection(out, parsed.value, objectionAttemptsOf(playbook)).objections;
+  }
+  return out;
+}

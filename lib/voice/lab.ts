@@ -9,6 +9,7 @@ import {
   THINKING_EFFORT_FOR_BUYER_CALLS, voiceCapabilities, voiceFamilyOf, voiceMode, voiceModelLabel, type ResolvedVoiceSettings, type VoiceCapabilities,
 } from "./settings";
 import { PIPELINE_VOICE_NAME } from "@/lib/voice-pipeline/models";
+import { SALES_PROFILE_FOR_BUYER_CALLS } from "./sales-profile";
 import { DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_STABILITY, DEFAULT_ELEVEN_VOICE, elevenChoiceText } from "@/lib/voice-rt-eleven/catalog";
 
 export type VoiceLabAccess = "ok" | "not_admin" | "voice_off";
@@ -99,18 +100,18 @@ export function voiceOptions(caps: VoiceCapabilities): VoiceOption[] {
 // ---------------------------------------------------------------------------
 
 /** The panel's optional rows: the ones a model may not have, or that sit in a "More options" fold. */
-export type PanelRow = "stability" | "fillers" | "style" | "pause" | "interrupt" | "turnEnd" | "thinking" | "opener";
+export type PanelRow = "stability" | "fillers" | "profile" | "style" | "pause" | "interrupt" | "turnEnd" | "thinking" | "opener";
 /** VOICE › More options, in order. */
 export const VOICE_FOLD: readonly PanelRow[] = ["stability", "fillers"];
-/** CONVERSATION's optional rows in order (style is outside its fold, the rest inside). */
-export const CONVERSATION_ROWS: readonly PanelRow[] = ["style", "turnEnd", "pause", "interrupt", "thinking", "opener"];
+/** CONVERSATION's optional rows in order (the sales profile, every model, and style are outside its fold, the rest inside). */
+export const CONVERSATION_ROWS: readonly PanelRow[] = ["profile", "style", "turnEnd", "pause", "interrupt", "thinking", "opener"];
 /** CONVERSATION › More options, in order. */
 export const CONVERSATION_FOLD: readonly PanelRow[] = ["turnEnd", "pause", "interrupt", "thinking", "opener"];
 export const ALL_ROWS: readonly PanelRow[] = [...VOICE_FOLD, ...CONVERSATION_ROWS];
 
 /** Each row's label (the "Not on this model" and "set aside" lines name rows by it). */
 export const ROW_LABEL = {
-  stability: "voice.settings.eleven_stability", fillers: "voice.settings.fillers", style: "voice.settings.style", pause: "voice.settings.pause",
+  stability: "voice.settings.eleven_stability", fillers: "voice.settings.fillers", profile: "voice.settings.profile", style: "voice.settings.style", pause: "voice.settings.pause",
   interrupt: "voice.settings.interrupt", turnEnd: "voice.settings.turn_end", thinking: "voice.settings.thinking", opener: "voice.settings.opener",
 } as const satisfies Record<PanelRow, string>;
 
@@ -119,6 +120,8 @@ export function panelRows(caps: VoiceCapabilities, o: { eleven: boolean; elevenD
   const out = new Set<PanelRow>();
   if (o.eleven && o.elevenDialogue) out.add("stability");
   if (caps.fillers) out.add("fillers");
+  // The sales profile (lib/voice/sales-profile.ts): every model (instructions only).
+  out.add("profile");
   if (caps.style) out.add("style");
   if (caps.pauseMs) out.add("pause");
   if (caps.interruptSensitivity) out.add("interrupt");
@@ -133,6 +136,7 @@ export function rowChanged(r: PanelRow, v: ResolvedVoiceSettings): boolean {
   switch (r) {
     case "stability": return (v.elevenStability ?? DEFAULT_ELEVEN_STABILITY) !== DEFAULT_ELEVEN_STABILITY;
     case "fillers": return v.fillers !== DEFAULT_VOICE_SETTINGS.fillers;
+    case "profile": return !!v.salesProfile;
     case "style": return v.style !== DEFAULT_VOICE_SETTINGS.style;
     case "pause": return v.pauseMs !== null;
     case "interrupt": return v.interrupt !== null;
@@ -167,6 +171,7 @@ export function notSentYetRows(modelId: string, send: boolean = SEND_GEMINI_TURN
 /** The rows that run on test calls only for now on this model (their *_FOR_BUYER_CALLS constants are off). */
 export function testOnlyRows(modelId: string): PanelRow[] {
   const out: PanelRow[] = [];
+  if (!SALES_PROFILE_FOR_BUYER_CALLS) out.push("profile");
   if (voiceFamilyOf(modelId) === "gemini" && SEND_GEMINI_TURN_TAKING && !GEMINI_TURN_TAKING_FOR_BUYER_CALLS) out.push("style", "pause", "interrupt");
   if (!SMART_TURN_END_FOR_BUYER_CALLS) out.push("turnEnd");
   if (!THINKING_EFFORT_FOR_BUYER_CALLS) out.push("thinking");

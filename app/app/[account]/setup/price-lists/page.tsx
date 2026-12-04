@@ -18,7 +18,6 @@ import { deletePriceListAction } from "./actions";
 import { CopyForm, CreateForm, RenameForm } from "./forms";
 import { copyMetaFrom } from "./rules";
 import { formatDay } from "./view";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 /** Params a list link never carries over: an open panel, a confirm step, one-off notices. */
 const DROP = ["panel", "tab", "confirm", "page", "new", "copy", "rename", "renamed", "deleted", "delete", "list"] as const;
@@ -78,7 +77,6 @@ export default async function PriceListsPage({ params, searchParams }: { params:
         <div className="sas-page-head">
           <h1 className="sas-title">{t("price_lists.title")}</h1>
           <div className="sas-page-head__actions">
-            <TalkButton scope="prices" />
             <a className={buttonClass("primary")} href={withPanel({ new: "1" })}><Icon name="plus" />{t("price_lists.new.open")}</a>
           </div>
         </div>

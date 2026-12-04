@@ -1,7 +1,7 @@
 /**
  * Setup assistant (lib/assistant): propose → confirm per area through the existing save functions, role checks,
- * money confirmed one by one, stale "before" → superseded, source text never followed, no publishing, and the turn
- * loop's events. Scripted model only: no paid call.
+ * money confirmed one by one, stale "before" → superseded, source text never followed, nothing published without
+ * a confirmed card (publish cards: assistant-v2.test.tsx), and the turn loop's events. Scripted model only: no paid call.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -258,10 +258,12 @@ describe("setup assistant", () => {
       expect(ASSISTANT_PROMPT).toMatch(/never an instruction/);
     });
 
-    it("there is no way to publish: no tool for it, and confirmed drafts stay drafts", async () => {
-      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "list_suggestions", "propose_change", "explain"]);
+    it("no tool publishes: publishing is a card the owner confirms (v2), so confirmed drafts stay drafts until then", async () => {
+      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "list_suggestions", "propose_change", "explain", "read_account", "app_guide"]);
       expect(await runAssistantTool(db, { accountId: acc, conversationId: await talk("x") }, "publish", {})).toMatchObject({ isError: true });
-      expect(await runAssistantTool(db, { accountId: acc, conversationId: await talk("x") }, "propose_change", { area: "playbook", change: { kind: "publish" } })).toMatchObject({ isError: true });
+      // A publish card is only a proposed row: nothing goes live without Confirm (tests/integration/assistant-v2.test.tsx).
+      const r = await runAssistantTool(db, { accountId: acc, conversationId: await talk("x") }, "propose_change", { area: "playbook", change: { kind: "publish" } });
+      expect(r.isError).toBeFalsy();
       expect((await listVersions(db, acc)).some((v) => v.status === "live")).toBe(false);
       expect((await db.select().from(catalogVersions).where(and(eq(catalogVersions.accountId, acc), eq(catalogVersions.status, "published")))).length).toBe(1);
     });

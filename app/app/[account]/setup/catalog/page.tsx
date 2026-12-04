@@ -25,7 +25,6 @@ import type { CatalogItem, PriceListEntry } from "@/db/schema";
 import { discardAction, publishAction, removeItemAction, removeRuleAction } from "./actions";
 import { ItemForm, RuleForm, type ItemDefaults, type RuleDefaults } from "./forms";
 import { ITEM_TABS, type ItemTab } from "./tabs";
-import { TalkButton } from "@/components/sas/assistant/talk-button";
 
 /** Params a list link never carries over: the open sheet or panel, a confirm step, one-off notices. */
 const DROP = ["panel", "tab", "confirm", "page", "item", "rule", "saved", "published", "publish"] as const;
@@ -247,7 +246,6 @@ export default async function CatalogPage({ params, searchParams }: { params: Pr
           {state.published ? <span className="sas-pill sas-pill--success"><Icon name="check-circle" />{t("catalog.live", { version: state.published.version })}</span> : null}
           {state.draft ? <span className="sas-pill" data-draft-pill=""><Icon name="file-pen" />{state.draftChanges === 1 ? t("catalog.draft_one", { version: state.draft.version }) : t("catalog.draft", { version: state.draft.version, changes: state.draftChanges })}</span> : null}
           <div className="sas-page-head__actions">
-            <TalkButton scope="catalog" />
             <a className={buttonClass("ghost")} href={priceListsPath}>{t("nav.price_lists")}</a>
             {state.draft ? (
               <>

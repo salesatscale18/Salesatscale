@@ -3,7 +3,7 @@
  * mode): see lib/assistant/README.md. `send` streams one turn's events from the route handler.
  */
 import {
-  assistantStateAction, confirmChangeAction, confirmChangesAction, discardChangeAction, openAssistantAction,
+  assistantStateAction, confirmChangeAction, confirmChangesAction, discardChangeAction, openAssistantAction, proposePublishAction,
 } from "@/app/app/[account]/assistant-actions";
 import type { AssistantChatApi, SendOptions, TurnDone, TurnEvent } from "@/lib/assistant/types";
 import { spokenText, turnLanguage } from "@/lib/assistant/spoken";
@@ -40,6 +40,7 @@ export function assistantChatApi(slug: string, conversationIdOf: () => string | 
     confirm: (changeId) => confirmChangeAction(slug, conv(), changeId),
     confirmAll: (changeIds) => confirmChangesAction(slug, conv(), changeIds),
     discard: (changeId) => discardChangeAction(slug, conv(), changeId),
+    proposePublish: (changeId) => proposePublishAction(slug, conv(), changeId),
     async send(conversationId: string, text: string, opts: SendOptions = {}): Promise<TurnDone> {
       let reply = "";
       const changeIds: string[] = [];
@@ -47,7 +48,7 @@ export function assistantChatApi(slug: string, conversationIdOf: () => string | 
       const language = turnLanguage(opts.language, text);
       try {
         const res = await fetch(`/app/${encodeURIComponent(slug)}/assistant/turn`, {
-          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, text, language: opts.language }), signal: opts.signal,
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, text, language: opts.language, page: opts.page }), signal: opts.signal,
         });
         if (!res.body) return { type: "error", error: `HTTP ${res.status}` };
         await readTurnEvents(res.body, (e) => {

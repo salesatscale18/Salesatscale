@@ -33,6 +33,7 @@ import { leadContactSettings } from "@/lib/markets/lead-settings";
 import { maskCardNumbers } from "./safety";
 import { isLocale } from "@/lib/i18n";
 import { paceInstruction, resolveVoiceSettings } from "./settings";
+import type { SalesProfileId } from "./sales-profile";
 
 /** Most earlier conversation lines given to the model (a recap, not the whole history). */
 export const RECAP_LINES = 10;
@@ -300,6 +301,8 @@ export type VoiceCallContext = {
    * today's text the lean build did not find (logged once per call). Absent: not a lean call.
    */
   lean?: { chars: number; missing: string[] };
+  /** The sales profile whose "How you sound" block is in these instructions (test calls; lib/voice/sales-profile.ts). Absent: none. */
+  salesProfile?: SalesProfileId;
 };
 
 /** Loads what the instructions need for this conversation and builds them. */

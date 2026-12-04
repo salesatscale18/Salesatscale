@@ -4,7 +4,10 @@
  * - `view`: the touched setting as it is now (the card's "before"; compared again at Confirm: stale = superseded);
  * - `prepare`: checks the change with the form's own rules (dry run, nothing written) and gives the "after" view;
  * - `apply`: saves through the area's EXISTING save function (which validates again, as the form does).
- * Nothing here publishes: drafts (price lists, catalog, agent playbook) are published on their page (D5).
+ * Publishing (owner decision 1 Dec, reverses D5) is a card too: prices {"action": "publish"}, catalog
+ * {"action": "publish"} and playbook {"kind": "publish"} show the draft against the live version and, on Confirm,
+ * call the EXISTING publish function (publishPriceList, publishDraft, publishDraftVersion) with its own checks
+ * (entryProblems, an active product, a draft) and its own audit. The version live before is kept.
  */
 import type { Db } from "@/db/types";
 import {
@@ -15,12 +18,12 @@ import { parseCompany, saveCompany, saveDeliveryLeadTime } from "@/lib/accounts/
 import { parseMajorToMinor } from "@/lib/accounts/rules";
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { leadTimeOrNull, leadTimeText, parseLeadTime } from "@/lib/delivery/eta";
-import { addFact, getFact, listVersions, setFactStatus } from "@/lib/agent/service";
+import { addFact, getFact, listVersions, publishDraftVersion, setFactStatus } from "@/lib/agent/service";
 import { parseFactInput } from "@/lib/agent/knowledge";
 import { openContradictions, resolveContradiction } from "@/lib/pipeline/service";
 import { formatMoney } from "@/lib/domain/money";
 import {
-  copyAndAdjust, entriesOf, entryProblems, listPriceLists, normalizeEntry, priceListVersion, saveDraftMeta, setEntry, isIsoDate, type EntryInput,
+  copyAndAdjust, entriesOf, entryProblems, listPriceLists, normalizeEntry, priceListVersion, publishPriceList, saveDraftMeta, setEntry, isIsoDate, type EntryInput,
 } from "@/lib/pricing/price-lists";
 import { adjustMinor, adjustmentRatio, minorDigits, ROUNDINGS, type Rounding } from "@/lib/pricing/adjust";
 import { defaultPlaybook, isPlayKey, parsePlaybookRows, parsePlayRow, type PlayRowInput } from "@/lib/agent/playbook";
@@ -29,7 +32,13 @@ import {
 } from "@/lib/agent/playbook-save";
 import { offerRowsOf, offersOf, type OfferRowInput } from "@/lib/agent/offer-settings";
 import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
-import { catalogState, draftItemIdFor, saveDraftItem } from "@/lib/catalog/service";
+import { autoAddRulesOf, catalogState, draftItemIdFor, itemsOf, publishDraft, rulesOf, saveDraftItem } from "@/lib/catalog/service";
+import { diffVersions, type ChangeRow, type Seg } from "@/lib/agent/version-diff";
+import { versionModelId } from "@/lib/voice/settings";
+import { t, type MessageKey } from "@/lib/i18n";
+import type { CatalogItem } from "@/db/schema";
+import type { PublishKind } from "./types";
+import { RESULT_TEXT } from "./wording";
 import { parseItemEdit } from "@/lib/catalog/rules";
 import { isUuid } from "@/lib/security/ids";
 
@@ -44,6 +53,8 @@ export type Prepared = {
   moneyValues: number[];
   /** Notes for the card, e.g. "SENS-1: the recurring price is missing." (a draft may have them; Publish refuses). */
   notes?: string[];
+  /** A publish card: it sets no new value (it shows the draft the owner already confirmed), so no evidence is needed. */
+  noEvidence?: true;
 };
 
 export type AreaAdapter = {
@@ -54,9 +65,35 @@ export type AreaAdapter = {
   apply(db: Db, actor: Actor, account: SellerAccount, op: Op): Promise<{ ok: true } | Fail>;
   /** The page with the form where the change lands (under /app/<slug>). */
   formPath(op: Op): string;
-  /** A draft area: where the owner publishes it (D5); null when the change is live at once. */
+  /** A draft area: the page where it is published; null when the change is live at once (or is the publish itself). */
   publishPath(op: Op): string | null;
+  /** A publish card: what it publishes. Its "after" (the draft) is checked again at Confirm, as its "before" is. */
+  publishKind?(op: Op): PublishKind | null;
 };
+
+/** The publish card that makes a confirmed draft change live ("Publish now?"), or null when the change is not in a draft. */
+export function publishChangeFor(area: AssistantArea, op: Op): { area: AssistantArea; change: Op; summary: string } | null {
+  if (AREAS[area].publishKind?.(op)) return null;
+  if (area === "prices" && isUuid(op.lineageId)) return { area: "prices", change: { action: "publish", lineageId: op.lineageId }, summary: "Publish the price list" };
+  if (area === "catalog") return { area: "catalog", change: { action: "publish" }, summary: "Publish the catalog" };
+  if (area === "playbook" || area === "plays") return { area: "playbook", change: { kind: "publish" }, summary: "Publish the agent's draft version" };
+  return null;
+}
+
+/** At most this many before/after rows on a publish card; the rest is counted in one row. */
+const PUBLISH_ROWS = 40;
+const LIVE_VERSION = "Live version";
+const MORE = "More changes";
+
+/** Rows of a publish card from (label, live, draft) triples that differ, capped; the version row first. */
+function publishSides(live: string | null, draft: string, rows: [string, string | null, string | null][]): { before: ChangeView; after: ChangeView; count: number } {
+  const changed = rows.filter(([, a, b]) => a !== b);
+  const before: ChangeView = { [LIVE_VERSION]: live };
+  const after: ChangeView = { [LIVE_VERSION]: draft };
+  for (const [label, a, b] of changed.slice(0, PUBLISH_ROWS)) { before[label] = a; after[label] = b; }
+  if (changed.length > PUBLISH_ROWS) { before[MORE] = null; after[MORE] = `${changed.length - PUBLISH_ROWS} more (see the page)`; }
+  return { before, after, count: changed.length };
+}
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -331,6 +368,27 @@ async function adjustedEntries(db: Db, accountId: string, op: Op): Promise<{ ok:
   return { ok: true, inputs, currency: list.shown.currency };
 }
 
+/** A price list's publish card: each changed price part, live against draft, plus the name and valid-from date. */
+async function pricePublish(db: Db, accountId: string, lineageId: string) {
+  const list = await shownList(db, accountId, lineageId);
+  if (!list) return fail("This price list was not found.");
+  if (!list.draft) return fail(RESULT_TEXT.noPriceDraft);
+  const draft = list.draft;
+  const [draftEntries, liveEntries] = await Promise.all([entriesOf(db, accountId, draft.id), list.live ? entriesOf(db, accountId, list.live.id) : Promise.resolve([])]);
+  const rows: [string, string | null, string | null][] = [];
+  if (list.live) {
+    rows.push(["Name", list.live.name, draft.name], ["Valid from", list.live.validFrom ?? null, draft.validFrom ?? null]);
+  }
+  const skus = [...new Set([...liveEntries.map((e) => e.sku), ...draftEntries.map((e) => e.sku)])].sort();
+  for (const sku of skus) {
+    const a = entryView(sku, liveEntries.find((e) => e.sku === sku) ?? null, list.live?.currency ?? draft.currency);
+    const b = entryView(sku, draftEntries.find((e) => e.sku === sku) ?? null, draft.currency);
+    for (const k of Object.keys(b)) rows.push([k, list.live ? a[k] : null, b[k]]);
+  }
+  const sides = publishSides(list.live ? `v${list.live.version}` : null, `v${draft.version} (${list.shown.name})`, rows);
+  return { ok: true as const, ...sides, draftEntries };
+}
+
 async function entryInput(db: Db, accountId: string, op: Op): Promise<{ ok: true; input: EntryInput; currency: string; values: number[] } | Fail> {
   const list = await shownList(db, accountId, op.lineageId as string);
   if (!list) return fail("This price list was not found.");
@@ -364,8 +422,11 @@ async function entryInput(db: Db, accountId: string, op: Op): Promise<{ ok: true
 
 const prices: AreaAdapter = {
   parse(raw) {
-    if (!isObj(raw)) return fail('Send {"action": "set_entry" | "set_valid_from" | "copy_adjust", ...}.');
+    if (!isObj(raw)) return fail('Send {"action": "set_entry" | "set_valid_from" | "copy_adjust" | "publish", ...}.');
     switch (raw.action) {
+      case "publish":
+        if (!isUuid(raw.lineageId)) return fail('Send {"action": "publish", "lineageId": "<id>"}.');
+        return { ok: true, op: { action: "publish", lineageId: raw.lineageId } };
       case "set_entry": {
         if (!isUuid(raw.lineageId) || typeof raw.sku !== "string") return fail('Send {"action": "set_entry", "lineageId": "<id>", "sku": "SKU", "oneTime": {...}, "recurring": {...}}.');
         const oneTime = readPart(raw.oneTime, false);
@@ -405,16 +466,21 @@ const prices: AreaAdapter = {
         };
       }
       default:
-        return fail('Unknown price action. Use "set_entry", "adjust_entries", "set_valid_from" or "copy_adjust".');
+        return fail('Unknown price action. Use "set_entry", "adjust_entries", "set_valid_from", "copy_adjust" or "publish".');
     }
   },
   target(op) {
+    if (op.action === "publish") return `lineage:${op.lineageId}/publish`;
     if (op.action === "set_entry") return `lineage:${op.lineageId}/sku:${op.sku}`;
     if (op.action === "set_valid_from") return `lineage:${op.lineageId}/valid_from`;
     if (op.action === "adjust_entries") return `lineage:${op.lineageId}/skus:${(op.skus as string[]).join(",")}`;
     return `copy:${op.sourceListId}`;
   },
   async view(db, account, op) {
+    if (op.action === "publish") {
+      const r = await pricePublish(db, account.id, op.lineageId as string);
+      return isFail(r) ? r : r.before;
+    }
     if (op.action === "copy_adjust") {
       const src = await priceListVersion(db, account.id, op.sourceListId as string);
       if (!src) return fail("This price list was not found.");
@@ -431,6 +497,15 @@ const prices: AreaAdapter = {
     return entryView(op.sku as string, e, list.shown.currency);
   },
   async prepare(db, account, op, before) {
+    if (op.action === "publish") {
+      // The publish function's own checks, before a card is made: a draft with items and no price problems.
+      const r = await pricePublish(db, account.id, op.lineageId as string);
+      if (isFail(r)) return r;
+      if (!r.draftEntries.length) return fail(RESULT_TEXT.noPriceEntries);
+      const problems = r.draftEntries.flatMap(entryProblems).map((x) => x.message);
+      if (problems.length) return fail(RESULT_TEXT.pricesProblems(problems));
+      return { ok: true, after: r.after, risk: "money", moneyValues: [], noEvidence: true };
+    }
     if (op.action === "set_valid_from") return { ok: true, after: Object.fromEntries(Object.keys(before).map((k) => [k, (op.validFrom as string | null) ?? null])), risk: "money", moneyValues: [] };
     if (op.action === "adjust_entries") {
       const r = await adjustedEntries(db, account.id, op);
@@ -461,6 +536,11 @@ const prices: AreaAdapter = {
     };
   },
   async apply(db, actor, account, op) {
+    if (op.action === "publish") {
+      const r = await publishPriceList(db, actor, account.id, op.lineageId as string);
+      if (r.ok) return { ok: true };
+      return fail(r.reason === "no_draft" ? RESULT_TEXT.noPriceDraft : r.reason === "no_entries" ? RESULT_TEXT.noPriceEntries : RESULT_TEXT.pricesProblems(r.reason === "problems" ? r.problems.map((x) => x.message) : []));
+    }
     if (op.action === "adjust_entries") {
       const r = await adjustedEntries(db, account.id, op);
       if (isFail(r)) return r;
@@ -483,7 +563,8 @@ const prices: AreaAdapter = {
     return setEntry(db, actor, account.id, op.lineageId as string, r.input);
   },
   formPath: (op) => (op.action === "copy_adjust" ? "/setup/price-lists" : `/setup/price-lists/${op.lineageId}`),
-  publishPath: (op) => (op.action === "copy_adjust" ? "/setup/price-lists" : `/setup/price-lists/${op.lineageId}`),
+  publishPath: (op) => (op.action === "publish" ? null : op.action === "copy_adjust" ? "/setup/price-lists" : `/setup/price-lists/${op.lineageId}`),
+  publishKind: (op) => (op.action === "publish" ? "prices" : null),
 };
 
 // ---------------------------------------------------------------------------
@@ -547,14 +628,49 @@ function playbookRisk(change: PlaybookChange, after: ChangeView, before: ChangeV
   return textsRisk(changedTexts(before, after));
 }
 
+const segText = (segs: Seg[] | null, side: "before" | "after") =>
+  segs ? segs.filter((x) => x.op === "same" || x.op === (side === "before" ? "del" : "ins")).map((x) => x.text).join("").trim().slice(0, 400) || null : null;
+const rowLabel = (r: ChangeRow) => `${t(`compare.area.${r.area}` as MessageKey)} · ${r.item}`;
+
+/** The agent's publish card: every playbook change from the live version to the draft (the Compare view's rows). */
+async function agentPublish(db: Db, accountId: string) {
+  const versions = await listVersions(db, accountId);
+  const draft = versions.find((v) => v.status === "draft");
+  if (!draft) return fail(RESULT_TEXT.noAgentDraft);
+  const live = versions.find((v) => v.status === "live") ?? null;
+  let rows: [string, string | null, string | null][];
+  let money = false;
+  if (live) {
+    const diff = diffVersions(live, draft, { platformDetails: false, voiceModel: { before: versionModelId(live.voiceSettings), after: versionModelId(draft.voiceSettings) } });
+    money = diff.some((r) => r.area === "limits" || r.area === "offers");
+    const seen = new Map<string, number>();
+    rows = diff.map((r) => {
+      // Two rows with the same label (two edited items of one list) stay apart.
+      const base = rowLabel(r);
+      const n = (seen.get(base) ?? 0) + 1;
+      seen.set(base, n);
+      const label = n > 1 ? `${base} (${n})` : base;
+      if (r.kind === "moved") return [label, `position ${r.positions?.before ?? ""}`, `position ${r.positions?.after ?? ""}`];
+      return [label, segText(r.before, "before"), segText(r.after, "after")];
+    });
+  } else {
+    // Nothing live yet: the whole playbook goes live for the first time.
+    money = true;
+    rows = [["Playbook", null, "the whole playbook (first live version)"]];
+  }
+  return { ok: true as const, ...publishSides(live ? `v${live.version}` : null, `v${draft.version}`, rows), money };
+}
+
 const playbook: AreaAdapter = {
   parse(raw) {
+    if (isObj(raw) && raw.kind === "publish") return { ok: true, op: { kind: "publish" } };
     const change = readPlaybookChange(raw);
     if (!change) return fail('Not a playbook change. Kinds: set, add, edit, delete, move, offer, offerSwitch, offerMove (see the tool description).');
     if (change.kind === "part") return fail('Use "set" or one list item at a time, not a whole part.');
     return { ok: true, op: change as unknown as Op };
   },
   target(op) {
+    if (op.kind === "publish") return "agent:publish";
     const c = op as unknown as PlaybookChange;
     if (c.kind === "set") return `playbook:set:${Object.keys(c.values).sort().join(",")}${c.outcomes ? ",outcomes" : ""}${c.openerQuestion ? ",openerQuestion" : ""}`;
     if ("list" in c) return `playbook:${c.list}:${"index" in c ? c.index : "new"}`;
@@ -562,11 +678,20 @@ const playbook: AreaAdapter = {
     return `playbook:${c.kind}`;
   },
   async view(db, account, op) {
+    if (op.kind === "publish") {
+      const r = await agentPublish(db, account.id);
+      return isFail(r) ? r : r.before;
+    }
     const current = await shownPlaybook(db, account);
     const input = storedRowsInput(current);
     return playbookView(input, op as unknown as PlaybookChange, current, "before", input);
   },
   async prepare(db, account, op, before) {
+    if (op.kind === "publish") {
+      const r = await agentPublish(db, account.id);
+      if (isFail(r)) return r;
+      return { ok: true, after: r.after, risk: r.money ? "money" : "plain", moneyValues: [], noEvidence: true };
+    }
     const change = op as unknown as PlaybookChange;
     const current = await shownPlaybook(db, account);
     const input = storedRowsInput(current);
@@ -577,13 +702,18 @@ const playbook: AreaAdapter = {
     const after = playbookView(applied.input, change, current, "after", input);
     return { ok: true, after, ...playbookRisk(change, after, before) };
   },
-  async apply(db, _actor, account, op) {
+  async apply(db, actor, account, op) {
+    if (op.kind === "publish") {
+      const v = await publishDraftVersion(db, actor, account.id);
+      return v === null ? fail(RESULT_TEXT.noAgentDraft) : { ok: true };
+    }
     // No `names` option: a new agent name gets its automatic language versions on the next form save (no model call here).
     const r = await savePlaybookChange(db, account.id, op as unknown as PlaybookChange);
     return r.ok ? { ok: true } : fail(firstError(r.errors));
   },
-  formPath: () => "/setup/playbook",
-  publishPath: () => "/setup/test-lab",
+  formPath: (op) => (op.kind === "publish" ? "/setup/test-lab" : "/setup/playbook"),
+  publishPath: (op) => (op.kind === "publish" ? null : "/setup/test-lab"),
+  publishKind: (op) => (op.kind === "publish" ? "agent" : null),
 };
 
 // ---------------------------------------------------------------------------
@@ -682,8 +812,40 @@ async function itemEdit(db: Db, account: SellerAccount, op: Op) {
   return { ok: true as const, item, value: parsed.value };
 }
 
+const itemShown = (i: CatalogItem) => `${i.name}${i.active ? "" : " (inactive)"}`;
+const itemFull = (i: CatalogItem) => JSON.stringify([i.name, i.description, i.plainName, i.valueLine, i.unit, i.unitCustom, i.kind, i.active, i.availabilityNote, i.customPricingFromQty]);
+const pct = (bp: number) => `${bp / 100}%`;
+
+/** The catalog's publish card: each added, removed or changed item, the rules and the tax, published against draft. */
+async function catalogPublish(db: Db, accountId: string) {
+  const state = await catalogState(db, accountId);
+  if (!state.draft) return fail(RESULT_TEXT.noCatalogDraft);
+  const draft = state.draft;
+  const pub = state.published;
+  const liveItems = pub ? await itemsOf(db, accountId, pub.id) : [];
+  const rows: [string, string | null, string | null][] = [];
+  const skus = [...new Set([...liveItems.map((i) => i.sku), ...state.items.map((i) => i.sku)])].sort();
+  for (const sku of skus) {
+    const a = liveItems.find((i) => i.sku === sku);
+    const b = state.items.find((i) => i.sku === sku);
+    if (a && b && itemFull(a) === itemFull(b)) continue;
+    const bText = b ? (a && itemShown(a) === itemShown(b) ? `${itemShown(b)} (texts or details changed)` : itemShown(b)) : null;
+    rows.push([`Item ${sku}`, a ? itemShown(a) : null, bText]);
+  }
+  const rulesKey = async (versionId: string) => {
+    const [fit, auto] = await Promise.all([rulesOf(db, accountId, versionId), autoAddRulesOf(db, accountId, versionId)]);
+    return [...fit, ...auto].map((r) => JSON.stringify(r.rule)).sort().join("|");
+  };
+  if (pub && (await rulesKey(pub.id)) !== (await rulesKey(draft.id))) rows.push(["Rules", "as live", "changed (see the page)"]);
+  const tax = !!pub && (pub.taxRateBp !== draft.taxRateBp || pub.pricesIncludeTax !== draft.pricesIncludeTax);
+  if (pub && tax) rows.push(["Tax", `${pct(pub.taxRateBp)}${pub.pricesIncludeTax ? ", included" : ""}`, `${pct(draft.taxRateBp)}${draft.pricesIncludeTax ? ", included" : ""}`]);
+  const active = state.items.filter((i) => i.active).length;
+  return { ok: true as const, ...publishSides(pub ? `v${pub.version}` : null, `v${draft.version}`, rows), active, tax };
+}
+
 const catalog: AreaAdapter = {
   parse(raw) {
+    if (isObj(raw) && raw.action === "publish") return { ok: true, op: { action: "publish" } };
     if (!isObj(raw) || typeof raw.sku !== "string" || !isObj(raw.texts)) return fail('Send {"sku": "SKU", "texts": {"name"?, "description"?, "plainName"?, "valueLine"?}}.');
     const texts: Record<string, string> = {};
     for (const k of Object.keys(ITEM_TEXTS)) {
@@ -693,19 +855,33 @@ const catalog: AreaAdapter = {
     if (!Object.keys(texts).length) return fail("No item text in the change.");
     return { ok: true, op: { sku: raw.sku.trim().toUpperCase().slice(0, 40), texts } };
   },
-  target: (op) => `catalog:${op.sku}`,
+  target: (op) => (op.action === "publish" ? "catalog:publish" : `catalog:${op.sku}`),
   async view(db, account, op) {
+    if (op.action === "publish") {
+      const r = await catalogPublish(db, account.id);
+      return isFail(r) ? r : r.before;
+    }
     const item = await shownItem(db, account.id, op.sku as string);
     if (!item) return fail("No item with this SKU in the catalog.");
     return Object.fromEntries(Object.keys(op.texts as object).map((k) => [ITEM_TEXTS[k as ItemText], (item[k as ItemText] as string | null) || null]));
   },
   async prepare(db, account, op, before) {
+    if (op.action === "publish") {
+      const p = await catalogPublish(db, account.id);
+      if (isFail(p)) return p;
+      if (!p.active) return fail(RESULT_TEXT.noActiveItems);
+      return { ok: true, after: p.after, risk: p.tax ? "money" : "plain", moneyValues: [], noEvidence: true };
+    }
     const r = await itemEdit(db, account, op);
     if (isFail(r)) return r;
     const after = Object.fromEntries(Object.keys(op.texts as object).map((k) => [ITEM_TEXTS[k as ItemText], (r.value[k as ItemText] as string | null) || null]));
     return { ok: true, after, ...textsRisk(changedTexts(before, after)) };
   },
-  async apply(db, _actor, account, op) {
+  async apply(db, actor, account, op) {
+    if (op.action === "publish") {
+      const p = await publishDraft(db, actor, account.id);
+      return p.ok ? { ok: true } : fail(p.reason === "no_draft" ? RESULT_TEXT.noCatalogDraft : RESULT_TEXT.noActiveItems);
+    }
     const r = await itemEdit(db, account, op);
     if (isFail(r)) return r;
     const draftId = await draftItemIdFor(db, account.id, r.item.id);
@@ -718,7 +894,8 @@ const catalog: AreaAdapter = {
     return saved.ok ? { ok: true } : fail(saved.reason === "sku_taken" ? "Another item has this SKU." : "No item with this SKU in the catalog draft.");
   },
   formPath: () => "/setup/catalog",
-  publishPath: () => "/setup/catalog",
+  publishPath: (op) => (op.action === "publish" ? null : "/setup/catalog"),
+  publishKind: (op) => (op.action === "publish" ? "catalog" : null),
 };
 
 export const AREAS: Record<AssistantArea, AreaAdapter> = { company, delivery, knowledge, prices, playbook, plays, catalog };

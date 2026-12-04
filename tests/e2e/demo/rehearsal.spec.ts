@@ -367,7 +367,7 @@ step("C1 Sources: two notes and a call transcript", async () => {
     await page.locator("#src-call-date").fill("10/11/2026");
     await page.locator("#src-call-text").fill(TRANSCRIPT);
     await page.locator('form:has(#src-call-text) input[name="consent"]').check();
-    await page.getByRole("button", { name: "Add transcript" }).click();
+    await page.getByRole("button", { name: "Add call" }).click();
     await page.waitForLoadState("networkidle");
   }
   await page.goto(sources);
