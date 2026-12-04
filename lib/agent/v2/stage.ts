@@ -83,13 +83,13 @@ function stepLines(d: Detail, stage: ReturnType<typeof deriveStage>["stage"]): s
   switch (stage) {
     case "open":
       return [
-        "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and ask only what the quote needs.",
+        "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
         "Moves on when: the buyer answers.",
       ];
     case "understand":
       if (d.asked) {
         return [
-          "The buyer asked the price: answer it now with a number or a from-price from search_catalog and what it depends on, then ask only what the quote needs.",
+          "The buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).",
           "Moves on when: nothing is missing for a quote. Then make the quote.",
         ];
       }

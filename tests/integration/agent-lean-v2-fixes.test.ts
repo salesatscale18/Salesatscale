@@ -143,8 +143,9 @@ describe("fix 2: the held exception and the money rules", () => {
 
   it("the stable prompt has the exception and plain-name rules up front", () => {
     const stable = req(held, 1, 1).system[0];
-    expect(stable).toContain("An approved exception is not in the price until the team confirms it: never say the quote includes it.");
-    expect(stable).toContain("Products by their plain names (plain_name, value from the lookups), never by SKU or product code;");
+    // Chat lean (4 Dec 2026): the held exception said once, in the exceptions line; plain names with the products list.
+    expect(stable).toContain("A quote with one (create_quote exception) waits for the seller's approval: never say the price already includes it; the team confirms the updated price.");
+    expect(stable).toContain("Products by their plain names (plain_name, value from the lookups, \"Products in plain words\"), never by SKU or product code:");
   });
 });
 

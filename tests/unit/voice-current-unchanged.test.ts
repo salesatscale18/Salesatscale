@@ -22,6 +22,8 @@
  * dumped configs before and after, is the `quote` argument description of check_offer and of send_order_form (the
  * "Q-1001" example replaced by "exactly as create_quote returned it or your context lists it (Q- and its number)").
  * Instructions unchanged.
+ * Both pins' instructions re-recorded for chat lean (4 Dec 2026, owner-approved default "Too expensive" card, moves 2
+ * and 4: the value case first): the instructions were dumped before and after and differ only in that card's lines.
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";

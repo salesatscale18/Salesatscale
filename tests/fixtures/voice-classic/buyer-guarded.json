@@ -1,20 +1,20 @@
 {
-  "note": "sha256 of the New (guarded) engine's TEST-call output at c7c9702, for input.json: generate-buyer-guarded.ts.txt.",
+  "note": "sha256 of the New (guarded) engine's TEST-call output at c7c9702, for input.json: generate-buyer-guarded.ts.txt. Re-recorded for chat lean (4 Dec 2026, owner-approved): the default \"Too expensive\" card's moves 2 and 4 (the value case first); nothing else changed (instructions diffed before and after).",
   "cases": [
     {
       "id": "new-call",
       "models": {
         "google/gemini-3.8-live": {
-          "instructions": "955d18f611d532201f1919c04f4f95fdd9a62a0a9247d7af49d46b057a2db7d6",
-          "recorded": "824e2a6815ec43be519ae7aa602f0a9a86bbf270b974ab1fdde49de65266ee8c"
+          "instructions": "11a06959acb56fe728e0ba25544ab44d9af95fa2657fb48a148a63b9ad7ca0d6",
+          "recorded": "fee8dd315cc67e1ec23a859e20e62ca70914982c7ecae2f30d0fe9371c2e2d8e"
         },
         "openai/gpt-realtime-2.1": {
-          "instructions": "9e1e0233727609abe5e70f594e7a3dcea7975d4b74bc3cf7bfb62bb6a6e3d45e",
-          "recorded": "1a27b2634e0fa70cd9eab1b0ab8005ea51b5995e8db924b2e27ffb0a9539d0af"
+          "instructions": "75053067af503480c61c45c6cc0654a23f0be5d7f44641ca893330ebe811a753",
+          "recorded": "926d699702484211e3baa0a4da75e4c5d7e043ce26c7a5a920b1590aac7c5236"
         },
         "openai/gpt-realtime-mini": {
-          "instructions": "9e1e0233727609abe5e70f594e7a3dcea7975d4b74bc3cf7bfb62bb6a6e3d45e",
-          "recorded": "1a27b2634e0fa70cd9eab1b0ab8005ea51b5995e8db924b2e27ffb0a9539d0af"
+          "instructions": "75053067af503480c61c45c6cc0654a23f0be5d7f44641ca893330ebe811a753",
+          "recorded": "926d699702484211e3baa0a4da75e4c5d7e043ce26c7a5a920b1590aac7c5236"
         }
       }
     },
@@ -22,16 +22,16 @@
       "id": "continuing-chat",
       "models": {
         "google/gemini-3.8-live": {
-          "instructions": "3179369ae744d7969e47c2d63d1aa3bcb9650fcb34c499654026151a453b5a26",
-          "recorded": "f6759363ca074c036cb246abf994a5872b8986e0f887d062edc9a894fae0a62c"
+          "instructions": "9e880c256b3523e2285fed563bd3dd82c14dc0e9ad4bedee1c2f4a54ea137e20",
+          "recorded": "6a92b1dfa4473b33259ab163f26c1394ca4690b05007a7e7fa0724a5aac72990"
         },
         "openai/gpt-realtime-2.1": {
-          "instructions": "1604334e744f10bb1d19d441286950a4f8fdaf47faf2cedf8b61b6c0ac9e5898",
-          "recorded": "86435123971704ab7dd53c76357e67a01439781adc4488f1bfc743fcb4ba96ea"
+          "instructions": "985ed6ea0e6131e261d91bb27328085a5757774d1685306f723ffaac3b499258",
+          "recorded": "f991895aabe607c767e4944c652c418eb85c709f89ca6a334004c1cf6a26ccd1"
         },
         "openai/gpt-realtime-mini": {
-          "instructions": "1604334e744f10bb1d19d441286950a4f8fdaf47faf2cedf8b61b6c0ac9e5898",
-          "recorded": "86435123971704ab7dd53c76357e67a01439781adc4488f1bfc743fcb4ba96ea"
+          "instructions": "985ed6ea0e6131e261d91bb27328085a5757774d1685306f723ffaac3b499258",
+          "recorded": "f991895aabe607c767e4944c652c418eb85c709f89ca6a334004c1cf6a26ccd1"
         }
       }
     },
@@ -39,16 +39,16 @@
       "id": "woke-he",
       "models": {
         "google/gemini-3.8-live": {
-          "instructions": "bae5e1ae95cce0a80a02b4a405e7bc4db90894bcbe95c2095f8ceadc9afc4ca2",
-          "recorded": "64a7a1cb129176bfb6bf79013bf7973e937e720585d74627e69711af82ee9bf1"
+          "instructions": "9190e3c40a5c6e6b820f4d33071dc01561dd448ba9d86e93bee65dc5825137d2",
+          "recorded": "8af5bff45f33b6aae0a1ffcf3c0ce1a39acd7cc5235388da777754c8dec8e74b"
         },
         "openai/gpt-realtime-2.1": {
-          "instructions": "1a646382f44773ff8c953ef0ef13d0dffffa050a65bbbe56e44a3e9549cc03da",
-          "recorded": "7ed0f48ac084314ad6130e68c514abba11e6e48b9452456e2fc8e2d4f255afdf"
+          "instructions": "ba9180cf88d73fa298bb326c50e0fc0b0c12d1a7cb84f06a8c5d39fb4d1dfe2d",
+          "recorded": "408c8ce453f16843c13af80dcdacd737f3b63357ebeff088390b486b37636543"
         },
         "openai/gpt-realtime-mini": {
-          "instructions": "1a646382f44773ff8c953ef0ef13d0dffffa050a65bbbe56e44a3e9549cc03da",
-          "recorded": "7ed0f48ac084314ad6130e68c514abba11e6e48b9452456e2fc8e2d4f255afdf"
+          "instructions": "ba9180cf88d73fa298bb326c50e0fc0b0c12d1a7cb84f06a8c5d39fb4d1dfe2d",
+          "recorded": "408c8ce453f16843c13af80dcdacd737f3b63357ebeff088390b486b37636543"
         }
       }
     }

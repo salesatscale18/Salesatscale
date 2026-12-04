@@ -8,7 +8,7 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Db } from "@/db/types";
-import type { Playbook } from "@/db/schema";
+import type { Playbook, PlayKey } from "@/db/schema";
 import { readDealState, applyAgentUpdates } from "../service";
 import { loadStageFacts } from "../core/stage-facts";
 import { priceAsked, recommendationConfirmed } from "../core/facts";
@@ -16,12 +16,13 @@ import { deriveStage, type StageInput } from "../core/stage";
 import { callRoleOf } from "../core/call-role";
 import type { ConversationFacts } from "../conversation-facts";
 import { historyToolUseId, replayedResult, type StoredCall } from "../history";
-import { resultForModel, type ToolContext, type ToolResult } from "../tools";
+import { pricingOf, resultForModel, type ToolContext, type ToolResult } from "../tools";
 import { latestBookingOffer } from "@/lib/team-calls/service";
 import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "@/lib/voice-guarded/objection-card";
-import { stepWhen, withMethod } from "./card-steps";
+import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
+import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks } from "./price-ask";
 
 /** The "Already done" facts of the conversation now. */
 export async function doneFlagsOf(
@@ -74,9 +75,59 @@ export async function afterReplyV2(
 /** The lead's facts reader, passed in by the turn (lib/agent/conversation-facts.ts leadFacts). */
 type FactsOf = (db: Db, accountId: string, leadId: string) => Promise<ConversationFacts>;
 
-/** A result of this turn as the V2 model reads it. */
-export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf): Promise<Record<string, unknown>> {
+/** The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. */
+async function chatUnitPrices(ctx: ToolContext): Promise<ChatUnitPrices | null> {
+  const p = await pricingOf(ctx);
+  if (!p.catalog || !p.priceList) return null;
+  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list);
+}
+
+/**
+ * The price step after an update_deal_state of a V2 turn (lib/agent/v2/price-ask.ts), while there is no quote: a
+ * save with price_asked true counts this buyer line (once) and gets the facts under price_question (on the stored
+ * result too: the figure check and the replay read the unit prices there) and the step as `next`; a plain save that
+ * leaves nothing missing after the buyer asked the price gets the quote step as `next`. Null: no price step.
+ */
+export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, r: ToolResult, asks: PriceAsks | null | undefined): Promise<string | null> {
+  if (!asks || r.outcome !== "ok") return null;
+  const recorded = !!input && typeof input === "object" && (input as { price_asked?: unknown }).price_asked === true;
+  const [deal, stage] = await Promise.all([readDealState(db, ctx.accountId, ctx.leadId), loadStageFacts(db, ctx.accountId, ctx.leadId)]);
+  if (stage.quote !== "none") return null;
+  if (!recorded && !priceAsked(deal?.fields)) return null;
+  const n = recorded ? recordThisLine(asks) : asks.counter.count;
+  const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields));
+  if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
+  const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx) : null;
+  r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
+  return chatPriceNext(step, !!unit);
+}
+
+const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/** create_quote's next action, from its result (pure): the ask a refusal leaves open, or the close of a ready quote. */
+export function quoteNext(result: Record<string, unknown>): string | null {
+  if (result.rule === "Before-quote fields missing") {
+    const first = listed(result.not_asked_yet);
+    const again = listed(result.asked_once);
+    if (first.length) return `ask for ${andList(first)} in one short question, and record it in update_deal_state asked`;
+    if (again.length) return `ask once more for ${andList(again)}, in other words, in one short question (update_deal_state asked); not given after that: quote on a stated assumption`;
+    return null;
+  }
+  if (result.status === "ready") {
+    const assumed = Array.isArray(result.quoted_on_assumption) && result.quoted_on_assumption.length > 0;
+    return `your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card already gives the figures`;
+  }
+  return null;
+}
+
+/** A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step). */
+export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null): Promise<Record<string, unknown>> {
   const extras: Record<string, unknown> = {};
+  if (name === "create_quote") {
+    const next = quoteNext(r.result);
+    if (next) extras.next = next;
+  }
   if (name === "request_callback" && r.outcome === "ok") extras.call_with = callRoleOf(ctx.playbook);
   if (name === "update_deal_state" && r.outcome === "ok") {
     const [deal, stage, facts, quote] = await Promise.all([
@@ -88,7 +139,9 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
     const done = await doneFlagsOf(db, ctx.accountId, ctx.leadId, deal?.fields, facts);
     extras.stage = stageBlockV2({ ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done }).block;
     const card = cardOf(r.result, input, ctx.playbook, quote);
-    if (card) extras.objection_card = withMethod(card);
+    if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
+    const next = await priceQuestionV2(db, ctx, input, r, asks);
+    if (next) extras.next = next;
   }
   if (r.outcome === "failed" && typeof r.result.error === "string" && r.result.error.startsWith("The tool failed.")) {
     return { ...r.result, error: "The tool failed." };
