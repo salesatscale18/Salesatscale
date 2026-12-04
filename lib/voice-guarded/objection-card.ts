@@ -19,6 +19,14 @@
  * default, but the company decides"): a play the seller edited in the Playbook (effectivePlay own) is followed in the
  * seller's order with no kinds and no gate, and its price offer line is the one it had before the gate. The chat card
  * (chatObjectionCard and the rest below) is unchanged.
+ * The value case first (owner, live test call of 4 Dec 2026: on "just too expensive" the agent offered the smaller first
+ * step right after asking which kind it was): the default "Too expensive" card's answer move bundled "Budget: offer a
+ * smaller first step (check_offer smaller_start)", so a concession counted as the answer and opened the gate. On a
+ * call the default card's moves 2 and 4 are worded as lib/sales-core TOO_EXPENSIVE_VALUE_FIRST describes the order
+ * (CALL_MOVES): move 2 (answer) is the value case only, and the smaller first step moves into move 4 (concession),
+ * next to the discount as a trade. Same moves, numbers and kinds, so the gate above enforces understand, then the value
+ * case, then concessions; a buyer who asks for a discount or a smaller option opens concessions at once, and a seller's
+ * own card is followed as written. lib/agent/core/plays.ts (the shared card text) is not changed here.
  */
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -30,6 +38,35 @@ import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { applyVoiceReplacements, PLAYS_VOICE } from "@/lib/voice-classic/voice-block";
 import { stepWhen } from "@/lib/agent/v2/card-steps";
 import { cardDescription, describedStep } from "./wording";
+
+/**
+ * A default card's moves as a call words them where the shared text (lib/agent/core/plays.ts) bundles a concession
+ * into an answer: by move number (1-based). Not used on a seller's own card. "Too expensive" (TOO_EXPENSIVE_VALUE_FIRST,
+ * lib/sales-core): move 2 is the value case, move 4 the smaller first step or a discount as a trade.
+ */
+export const CALL_MOVES: Partial<Record<PlayKey, Readonly<Record<number, string>>>> = {
+  too_expensive: {
+    2: "Make the value case for that kind. Value not clear, a plain too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information (what one failure or one lost day costs them). Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+    4: "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start, with its lines), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+  },
+};
+
+/**
+ * When those moves fit, as a call says it (lib/agent/v2/card-steps.ts CARD_STEP_WHEN otherwise): the value case also
+ * when the buyer only repeats "too expensive"; the trade once the value case did not settle it, or when asked for.
+ */
+export const CALL_MOVES_WHEN: Partial<Record<PlayKey, Readonly<Record<number, string>>>> = {
+  too_expensive: {
+    2: "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
+    4: "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
+  },
+};
+
+/** A default card's moves with the call's own wording of a move (CALL_MOVES) in place. */
+export function callMoves(play: PlayKey, moves: readonly string[]): string[] {
+  const own = CALL_MOVES[play];
+  return own ? moves.map((m, n) => own[n + 1] ?? m) : [...moves];
+}
 
 /** The objection cards that stay up front on a test call: they need an immediate, correct reaction. */
 export const SAFETY_PLAYS = ["asks_for_person", "handoff", "no_answer"] as const satisfies readonly PlayKey[];
@@ -304,7 +341,8 @@ export function callObjectionCard(i: ObjectionCardInput): CallObjectionCard {
   // W3: a default card's quoted questions in its steps as descriptions. A seller's own card keeps its own words; a step
   // it copied from the default word for word is the default's sentence and is described (as W2's example / not this).
   const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
-  const steps = moves.map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
+  // The value case first: a default card's moves as the call words them (CALL_MOVES); a seller's own card as written.
+  const steps = (own ? moves : callMoves(i.play, moves)).map((s) => (own && !defaultSteps.includes(s) ? plainStep(s, role) : describedStep(plainStep(s, role))));
   // Concessions last on a default card only; a seller's own card is followed in its order (a move copied word for word
   // from the default card does not bring the gate back).
   const kinds = own ? null : moves.map((_, n) => stepKindOf(i.play, n + 1));
@@ -313,7 +351,7 @@ export function callObjectionCard(i: ObjectionCardInput): CallObjectionCard {
     concern: DEFAULT_PLAYS[i.play].title,
     buyer_words: i.words,
     steps: steps.map((move, n) => {
-      const when = stepWhen(i.play, n + 1, own);
+      const when = (own ? null : CALL_MOVES_WHEN[i.play]?.[n + 1]) ?? stepWhen(i.play, n + 1, own);
       return { step: n + 1, move, when: when === null ? null : plainStep(when, role), ...(kinds ? { kind: kinds[n] } : {}), done: i.done.includes(n + 1) };
     }),
     ...(gate ? { concessions_open: gate.open, concessions_reason: gate.reason } : {}),

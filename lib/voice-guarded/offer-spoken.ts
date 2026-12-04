@@ -7,6 +7,9 @@
  * each item by its plain name with its quantity and unit price, "these prices are before VAT", then the totals, in
  * the seller's order. Used only when the re-priced totals are the offer's own (else null: the result stays as the
  * tool gave it). No figure is computed for the model; nothing here reaches a buyer call.
+ * `short` (lean test calls, owner 4 Dec 2026): said as the short quote is (quoteSpokenText short): the price logic
+ * (each main product's unit price, the quantities, a total per charge type), before VAT and with no VAT words; the
+ * offer's figures with VAT stay in facts.offer.totals.
  */
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -25,18 +28,19 @@ type Priced = Extract<EngineResult, { ok: true }>;
  * are not all priced or the totals differ from the offer's own (`after`): then nothing is said from here.
  */
 export function offerSpokenText(
-  priced: Priced, o: { record: Pick<OfferRecord, "percentBp" | "after">; plainNames: ReadonlyMap<string, string>; language: WordsLanguage; order?: QuoteOrder },
+  priced: Priced, o: { record: Pick<OfferRecord, "percentBp" | "after">; plainNames: ReadonlyMap<string, string>; language: WordsLanguage; order?: QuoteOrder; short?: boolean },
 ): QuoteSpoken | null {
   if (!priced.complete) return null;
   if (priced.oneTime.totalMinor !== o.record.after.todayMinor || priced.recurring.totalMinor !== o.record.after.recurringMinor) return null;
   return quoteSpokenText({
     lines: priced.lines.map((l) => ({
       sku: l.sku, name: l.name, plainName: o.plainNames.get(l.sku) ?? null, qty: l.qty, recurring: l.charge !== "one_time",
-      unitMinor: l.unitPriceMinor, totalMinor: l.lineTotalMinor,
+      unitMinor: l.unitPriceMinor, totalMinor: l.lineTotalMinor, ...(o.short && l.kind === "service" ? { service: true } : {}),
     })),
     currency: priced.currency, pricesIncludeTax: priced.pricesIncludeTax, taxRateBp: priced.taxRateBp, discountBp: o.record.percentBp,
     oneTimeTotalMinor: priced.oneTime.totalMinor, recurringTotalMinor: priced.recurring.totalMinor,
     period: priced.recurringPeriod === "year" ? "year" : "month", deliveryBy: null, language: o.language, ...(o.order ? { order: o.order } : {}),
+    ...(o.short ? { short: true, oneTimeTaxMinor: priced.oneTime.taxMinor, recurringTaxMinor: priced.recurring.taxMinor } : {}),
   });
 }
 
@@ -46,7 +50,7 @@ export function offerSpokenText(
  * the offer was made with, or the pricing does not match the offer.
  */
 export async function loadOfferSpoken(
-  db: Db, a: { accountId: string; leadId: string; record: OfferRecord; language: WordsLanguage; order?: QuoteOrder },
+  db: Db, a: { accountId: string; leadId: string; record: OfferRecord; language: WordsLanguage; order?: QuoteOrder; short?: boolean },
 ): Promise<QuoteSpoken | null> {
   const [lead] = await db.select({ marketId: leads.marketId }).from(leads).where(and(eq(leads.id, a.leadId), eq(leads.accountId, a.accountId)));
   if (!lead) return null;
@@ -58,5 +62,5 @@ export async function loadOfferSpoken(
   });
   if (!priced.ok) return null;
   const plainNames = new Map(p.catalog.items.map((i) => [i.sku, i.plainName?.trim() || i.name]));
-  return offerSpokenText(priced, { record: a.record, plainNames, language: a.language, ...(a.order ? { order: a.order } : {}) });
+  return offerSpokenText(priced, { record: a.record, plainNames, language: a.language, ...(a.order ? { order: a.order } : {}), ...(a.short ? { short: true } : {}) });
 }

@@ -1,8 +1,9 @@
 /**
  * A price question on a lean test call (lib/sales-core: price_before_quote, price_asked_again), as update_deal_state's
  * result carries it (lib/voice/engine.ts): the server's count of the buyer's price questions, what the quote still
- * needs, and on a second question with something still missing the unit prices before VAT (lib/voice-guarded/
- * unit-prices.ts). `next` says the one action open, in the result contract's short form. Pure.
+ * needs, and on a second question with something still missing the unit prices (before VAT, said with no VAT words:
+ * owner, 4 Dec 2026; lib/voice-guarded/unit-prices.ts). `next` says the one action open, in the result contract's short
+ * form. Pure.
  */
 import { priceAskStep } from "@/lib/sales-core";
 import type { UnitPrices } from "./unit-prices";
@@ -10,7 +11,7 @@ import type { UnitPrices } from "./unit-prices";
 export type PriceQuestion = {
   asks: number;
   missing?: string[];
-  unit_prices_before_vat?: UnitPrices;
+  unit_prices?: UnitPrices;
 };
 
 /** The key of update_deal_state's result that carries it (a field that asks for words: not a plain save). */
@@ -23,7 +24,7 @@ export const PRICE_NEXT = {
   /** A create_quote refused for before-quote fields this buyer turn, and the save that just gave them (no check question first). */
   quoteAgain: "the buyer gave what the quote needed: call create_quote again now with the same items, then give the price",
   ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, so you can give the price`,
-  unitPrices: (missing: readonly string[]) => `give the unit prices before VAT (price_question.unit_prices_before_vat, each said as before VAT) and briefly how the total is built, then ask for ${list(missing)}`,
+  unitPrices: (missing: readonly string[]) => `give the unit prices as written (price_question.unit_prices) and briefly how the total is built, then ask for ${list(missing)}`,
 } as const;
 
 /**
@@ -36,7 +37,7 @@ export function priceQuestionResult(asks: number, missing: readonly string[], un
   if (step.kind === "quote") return { facts: { asks }, next: PRICE_NEXT.quote };
   if (step.kind === "unit_prices") {
     const prices = unitPrices();
-    if (prices) return { facts: { asks, missing: step.missing, unit_prices_before_vat: prices }, next: PRICE_NEXT.unitPrices(step.missing) };
+    if (prices) return { facts: { asks, missing: step.missing, unit_prices: prices }, next: PRICE_NEXT.unitPrices(step.missing) };
   }
   return { facts: { asks, missing: step.missing }, next: PRICE_NEXT.ask(step.missing) };
 }

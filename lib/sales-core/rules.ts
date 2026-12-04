@@ -22,13 +22,14 @@ export const PRICE_BEFORE_QUOTE: SalesRule = {
 };
 
 /**
- * price_asked_again: the buyer asks the price again without giving what the quote needs. Unit prices before VAT, only
- * from a tool result; no refusing or stalling a buyer who wants to move ahead.
+ * price_asked_again: the buyer asks the price again without giving what the quote needs. Unit prices (before VAT, the
+ * norm, with no VAT words: owner, 4 Dec 2026), only from a tool result; no refusing or stalling a buyer who wants to
+ * move ahead.
  */
 export const PRICE_ASKED_AGAIN: SalesRule = {
   key: "price_asked_again",
   title: "Price asked again",
-  text: "Asked again without that information: you may give the unit prices before VAT (each item and any monthly fee, said as before VAT) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
+  text: "Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
 };
 
 /**
@@ -41,8 +42,20 @@ export const CALLBACK_WHEN_STUCK: SalesRule = {
   text: "When the conversation hits a wall and going on without a person would likely lose the sale (the same objection after its steps are used up, clear frustration, or a question with no approved answer that blocks the sale), offer a call back from someone on the team; book it (request_callback) only if the buyer agrees. The seller's own hand-over rule (playbook) comes first. A question with no approved answer: say you will check (ask_team, silent), keep going, and offer the callback only if that answer blocks the sale.",
 };
 
+/**
+ * too_expensive_value_first (owner, 4 Dec 2026): the platform default ORDER of the "Too expensive" card, as a
+ * description, not a mechanism. A channel's card follows it through its moves' order and kinds (on a call: the default
+ * card's moves and STEP_KINDS, lib/voice-guarded/objection-card.ts, whose concessions open only after a move to
+ * understand and a move to answer). A seller's own card in the Playbook replaces this order and is followed as written.
+ */
+export const TOO_EXPENSIVE_VALUE_FIRST: SalesRule = {
+  key: "too_expensive_value_first",
+  title: "Too expensive: the value case first",
+  text: "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
+};
+
 /** Every shared rule, in the order a prompt states them. */
-export const SALES_RULES: readonly SalesRule[] = [PRICE_BEFORE_QUOTE, PRICE_ASKED_AGAIN, CALLBACK_WHEN_STUCK];
+export const SALES_RULES: readonly SalesRule[] = [PRICE_BEFORE_QUOTE, PRICE_ASKED_AGAIN, CALLBACK_WHEN_STUCK, TOO_EXPENSIVE_VALUE_FIRST];
 
 /** A rule as one prompt line: "- <title>: <text>". */
 export const ruleLine = (r: SalesRule): string => `- ${r.title}: ${r.text}`;

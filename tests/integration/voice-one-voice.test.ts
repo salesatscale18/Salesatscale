@@ -274,7 +274,8 @@ describe.each(FAMILIES.filter((f) => !f.speaker))("after a quote on $name (test 
     await k.reply(said(say));
     // Gemini: the check waits for the late transcript.
     await k.run(2_000);
-    return { k, say, totals: `${say.today} today and ${say.monthly} a month, including VAT` };
+    // A lean test call's quote (4 Dec 2026): its totals before VAT, as the correction says them.
+    return { k, say, totals: `${say.today} one time and ${say.monthly} a month` };
   }
   const notes = (k: Awaited<ReturnType<typeof call>>) => k.conn().responses.filter((r) => /^You (did not|said|left)/.test(String(r)));
   const quoteLog = (k: Awaited<ReturnType<typeof call>>, line: string) => k.logs.some((l) => l.endsWith(line));

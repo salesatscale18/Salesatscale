@@ -53,7 +53,8 @@ export const CONTINUE = "continue the conversation";
  */
 export const STEP_NAMES: Partial<Record<PlayKey, readonly string[]>> = {
   too_expensive: [
-    "find which kind of price concern it is", "answer that kind", "ask if anything else is in the way", "a discount only as a trade (check_offer)",
+    "find which kind of price concern it is", "the value case: the price against what the problem costs them", "ask if anything else is in the way",
+    "if they still object: a smaller first step or a discount as a trade (check_offer)",
     "an approval request to the team", "a time to come back, then a call",
   ],
   need_to_think: [
