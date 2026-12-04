@@ -86,12 +86,20 @@ describe("agent picture setting", () => {
 });
 
 describe("the live call stage", () => {
-  it("speaking: Live pill, clock with the limit, rings and bars on, the agent's live line as the caption", () => {
+  it("the clock: elapsed only for a buyer, \"1 min left\" in the last minute; the limit in the lab", () => {
+    const clockOf = (h: string) => h.match(/data-voice-clock="">([^<]+)</)?.[1];
+    expect(clockOf(render(snap({})))).toBe("01:14");
+    expect(clockOf(render(snap({}), { words: { ...words, minLeft: "1 min left" } }))).toBe("01:14");
+    expect(clockOf(render(snap({ connectedAt: NOW - 550_000 }), { words: { ...words, minLeft: "1 min left" } }))).toBe("09:10 · 1 min left");
+    expect(clockOf(render(snap({}), { tone: "agent" }))).toBe("01:14 / 10:00");
+  });
+
+  it("speaking: Live pill, clock, rings and bars on, the agent's live line as the caption", () => {
     const s = snap({ live: "speaking", items: [line("a1", "agent", "Hello there, how can I help?", false)], speakingKey: "a1" });
     const h = render(s, { liveAgentText: "Hello there, how" });
     expect(h).toContain('data-live-stage="full"');
     expect(h).toContain('data-stage-live="">');
-    expect(h).toContain('<span class="lcs__clock" dir="ltr" data-voice-clock="">01:14 / 10:00</span>');
+    expect(h).toContain('<span class="lcs__clock" dir="ltr" data-voice-clock="">01:14</span>');
     expect(h).toContain('data-stage-rings="on"');
     expect(h).toContain("lcs__sound lcs__sound--on");
     expect(h).toMatch(/data-stage-status=""[^>]*>.*<span>Speaking<\/span>/);
