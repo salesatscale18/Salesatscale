@@ -10,9 +10,11 @@
  * 2. The V2 stable prompt with a few chat-only sentences put into call words (LEAN_V2_SWAPS), and a short voice block
  *    ("## On a voice call (always)") right before "## Seller playbook": a few lean lines (LEAN_VOICE_LINES) plus the
  *    call-only lines of today's test call taken word for word from that call's own instructions (LEAN_KEPT_LINES:
- *    the language rule, read-as-given, no internals, natural voice, tools before words, tool results not quoted, hand-off, opt-out, card
- *    numbers, end_call, the order form, the time limit, the recording rule, ...), so their wording has one source.
- * 3. The dynamic tail of today's test call, from "## Stage now" to the end, as it is: the call-worded stage block
+ *    the language rule, no internals, natural voice, tools before words, tool results not quoted, hand-off, end_call,
+ *    the order form, the recording rule, ...), so their wording has one source. A line said twice is said once
+ *    (owner-approved cuts, 4 Dec 2026: LEAN_DROPPED_LINES, and the merges in LEAN_V2_SWAPS).
+ * 3. The dynamic tail of today's test call, from "## Stage now" to the end, as it is (less two repeated lines: the
+ *    products header's SKU sentence and "Conversation language"): the call-worded stage block
  *    (the same block update_deal_state's results carry on this call), names and the welcome reference, what is known,
  *    the open objection in plain words, the conversation's facts and the whole conversation, the plain product names,
  *    and "## This call" (the welcome / pick-up line, the call's language, the pace).
@@ -28,7 +30,7 @@ import { callWiringV2For, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import type { TranscriptLine } from "@/lib/voice-classic/instructions";
 import {
-  CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, toolResultsLine, TOOLS_FIRST_LINE,
+  CLASSIC_FORM_NOTE_LINE_START, CLASSIC_NO_ANNOUNCE_LINE, loadGuardedInstructions, NATURAL_VOICE_LINE, NO_INTERNALS_LINE, READ_AS_GIVEN_LINE, TOOL_RESULTS_LINE, toolResultsLine, TOOLS_FIRST_LINE,
 } from "./instructions";
 import { applySwaps, type Swap } from "./quote-flow";
 import { salesProfileFor, withSalesProfile } from "@/lib/voice/sales-profile";
@@ -51,14 +53,40 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
     to: "- Short and spoken (see \"On a voice call\"). Introduce yourself only once; no filler openings.",
   },
   { label: "reply_needed", find: "- A result with reply_needed false needs no words from you: the app sends the buyer what is needed.\n", to: "" },
-  { label: "card details", find: "- Never ask for or accept payment card details in chat; payment happens on a secure page.", to: "- Never ask for or accept payment card details on the call; payment happens on a secure page." },
+  // Plain names said once (no plain-names line in the voice block, no header line over "Products in plain words").
+  {
+    label: "plain names",
+    find: "Products by their plain names (plain_name, value from the lookups), never by SKU or product code; technical detail only when asked.",
+    to: "Products by their plain names (plain_name, value from the lookups, \"Products in plain words\"), never by SKU or product code; SKUs and product codes are for tool calls and the quote only. Technical detail only when asked.",
+  },
+  // Opt-out said once: the call's own opt-out line (say only the reply) merged in.
+  {
+    label: "opt-out",
+    find: "- Opt-out: when the buyer asks not to be contacted, in any wording or language, call record_opt_out at once and stop selling.",
+    to: "- Opt-out: when the buyer says stop or asks not to be contacted, in any wording or language, call record_opt_out at once, stop selling and say only the reply it gives you.",
+  },
+  // Card details said once: the call's card-number line merged in.
+  {
+    label: "card details",
+    find: "- Never ask for or accept payment card details in chat; payment happens on a secure page.",
+    to: "- Never ask for or accept payment card details on the call; if the buyer starts reading out a card number, stop them politely. Payment is only on the secure page from the order form.",
+  },
+  // Prices said once: the call's "only from create_quote or check_offer" merged in.
   {
     label: "price asked",
-    find: "When the buyer asks the price first, record price_asked with update_deal_state before you look prices up.",
-    to: "When the buyer asks the price first, record price_asked with update_deal_state; the exact price comes with create_quote.",
+    find: "- Prices reach you only once the buyer confirmed the recommendation, asked the price, or has a quote. When the buyer asks the price first, record price_asked with update_deal_state before you look prices up.",
+    to: "- Prices reach you only once the buyer confirmed the recommendation, asked the price, or has a quote; on a call, state a price, total or discount only from create_quote or check_offer, never before the quote is made. When the buyer asks the price first, record price_asked with update_deal_state.",
   },
   // The call's update_deal_state has no `done` (the call's tools are today's).
   { label: "done", find: "- What your reply does: record it in update_deal_state done (a recommendation given, the order form offered), so it is not repeated.\n", to: "" },
+  // The approved exception not in the price: said once, in the playbook's exceptions line ("exception held" below).
+  {
+    label: "held quote",
+    find: "- A quote waiting for the seller's approval has no final prices: state none of them. An approved exception is not in the price until the team confirms it: never say the quote includes it.",
+    to: "- A quote waiting for the seller's approval has no final prices: state none of them.",
+  },
+  // Code-side guards (prices and discounts from the tools, markets, automatic lines, checked figures): nothing to act on.
+  { label: "enforced by the app", find: /^- Enforced by the app: [^\n]*\n?/m, to: "" },
   // The call's language rule is in the voice block (switch_language); SKUs are never said on a call.
   { label: "language", find: /^- Answer in the buyer's language \([^)\n]*\)\. Product names and SKUs stay as they are\.\n/m, to: "" },
   {
@@ -72,10 +100,8 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
 
 /** The lean call's own lines (the rules today's test call has elsewhere, said once and short). */
 export const LEAN_VOICE_LINES = {
-  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four; a quote: every part its result gives you to say, in that order), matching the buyer's length. Spoken words only: no lists, no Markdown, no emoji; never read links, URLs, SKUs or product codes aloud. Say numbers in words, as a person says them; say a total once.",
-  plainNames: "- Say products by their plain names (plain_name from the lookups, \"Products in plain words\"); SKUs and product codes are for tool calls and the quote only.",
+  spoken: "- This is a phone call: one or two short spoken sentences per turn (a recommendation up to four; a quote: every part its result gives you to say, in that order), matching the buyer's length. Spoken words only: no lists, no Markdown, no emoji; never read links or URLs aloud. Say numbers in words, as a person says them; say a total once.",
   catalog: "- Before you recommend products, look them up with search_catalog (it gives no prices on a call); create_quote checks combinations itself.",
-  prices: "- On a call, state a price, total or discount only from create_quote or check_offer, never before the quote is made.",
   delivery: "- Delivery: only from the estimate check_fit or create_quote gives, always with \"about\"; never promise an exact date.",
   askTeam: "- ask_team runs silently: never tell the buyer you sent a question or that you are waiting for an answer.",
   callback: "- request_callback (a call with a person): give it a brief (what the buyer wants to cover, what the person should have ready) and the time the buyer named, if any. Then tell the buyer in your own words what its result shows (the booked time, the free times, or the booking card in the chat) and ask if there is anything else you can help with: this call goes on.",
@@ -90,25 +116,50 @@ export const LEAN_KEPT_LINES: readonly string[] = [
   "- Stay in ",
   "- When you are not sure which language the buyer wants",
   "- If the buyer asks for a language this seller does not sell in",
-  READ_AS_GIVEN_LINE,
   NO_INTERNALS_LINE,
   NATURAL_VOICE_LINE,
   TOOLS_FIRST_LINE,
   TOOL_RESULTS_LINE,
-  CLASSIC_NO_ANNOUNCE_LINE,
   "- If the buyer interrupts you",
   "- An answer under \"Questions sent to the team\"",
   "- Times: say them naturally",
   "- After hand_off_to_human",
-  "- If the buyer says stop or asks not to be contacted",
   "- If the buyer asks to end the call",
   "- After send_order_form",
-  "- If the buyer starts reading out a card number",
-  "- Near the time limit",
   "- When the buyer asks about the order form",
-  "- A note from the system may say which step of the order form",
   "- If the buyer asks whether this call is recorded",
 ];
+
+/**
+ * Today's call lines the lean call leaves out, said elsewhere already (pure duplicates; owner-approved cuts, 4 Dec 2026):
+ * - READ_AS_GIVEN_LINE: the tool-results line says which words are said as written (say_this among them);
+ * - CLASSIC_NO_ANNOUNCE_LINE: tools before words ("say nothing before them");
+ * - the opt-out and card-number lines: merged into "Before you act" (LEAN_V2_SWAPS "opt-out", "card details");
+ * - the time limit: the engine's own time-limit prompt says it when it is time (lib/voice/engine.ts limitPrompt).
+ * The order form's system-note line is merged into the order_form_status line (FORM_NOTE_* below).
+ */
+export const LEAN_DROPPED_LINES: readonly string[] = [
+  READ_AS_GIVEN_LINE,
+  CLASSIC_NO_ANNOUNCE_LINE,
+  "- If the buyer says stop or asks not to be contacted",
+  "- If the buyer starts reading out a card number",
+  "- Near the time limit",
+];
+
+/** The order form's system-note line, and its last two sentences the order_form_status line already says. */
+const FORM_NOTE_START = CLASSIC_FORM_NOTE_LINE_START;
+const FORM_NOTE_REPEAT = " When the buyer asks about the form, help with the step they are on. Never ask for or repeat card or payment details.";
+
+/** The language rule's switch criteria the switch_language tool's own description carries (lib/voice/tool-schema.ts). */
+const SWITCH_CRITERIA = "One stray word, a name, or unclear audio is never a reason to switch, and neither is a line that only looks like another language.";
+const SWITCH_CRITERIA_KEPT = "A line that only looks like another language is never a reason to switch.";
+
+/** The products header line of the tail (the plain-names rule is in "## Principles"). */
+const PRODUCTS_HEAD = "\n## Products in plain words";
+const PRODUCTS_HEADER_LINE = `${PRODUCTS_HEAD}\nSay the plain name to the buyer; the SKU is for tool calls and the quote only.`;
+
+/** The tail's last line, said by the call-language lines already. */
+const CONVERSATION_LANGUAGE_LINE = /\nConversation language: [^\n]*\.$/;
 
 /** The kept lines that every test call has (a lean call missing one names it in `missing`). */
 const OPTIONAL_KEPT = new Set<string>([NATURAL_VOICE_LINE, "- If the buyer asks whether this call is recorded"]);
@@ -121,7 +172,7 @@ const OPTIONAL_KEPT = new Set<string>([NATURAL_VOICE_LINE, "- If the buyer asks 
 export const LEAN_MUST_HOLD: Readonly<Record<string, string>> = {
   "opt-out": "call record_opt_out",
   "opt-out reply": "say only the reply it gives you",
-  "card numbers": "If the buyer starts reading out a card number: stop them politely.",
+  "card numbers": "if the buyer starts reading out a card number, stop them politely",
   "no card details": "Never ask for or accept payment card details on the call",
   "recording answer": "If the buyer asks whether this call is recorded, say:",
   "recording otherwise": "Otherwise never mention recording.",
@@ -142,14 +193,17 @@ export const LEAN_MUST_HOLD: Readonly<Record<string, string>> = {
   "switch_language": "call switch_language",
   "tools before words": "Tools before words:",
   "tool results not quoted": "Never quote a tool result or its message into the conversation",
-  "read say_this": "say them as written",
+  "read say_this": "say_this) are said as written",
   "no internals": "Never tell the buyer about your own steps",
   "objection saved first": "save it first with update_deal_state objection",
   "automated assistant": "You are an automated assistant",
   "no invented terms": "Promise nothing outside approved information",
-  "time limit": "Near the time limit",
   "one or two sentences": "one or two short spoken sentences per turn",
-  "no lists or links": "never read links, URLs, SKUs or product codes aloud",
+  "no lists or links": "never read links or URLs aloud",
+  "no SKUs": "never by SKU or product code",
+  "form note silent": "Do not answer it aloud; stay quiet unless asked.",
+  "no card details in the form": "Never ask for or repeat card or payment details.",
+  "switch criteria": "never a reason to switch",
   "safety cards": "## Three situations that need the right reaction at once",
 };
 
@@ -195,18 +249,34 @@ export function leanCallInstructions(v2Stable: string, current: string): { text:
   const upFront = at < 0 ? current : current.slice(0, at);
   const kept: string[] = [];
   // The tool-results line as the call has it (the result contract pilot's line while RESULT_CONTRACT_PILOT is on).
+  // The order form's system note, without the two sentences the order_form_status line says: joined to that line.
+  const note = lineOf(upFront, FORM_NOTE_START);
+  const noteRest = note?.endsWith(FORM_NOTE_REPEAT) ? note.slice(2, -FORM_NOTE_REPEAT.length) : null;
+  let noteMerged = false;
   for (const start of LEAN_KEPT_LINES.map((s) => (s === TOOL_RESULTS_LINE ? toolResultsLine() : s))) {
     const line = lineOf(upFront, start);
-    if (line) kept.push(line);
-    else if (!OPTIONAL_KEPT.has(start)) missing.push(start.slice(0, 50));
+    if (!line) {
+      if (!OPTIONAL_KEPT.has(start)) missing.push(start.slice(0, 50));
+      continue;
+    }
+    // The switch criteria: in switch_language's description (the part it lacks stays).
+    if (start === "- Stay in " && line.endsWith(SWITCH_CRITERIA)) kept.push(`${line.slice(0, -SWITCH_CRITERIA.length)}${SWITCH_CRITERIA_KEPT}`);
+    else if (start === "- When the buyer asks about the order form" && noteRest) {
+      kept.push(`${line} ${noteRest}`);
+      noteMerged = true;
+    } else kept.push(line);
   }
+  // A system-note line not joined (another wording, or no order_form_status line) stays whole.
+  if (note && !noteMerged) kept.push(note);
+  if (!note) missing.push(FORM_NOTE_START.slice(0, 50));
   const voice = [LEAN_VOICE_HEAD, ...Object.values(LEAN_VOICE_LINES), ...kept].join("\n");
   const seller = stable.text.indexOf("\n## Seller playbook");
   const body = seller < 0 ? `${stable.text}\n\n${voice}` : `${stable.text.slice(0, seller)}\n${voice}\n${stable.text.slice(seller)}`;
   if (seller < 0) missing.push("## Seller playbook");
-  // 3. The dynamic tail of today's call, as it is.
+  // 3. The dynamic tail of today's call, as it is, without the products header line and the "Conversation language"
+  // line (both said above already).
   if (at < 0) missing.push("## Stage now");
-  const tail = at < 0 ? "" : current.slice(at + 1);
+  const tail = at < 0 ? "" : current.slice(at + 1).replace(PRODUCTS_HEADER_LINE, PRODUCTS_HEAD).replace(CONVERSATION_LANGUAGE_LINE, "");
   return { text: [head, body, tail].filter(Boolean).join("\n\n"), missing };
 }
 

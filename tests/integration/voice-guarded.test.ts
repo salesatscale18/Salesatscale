@@ -495,8 +495,10 @@ describe("Classic + guards", () => {
       // A test call (results as data): the kept number as data, no sentence.
       expect(held.kept_message).toBeUndefined();
       expect(held).toMatchObject({ ...KEPT_DATA });
-      // T1: the full result, with Classic's stage block.
-      expect(String(held.stage)).toMatch(/^## Stage now: /);
+      // T1: the full result, with Classic's stage block (a test call, 4 Dec 2026: the short line when the model already
+      // has that block from the save before).
+      expect(String(first.stage)).toMatch(/^## Stage now: 1 Open\n/);
+      expect(held.stage).toBe("unchanged: 1 Open");
       await c.buyer("OK, let's start with one site.");
       const lowered = await upd("u3", "1");
       expect(await sites()).toBe("1");
@@ -605,11 +607,13 @@ describe("Classic + guards", () => {
         } else {
           expect((q.lines_spoken as { unit_price_say: string }[])[1].unit_price_say).toBe("תשע מאות שקלים ליחידה בתשלום חד-פעמי");
         }
-        // The stage after the quote: prices only from the quote result.
+        // The stage after the quote: prices only from the quote result (the quote's own result carries the whole block).
+        expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form/);
+        expect(String(q.stage)).toContain(PRICES_AFTER_QUOTE_LINE);
+        // A save after it, the stage unchanged: the short line on a test call (4 Dec 2026), the model has the block.
         await c.buyer(he ? "כמה עולה כל חיישן?" : "How much is each sensor?");
         const u = await c.tool("u2", "update_deal_state", noUpdate);
-        expect(String(u.stage)).toMatch(/^## Stage now: 5 Order form/);
-        expect(String(u.stage)).toContain(PRICES_AFTER_QUOTE_LINE);
+        expect(u.stage).toBe("unchanged: 5 Order form");
         await c.end();
       }
     });

@@ -15,7 +15,7 @@ import { MemoryRecordingStore } from "@/lib/voice/recording";
 import { RECORDING_ASKED_ONLY, recordedCallRule } from "@/lib/voice/recording-settings";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { loadGuardedInstructions } from "@/lib/voice-guarded/instructions";
-import { LEAN_KEPT_LINES, LEAN_MUST_HOLD, LEAN_V2_SWAPS, LEAN_VOICE_HEAD, loadCallInstructions } from "@/lib/voice-guarded/lean";
+import { LEAN_DROPPED_LINES, LEAN_KEPT_LINES, LEAN_MUST_HOLD, LEAN_V2_SWAPS, LEAN_VOICE_HEAD, loadCallInstructions } from "@/lib/voice-guarded/lean";
 import { PROMPT_V2_EVENT } from "@/lib/agent/v2/switch";
 import { VOICE_LEAN_FOR_TEST_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import { createTestDb, type TestDb } from "../helpers/db";
@@ -31,8 +31,11 @@ afterEach(() => { leanSwitch.forTests = null; });
 const SCRIPTED = { VOICE_REALTIME: "scripted" };
 const LIMITS: VoiceLimits = { standbyAfterQuietMs: 600_000, env: {} };
 const DUMP = process.env.VOICE_LEAN_DUMP;
-/** The Polar demo lean test call (Gemini, recorded, fresh): ~17.9k chars (today: ~32.9k); see the report for the 12k target. */
-const LEAN_MAX_CHARS = 18_500;
+/**
+ * The Polar demo lean test call (Gemini, recorded, fresh): 17,168 chars after the duplicate cuts of 4 Dec 2026 (18,414
+ * before; Classic's call: ~33.2k), plus a small margin; see the report for the 12k target.
+ */
+const LEAN_MAX_CHARS = 17_450;
 
 type Conn = { cfg: RealtimeSessionConfig; emit: (e: RealtimeEvent) => void };
 class FakeModel implements RealtimeModel {
@@ -165,6 +168,18 @@ describe("lean test call", () => {
     expect(ctx.instructions.startsWith("## Tool rules (read these first)\n")).toBe(true);
     for (const start of LEAN_KEPT_LINES) expect(ctx.instructions, start).toContain(`\n${start}`);
     expect(LEAN_V2_SWAPS.length).toBeGreaterThan(0);
+    // Said once (owner-approved cuts, 4 Dec 2026): the dropped call lines, the V2 sentences merged away, the tail's repeats.
+    for (const start of LEAN_DROPPED_LINES) expect(ctx.instructions, start).not.toContain(`\n${start}`);
+    for (const gone of [
+      "Enforced by the app", "An approved exception is not in the price", "the exact price comes with create_quote",
+      "\nSay products by their plain names", "\n- On a call, state a price", "Say the plain name to the buyer; the SKU is for tool calls",
+      "Conversation language:", "One stray word, a name, or unclear audio", "\n- A note from the system may say",
+    ]) expect(ctx.instructions, gone).not.toContain(gone);
+    // Each merged rule once, with what both lines said.
+    for (const once of ["record_opt_out at once", "reading out a card number", "never before the quote is made", "SKUs and product codes are for tool calls", "never say the price already includes it", "Never ask for or repeat card or payment details"]) {
+      expect(ctx.instructions.split(once).length - 1, once).toBe(1);
+    }
+    expect(ctx.instructions).toContain("call order_form_status first, then help with the step they are on. Never ask for or repeat card or payment details. A note from the system may say which step of the order form the buyer has open (\"The buyer has the order form open, on step: …\"). Do not answer it aloud; stay quiet unless asked.\n");
     // The recording answer, marked as the reply to a buyer's question only (the free notice's ask, test calls).
     expect(ctx.instructions).toContain(`\n${recordedCallRule({ askedOnly: true })}\n`);
   });

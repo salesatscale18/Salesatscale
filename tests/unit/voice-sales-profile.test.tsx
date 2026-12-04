@@ -26,7 +26,6 @@ describe("the blocks as the model sees them", () => {
     expect(salesProfileBlock("consultative")).toBe([
       "## How you sound", HEAD_LINE("Consultative advisor"),
       "- Sound warm and calm; use plain, professional words.",
-      "- Replies of one or two sentences; a recommendation may take up to four.",
       "- A little small talk is fine when the buyer starts it; then back to what they need.",
       ACK_BRIEF,
     ].join("\n"));
@@ -47,7 +46,6 @@ describe("the blocks as the model sees them", () => {
     expect(salesProfileBlock("calm_expert")).toBe([
       "## How you sound", HEAD_LINE("Calm expert"),
       "- Sound neutral, matter-of-fact and calm; use plain, professional words.",
-      "- Replies of one or two sentences; a recommendation may take up to four.",
       "- No small talk and no jokes: go straight to what the buyer needs.",
       ACK_BRIEF,
       "- Lead with specifics: the concrete facts and numbers the tools gave you, before general words.",
