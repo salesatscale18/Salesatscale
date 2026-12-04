@@ -55,9 +55,9 @@ export const DEFAULT_PLAYS: Record<PlayKey, DefaultPlay> = {
     when: "The buyer says the price is too high, or asks for a discount.",
     do: [
       "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it.",
-      "Answer that kind. Value not clear: set the price against what the problem costs them, in their own numbers. Another offer: say what this price includes that the other may not. Budget: offer a smaller first step that still solves the main problem, with its figures from check_offer (smaller_start).",
+      "Answer that kind with the value case. Value not clear, or just too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information. Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
       "Ask: \"If the price worked, is anything else in the way?\" If something else is, handle that first.",
-      "Offer a discount only as a trade: call check_offer with the trade the buyer named (or next) and offer only what it returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+      "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
       "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the chat going.",
       "Last rungs: agree a time to come back, then a call.",
     ],

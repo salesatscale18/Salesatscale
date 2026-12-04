@@ -23,7 +23,7 @@ import { startTestLabChat } from "@/lib/chat/start";
 import { modelFor, priceTable } from "@/lib/ai/models";
 import { defaultPlaybook } from "@/lib/agent/playbook";
 import { stableSystemPrompt } from "@/lib/agent/prompt";
-import { stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
+import { chatStablePromptV2 } from "@/lib/agent/v2/prompt";
 import { addCounts, countFailures, FAILURE_NAMES, type EvalTurn, type FailureCounts } from "./eval-lean-agent/failures";
 
 /** The buyer's lines per scenario (10-12 turns each). The agent's replies vary; the buyer's do not. */
@@ -66,7 +66,7 @@ export function estimateUsd(scenarioIds: readonly string[], maxTurns = MAX_TURNS
   const price = priceTable()[model] ?? { input: 2, output: 10 };
   const seller = { tradeName: "Acme", currency: "ILS", languages: ["en"] };
   const pb = defaultPlaybook("Acme", 700);
-  const stable = { old: stableSystemPrompt(pb, seller).length / 4, v2: stableSystemPromptV2(pb, seller).length / 4 };
+  const stable = { old: stableSystemPrompt(pb, seller).length / 4, v2: chatStablePromptV2(pb, seller).length / 4 };
   let usd = 0;
   let calls = 0;
   for (const id of scenarioIds) {

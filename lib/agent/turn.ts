@@ -41,7 +41,8 @@ import { deriveStage, writtenByAgent } from "./core/stage";
 import { joinRoundTexts, ROUND_TEXT_KEY } from "./round-text";
 import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyArgDescriptionOf, splitSpokenReply, toolDefsWithSpokenReply } from "./call-reply";
 import { chatRunsPromptV2 } from "./v2/switch";
-import { stableSystemPromptV2, turnContextV2 } from "./v2/prompt";
+import { chatStablePromptV2, turnContextV2 } from "./v2/prompt";
+import { chatPriceAsks } from "./v2/price-ask";
 import { splitDone, toolDefsV2 } from "./v2/tools";
 import { afterReplyV2, afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
 import { storeV2View } from "./v2/trace";
@@ -215,13 +216,15 @@ export async function runBuyerTurn(
   // The examples in the stable prompt come from the published catalog: fixed until it is published again.
   const activeItems = catalog?.items.filter((i) => i.active) ?? null;
   // V2: what is already done and the latest quote (for the open objection's card), read once for the turn.
+  // V2: the buyer's price questions, counted by the app from the recent buyer messages (lib/agent/v2/price-ask.ts).
+  const priceAsks = v2 ? chatPriceAsks(recent.filter(({ m }) => m.actor === "buyer").map(({ m }) => ({ body: m.body, at: m.createdAt })), deal?.fields) : null;
   const v2Extra = v2
-    ? { done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId) }
+    ? { done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId), priceAsks: priceAsks! }
     : null;
   const sellerOf = { tradeName: account.tradeName, currency: account.currency, languages: contact.languages };
   const perTurn = (p: typeof version.playbook, d: typeof deal, e: TurnExtra) => (v2Extra ? turnContextV2(p, d, { ...e, ...v2Extra }) : turnContext(p, d, e));
   const system: [string, string] = [
-    v2 ? stableSystemPromptV2(version.playbook, sellerOf) : stableSystemPrompt(version.playbook, sellerOf, activeItems),
+    v2 ? chatStablePromptV2(version.playbook, sellerOf) : stableSystemPrompt(version.playbook, sellerOf, activeItems),
     `${perTurn(version.playbook, deal, {
       stage: stageFacts, agentMessages, opener, catalog: activeItems, names: buyerNames(version.playbook, account, lang),
       // Agreed follow-ups (lib/follow-ups): the scheduled one, and the clock the agent schedules with.
@@ -424,7 +427,7 @@ export async function runBuyerTurn(
           if (!needsRound && bookkeepingNeedsRound(u.name, r, stageBefore)) needsRound = true;
           if (u.name === "update_deal_state" && typeof r.result.stage === "string") seenStage = r.result.stage;
         }
-        const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts)) : JSON.stringify(resultForModel(r.result));
+        const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts, priceAsks)) : JSON.stringify(resultForModel(r.result));
         if (v2) pending[pending.length - 1].v2View = content;
         results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r.outcome === "failed" ? { is_error: true } : {}) });
       }

@@ -9,6 +9,7 @@
  * and rate stay as a fact (`vat`), for a buyer who asks.
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
+import { beforeVat } from "@/lib/sales-core/quote-words";
 import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
 
 /** A catalog item as this needs it. */
@@ -26,11 +27,8 @@ export type UnitPriceLine = {
 /** `vat`: a fact for a buyer who asks about VAT (never said otherwise). */
 export type UnitPrices = { items: UnitPriceLine[]; total_built_from: string; vat: string };
 
-const roundDiv = (a: number, b: number) => Math.round(a / b);
-
-/** An amount of the list as before VAT (a list that includes VAT: the VAT taken out, rounded to the minor unit). */
-export const beforeVat = (minor: number, list: Pick<PriceList, "pricesIncludeTax" | "taxRateBp">): number =>
-  list.pricesIncludeTax && list.taxRateBp > 0 ? roundDiv(minor * 10_000, 10_000 + list.taxRateBp) : minor;
+/** An amount of the list as before VAT (lib/sales-core/quote-words.ts, the one source). */
+export { beforeVat };
 
 const PERIOD: Record<WordsLanguage, Record<"month" | "year", string>> = {
   en: { month: "a month", year: "a year" },

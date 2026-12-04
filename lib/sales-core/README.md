@@ -10,11 +10,19 @@ sessions, owned jointly). Changes to a rule's wording are agent-facing and need 
   and the count of price questions, kept by the server, never by the model's memory; `price-words.ts`: whether a
   buyer line asks the price, in English or Hebrew (`looksLikePriceQuestion`), and money figures held back from a text
   (`withoutPriceFigures`)).
-- Tests: `tests/unit/sales-core.test.ts` (texts, channel-neutral wording, this README) and
+- **A quote said as its price logic** (`quote-words.ts`, `quoteWords`; owner, 4 Dec 2026): the unit price of each main
+  priced product (products, not services or zero-price items; a quote with only services: its priced items), then the
+  quantities, then a total per charge type (one-time, monthly or yearly), in the seller's order ("how we present a
+  quote": items then totals, totals first, monthly first), the discount worded on the first total. Every amount before
+  VAT (`beforeVat`: a price list that includes VAT has the VAT taken out) and no VAT word in what is said; the VAT
+  stays as facts (`vat`) for a buyer who asks. English or Hebrew labels; amounts and quantities come from formatters
+  the channel passes (`money`, `count`): voice passes words, chat can pass figures ("₪590").
+- Tests: `tests/unit/sales-core.test.ts` (texts, channel-neutral wording, this README),
+  `tests/unit/sales-core-quote-words.test.ts` (the quote's price logic, with figures and with words) and
   `tests/integration/voice-lean.test.ts` (the voice lean prompt and the price questions on a call).
 
-**Chat will adopt these rules later** (lib/agent, the chat session's area): its prompt should import the same
-constants instead of its own wording. Until then only the voice lean prompt uses them.
+**Chat (V2, lib/agent/v2, the chat session's area) uses the rules too** since 4 Dec 2026 ("chat lean"): its stable
+prompt imports the same constants instead of its own wording (see "Who uses what").
 
 ## Rules
 
@@ -27,7 +35,7 @@ quote" fields and the quantities of the items), never from example wording writt
 
 ### `price_asked_again` (`PRICE_ASKED_AGAIN`, title "Price asked again")
 
-> Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
+> Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned unless the buyer asks) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
 
 Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
 (`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices (before VAT) are released by a tool result.
@@ -51,11 +59,12 @@ the Playbook replaces the order: its moves are followed as written.
 
 ## Who uses what
 
-| Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat |
+| Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat (V2, `lib/agent/v2`) |
 | --- | --- | --- | --- |
-| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | later |
-| `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | later |
-| `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | later |
-| `too_expensive_value_first` | not a prompt line | the default "Too expensive" card on test calls: moves 2 and 4 worded for this order (`CALL_MOVES`, `lib/voice-guarded/objection-card.ts`), gated by the move kinds (`STEP_KINDS`, `concessionsOpen`) | later: the default card text in `lib/agent/core/plays.ts` |
+| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | the stable prompt (`ruleLine`, `lib/agent/v2/prompt.ts` chatStablePromptV2); the server's step and count (`priceAskStep`, `PriceAskCounter`, `looksLikePriceQuestion`: `lib/agent/v2/price-ask.ts`) |
+| `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | the stable prompt (`ruleLine`); the unit prices before VAT, as figures, from the second ask (`lib/agent/v2/price-ask.ts` unitPricesOf, with its own copy of `beforeVat`) |
+| `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | the stable prompt (`ruleLine`, `lib/agent/v2/prompt.ts`) |
+| `too_expensive_value_first` | not a prompt line | the default "Too expensive" card on test calls: moves 2 and 4 worded for this order (`CALL_MOVES`, `lib/voice-guarded/objection-card.ts`), gated by the move kinds (`STEP_KINDS`, `concessionsOpen`) | the default card's order on the chat card (`TOO_EXPENSIVE_VALUE_FIRST.text`, `lib/agent/v2/card-steps.ts` cardOrder); the default card text in `lib/agent/core/plays.ts` |
+| A quote said as its price logic (`quoteWords`, `beforeVat`) | not a prompt line | ✓ the short spoken quote of create_quote and check_offer's offer (`say.order`, `say.parts`, `facts.vat`; `lib/voice-guarded/quote-spoken.ts`, `offer-spoken.ts`); `beforeVat` in `unit-prices.ts` | planned by MVP |
 
 Buyer calls (Classic + guards, golden fixtures) do not use these rules yet.

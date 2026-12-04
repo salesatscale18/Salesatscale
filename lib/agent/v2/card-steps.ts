@@ -5,14 +5,16 @@
  * the default card (lib/agent/core/plays.ts DEFAULT_PLAYS, same order; tests pin the lengths). A seller's own card
  * has no entry: its steps come without one. Agent-facing text: listed in the before/after document for the owner.
  */
-import type { PlayKey } from "@/db/schema";
+import type { Playbook, PlayKey } from "@/db/schema";
+import { TOO_EXPENSIVE_VALUE_FIRST } from "@/lib/sales-core";
+import { effectivePlay } from "../core/plays";
 
 export const CARD_STEP_WHEN: Partial<Record<PlayKey, readonly string[]>> = {
   too_expensive: [
     "First reply, while it is not clear which kind of price concern it is.",
-    "Once you know which kind it is.",
+    "Once you know which kind it is, or when the buyer only repeats that it is too expensive.",
     "After an answer, to see whether the price is the only thing in the way.",
-    "The buyer asks for a discount or names a trade, or the answers did not settle it. Needs a quote.",
+    "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote.",
     "The buyer needs more than check_offer returned.",
     "Nothing above settled it, or no answers are left.",
   ],
@@ -90,16 +92,26 @@ export const OBJECTION_METHOD = "Acknowledge it in one short line, find what is 
 type CardStep = { step: number; move: string; when: string | null; done: boolean };
 
 /**
- * The chat card with the method first (lib/voice-guarded/objection-card.ts chatObjectionCard builds the card). The
+ * The order a default card follows, from lib/sales-core: "Too expensive" (too_expensive_value_first), whose card comes
+ * with the save, so the rule is read there and not up front. Null for a seller's own card (it replaces the order)
+ * and for every other play.
+ */
+export function cardOrder(play: PlayKey | null | undefined, playbook: Playbook): string | null {
+  return play === "too_expensive" && !effectivePlay(playbook, play).own ? TOO_EXPENSIVE_VALUE_FIRST.text : null;
+}
+
+/**
+ * The chat card with the method first, then the card's order when it has one (cardOrder), (lib/voice-guarded/
+ * objection-card.ts chatObjectionCard builds the card). The
  * steps already taken leave `steps` for `taken` (number and move only, no "when"): on 29 Nov a taken step still listed
  * with a "when" that fitted was taken again (the same question twice). `steps` holds the steps still open.
  */
-export function withMethod<T extends { steps: CardStep[] }>(card: T) {
+export function withMethod<T extends { steps: CardStep[] }>(card: T, order: string | null = null) {
   const open = card.steps.filter((s) => !s.done).map(({ step, move, when }) => ({ step, move, when }));
   const taken = card.steps.filter((s) => s.done).map(({ step, move }) => ({ step, move }));
   // Same key order as the card, with `taken` right after `steps`.
   const entries = Object.entries(card).flatMap(([k, v]) => (k === "steps" ? [["steps", open], ["taken", taken]] : [[k, v]]));
-  return { method: OBJECTION_METHOD, ...(Object.fromEntries(entries) as Omit<T, "steps">), steps: open, taken };
+  return { method: OBJECTION_METHOD, ...(order ? { order } : {}), ...(Object.fromEntries(entries) as Omit<T, "steps">), steps: open, taken };
 }
 
 /** When step `n` (1-based) of a default card fits; null for a seller's own card or a step with no entry. */
