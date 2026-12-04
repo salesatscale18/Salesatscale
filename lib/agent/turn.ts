@@ -194,9 +194,9 @@ export async function runBuyerTurn(
   // The model's history must start with the buyer, so a fixed opener (the conversation's first
   // message, sent as the agent) is dropped below: the per-turn context tells the agent what it said.
   const opener = recent.length < HISTORY && recent[0]?.m.actor === "agent" ? recent[0].m.body : null;
-  // V2 chat (lib/agent/v2/switch.ts): only a test-lab chat a super admin started on V2 (AGENT_PROMPT_V2_CHAT is off);
-  // never a call turn. Everything below is today's path when it is false.
-  const v2 = await chatRunsPromptV2(db, args.accountId, conv, lead, callTurn);
+  // V2 chat (lib/agent/v2/switch.ts): every chat turn while AGENT_PROMPT_V2_CHAT is on (since 4 Dec 2026); never a
+  // call turn. Everything below is the old path (the rollback) when it is false.
+  const v2 = chatRunsPromptV2(callTurn);
   // The tool list, the same for every round of the turn: TOOL_DEFS, or on a call turn whose caller describes it,
   // TOOL_DEFS with update_deal_state's spoken_reply argument (lib/agent/call-reply.ts).
   const tools = spokenArgDescription ? toolDefsWithSpokenReply(TOOL_DEFS, spokenArgDescription) : v2 ? toolDefsV2() : TOOL_DEFS;

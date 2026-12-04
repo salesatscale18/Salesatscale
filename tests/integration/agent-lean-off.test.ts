@@ -1,5 +1,9 @@
 /**
- * With AGENT_PROMPT_V2_CHAT off (and on every chat that is not a V2-marked test chat), every chat request the model
+ * The rollback path. AGENT_PROMPT_V2_CHAT is on since 4 Dec 2026 (owner "go"): every chat runs V2. Setting it back to
+ * false must bring back the old prompt exactly, so this test runs with the switch module mocked as if the constant
+ * were false (chatRunsPromptV2 then returns false for every turn; no runtime flag exists) and checks that every chat
+ * request is still the recorded one (the describe name is kept so the recorded snapshot keys stay the same).
+ * With AGENT_PROMPT_V2_CHAT off, every chat request the model
  * gets (system prompt, per-turn context, tool list, history, every tool result) is byte-identical to before the lean
  * agent: the snapshot was recorded from main before any V2 code existed (commit "lean agent: OFF identity snapshot"),
  * over the five measurement scenarios (tests/helpers/agent-lean.ts). Ids, timestamps, dates and clock times are
@@ -9,11 +13,18 @@
  * price-objection-offer turns 4-5; the tools and every message stayed identical.
  */
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { users } from "@/db/schema";
 import { startTestLabChat } from "@/lib/chat/start";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { normalizedRequest, runScenario, SCENARIOS, seedLeanAccount } from "../helpers/agent-lean";
+
+// The rollback: the switch as it is with AGENT_PROMPT_V2_CHAT = false (lib/agent/v2/switch.ts).
+vi.mock("@/lib/agent/v2/switch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent/v2/switch")>()),
+  AGENT_PROMPT_V2_CHAT: false,
+  chatRunsPromptV2: () => false,
+}));
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;

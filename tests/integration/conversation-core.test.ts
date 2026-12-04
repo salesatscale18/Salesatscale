@@ -12,7 +12,7 @@ import { createAccount } from "@/lib/accounts/service";
 import { PRICE_ASKED_KEY, pricesAllowed, RECOMMENDATION_CONFIRMED_KEY } from "@/lib/agent/core/facts";
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { ScriptedLlm, type Block } from "@/lib/agent/llm";
-import { stableSystemPrompt } from "@/lib/agent/prompt";
+import { chatStablePromptV2 } from "@/lib/agent/v2/prompt";
 import { ensureDraftVersion, getDealState, publishDraftVersion, readDealState, saveDraftPlaybook, startTestConversation, verifyField } from "@/lib/agent/service";
 import { runTool, type ToolContext } from "@/lib/agent/tools";
 import { runBuyerTurn } from "@/lib/agent/turn";
@@ -183,7 +183,8 @@ describe("conversation core (scripted model)", () => {
     expect(first.requests[1].system).toEqual(first.requests[0].system);
     const result = JSON.parse(((first.requests[1].messages.at(-1)!.content as { content: string }[])[0]).content);
     expect(result.stage).toContain("## Stage now: 1 Open");
-    expect(result.stage).toContain("Still missing for a quote: Business type.");
+    // Every chat runs the lean (V2) prompt since 4 Dec 2026: its stage block names what is missing for the quote.
+    expect(result.stage).toContain("Missing for the quote: not asked yet: Business type.");
 
     const second = new ScriptedLlm([step(say("Got it."))]);
     await runBuyerTurn(db, second, { accountId: acc, conversationId: c.conversationId, text: "a cafe" });
@@ -191,7 +192,7 @@ describe("conversation core (scripted model)", () => {
     expect(second.requests[0].system[1]).toContain("- Number of sites: 1 (buyer)");
     // Byte-stable across turns, so the cached prefix is reused.
     expect(second.requests[0].system[0]).toBe(first.requests[0].system[0]);
-    expect(second.requests[0].system[0]).toBe(stableSystemPrompt(c.version.playbook, { tradeName: "Polar", currency: "ILS", languages: ["en", "he"] }));
+    expect(second.requests[0].system[0]).toBe(chatStablePromptV2(c.version.playbook, { tradeName: "Polar", currency: "ILS", languages: ["en", "he"] }));
   });
 
   it("simulator: the fixed opener uses the playbook's opener inputs, and the agent is told it was its own first message", async () => {
@@ -214,9 +215,13 @@ describe("conversation core (scripted model)", () => {
     const [stable, context] = llm.requests[0].system;
     // The opener is not in the history the model sees (history starts with the buyer); the context carries it.
     expect(llm.requests[0].messages).toHaveLength(1);
-    expect(context).toContain(`Your opening message, already sent: "${text}"\nDo not introduce yourself again.`);
+    // The lean (V2) prompt every chat runs since 4 Dec 2026: the opener in the context, and the stage after it is
+    // Understand (stage Open, "who you are", is only for a first message the agent writes itself).
+    expect(context).toContain(`Your opening message, already sent: "${text}"`);
     expect(context).toContain("## Stage now: 2 Understand");
-    expect(stable).toContain("Never introduce yourself again.");
+    expect(context).not.toContain("## Stage now: 1 Open");
+    expect(stable).toContain("## Before you act");
+    expect(stable).not.toContain("## How the conversation runs");
 
     // A Hebrew lead: the English opener inputs are not mixed into a Hebrew message.
     const heBuyer = await createSimulatedBuyer(db, actor(), account, { fullName: "Yossi Levi", company: "Bistro", language: "he", country: "IL" });

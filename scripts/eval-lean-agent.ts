@@ -12,6 +12,9 @@
  * committed migrations; never DATABASE_URL), once on today's prompt and once on V2 (a V2-marked test chat). The
  * named failures are counted from each transcript (scripts/eval-lean-agent/failures.ts). Pass = V2 <= old on every
  * named failure and no failure type V2 has that old does not.
+ * Since 4 Dec 2026 every chat runs V2 (AGENT_PROMPT_V2_CHAT on, lib/agent/v2/switch.ts) and the test lab's V2 marker
+ * is gone, so both runs ("old" and "v2") are on whatever the switch says. To compare against the old prompt again,
+ * run the "old" pass with the constant set back to false locally.
  */
 import { createTestDb } from "../tests/helpers/db";
 import { seedLeanAccount } from "../tests/helpers/agent-lean";
@@ -122,7 +125,7 @@ async function main() {
     for (const id of ids) {
       for (const path of ["old", "v2"] as const) {
         const acc = await seedLeanAccount(db, admin.id, `Eval${id.replace(/[^a-z]/g, "")}${path}`);
-        const c = (await startTestLabChat(db, acc, admin.id, { language: "en", ...(path === "v2" ? { promptV2By: { id: admin.id, role: admin.role } } : {}) }))!;
+        const c = (await startTestLabChat(db, acc, admin.id, { language: "en" }))!;
         const turns: EvalTurn[] = [];
         for (const buyer of EVAL_SCENARIOS[id].slice(0, MAX_TURNS)) {
           const r = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: buyer, trigger: "paid eval" });

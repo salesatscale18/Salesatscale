@@ -18,7 +18,8 @@ import { buildRequestParams, ScriptedLlm, type Block, type LlmRequest } from "@/
 import { ensureDraftVersion, saveDraftPlaybook, startTestConversation } from "@/lib/agent/service";
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { OFFER_BEYOND_THIS, OFFER_IF_DECLINED, TOOL_DEFS } from "@/lib/agent/tools";
-import { historySources, renderHistoryText, resultContent } from "@/lib/agent/history";
+import { historySources, renderHistoryText, replayedResult, resultContent } from "@/lib/agent/history";
+import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { conversationFacts, renderConversationFacts } from "@/lib/agent/conversation-facts";
 import { createQuote } from "@/lib/quotes/service";
 import { runBuyerTurn } from "@/lib/agent/turn";
@@ -124,6 +125,8 @@ describe("agent memory", () => {
   });
   const params2Last = (p: ReturnType<typeof buildRequestParams>) => p.messages.at(-1)!.content as Loose[];
 
+  // renderHistoryText (read by voice, lib/voice-guarded/history.ts) renders today's replayed results; a chat turn runs
+  // the lean (V2) prompt since 4 Dec 2026 and replays the V2 view of the same result. Same entries, same order.
   it("renderHistoryText: the same entries, in the same order, as the next chat turn replays (calls with their results)", async () => {
     const c = await conv();
     await turn(c.id, new ScriptedLlm([use("r1", "update_deal_state", dealState()), use("r2", "create_quote", quoteInput()), say("Here you go.")]), "Two sensors please.");
@@ -141,7 +144,8 @@ describe("agent memory", () => {
       if (typeof m.content === "string") return [`${m.role === "user" ? "Buyer" : "Agent"}: ${m.content}`];
       return (m.content as Loose[]).filter((b) => b.type === "tool_use").map((b) => {
         const row = outcomeOf.get(b.name! + JSON.stringify(b.input))!;
-        return `Tool call: ${b.name} ${JSON.stringify(b.input)} -> ${row.outcome}: ${results.get(b.id)}`;
+        expect(results.get(b.id)).toBe(JSON.stringify(v2ResultForModel(row.name, replayedResult(row))));
+        return `Tool call: ${b.name} ${JSON.stringify(b.input)} -> ${row.outcome}: ${resultContent(row)}`;
       });
     });
     expect(text).toBe(expected.join("\n"));

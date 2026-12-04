@@ -14,6 +14,7 @@ import { ensureDraftVersion, saveDraftPlaybook, startTestConversation } from "@/
 import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings";
 import { resultForModel } from "@/lib/agent/tools";
 import { historyToolUseId, replayedResult } from "@/lib/agent/history";
+import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { createVoiceSession } from "@/lib/voice/service";
 import { createTestDb, type TestDb } from "../helpers/db";
@@ -101,11 +102,13 @@ describe("tool history in chat turns", () => {
     expect(uses.map((u) => [u.name, u.id])).toEqual(stored.map((s) => [s.name, historyToolUseId(s.id)]));
     expect(uses.map((u) => u.input)).toEqual(stored.map((s) => s.input));
     expect(results.map((r) => r.tool_use_id)).toEqual(uses.map((u) => u.id));
-    expect(results.map((r) => r.content)).toEqual(stored.map((s) => JSON.stringify(replayedResult(s))));
+    // Every chat runs the lean (V2) prompt since 4 Dec 2026: each replayed result is the V2 view of today's replay.
+    const v2Replay = (s: (typeof stored)[number]) => v2ResultForModel(s.name, replayedResult(s));
+    expect(results.map((r) => r.content)).toEqual(stored.map((s) => JSON.stringify(v2Replay(s))));
     // The earlier update_deal_state result is replayed without its stale stage block (the current one is in the context).
     expect(stored[0].result.stage).toMatch(/^## Stage now/);
     expect(results[0].content).not.toContain("Stage now");
-    expect(JSON.parse(String(results[0].content))).toEqual((({ stage: _s, ...rest }) => rest)(stored[0].result));
+    expect(JSON.parse(String(results[0].content))).toEqual(v2ResultForModel(stored[0].name, (({ stage: _s, ...rest }) => rest)(stored[0].result)));
     // The order of the whole history: buyer 1, calls, the quote card create_quote posted, reply 1, buyer 2, reply 2, buyer 3.
     const texts = all.filter((b) => b.type === "text" || b.type === "tool_use").map((b) => (b.type === "tool_use" ? `use:${b.name}` : `${b.role}:${b.text?.split("\n")[0]}`));
     expect(texts).toEqual([

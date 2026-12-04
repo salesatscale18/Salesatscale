@@ -129,7 +129,7 @@ beforeAll(async () => {
   acc = await seedLeanAccount(db, admin, "Chatvat");
   // A volume price for the sensor: ₪531 (including VAT 18%) from 10, ₪450.00 before VAT.
   await db.update(priceListEntries).set({ oneTimeTiers: [{ minQty: 10, priceMinor: 53_100 }] }).where(and(eq(priceListEntries.accountId, acc), eq(priceListEntries.sku, "SNS-200")));
-  const v2Chat = async () => (await startTestLabChat(db, acc, admin, { language: "en", promptV2By: { id: admin, role: "super_admin" } }))!;
+  const v2Chat = async () => (await startTestLabChat(db, acc, admin, { language: "en" }))!;
   vatRun = await runScenario(db, acc, VAT_CHAT, true, v2Chat);
   noQtyRun = await runScenario(db, acc, NO_QTY, true, v2Chat);
   twiceRun = await runScenario(db, acc, TWICE, true, v2Chat);

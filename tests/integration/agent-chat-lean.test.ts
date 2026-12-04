@@ -1,8 +1,8 @@
 /**
  * Chat lean (4 Dec 2026) on a V2 test-lab chat, ScriptedLlm only (no model is ever called): the buyer's price
  * questions counted by the app and the step each opens (ask for what the quote needs, then the unit prices before VAT,
- * then the quote), create_quote's `next`, the "Too expensive" card in the value-first order, and buyer chats still on
- * today's prompt while AGENT_PROMPT_V2_CHAT is off.
+ * then the quote), create_quote's `next`, the "Too expensive" card in the value-first order, and buyer chats on the
+ * same V2 prompt since AGENT_PROMPT_V2_CHAT went on (owner "go", 4 Dec 2026).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
@@ -60,18 +60,18 @@ const PRICE_ASKS: Scenario = {
 
 let v2Run: ScenarioRun;
 let objectionRun: ScenarioRun;
-let offRun: ScenarioRun;
+let buyerRun: ScenarioRun;
 
 beforeAll(async () => {
   t = await createTestDb();
   db = t.db;
   [{ id: admin }] = await db.insert(users).values({ clerkId: "chat-lean", email: "chat-lean@x.test", firstName: "Cl", role: "super_admin" }).returning();
   const acc = await seedLeanAccount(db, admin, "Chatlean");
-  const v2Chat = async () => (await startTestLabChat(db, acc, admin, { language: "en", promptV2By: { id: admin, role: "super_admin" } }))!;
+  const v2Chat = async () => (await startTestLabChat(db, acc, admin, { language: "en" }))!;
   v2Run = await runScenario(db, acc, PRICE_ASKS, true, v2Chat);
   objectionRun = await runScenario(db, acc, SCENARIOS.find((s) => s.id === "price-objection-offer")!, true, v2Chat);
-  // A buyer's chat (not a test chat, not a test lead) with the switch off: today's prompt.
-  offRun = await runScenario(db, acc, PRICE_ASKS, false, async () => {
+  // A buyer's chat (not a test chat, not a test lead): V2 too, with the switch on.
+  buyerRun = await runScenario(db, acc, PRICE_ASKS, true, async () => {
     const c = (await startTestLabChat(db, acc, admin, { language: "en" }))!;
     await db.update(conversations).set({ isTest: false, channel: "simulator" }).where(eq(conversations.id, c.conversationId));
     await db.update(leads).set({ isTest: false }).where(eq(leads.id, c.leadId));
@@ -137,16 +137,16 @@ describe("chat lean: \"Too expensive\" in the value-first order", () => {
   });
 });
 
-describe("chat lean: buyer chats keep today's prompt while the switch is off", () => {
-  it("the switch is off, and a buyer chat reads today's prompt, with no price step", () => {
-    expect(AGENT_PROMPT_V2_CHAT).toBe(false);
-    expect(offRun.turns.map((x) => x.status)).toEqual(["replied", "replied", "replied"]);
-    for (const turn of offRun.turns) for (const r of turn.requests) {
-      expect(r.system[0]).toContain("## How the conversation runs");
-      expect(r.system[0]).not.toContain(ruleLine(PRICE_ASKED_AGAIN));
-      expect(r.system[1]).not.toContain("## Price question");
-      expect(r.tools.find((x) => x.name === "update_deal_state")!.input_schema).not.toHaveProperty("properties.done");
-      for (const res of lastResults(r)) expect(res).not.toHaveProperty("price_question");
+describe("chat lean: buyer chats run V2 now that the switch is on", () => {
+  it("the switch is on, and a buyer chat reads the V2 prompt, with the price steps", () => {
+    expect(AGENT_PROMPT_V2_CHAT).toBe(true);
+    expect(buyerRun.turns.map((x) => x.status)).toEqual(["replied", "replied", "replied"]);
+    for (const turn of buyerRun.turns) for (const r of turn.requests) {
+      expect(r.system[0]).not.toContain("## How the conversation runs");
+      expect(r.system[0]).toContain(ruleLine(PRICE_ASKED_AGAIN));
+      expect(r.tools.find((x) => x.name === "update_deal_state")!.input_schema).toHaveProperty("properties.done");
     }
+    expect(req(buyerRun, 1, 1).system[1]).toContain("## Price question");
+    expect(lastResults(req(buyerRun, 1, 2))[0].price_question).toEqual({ asks: 1, missing: ["Business type", "Number of sites"] });
   });
 });
