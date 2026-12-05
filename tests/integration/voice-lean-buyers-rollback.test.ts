@@ -22,6 +22,8 @@ const DUMP = process.env.VOICE_ROLLBACK_DUMP;
 const FIXTURE = path.join(__dirname, "../fixtures/voice-classic/buyer-before-lean.json");
 const GPT = "openai/gpt-realtime-2.1";
 const GEMINI = "google/gemini-3.8-live";
+/** When the fixture was recorded (37499e9 / 290827d, Fri 4 Dec 2026 ~20:20 UTC, 22:20 in Asia/Jerusalem). */
+const RECORDED_NOW = Date.UTC(2026, 11, 4, 20, 19, 0);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const hash = (v: unknown) => createHash("sha256").update((typeof v === "string" ? v : JSON.stringify(v)).replace(UUID, "<uuid>")).digest("hex");
 
@@ -41,8 +43,13 @@ beforeAll(async () => {
   if (!a.ok) throw new Error("refused");
   acc = a.summary.accountId;
   versionId = (await liveVersion(db, acc)).id;
+  // The system date the fixture was recorded at (Fri 4 Dec 2026, Asia/Jerusalem): the tool results carry a delivery
+  // estimate counted in business days from "today" ("estimate Thu 10 Dec – Thu 17 Dec (5–10 business days after
+  // signing, if signed today)"), so on any other weekday or week the results hash would move.
+  vi.useFakeTimers({ toFake: ["Date"], now: RECORDED_NOW, shouldAdvanceTime: true });
 }, 180_000);
 afterAll(async () => {
+  vi.useRealTimers();
   if (DUMP) writeFileSync(DUMP, `${JSON.stringify({ note: "sha256 of a BUYER call before the 4 Dec 2026 decision (origin/main 251a7a2): voice-lean-buyers-rollback.test.ts", ...got }, null, 2)}\n`);
   await t.close();
 });
