@@ -137,8 +137,28 @@ export function readyQuoteContract(forModel: Record<string, unknown>): ResultCon
   const say = parts
     ? { order: typeof forModel.order === "string" ? forModel.order : "items, then totals", parts: [...parts], then: "one closing question" }
     : { exact: forModel.say_this, then: "one closing question" };
-  return contract(facts, say, [...nextOf(forModel), ...QUOTE_NEXT]);
+  return contract(facts, say, [...nextOf(forModel), ...QUOTE_NEXT, ...volumePriceNext(forModel)]);
 }
+
+/**
+ * The price list's next volume tier in words (lib/voice-guarded/next-tier-spoken.ts, `volume_price`): a fact the agent
+ * may mention once, when it fits; never a part to say with every quote (the quote is said as its price logic).
+ */
+export const VOLUME_PRICE_NEXT = "you may mention the volume price once (facts.volume_price), when it fits";
+
+/** The tier's spoken lines on a result (none: []). */
+function volumePriceOf(forModel: Record<string, unknown>): string[] {
+  const v = forModel.volume_price;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+}
+
+const volumePriceNext = (forModel: Record<string, unknown>): string[] => (volumePriceOf(forModel).length ? [VOLUME_PRICE_NEXT] : []);
+
+/**
+ * check_offer with no offer, on the buyer's ask for a better price or more units: the price list's volume price IS the
+ * answer (say.parts), not an extra.
+ */
+export const VOLUME_PRICE_ANSWER_NEXT = "no new offer now: the price list's volume price is the answer (say.parts)";
 
 /** What a held quote opens, and what it closes. */
 export const HELD_NEXT = ["answer the buyer's other questions, with no price", "update_deal_state for an objection"] as const;
@@ -290,13 +310,21 @@ export type OfferSpoken = { sayInOrder: readonly string[]; orderLabel: string; l
 export function offerContract(forModel: Record<string, unknown>, spoken?: OfferSpoken | null): ResultContract {
   const facts = without(withoutSentences(forModel), []);
   const own = nextOf(forModel);
+  const tier = volumePriceOf(forModel);
   if (forModel.offer && typeof forModel.offer === "object") {
-    if (!spoken) return contract(facts, null, [...own, ...OFFER_MADE_NEXT]);
+    if (!spoken) return contract(facts, null, [...own, ...OFFER_MADE_NEXT, ...volumePriceNext(forModel)]);
     const offer = { ...(forModel.offer as Record<string, unknown>), lines: [...spoken.linesSpoken], ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}) };
     const say = { order: `the offer, then ${spoken.orderLabel}`, parts: [...spoken.sayInOrder], then: "one closing question" };
-    return contract({ ...facts, offer }, say, [...own, ...OFFER_SAID_NEXT]);
+    return contract({ ...facts, offer }, say, [...own, ...OFFER_SAID_NEXT, ...volumePriceNext(forModel)]);
   }
-  return contract(facts, null, [...own, NO_OFFER_NEXT, ...(forModel.next_available === true ? [ANOTHER_OFFER_NEXT] : [])]);
+  const another = forModel.next_available === true ? [ANOTHER_OFFER_NEXT] : [];
+  if (tier.length) {
+    // Nothing more to offer, and the price list has a volume price within the ask: that is what is said.
+    const { volume_price: _v, ...rest } = facts;
+    void _v;
+    return contract(rest, { order: "the price list's volume price", parts: tier, then: "one closing question" }, [...own, VOLUME_PRICE_ANSWER_NEXT, ...another]);
+  }
+  return contract(facts, null, [...own, NO_OFFER_NEXT, ...another]);
 }
 
 /** lookup_knowledge with no approved answer: its message as labels (the card "A question with no approved answer"). */
