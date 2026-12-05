@@ -170,6 +170,17 @@ the buyer said about quantity and volume (moved from `lib/agent/v2/price-ask.ts`
 | --- | --- | --- |
 | `volumeRelevant({ qty, tierMinQty, askedForBetterPrice })` | the buyer's known quantity (or none), the tier's minimum quantity, whether the buyer asked for a better price or a discount | the buyer asked for a better price or a discount; or a known `qty` is at least 80% of `tierMinQty` (`VOLUME_NEAR_SHARE`: within about 20% below it, or above). An unknown quantity with no ask: false |
 | `volumeAskOf(lines)` → `VolumeAsk` | the buyer's lines of the conversation | `quantity`: the largest whole number named that is not money, a share, part of a date, time or phone number, or a year (null: none); `asked`: a line matches `VOLUME_WORDS` (volume, bulk, wholesale, tiers, a quantity discount; Hebrew כמות, סיטונאי, בכמויות); `betterPrice` (set only when true): a line matches `BETTER_PRICE_WORDS` (a better or lower price, a discount, cheaper; Hebrew הנחה, זול יותר) |
+| `nextTierFor(line, tiers)` → `NextTier \| null`; `nextTiersFor(lines, tiersBySku)` → `NextTier[]` | a quoted line `{ sku, qty, unitMinor }` and that item's tiers `{ minQty, unitMinor }[]` (any order); for a quote, its lines and each SKU's tiers (a Map or an object) | (not a boolean) the NEXT tier above `qty` that is cheaper than `unitMinor` (the smallest such `minQty`, not the best tier): `{ sku, fromQty, unitMinor, unitsToReach, savingPerUnitMinor, totalAtTierMinor, totalNowMinor }`; null with no higher cheaper tier, a quantity already at the best tier, or invalid input (qty not a whole number above 0). `nextTiersFor`: the non-null results in line order |
+| `nextTierRelevant(next, { askedForBetterPrice, volumePrices })` | a `NextTier` (or null), whether the buyer asked for a better price or more units, the `volume_prices` setting | an ask, under every setting (`never` too); `always`; `when_relevant` with no ask: `volumeRelevant` for the quoted quantity and `fromQty` (within the near share); `never` with no ask: false. Null: false |
+
+**Next tier after a quote** (`nextTierFor`, `nextTiersFor`, `nextTierRelevant`; Dec 2026, from a test call: a buyer
+quoted 9 sensors at 590 asked "is there a better price if we take a few more?", and nothing told the agent about the
+tier from 10 at 550). Once a quote exists, these say which tier is one step up for each line: "one more unit and each
+costs 550: 10 would be 5,500 instead of 5,310 for 9". Reaching a tier can raise the total, so both totals are given
+(`totalAtTierMinor`, `totalNowMinor`) and a caller never claims a saving on the total, only per unit
+(`savingPerUnitMinor`). Amounts are minor units before VAT as stored; no formatting or wording here (chat words it in
+figures, calls in words). Not wired yet: the MVP session wires it into check_offer's `more_units` result and the quote
+result (`lib/agent/tools.ts`). Tests: `tests/unit/sales-core-next-tier.test.ts`.
 
 ## Stages
 
