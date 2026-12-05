@@ -11,6 +11,8 @@
 import type { DealFieldValue, Playbook, PlaybookField, StoredObjection } from "@/db/schema";
 import { ASKED_PREFIX, askedCount, isReservedFieldKey, priceAsked, pricesAllowed, recommendationConfirmed } from "./facts";
 import { objectionTitle, openObjections } from "./objections";
+import { currentStep, factsOf } from "./flow-engine";
+import { DEFAULT_FLOW } from "@/lib/sales-core/flow";
 
 export type Stage = "open" | "understand" | "recommend" | "quote_close" | "order_form" | "after";
 
@@ -142,19 +144,12 @@ export function deriveStage(input: StageInput): StageResult {
   const questionsAsked = agentQuestionsAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
 
-  let stage: Stage;
-  if (input.paid || input.signed || input.orderForm === "sent") stage = "after";
-  else if (input.quote === "ready") stage = "order_form";
-  else if (input.quote === "awaiting_approval" || confirmed) stage = "quote_close";
-  // A price question skips the check question of stage 3 once nothing is missing for a quote.
-  else if (asked && missing.length === 0) stage = "quote_close";
-  else if (input.agentMessages === 0) stage = "open";
-  // The safety ceiling: whatever the setting and even after a price question.
-  else if (questionsAsked >= QUESTION_CEILING) stage = "recommend";
-  else if (asked) stage = "understand";
-  // Nothing missing: recommend after the first exchange. Else at the seller's number.
-  else if (missing.length === 0 ? questionsAsked >= 1 || input.agentMessages >= 2 : questionsAsked >= budget) stage = "recommend";
-  else stage = "understand";
+  // The stage is picked by data (flow engine, phase 1): today's cascade as DEFAULT_FLOW's conditions
+  // (lib/sales-core/flow.ts), read back to front by currentStep. DEFAULT_FLOW's step kinds are the six stage ids.
+  const stage = currentStep(DEFAULT_FLOW, factsOf({
+    quote: input.quote, orderForm: input.orderForm, signed: input.signed, paid: input.paid, agentMessages: input.agentMessages,
+    questionsAsked, budget, ceiling: QUESTION_CEILING, missing, fields: input.fields,
+  })).kind as Stage;
 
   const lines = [`## Stage now: ${STAGE_TITLE[stage]}`, ...stageLines(stage, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget })];
   if (stage === "open" || stage === "understand" || stage === "recommend" || (stage === "quote_close" && input.quote === "none")) {
