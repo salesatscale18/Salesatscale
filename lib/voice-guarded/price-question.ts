@@ -5,7 +5,7 @@
  * owner, 4 Dec 2026; lib/voice-guarded/unit-prices.ts). `next` says the one action open, in the result contract's short
  * form. Pure.
  */
-import { priceAskStep } from "@/lib/sales-core";
+import { priceAskStep, type UnitPricesWhen } from "@/lib/sales-core";
 import type { UnitPrices } from "./unit-prices";
 
 export type PriceQuestion = {
@@ -31,11 +31,13 @@ export const PRICE_NEXT = {
 
 /**
  * The price question's facts and next action. `asks`: the buyer's price questions so far (this one included);
- * `missing`: what the quote still needs; `unitPrices`: read only for a second question (null: none in the price list,
- * then the ask for what is missing stands).
+ * `missing`: what the quote still needs; `unitPrices`: read only when the step gives them (null: none in the price
+ * list, then the ask for what is missing stands); `when`: the call's `unit_prices_when` (absent: `second_ask`).
  */
-export function priceQuestionResult(asks: number, missing: readonly string[], unitPrices: () => UnitPrices | null): { facts: PriceQuestion; next: string } {
-  const step = priceAskStep(asks, missing);
+export function priceQuestionResult(
+  asks: number, missing: readonly string[], unitPrices: () => UnitPrices | null, when?: UnitPricesWhen,
+): { facts: PriceQuestion; next: string } {
+  const step = priceAskStep(asks, missing, when);
   if (step.kind === "quote") return { facts: { asks }, next: PRICE_NEXT.quote };
   if (step.kind === "unit_prices") {
     const prices = unitPrices();

@@ -1,8 +1,12 @@
 /**
  * The server's side of price_before_quote and price_asked_again (lib/sales-core/rules.ts): what a price question
- * opens, decided from the count of the buyer's price questions (counted by the server, never by the model's memory)
- * and what the quote still needs. Pure.
+ * opens, decided from the count of the buyer's price questions (counted by the server, never by the model's memory),
+ * what the quote still needs and the setting `unit_prices_when` (settings.ts; absent: its default, `second_ask`). Pure.
  */
+import type { SalesSettingValue } from "./settings";
+
+/** The setting `unit_prices_when`: when unit prices are given before a quote. */
+export type UnitPricesWhen = SalesSettingValue<"unit_prices_when">;
 
 /**
  * What a price question opens:
@@ -18,11 +22,22 @@ export type PriceAskStep =
 /** The price questions after which unit prices before VAT may be given (price_asked_again). */
 export const UNIT_PRICES_FROM_ASK = 2;
 
-/** The step a price question opens. `asks`: the buyer's price questions so far, this one included. */
-export function priceAskStep(asks: number, missing: readonly string[]): PriceAskStep {
+/**
+ * The price question from which unit prices are given while the quote still lacks something, by `unit_prices_when`
+ * (absent: `second_ask`, UNIT_PRICES_FROM_ASK).
+ */
+export function unitPricesFromAsk(_when?: UnitPricesWhen): number {
+  return UNIT_PRICES_FROM_ASK;
+}
+
+/**
+ * The step a price question opens. `asks`: the buyer's price questions so far, this one included; `when`: the setting
+ * `unit_prices_when` (absent: `second_ask`, today's steps).
+ */
+export function priceAskStep(asks: number, missing: readonly string[], when?: UnitPricesWhen): PriceAskStep {
   const need = [...new Set(missing.map((m) => m.trim()).filter(Boolean))];
   if (!need.length) return { kind: "quote" };
-  return asks >= UNIT_PRICES_FROM_ASK ? { kind: "unit_prices", missing: need } : { kind: "ask_missing", missing: need };
+  return asks >= unitPricesFromAsk(when) ? { kind: "unit_prices", missing: need } : { kind: "ask_missing", missing: need };
 }
 
 /**

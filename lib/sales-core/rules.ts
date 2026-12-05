@@ -6,6 +6,7 @@
  * Today the voice test call's lean prompt (lib/voice-guarded/lean.ts) uses these; chat (lib/agent) adopts them later.
  * README.md lists each rule's key, its text and which channel layers use it; tests/unit/sales-core.test.ts pins them.
  */
+import type { UnitPricesWhen } from "./price-ask";
 import { unitPricesVatClause, type VatSettings } from "./vat-words";
 
 /** One shared sales rule: a stable key (README, tests, logs), a short title, and its text as a prompt line says it. */
@@ -14,26 +15,36 @@ export type SalesRule = { readonly key: string; readonly title: string; readonly
 /**
  * price_before_quote: the buyer asks the price before there is a quote. What the quote needs comes from what the quote
  * requires for this seller's products (the seller's "needed for the quote" fields, the quantities of the items),
- * never from example wording written for one product.
+ * never from example wording written for one product. The rule at the defaults (`unit_prices_when: second_ask`).
  */
-export const PRICE_BEFORE_QUOTE: SalesRule = {
-  key: "price_before_quote",
-  title: "Price before the quote",
-  text: "When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away. If something it needs is missing (a field still missing for a quote, or how many of an item), ask for exactly that, in your own words, saying it is so you can give them the price.",
-};
+export const PRICE_BEFORE_QUOTE: SalesRule = priceBeforeQuoteRule();
+
+/**
+ * `price_before_quote` generated from the settings: `when` is `unit_prices_when` (settings.ts; absent: `second_ask`),
+ * `s` the VAT settings. The defaults: PRICE_BEFORE_QUOTE, byte for byte. `when` is passed on its own (never read from
+ * `s`), so a channel that does not act on `unit_prices_when` yet keeps today's text whatever is stored.
+ */
+export function priceBeforeQuoteRule(_s?: VatSettings, _when?: UnitPricesWhen): SalesRule {
+  return {
+    key: "price_before_quote",
+    title: "Price before the quote",
+    text: "When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away. If something it needs is missing (a field still missing for a quote, or how many of an item), ask for exactly that, in your own words, saying it is so you can give them the price.",
+  };
+}
 
 /**
  * price_asked_again: the buyer asks the price again without giving what the quote needs. Unit prices (before VAT, the
  * norm, with no VAT words: owner, 4 Dec 2026), only from a tool result; no refusing or stalling a buyer who wants to
- * move ahead.
+ * move ahead. The rule at the defaults.
  */
 export const PRICE_ASKED_AGAIN: SalesRule = priceAskedAgainRule();
 
 /**
  * `price_asked_again` with its VAT clause generated from the VAT settings (vat-words.ts unitPricesVatClause; the money
- * rule's one fallback line). No settings or the defaults: PRICE_ASKED_AGAIN, byte for byte.
+ * rule's one fallback line) and its timing from `when` (`unit_prices_when`, passed on its own; absent: `second_ask`).
+ * No settings or the defaults: PRICE_ASKED_AGAIN, byte for byte.
  */
-export function priceAskedAgainRule(s?: VatSettings): SalesRule {
+export function priceAskedAgainRule(s?: VatSettings, _when?: UnitPricesWhen): SalesRule {
   return {
     key: "price_asked_again",
     title: "Price asked again",
