@@ -301,7 +301,9 @@ export type ToolContext = {
    * The version's sales settings (lib/sales-core/settings.ts), resolved once per chat turn from the playbook's
    * `settings` (lib/agent/sales-settings.ts salesSettingsOf); undefined = every default. The V2 result builders read
    * them (lib/agent/v2/turn.ts): `amounts_said` and `mention_vat` (every amount the V2 model reads, its VAT fact and
-   * basis part) and `volume_prices` (the unit prices of a price question, search_catalog's volume prices).
+   * basis part), `volume_prices` (the unit prices of a price question, search_catalog's volume prices) and
+   * `unit_prices_when` (the price step, lib/agent/v2/price-ask.ts; with `with_quote_only` lookups show no prices before
+   * the quote: pricesOpen).
    */
   salesSettings?: SalesSettings;
 };
@@ -375,14 +377,28 @@ const NO_PRICES_MESSAGE = "Tell the buyer you will confirm prices with the team.
 /** What `prices` says while lookups hold prices back (P11: no price before the recommendation is confirmed). */
 export const PRICES_WITHHELD = "withheld until the buyer confirms the recommendation or asks for the price";
 
-/** True once prices may reach the buyer: the recommendation is confirmed, the buyer asked, or a quote exists. Read each call (facts change mid-turn). */
+/**
+ * What `prices` says while the sales setting `unit_prices_when` is `with_quote_only` and there is no quote: the prices
+ * come only with the quote (lib/sales-core price_before_quote), so lookups show none before it.
+ */
+export const PRICES_WITH_QUOTE = "given only with the quote (create_quote)";
+
+/**
+ * True once prices may reach the buyer: the recommendation is confirmed, the buyer asked, or a quote exists. Read each
+ * call (facts change mid-turn). With `unit_prices_when: with_quote_only` (ctx.salesSettings): only once a quote exists.
+ */
 async function pricesOpen(ctx: ToolContext): Promise<boolean> {
   const [deal, [quoted]] = await Promise.all([
     readDealState(ctx.db, ctx.accountId, ctx.leadId),
     ctx.db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId))).limit(1),
   ]);
+  if (withQuoteOnly(ctx)) return !!quoted;
   return pricesAllowed(deal?.fields, !!quoted);
 }
+
+const withQuoteOnly = (ctx: ToolContext) => ctx.salesSettings?.unit_prices_when === "with_quote_only";
+/** What `prices` says while prices are held back. */
+const pricesWithheld = (ctx: ToolContext) => (withQuoteOnly(ctx) ? PRICES_WITH_QUOTE : PRICES_WITHHELD);
 
 /**
  * What a price-list amount means for VAT. Line and unit prices are as the
@@ -688,7 +704,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       outcome: "ok",
       result: open
         ? { ok: true, items, currency: list.currency, prices_include_tax: list.pricesIncludeTax, price_basis: priceBasis(list.pricesIncludeTax, list.taxRateBp) }
-        : { ok: true, items, prices: PRICES_WITHHELD },
+        : { ok: true, items, prices: pricesWithheld(ctx) },
     };
   }
 
@@ -727,7 +743,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
               price_basis: priceBasis(r.pricesIncludeTax, r.taxRateBp),
               totals: totalsBreakdown({ oneTime: r.oneTime, recurring: r.recurring, period: r.recurringPeriod ?? "month", taxRateBp: r.taxRateBp, complete: r.complete }, money),
             }
-          : { prices: PRICES_WITHHELD }),
+          : { prices: pricesWithheld(ctx) }),
         delivery: await deliveryOf(ctx, p.market),
       },
     };

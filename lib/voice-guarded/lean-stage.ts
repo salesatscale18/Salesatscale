@@ -2,6 +2,7 @@
  * The stage wording of a lean test call (lib/voice-guarded/lean.ts), in a module of its own with no heavy imports:
  * the engine (lib/voice/engine.ts) words the stage of a lean call's tool results with it too.
  */
+import type { UnitPricesWhen } from "@/lib/sales-core/price-ask";
 
 /** A sentence in its lean call form. `find` is literal unless it is a RegExp. */
 export type LeanSwap = { readonly label: string; readonly find: string | RegExp; readonly to: string };
@@ -22,9 +23,34 @@ export const LEAN_STAGE_SWAPS: readonly LeanSwap[] = [
   { label: "never hold", find: " Never hold the quote back for a question the buyer skipped twice.", to: "" },
 ];
 
-/** A stage block (or any text holding one) worded for a lean call (pure; a swap that finds nothing changes nothing). */
-export function leanStage(text: string): string {
+/**
+ * LEAN_STAGE_SWAPS for the call's `unit_prices_when` (lib/sales-core settings; absent: `second_ask`, LEAN_STAGE_SWAPS):
+ * the stage lines that say when unit prices come are generated from it.
+ */
+export function leanStageSwaps(when?: UnitPricesWhen): readonly LeanSwap[] {
+  const to = STAGE_BY_WHEN[when ?? "second_ask"];
+  if (!to) return LEAN_STAGE_SWAPS;
+  return LEAN_STAGE_SWAPS.map((s) => (to[s.label] !== undefined ? { ...s, to: to[s.label]! } : s));
+}
+
+/** The stage lines `unit_prices_when` words differently from the default (by swap label). */
+const STAGE_BY_WHEN: Partial<Record<UnitPricesWhen, Readonly<Record<string, string>>>> = {
+  up_front: {
+    "prices from the quote": "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives for a price question.",
+    "price asked do": "Do: as \"Price before the quote\" says: the unit prices update_deal_state gives, then ask only what the quote still needs; or call create_quote.",
+  },
+  // No unit prices before the quote: the stage's own line stands as it is.
+  with_quote_only: {
+    "prices from the quote": "Prices: only from create_quote. State no price and no total before the quote is made.",
+  },
+};
+
+/**
+ * A stage block (or any text holding one) worded for a lean call (pure; a swap that finds nothing changes nothing).
+ * `when`: the call's `unit_prices_when` (absent: the default).
+ */
+export function leanStage(text: string, when?: UnitPricesWhen): string {
   let out = text;
-  for (const s of LEAN_STAGE_SWAPS) out = typeof s.find === "string" ? out.split(s.find).join(s.to) : out.replace(s.find, s.to);
+  for (const s of leanStageSwaps(when)) out = typeof s.find === "string" ? out.split(s.find).join(s.to) : out.replace(s.find, s.to);
   return out;
 }

@@ -37,8 +37,9 @@ quote" fields and the quantities of the items), never from example wording writt
 
 > Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned unless the buyer asks) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.
 
-Server side: `priceAskStep(asks, missing)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
+Server side: `priceAskStep(asks, missing, when?)` and `PriceAskCounter` (`price-ask.ts`). From the second price question
 (`UNIT_PRICES_FROM_ASK`) with something still missing, the unit prices (before VAT) are released by a tool result.
+`when` is the setting `unit_prices_when` (absent: `second_ask`, the above); see "What `unit_prices_when` does" below.
 Before VAT is the norm (owner, 4 Dec 2026): what the agent says carries no VAT words; the VAT basis stays a fact for a
 buyer who asks.
 The count comes from the buyer's own words too (`looksLikePriceQuestion`), not only from the agent's record of the
@@ -99,12 +100,30 @@ helper and keeps a generated fallback line).
   with no settings and one with only defaults: the same instructions and tool answers) and
   `tests/integration/voice-vat-settings.test.ts` (a Polar call with each VAT setting: the unit prices, the quote's
   parts and the after-quote check).
+- **What `unit_prices_when` does** (step 4; voice, lean calls): the server's step (`priceAskStep(asks, missing, when)`,
+  `unitPricesFromAsk(when)`: 1, 2 or never) and the two price rules, generated from it (`priceBeforeQuoteRule(s, when)`,
+  `priceAskedAgainRule(s, when)`; `when` is passed on its own, never read from `s`, so a channel that passes only its
+  VAT settings, chat today, keeps today's text). Nothing missing for the quote: the quote now, in every option.
+  - `second_ask` (default): today, byte for byte.
+  - `up_front`: the first price question gets the unit prices (the answer the second gets by default: unit prices and
+    how the total is built, then the ask for what the quote needs); unit prices only, never a typical or example total
+    (owner, Dec 2026). The VAT settings apply to them as on the second ask.
+  - `with_quote_only`: no unit prices before the quote, however often the buyer asks; each ask: say the exact price
+    comes with the quote and ask for what is missing; from the second, also offer a call back or to carry on. A
+    knowledge answer's money figures are held while a price question is open (as before the second ask by default);
+    search_catalog on a call never shows prices (as always). On a call the prices line names no unit prices.
+  - Voice: `lib/voice-guarded/price-question.ts` (`PRICE_NEXT.withQuote`), the lean prompt's "price asked" swap and
+    prices line (`lib/voice-guarded/lean.ts`), the stage wording (`leanStage(text, when)`,
+    `lib/voice-guarded/lean-stage.ts`), the engine (`lib/voice/engine.ts`, `Loaded.sales.unit_prices_when`). Chat: not
+    yet (it calls `priceAskStep` and the rules without `when`).
+  - Tests: `tests/unit/sales-core-price-timing.test.ts` (the steps × 3 options, the generated lines, the defaults) and
+    `tests/integration/voice-price-timing.test.ts` (a Polar call with `up_front` and with `with_quote_only`).
 
 | Setting | Options (default first in bold) | Acts in | Money | Status |
 | --- | --- | --- | --- | --- |
 | `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | voice: on (lean calls); chat: not yet |
 | `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | voice: on (lean calls); chat: not yet |
-| `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices | yes | defined, no effect yet |
+| `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices, the price rules' lines | yes | voice: on (lean calls); chat: not yet |
 | `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
 | `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet (known gap: voice still attaches volume tiers whenever unit prices are given, until plan step 5 wires this setting) |
 | `callback_when_stuck` | **`on`**, `off` | instructions (callback when stuck), request_callback | no | defined, no effect yet |
@@ -129,8 +148,8 @@ step 5 wires this setting. Nothing reads the setting yet, so no output changes.
 
 | Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat (V2, `lib/agent/v2`) |
 | --- | --- | --- | --- |
-| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked") | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | the stable prompt (`ruleLine`, `lib/agent/v2/prompt.ts` chatStablePromptV2); the server's step and count (`priceAskStep`, `PriceAskCounter`, `looksLikePriceQuestion`: `lib/agent/v2/price-ask.ts`) |
-| `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask (`lib/voice-guarded/unit-prices.ts`) | the stable prompt (`ruleLine`); the unit prices before VAT, as figures, from the second ask (`lib/agent/v2/price-ask.ts` unitPricesOf, with its own copy of `beforeVat`) |
+| `price_before_quote` | "Before you act" (`lib/voice-guarded/lean.ts`, swap "price asked"; both price rules generated from the call's `unit_prices_when` and VAT settings) | update_deal_state's result: `price_question` and `next` (`lib/voice/engine.ts`, `lib/voice-guarded/price-question.ts`); a question in the buyer's words the agent did not record: on the next tool result, else one quiet note | the stable prompt (`ruleLine`, `lib/agent/v2/prompt.ts` chatStablePromptV2); the server's step and count (`priceAskStep`, `PriceAskCounter`, `looksLikePriceQuestion`: `lib/agent/v2/price-ask.ts`) |
+| `price_asked_again` | "Before you act" (same swap) | the same result with `unit_prices_before_vat` from the second ask, or as `unit_prices_when` says (`lib/voice-guarded/unit-prices.ts`) | the stable prompt (`ruleLine`); the unit prices before VAT, as figures, from the second ask (`lib/agent/v2/price-ask.ts` unitPricesOf, with its own copy of `beforeVat`) |
 | `callback_when_stuck` | "Before you act" (swap "callback when stuck"); the "A question with no approved answer" card points to it | request_callback's call description (`LEAN_TOOL_OVERRIDES`) | the stable prompt (`ruleLine`, `lib/agent/v2/prompt.ts`) |
 | `too_expensive_value_first` | not a prompt line | the default "Too expensive" card on test calls: moves 2 and 4 worded for this order (`CALL_MOVES`, `lib/voice-guarded/objection-card.ts`), gated by the move kinds (`STEP_KINDS`, `concessionsOpen`) | the default card's order on the chat card (`TOO_EXPENSIVE_VALUE_FIRST.text`, `lib/agent/v2/card-steps.ts` cardOrder); the default card text in `lib/agent/core/plays.ts` |
 | A quote said as its price logic (`quoteWords`, `beforeVat`) | not a prompt line | ✓ the short spoken quote of create_quote and check_offer's offer (`say.order`, `say.parts`, `facts.vat`; `lib/voice-guarded/quote-spoken.ts`, `offer-spoken.ts`); `beforeVat` in `unit-prices.ts` | planned by MVP |

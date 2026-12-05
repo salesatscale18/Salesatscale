@@ -45,7 +45,7 @@ import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, leanSales
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
-import { looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, UNIT_PRICES_FROM_ASK, withoutPriceFigures, type SalesSettings } from "@/lib/sales-core";
+import { looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, unitPricesFromAsk, withoutPriceFigures, type SalesSettings } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
@@ -3794,16 +3794,21 @@ export class VoiceEngine {
    * A lean test call's price question (update_deal_state with price_asked true, or the buyer's own words): counted once
    * per buyer line (`line`: the buyer line's number); null once there is a quote (its prices come from it). What the
    * quote still needs: the deal-state fields it needs (the save's result, else the stage now) and the quantities not
-   * given yet; on a second question with something missing, the unit prices before VAT from the market's price list.
+   * given yet; with something missing, from the question the call's `unit_prices_when` opens them on (the default: the
+   * second), the unit prices before VAT from the market's price list.
    */
   private async priceQuestion(line: number, from: { result: Record<string, unknown> } | "words") {
     const { account, lead, sales } = this.loaded!;
     if (await this.hasQuote()) return null;
     const asks = this.priceAsks.ask(line);
     const missing = await this.quoteMissing(from === "words" ? null : from.result);
-    const pricing = asks >= 2 && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
+    const pricing = asks >= unitPricesFromAsk(sales.unit_prices_when) && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
     const language = this.spokenLanguage === "he" ? "he" : "en";
-    const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language, sales) : null));
+    const q = priceQuestionResult(
+      asks, missing,
+      () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language, sales) : null),
+      sales.unit_prices_when,
+    );
     const what = q.facts.unit_prices ? "unit prices" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
     this.log.info(voiceLine(this.sessionId, from === "words" ? `price question by the buyer's words (#${asks}): ${what}` : `price question #${asks}: ${what}`));
     return q;
@@ -3833,7 +3838,7 @@ export class VoiceEngine {
     const refused = this.quoteFieldsRefusedLine === this.priceLineNow();
     if (!refused && this.priceAsks.count < 1) return null;
     if ((await this.quoteMissing(saved)).length || (await this.hasQuote())) return null;
-    return refused ? PRICE_NEXT.quoteAgain : priceQuestionResult(this.priceAsks.count, [], () => null).next;
+    return refused ? PRICE_NEXT.quoteAgain : priceQuestionResult(this.priceAsks.count, [], () => null, this.loaded!.sales.unit_prices_when).next;
   }
 
   /** The buyer has a quote in this conversation (not replaced, cancelled or a draft): its prices are the quote's. */
@@ -4109,13 +4114,15 @@ export class VoiceEngine {
         if (q) this.priceSavedLine = line;
         if (this.pricePending?.line === line) this.pricePending = null;
       }
-      // A lean test call: while a price question is open before the second ask (no quote), a knowledge answer carries
-      // no money figure (the model's view only; the stored result keeps them).
-      if (name === "lookup_knowledge" && r.outcome === "ok" && this.leanPriceOn() && this.priceAsks.count >= 1 && this.priceAsks.count < UNIT_PRICES_FROM_ASK) {
+      // A lean test call: while a price question is open before the ask that opens the unit prices (unit_prices_when;
+      // the default: the second; no quote), a knowledge answer carries no money figure (the model's view only; the
+      // stored result keeps them).
+      if (name === "lookup_knowledge" && r.outcome === "ok" && this.leanPriceOn() && this.priceAsks.count >= 1 && this.priceAsks.count < unitPricesFromAsk(this.loaded!.sales.unit_prices_when)) {
         const held = knowledgeWithoutPrices(forModel);
         if (held && !(await this.hasQuote().catch(() => false))) {
           forModel = held;
-          this.log.info(voiceLine(this.sessionId, "tool lookup_knowledge: price figures held back (a price question before the second ask)"));
+          const until = this.loaded!.sales.unit_prices_when === "with_quote_only" ? "before the quote: unit_prices_when with_quote_only" : "before the second ask";
+          this.log.info(voiceLine(this.sessionId, `tool lookup_knowledge: price figures held back (a price question ${until})`));
         }
       }
       // A lean test call: a save (not a price question, not an objection) that leaves nothing missing for a quote the
@@ -4308,7 +4315,7 @@ export class VoiceEngine {
     const hinted = async (block: string) => {
       const called = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block;
       // A lean test call: the stage worded for the shared price rules, as its instructions' stage is.
-      const worded = this.leanCall ? leanStage(called) : called;
+      const worded = this.leanCall ? leanStage(called, this.loaded!.sales.unit_prices_when) : called;
       const quote = this.testCallFixes() ? latestQuoteLine(await this.latestQuoteLines().catch(() => null)) : null;
       return quote ? `${worded}\n${quote}` : worded;
     };

@@ -29,7 +29,9 @@ import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
 import { stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
 import { leadContactSettings } from "@/lib/markets/lead-settings";
-import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, priceAskedAgainRule, ruleLine, vatLine, type SalesSettings, type VatSettings } from "@/lib/sales-core";
+import {
+  CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, priceAskedAgainRule, priceBeforeQuoteRule, ruleLine, vatLine, type SalesSettings, type UnitPricesWhen, type VatSettings,
+} from "@/lib/sales-core";
 import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { callWiringV2For, leanSalesFor, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
@@ -47,17 +49,29 @@ import { leanStage, type LeanSwap } from "./lean-stage";
 
 export { LEAN_STAGE_SWAPS, leanStage, type LeanSwap } from "./lean-stage";
 
+/**
+ * The sales settings a call's price lines are generated from: the VAT settings and `unit_prices_when` (a call's full
+ * SalesSettings fits; absent: the defaults).
+ */
+export type CallPriceSettings = VatSettings & { readonly unit_prices_when?: UnitPricesWhen };
+
 /** The prices line of "Before you act" on a call: where a price may come from (the shared price rules follow it). */
-export function leanPricesLine(s?: VatSettings): string {
+export function leanPricesLine(s?: CallPriceSettings): string {
   // The VAT sentence is generated from the call's VAT settings (lib/sales-core vatLine): the money rule's one line.
-  return `- Prices: say a price, total or discount only from a tool result (create_quote, check_offer, or the unit prices update_deal_state gives), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. ${vatLine(s)}`;
+  // unit_prices_when with_quote_only: update_deal_state never gives unit prices, so the line does not name them.
+  const from = s?.unit_prices_when === "with_quote_only" ? "create_quote or check_offer" : "create_quote, check_offer, or the unit prices update_deal_state gives";
+  return `- Prices: say a price, total or discount only from a tool result (${from}), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. ${vatLine(s)}`;
 }
 
 /** The prices line with the default VAT settings (today's line). */
 export const LEAN_PRICES_LINE = leanPricesLine();
 
-/** The "price asked" swap's text: the prices line, then the shared price rules, the VAT wording from the settings. */
-const leanPriceRules = (s?: VatSettings) => [leanPricesLine(s), ruleLine(PRICE_BEFORE_QUOTE), ruleLine(priceAskedAgainRule(s))].join("\n");
+/**
+ * The "price asked" swap's text: the prices line, then the shared price rules, generated from the call's settings (the
+ * VAT wording and `unit_prices_when`; the defaults: today's text).
+ */
+const leanPriceRules = (s?: CallPriceSettings) =>
+  [leanPricesLine(s), ruleLine(priceBeforeQuoteRule(s, s?.unit_prices_when)), ruleLine(priceAskedAgainRule(s, s?.unit_prices_when))].join("\n");
 
 /** The "A question with no approved answer" card on a call (the shared callback_when_stuck rule; no words before the tool). */
 export const LEAN_NO_ANSWER_CARD = "Look it up with lookup_knowledge before you say anything. Nothing found: as \"Callback when stuck\" says (ask_team first, then say you will check); never guess. Whether it is a must-have: ask once, in its own turn, then ask_team again with must_have.";
@@ -150,8 +164,11 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
   { label: "no approved answer", find: /^Look it up with lookup_knowledge first\. Nothing found: [^\n]*$/m, to: LEAN_NO_ANSWER_CARD },
 ];
 
-/** LEAN_V2_SWAPS for a call's VAT settings: the "price asked" swap's VAT wording generated from them (defaults: LEAN_V2_SWAPS). */
-export function leanV2Swaps(s?: VatSettings): readonly LeanSwap[] {
+/**
+ * LEAN_V2_SWAPS for a call's sales settings: the "price asked" swap's text generated from them (the VAT wording and
+ * `unit_prices_when`; defaults: LEAN_V2_SWAPS).
+ */
+export function leanV2Swaps(s?: CallPriceSettings): readonly LeanSwap[] {
   return s ? LEAN_V2_SWAPS.map((w) => (w.label === "price asked" ? { ...w, to: leanPriceRules(s) } : w)) : LEAN_V2_SWAPS;
 }
 
@@ -382,9 +399,9 @@ function lineOf(text: string, start: string): string | null {
 
 /**
  * The V2 stable prompt in call words (pure); the swaps that found nothing are named in `missing`. `sales`: the call's
- * VAT settings (the prices line and price_asked_again's VAT wording; absent: the defaults).
+ * sales settings (the prices line and the price rules' VAT wording and timing; absent: the defaults).
  */
-export function leanStable(v2Stable: string, sales?: VatSettings): { text: string; missing: string[] } {
+export function leanStable(v2Stable: string, sales?: CallPriceSettings): { text: string; missing: string[] } {
   let out = v2Stable;
   const missing: string[] = [];
   for (const s of leanV2Swaps(sales)) {
@@ -413,9 +430,9 @@ function namesFromText(upFront: string): { now: string; all: string[] } | null {
  * The lean instructions (pure) from the V2 stable prompt of the call's version and today's test-call instructions of
  * the same call (`current`: what loadGuardedInstructions builds for it). `call`: the call's language and languages
  * (codes); absent, the names in today's language line. `missing`: swaps and lines not found (the call still starts;
- * logged). `sales`: the call's VAT settings (absent: the defaults).
+ * logged). `sales`: the call's sales settings (VAT and unit_prices_when; absent: the defaults).
  */
-export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: VatSettings): { text: string; missing: string[] } {
+export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: CallPriceSettings): { text: string; missing: string[] } {
   const stable = leanStable(v2Stable, sales);
   const missing = [...stable.missing];
   // 1. The GPT tool rules, as today's call has them (its first block).
@@ -451,7 +468,7 @@ export function leanCallInstructions(v2Stable: string, current: string, call?: L
   if (at < 0) missing.push("## Stage now");
   const tail = at < 0
     ? ""
-    : withoutRepeatedNames(leanStage(current.slice(at + 1)).replace(OPENER_LINES, ""), stable.text)
+    : withoutRepeatedNames(leanStage(current.slice(at + 1), sales?.unit_prices_when).replace(OPENER_LINES, ""), stable.text)
       .replace(PRODUCTS_HEADER_LINE, PRODUCTS_HEAD).replace(CONVERSATION_LANGUAGE_LINE, "").replace(THIS_CALL_LANGUAGE, "");
   return { text: [head, body, tail].filter(Boolean).join("\n\n"), missing };
 }

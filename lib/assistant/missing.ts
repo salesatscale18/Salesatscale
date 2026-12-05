@@ -5,6 +5,7 @@
  * 2. Empty company fields the essentials do not cover (the address).
  * 3. The agent's playbook (draft, else live, else the default): an empty goal, no questions to ask, objections
  *    with no answer, offers that are on with no terms.
+ * The sales settings (Playbook › How a deal closes › Prices and quote) are never listed: their defaults are fine.
  * Read only. Each item has an id (stable, for tests and the code-built greeting), a short text for the model's
  * turn context (agent-facing wording, lib/assistant/wording.ts) and the page where it is filled in.
  */

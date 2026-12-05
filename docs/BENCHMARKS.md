@@ -88,6 +88,8 @@ discount; no sales settings stored (every default).
 | `vat_question` | the buyer asks whether the quote includes VAT: `search_catalog` with the VAT as a fact apart |
 | `volume_near_tier` | 12 sensors (a price from 10), price asked twice: the unit prices with the tier the quantity reaches |
 | `callback_when_stuck` | stuck on price after the quote, can't decide → `request_callback` |
+| `unit_prices_up_front` | sales setting `unit_prices_when: up_front` (own account): the first price question gets the unit prices; then the details and the quote |
+| `unit_prices_with_quote_only` | sales setting `unit_prices_when: with_quote_only` (own account): price asked twice, no unit prices (the call back offered on the second), no price in `search_catalog` / `check_fit`; then the quote |
 
 For each scenario the baseline keeps: the stable prompt's size and hash, the
 tool list's size and hash, and per turn: the per-turn context's size and hash,

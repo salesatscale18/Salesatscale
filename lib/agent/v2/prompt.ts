@@ -28,7 +28,7 @@ import { callRoleOf, withCallRole } from "../core/call-role";
 import { PLAY_KEYS } from "@/db/schema";
 import { chatObjectionCard, type LatestQuote } from "@/lib/voice-guarded/objection-card";
 import type { TurnExtra } from "../prompt";
-import { CALLBACK_WHEN_STUCK, PRICE_BEFORE_QUOTE, priceAskedAgainRule, ruleLine, vatLine, type VatSettings } from "@/lib/sales-core";
+import { CALLBACK_WHEN_STUCK, priceAskedAgainRule, priceBeforeQuoteRule, ruleLine, vatLine, type VatSettings } from "@/lib/sales-core";
 import { salesSettingsOf } from "../sales-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
@@ -180,7 +180,8 @@ ${objections}`;
  */
 export function chatStablePromptV2(p: Playbook, seller: Seller): string {
   const plays = chatPlays(p);
-  // The VAT settings of the version (absent: the defaults, today's text): the prices line and price_asked_again's clause.
+  // The sales settings of the version (absent: the defaults, today's text): the VAT settings (the prices line and the
+  // price rules' VAT clause) and unit_prices_when (when the price rules give unit prices; second_ask: today's text).
   const sales = salesSettingsOf(p);
   return `You are ${p.agentName}, the automated sales assistant for ${seller.tradeName}, talking with a business buyer on a messaging channel. You are an automated assistant; say so if asked, and never pretend to be a person.
 
@@ -200,8 +201,8 @@ The buyer asked to hear from ${seller.tradeName}. The buyer leads: answer what t
 - Opt-out: when the buyer asks not to be contacted, in any wording or language, call record_opt_out at once and stop selling.
 - Never ask for or accept payment card details in chat; payment happens on a secure page.
 ${chatPricesLine(sales)}
-${ruleLine(PRICE_BEFORE_QUOTE)}
-${ruleLine(priceAskedAgainRule(sales))}
+${ruleLine(priceBeforeQuoteRule(sales, sales.unit_prices_when))}
+${ruleLine(priceAskedAgainRule(sales, sales.unit_prices_when))}
 - Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result ("Too expensive": with its order, the value case first).
 - Questions: when your reply asks for a deal-state field, record it in update_deal_state asked in the same turn.
 - What your reply does: record it in update_deal_state done (a recommendation given, the order form offered), so it is not repeated.
@@ -284,6 +285,7 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
     .join("\n") || "- nothing yet";
   const { block } = stageBlockV2({
     ...(extra.stage ?? NO_STAGE_FACTS), playbook: p, fields, objections: deal?.objections, agentMessages: extra.agentMessages ?? 0, done: extra.done ?? NO_DONE,
+    unitPricesWhen: salesSettingsOf(p).unit_prices_when,
   });
   const plain = (extra.catalog ?? []).filter((i) => i.plainName?.trim()).slice(0, MAX_PLAIN_ITEMS);
   const role = callRoleOf(p);

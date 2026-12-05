@@ -8,8 +8,9 @@
  * Market facts (the VAT rate, whether list prices include VAT) are NOT settings: they come from the market and its
  * price list and are never copied here.
  *
- * Step 1: the list and the resolver. Step 3: `amounts_said` and `mention_vat` act on voice calls (vat-words.ts); the
- * other settings change no behaviour yet beyond their default.
+ * Step 1: the list and the resolver. Step 3: `amounts_said` and `mention_vat` act on voice calls (vat-words.ts). Step 4:
+ * `unit_prices_when` acts on voice calls (price-ask.ts, rules.ts). The other settings change no behaviour yet beyond
+ * their default.
  *
  * Pure: no database, no I/O, no React, no channel code.
  */

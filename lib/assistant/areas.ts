@@ -18,7 +18,7 @@ import { parseCompany, saveCompany, saveDeliveryLeadTime } from "@/lib/accounts/
 import { parseMajorToMinor } from "@/lib/accounts/rules";
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { leadTimeOrNull, leadTimeText, parseLeadTime } from "@/lib/delivery/eta";
-import { addFact, getFact, listVersions, saveAndMakeLive, setFactStatus } from "@/lib/agent/service";
+import { addFact, ensureDraftVersion, getFact, listVersions, saveAndMakeLive, setFactStatus } from "@/lib/agent/service";
 import { parseFactInput } from "@/lib/agent/knowledge";
 import { openContradictions, resolveContradiction } from "@/lib/pipeline/service";
 import { formatMoney } from "@/lib/domain/money";
@@ -28,9 +28,11 @@ import {
 import { adjustMinor, adjustmentRatio, minorDigits, ROUNDINGS, type Rounding } from "@/lib/pricing/adjust";
 import { defaultPlaybook, isPlayKey, parsePlaybookRows, parsePlayRow, type PlayRowInput } from "@/lib/agent/playbook";
 import {
-  applyPlaybookChange, readPlaybookChange, savePlaybookChange, savePlayForm, storedRowsInput, type PlaybookChange, type ScalarKey,
+  applyPlaybookChange, readPlaybookChange, saveDraftSalesSettings, savePlaybookChange, savePlayForm, storedRowsInput, type PlaybookChange, type ScalarKey,
 } from "@/lib/agent/playbook-save";
 import { offerRowsOf, offersOf, type OfferRowInput } from "@/lib/agent/offer-settings";
+import { mergePricesQuoteSettings, salesSettingsOf, SALES_SETTINGS_IN_EFFECT } from "@/lib/agent/sales-settings";
+import { salesSettingDef, type SalesSettingDef } from "@/lib/sales-core";
 import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
 import { autoAddRulesOf, catalogState, draftItemIdFor, itemsOf, publishDraft, rulesOf, saveDraftItem } from "@/lib/catalog/service";
 import { diffVersions, type ChangeRow, type Seg } from "@/lib/agent/version-diff";
@@ -661,9 +663,49 @@ async function agentPublish(db: Db, accountId: string) {
   return { ok: true as const, ...publishSides(live ? `v${live.version}` : null, `v${draft.version}`, rows), money };
 }
 
+// Sales settings (Playbook › How a deal closes › Prices and quote): {"kind": "setting", "key", "value"}, one setting to
+// one of its named options. Only the settings in effect (SALES_SETTINGS_IN_EFFECT) can be changed; the definitions
+// (title, options, default, money) come from lib/sales-core/settings.ts. Confirm saves the draft through
+// saveDraftSalesSettings with only that key changed (the form's own merge: other stored keys stay, a default is left out).
+const SETTING = "setting";
+const SETTINGS_PATH = "/setup/playbook/close";
+const inEffect = (key: string) => (SALES_SETTINGS_IN_EFFECT as readonly string[]).includes(key);
+const optionLabel = (def: SalesSettingDef, value: string) => def.options.find((o) => o.value === value)?.label ?? value;
+
+function parseSetting(raw: Record<string, unknown>): { ok: true; op: Op } | Fail {
+  const key = typeof raw.key === "string" ? raw.key.trim() : "";
+  const def = salesSettingDef(key);
+  if (!def) return fail(RESULT_TEXT.unknownSetting([...SALES_SETTINGS_IN_EFFECT]));
+  if (!inEffect(key)) return fail(RESULT_TEXT.settingNotAvailable(def.title));
+  const value = typeof raw.value === "string" ? raw.value.trim() : "";
+  if (!def.options.some((o) => o.value === value)) return fail(RESULT_TEXT.settingOptions(def.title, def.options.map((o) => `${o.value} (${o.label})`)));
+  return { ok: true, op: { kind: SETTING, key, value } };
+}
+
+const salesSetting = {
+  async view(db: Db, account: SellerAccount, op: Op): Promise<ChangeView> {
+    const def = salesSettingDef(op.key as string)!;
+    const current = salesSettingsOf(await shownPlaybook(db, account)) as Record<string, string>;
+    return { [def.title]: optionLabel(def, current[def.key]) };
+  },
+  prepare(op: Op): Prepared {
+    const def = salesSettingDef(op.key as string)!;
+    // A money setting sets no amount (nothing to find in the evidence), but its risk keeps it confirmed one by one.
+    return { ok: true, after: { [def.title]: optionLabel(def, op.value as string) }, risk: def.money ? "money" : "plain", moneyValues: [] };
+  },
+  async apply(db: Db, account: SellerAccount, op: Op): Promise<{ ok: true } | Fail> {
+    const current = await ensureDraftVersion(db, account.id);
+    const merged = mergePricesQuoteSettings((current.playbook as { settings?: unknown }).settings, { [op.key as string]: op.value });
+    if (!merged.ok) return fail(firstError(merged.errors));
+    const r = await saveDraftSalesSettings(db, account.id, merged.value);
+    return r.ok ? { ok: true } : fail(firstError(r.errors));
+  },
+};
+
 const playbook: AreaAdapter = {
   parse(raw) {
     if (isObj(raw) && raw.kind === "publish") return { ok: true, op: { kind: "publish" } };
+    if (isObj(raw) && raw.kind === SETTING) return parseSetting(raw);
     const change = readPlaybookChange(raw);
     if (!change) return fail('Not a playbook change. Kinds: set, add, edit, delete, move, offer, offerSwitch, offerMove (see the tool description).');
     if (change.kind === "part") return fail('Use "set" or one list item at a time, not a whole part.');
@@ -671,6 +713,7 @@ const playbook: AreaAdapter = {
   },
   target(op) {
     if (op.kind === "publish") return "agent:publish";
+    if (op.kind === SETTING) return `playbook:setting:${op.key}`;
     const c = op as unknown as PlaybookChange;
     if (c.kind === "set") return `playbook:set:${Object.keys(c.values).sort().join(",")}${c.outcomes ? ",outcomes" : ""}${c.openerQuestion ? ",openerQuestion" : ""}`;
     if ("list" in c) return `playbook:${c.list}:${"index" in c ? c.index : "new"}`;
@@ -682,6 +725,7 @@ const playbook: AreaAdapter = {
       const r = await agentPublish(db, account.id);
       return isFail(r) ? r : r.before;
     }
+    if (op.kind === SETTING) return salesSetting.view(db, account, op);
     const current = await shownPlaybook(db, account);
     const input = storedRowsInput(current);
     return playbookView(input, op as unknown as PlaybookChange, current, "before", input);
@@ -692,6 +736,7 @@ const playbook: AreaAdapter = {
       if (isFail(r)) return r;
       return { ok: true, after: r.after, risk: r.money ? "money" : "plain", moneyValues: [], noEvidence: true };
     }
+    if (op.kind === SETTING) return salesSetting.prepare(op);
     const change = op as unknown as PlaybookChange;
     const current = await shownPlaybook(db, account);
     const input = storedRowsInput(current);
@@ -709,11 +754,12 @@ const playbook: AreaAdapter = {
       if (r.ok) return { ok: true };
       return r.reason === "checks" ? fail(RESULT_TEXT.agentLiveProblems(r.problems.map((p) => t(`lab.live_problem.${p}`)))) : fail(RESULT_TEXT.noAgentDraft);
     }
+    if (op.kind === SETTING) return salesSetting.apply(db, account, op);
     // No `names` option: a new agent name gets its automatic language versions on the next form save (no model call here).
     const r = await savePlaybookChange(db, account.id, op as unknown as PlaybookChange);
     return r.ok ? { ok: true } : fail(firstError(r.errors));
   },
-  formPath: (op) => (op.kind === "publish" ? "/setup/test-lab" : "/setup/playbook"),
+  formPath: (op) => (op.kind === "publish" ? "/setup/test-lab" : op.kind === SETTING ? SETTINGS_PATH : "/setup/playbook"),
   publishPath: (op) => (op.kind === "publish" ? null : "/setup/test-lab"),
   publishKind: (op) => (op.kind === "publish" ? "agent" : null),
 };

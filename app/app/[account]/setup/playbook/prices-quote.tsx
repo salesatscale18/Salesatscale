@@ -14,8 +14,9 @@ export type PricesQuoteValues = Record<PricesQuoteKey, string>;
 const DEFS = PRICES_QUOTE_SETTINGS.map((k) => salesSettingDef(k) as SalesSettingDef);
 
 /**
- * "Prices and quote" in How a deal closes: the sales settings in effect today (amounts_said, mention_vat,
- * volume_prices), each a radio group of its named options with their one-line description, the default marked.
+ * "Prices and quote" in How a deal closes: the sales settings in effect today (PRICES_QUOTE_SETTINGS, the shared list
+ * in lib/agent/sales-settings.ts: amounts_said, mention_vat, unit_prices_when, volume_prices), each a radio group of
+ * its named options with their one-line description, the default marked.
  * Titles, labels and descriptions come from the definitions in lib/sales-core/settings.ts. These settings touch money,
  * so Save asks once before it writes the draft; the server checks everything again (saveSalesSettingsAction).
  * `values`: the draft's resolved settings.
