@@ -7,6 +7,9 @@
  * real deriveStage over the full input grid: paid, signed, orderForm x3, quote x3, confirmed, price asked, missing
  * 0/1/2, agentMessages 0..3, questionsAsked 0..7, budget 2..6, an open objection on/off (138,240 cases). Each case
  * also varies, deterministically, the playbook's outcomes and how the asks are spread over the fields.
+ *
+ * Phase 2, push 1: the result also carries `step` (id, kind, number, label). Over the same grid it is the stage itself:
+ * kind and id equal the stage, number 1..6, label STAGE_TITLE; a renamed stage changes only the label.
  * Pure; no model, no database.
  */
 import { describe, expect, it } from "vitest";
@@ -14,9 +17,12 @@ import type { DealFieldValue, Playbook, PlaybookField, StoredObjection } from "@
 import { askedCount, priceAsked, pricesAllowed, recommendationConfirmed } from "@/lib/agent/core/facts";
 import { objectionTitle, openObjections } from "@/lib/agent/core/objections";
 import {
-  agentQuestionsAsked, askedNotAnswered, deriveStage, HELPS_THE_PITCH_RULE, missingForQuote, QUESTION_CEILING, questionBudgetOf,
-  type StageInput, type StageResult,
+  agentQuestionsAsked, askedNotAnswered, deriveStage, HELPS_THE_PITCH_RULE, missingForQuote, QUESTION_CEILING, questionBudgetOf, STAGE_TITLE,
+  type StageInput, type StageResult as StageResultNow,
 } from "@/lib/agent/core/stage";
+
+/** The result as it was before `step` (phase 2, push 1): what the reference below returns. */
+type StageResult = Omit<StageResultNow, "step">;
 
 // ---- Private copy of today's deriveStage (do not edit: it is the reference) ----
 
@@ -230,10 +236,11 @@ function* grid(): Generator<StageInput> {
 describe("deriveStage through the flow engine equals today's cascade (C14a)", () => {
   it("the whole StageResult over the full grid", () => {
     let n = 0;
-    let firstDiff: { input: StageInput; legacy: StageResult; now: StageResult } | null = null;
+    let firstDiff: { input: StageInput; legacy: StageResult; now: StageResultNow } | null = null;
     const stages = new Map<string, number>();
     const asked = new Set<number>();
     const missing = new Set<number>();
+    const order = ["open", "understand", "recommend", "quote_close", "order_form", "after"];
     for (const input of grid()) {
       const legacy = legacyDeriveStage(input);
       const now = deriveStage(input);
@@ -243,7 +250,10 @@ describe("deriveStage through the flow engine equals today's cascade (C14a)", ()
       missing.add(missingForQuote(input.playbook, input.fields).length);
       const same = now.stage === legacy.stage && now.paused === legacy.paused && now.pricesAllowed === legacy.pricesAllowed
         && now.instruction === legacy.instruction && now.missingForQuote.join("\u0000") === legacy.missingForQuote.join("\u0000")
-        && Object.keys(now).length === 5;
+        && Object.keys(now).length === 6
+        // The step (phase 2, push 1): the stage itself for the default flow.
+        && Object.keys(now.step).length === 4 && now.step.kind === legacy.stage && now.step.id === legacy.stage
+        && now.step.number === order.indexOf(legacy.stage) + 1 && now.step.label === STAGE_TITLE[legacy.stage];
       if (!same && !firstDiff) firstDiff = { input, legacy, now };
     }
     expect(firstDiff).toBeNull();
@@ -252,5 +262,24 @@ describe("deriveStage through the flow engine equals today's cascade (C14a)", ()
     expect([...asked].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect([...missing].sort()).toEqual([0, 1, 2]);
     expect([...stages.keys()].sort()).toEqual(["after", "open", "order_form", "quote_close", "recommend", "understand"]);
+  });
+
+  it("a renamed stage changes the step's label only: the instruction is the same", () => {
+    let n = 0;
+    for (const input of grid()) {
+      if (n++ % 97) continue;
+      const renamed = { ...input, playbook: { ...input.playbook, stages: { recommend: { title: "Suggest" } } } };
+      const now = deriveStage(input);
+      const r = deriveStage(renamed);
+      expect(r.instruction).toBe(now.instruction);
+      expect(r.stage).toBe(now.stage);
+      expect(r.step).toEqual(now.stage === "recommend" ? { ...now.step, label: "3 Suggest" } : now.step);
+    }
+    const atRecommend = deriveStage({
+      quote: "none", orderForm: "none", signed: false, paid: false, agentMessages: 2, objections: null,
+      playbook: { fields: [], outcomes: OUTCOMES[0]!, questionBudget: 3, stages: { recommend: { title: "Suggest" } } }, fields: {},
+    });
+    expect(atRecommend.step).toEqual({ id: "recommend", kind: "recommend", number: 3, label: "3 Suggest" });
+    expect(atRecommend.instruction.startsWith("## Stage now: 3 Recommend\n")).toBe(true);
   });
 });

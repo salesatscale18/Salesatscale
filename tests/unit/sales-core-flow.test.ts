@@ -5,8 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { QUESTION_CEILING } from "@/lib/agent/core/stage";
 import {
-  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, resolveFlow, SALES_STAGE_IDS, stepParamsOf, validateFlowParams,
-  type FlowOutcome, type StoredFlow,
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, resolveFlow, resolveStages, resolveSteps, SALES_STAGE_IDS, SALES_STAGES,
+  STEP_DEFAULTS, stepParamsOf, validateFlowParams,
+  type Flow, type FlowOutcome, type StoredFlow,
 } from "@/lib/sales-core";
 
 describe("step params", () => {
@@ -147,5 +148,46 @@ describe("resolveFlow (phase 1: does not read playbook.flow)", () => {
   it("a valid-looking stored flow is not read yet", () => {
     const stored: StoredFlow = { v: 1, outcome: "quote_given", steps: [{ id: "open", kind: "open", on: false, title: "Hello" }] };
     expect(resolveFlow(stored)).toBe(DEFAULT_FLOW);
+  });
+});
+
+describe("resolveSteps (phase 2, push 1)", () => {
+  it("STEP_DEFAULTS: the default title and goal of the six kinds, from SALES_STAGES", () => {
+    expect(Object.keys(STEP_DEFAULTS)).toEqual([...SALES_STAGE_IDS]);
+    for (const s of SALES_STAGES) expect(STEP_DEFAULTS[s.id]).toEqual({ title: s.title, goal: s.goal });
+    expect(Object.isFrozen(STEP_DEFAULTS.open)).toBe(true);
+  });
+
+  it("for DEFAULT_FLOW: resolveStages item for item, plus kind (no overrides, a rename, junk)", () => {
+    const cases: unknown[] = [
+      undefined, null, { recommend: { title: "Suggest" } }, { understand: { title: "Discover", goal: "Learn what they run.", questions: ["Which brand?"] } },
+      "junk", 3, [], { open: "x", nope: { title: "Y" }, recommend: { title: "" } },
+    ];
+    for (const stages of cases) {
+      expect(resolveSteps(DEFAULT_FLOW, stages)).toEqual(resolveStages(stages).map((s) => ({ ...s, kind: s.id })));
+    }
+    const renamed = resolveSteps(DEFAULT_FLOW, { recommend: { title: "Suggest" } });
+    expect(renamed[2]).toMatchObject({ id: "recommend", kind: "recommend", number: 3, label: "3 Suggest", defaultLabel: "3 Recommend" });
+  });
+
+  it("numbers the steps that are on by position; texts come from the stage definitions by id", () => {
+    const five: Flow = { ...DEFAULT_FLOW, steps: DEFAULT_FLOW.steps.map((s) => (s.id === "recommend" ? { ...s, on: false } : s)) };
+    const steps = resolveSteps(five, { quote_close: { title: "Price it" } });
+    expect(steps.map((s) => [s.id, s.number, s.label, s.defaultLabel])).toEqual([
+      ["open", 1, "1 Open", "1 Open"],
+      ["understand", 2, "2 Understand", "2 Understand"],
+      ["quote_close", 3, "3 Price it", "3 Quote and close"],
+      ["order_form", 4, "4 Order form", "4 Order form"],
+      ["after", 5, "5 After", "5 After"],
+    ]);
+  });
+
+  it("is total: a flow with no step on, or junk, gives the default steps; never throws", () => {
+    const none: Flow = { ...DEFAULT_FLOW, steps: DEFAULT_FLOW.steps.map((s) => ({ ...s, on: false })) };
+    const def = resolveSteps(DEFAULT_FLOW, undefined);
+    expect(resolveSteps(none, undefined)).toEqual(def);
+    for (const j of [undefined, null, {}, { steps: "x" }, { steps: [null, 3] }, new Proxy({}, { get() { throw new Error("boom"); } })]) {
+      expect(resolveSteps(j as unknown as Flow, undefined)).toEqual(def);
+    }
   });
 });

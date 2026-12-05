@@ -15,7 +15,7 @@
  *
  * Pure: no database, no I/O, no channel code.
  */
-import { SALES_STAGE_IDS, type SalesStageId } from "./stages";
+import { resolveStages, SALES_STAGE_IDS, SALES_STAGES, type ResolvedStage, type SalesStageId } from "./stages";
 
 /** What a step IS in the engine: picks its wording, its variants and its facts. Fixed by the platform. */
 export type StepKind =
@@ -304,4 +304,53 @@ export const DEFAULT_FLOW: Flow = deepFreeze({
 export function resolveFlow(stored: unknown): Flow {
   void stored;
   return DEFAULT_FLOW;
+}
+
+// ---- The steps as a conversation uses them (flow engine, phase 2): numbered by position, with their texts ----
+
+/**
+ * The default title and goal of each built-in kind, from the stage definitions (stages.ts SALES_STAGES). No new kinds
+ * yet: a kind not built has no default text.
+ */
+export const STEP_DEFAULTS: { readonly [K in SalesStageId]: { readonly title: string; readonly goal: string } } = deepFreeze(
+  Object.fromEntries(SALES_STAGES.map((s) => [s.id, { title: s.title, goal: s.goal }])) as { [K in SalesStageId]: { title: string; goal: string } },
+);
+
+/**
+ * A step as a conversation uses it: a resolved stage (stages.ts `ResolvedStage`) plus its kind, numbered by its place
+ * among the steps that are on. `label` is "<number> <the company's title>", `defaultLabel` "<number> <the kind's
+ * default title>" (what a stage block's header shows before a channel applies the company's definitions).
+ */
+export type ResolvedStep = Omit<ResolvedStage, "id"> & { readonly id: StepId; readonly kind: StepKind };
+
+/**
+ * The steps of a flow that are on, in order, numbered 1.. by position, with their texts: for a built-in step (id equal
+ * to its kind) the stage definitions with the company's overrides (`resolveStages(stages)`), else the step's own
+ * texts. For `DEFAULT_FLOW` it equals `resolveStages(stages)` item for item, plus `kind`. Total: never throws; a flow
+ * with no step on, or that cannot be read, gives the default flow's steps.
+ */
+export function resolveSteps(flow: Flow, stages: unknown): ResolvedStep[] {
+  const resolved = resolveStages(stages);
+  let steps: readonly FlowStep[] = [];
+  try {
+    if (Array.isArray(flow?.steps)) steps = flow.steps.filter((s) => isObj(s) && s.on === true);
+  } catch {
+    steps = [];
+  }
+  if (!steps.length) steps = DEFAULT_FLOW.steps;
+  return steps.map((s, i): ResolvedStep => {
+    const number = i + 1;
+    const stage = isBuiltIn(s.kind) && s.id === s.kind ? resolved.find((r) => r.id === s.kind) : undefined;
+    if (stage) {
+      return { ...stage, id: s.id, kind: s.kind, number, label: `${number} ${stage.title}`, defaultLabel: `${number} ${STEP_DEFAULTS[stage.id].title}` };
+    }
+    // A step with no stage definition (a later kind): its own texts, else its id.
+    const title = typeof s.title === "string" && s.title.trim() ? s.title.trim() : String(s.id);
+    const goal = typeof s.goal === "string" ? s.goal.trim() : "";
+    const questions = Array.isArray(s.questions) ? s.questions.filter((q): q is string => typeof q === "string").map((q) => q.trim()) : [];
+    return {
+      id: String(s.id), kind: s.kind, number, title, label: `${number} ${title}`, defaultLabel: `${number} ${title}`, goal, questions,
+      overridden: { title: false, goal: false, questions: false },
+    };
+  });
 }

@@ -256,9 +256,21 @@ read, as before.
   type values beyond the default: no mechanism yet.
 - **`resolveFlow(stored)`**: total, never throws. Phase 1 does NOT read `playbook.flow`: it returns `DEFAULT_FLOW` for
   anything. No templates, no step library, no editor yet.
-- Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts` and
+- **`resolveSteps(flow, stages)`** (phase 2): the steps of a flow that are on, in order, numbered 1.. by position, each
+  a `ResolvedStep` (`ResolvedStage` plus `kind`): texts from `resolveStages(stages)` by id for a built-in step,
+  `label` "<number> <the company's title>", `defaultLabel` "<number> <the kind's default title>" (`STEP_DEFAULTS`). For
+  `DEFAULT_FLOW` it equals `resolveStages(stages)` item for item. Total. Every reader reads the steps through it, so
+  the home of a step's texts can move later without touching readers.
+- **`StageResult.step`** (`lib/agent/core/stage.ts`, phase 2): `deriveStage` returns `{ id, kind, number, label }` of
+  the step the conversation is in: the truth for every reader, so nobody has to parse the block's header. The header
+  is written from the step (`"<number> <the kind's default title>"`, the same bytes as before for the default flow)
+  and the "Do:" lines are keyed on `step.kind` in both channels (`stageLines`, `stepLines`). `StageResult.stage` stays
+  one of the six ids for old readers (a later kind: the nearest of the six); new code reads `step`. For voice: swaps
+  can key on `step.kind`, a renamed step's header on `step.label`.
+- Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts`,
   `tests/unit/derive-stage-equivalence.test.ts` (today's cascade, kept as a private copy, against `deriveStage` over the
-  full input grid: the whole result, text included).
+  full input grid: the whole result, text included, and `step`) and `tests/integration/flow-passing.test.ts` (a test
+  flow passed through every chat and Leads caller of `deriveStage`: the playbook reaches it whole).
 
 ## Who uses what
 
