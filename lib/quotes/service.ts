@@ -16,7 +16,7 @@ import { marketTimezone } from "@/lib/markets/settings";
 import { marketWhere } from "@/lib/markets/selection";
 import { marketNameSort } from "@/lib/markets/sort";
 import {
-  leadEvents, leads, markets, quoteLines, quotes, quoteVersions, sellerAccounts, toolCalls, users,
+  conversations, leadEvents, leads, markets, quoteLines, quotes, quoteVersions, sellerAccounts, toolCalls, users,
   type ApprovalReason, type Quote, type QuoteStatus, type QuoteVersion,
 } from "@/db/schema";
 import { writeAudit } from "@/lib/accounts/audit";
@@ -573,22 +573,30 @@ export async function quoteTimezones(db: Db, accountId: string, rows: { id: stri
  * not a held placeholder; or an `app_message` of kind "quote" after an
  * approval) shows as "sent". Matched on "Q-<number> v<current version>", so a
  * newer version the buyer has not had stays "draft". One query; account-scoped.
+ * With `leadId` on every row, a match must come from that lead's own conversations: a test quote and a real one
+ * can share a number (separate sequences, lib/quotes/numbers.ts), so the label alone could match the other one.
  */
-export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number }[]): Promise<Set<string>> {
+export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number; leadId?: string }[]): Promise<Set<string>> {
   const drafts = rows.filter((r) => r.status === "draft");
   if (!drafts.length) return new Set();
-  const byLabel = new Map(drafts.map((q) => [`Q-${q.number} v${q.currentVersion}`, q.id]));
+  const byLead = drafts.every((q) => q.leadId);
+  const keyOf = (label: string, leadId: string | null) => (byLead ? `${leadId} ${label}` : label);
+  const byLabel = new Map(drafts.map((q) => [keyOf(`Q-${q.number} v${q.currentVersion}`, q.leadId ?? null), q.id]));
   const label = sql<string>`${toolCalls.result} ->> 'quote'`;
-  const found = await db.select({ label }).from(toolCalls)
-    .where(and(
-      eq(toolCalls.accountId, accountId), eq(toolCalls.outcome, "ok"),
-      inArray(label, [...byLabel.keys()]),
-      or(
-        and(eq(toolCalls.name, "create_quote"), sql`${toolCalls.result} ? 'quote_message_id'`, sql`coalesce(${toolCalls.result} ->> 'quote_held', 'false') <> 'true'`),
-        and(eq(toolCalls.name, "app_message"), sql`${toolCalls.result} ->> 'kind' = 'quote'`),
-      ),
-    ));
-  return new Set(found.map((f) => byLabel.get(f.label)).filter((x): x is string => !!x));
+  const where = and(
+    eq(toolCalls.accountId, accountId), eq(toolCalls.outcome, "ok"),
+    inArray(label, [...new Set(drafts.map((q) => `Q-${q.number} v${q.currentVersion}`))]),
+    or(
+      and(eq(toolCalls.name, "create_quote"), sql`${toolCalls.result} ? 'quote_message_id'`, sql`coalesce(${toolCalls.result} ->> 'quote_held', 'false') <> 'true'`),
+      and(eq(toolCalls.name, "app_message"), sql`${toolCalls.result} ->> 'kind' = 'quote'`),
+    ),
+  );
+  const found: { label: string; leadId: string | null }[] = byLead
+    ? await db.select({ label, leadId: conversations.leadId }).from(toolCalls)
+      .innerJoin(conversations, and(eq(conversations.id, toolCalls.conversationId), eq(conversations.accountId, accountId)))
+      .where(and(where, inArray(conversations.leadId, [...new Set(drafts.map((q) => q.leadId!))])))
+    : (await db.select({ label }).from(toolCalls).where(where)).map((f) => ({ ...f, leadId: null }));
+  return new Set(found.map((f) => byLabel.get(keyOf(f.label, f.leadId))).filter((x): x is string => !!x));
 }
 
 /** The row with the quote's derived "sent" status where sentDraftQuoteIds found one. */
@@ -657,6 +665,31 @@ export async function listQuotes(db: Db, accountId: string, tab: QuoteTab = "quo
     .limit(200);
   const sent = await sentDraftQuoteIds(db, accountId, rows.map((r) => r.quote));
   return rows.map((r) => withSent(r, sent));
+}
+
+/**
+ * Test quotes (quotes of test leads: test lab chats and calls, lead page previews, "Test this agent"), newest first:
+ * their own list, never mixed into Quotes (listQuotes keeps them out). Shown as T-<n> (quoteNumberLabel). Each row
+ * carries the lead's latest conversation, the test chat it came from.
+ */
+export async function listTestQuotes(db: Db, accountId: string, opts: { limit?: number } = {}) {
+  const latestConversation = sql<string | null>`(select c.id from ${conversations} c where c.lead_id = ${leads.id} and c.account_id = ${leads.accountId} order by c.created_at desc limit 1)`;
+  const rows = await db
+    .select({ quote: quotes, version: quoteVersions, lead: leads, conversationId: latestConversation })
+    .from(quotes)
+    .innerJoin(quoteVersions, and(eq(quoteVersions.quoteId, quotes.id), eq(quoteVersions.version, quotes.currentVersion)))
+    .innerJoin(leads, and(eq(leads.id, quotes.leadId), eq(leads.accountId, quotes.accountId)))
+    .where(and(eq(quotes.accountId, accountId), eq(leads.isTest, true)))
+    .orderBy(desc(quotes.createdAt), desc(quotes.number))
+    .limit(opts.limit ?? 200);
+  const sent = await sentDraftQuoteIds(db, accountId, rows.map((r) => r.quote));
+  return rows.map((r) => withSent(r, sent));
+}
+
+/** How many test quotes the account has (the Test quotes tab shows only when there is one). */
+export async function countTestQuotes(db: Db, accountId: string) {
+  const [{ n }] = await db.select({ n: count() }).from(quotes).innerJoin(leads, eq(leads.id, quotes.leadId)).where(and(eq(quotes.accountId, accountId), eq(leads.isTest, true)));
+  return n;
 }
 
 export async function countAwaitingApproval(db: Db, accountId: string, market: DocMarketFilter = null) {
