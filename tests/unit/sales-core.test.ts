@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { PriceListEntry } from "@/db/schema";
-import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, PriceAskCounter, priceAskStep, ruleLine, SALES_RULES, TOO_EXPENSIVE_VALUE_FIRST, UNIT_PRICES_FROM_ASK } from "@/lib/sales-core";
+import { CALLBACK_WHEN_STUCK, DEFAULT_SALES_SETTINGS, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, PriceAskCounter, priceAskStep, ruleLine, SALES_RULES, TOO_EXPENSIVE_VALUE_FIRST, UNIT_PRICES_FROM_ASK } from "@/lib/sales-core";
 import { PRICE_NEXT, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { beforeVat, unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
 import { dealStateContract } from "@/lib/voice-guarded/result-contract";
@@ -101,7 +101,8 @@ describe("unit prices before VAT", () => {
   ];
 
   it("before VAT, in words, by plain name, with the period of a fee; inactive and unsold items left out", () => {
-    expect(unitPricesBeforeVat(items, entries, { currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800 }, "en")).toEqual({
+    // volume_prices always: every tier (the default, when_relevant, gives none here: no quantity known; plan step 5).
+    expect(unitPricesBeforeVat(items, entries, { currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800 }, "en", { ...DEFAULT_SALES_SETTINGS, volume_prices: "always" })).toEqual({
       items: [
         { item: "fridge sensor", per: "device", price: "five hundred and ninety shekels", volume: ["from ten: five hundred and fifty shekels"] },
         { item: "Hub", per: "site", price: "priced by the seller on request", fee: "ninety shekels a year" },

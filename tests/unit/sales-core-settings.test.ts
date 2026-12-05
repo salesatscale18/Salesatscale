@@ -20,8 +20,8 @@ describe("the list", () => {
       mention_vat: "only_if_asked",
       unit_prices_when: "second_ask",
       quote_style: "price_logic",
-      // The owner's target, not today's behaviour: voice still attaches volume tiers with every unit price (a known
-      // gap) until plan step 5 wires this setting.
+      // The owner's target, not the behaviour before it: until plan step 5 voice attached volume tiers with every unit
+      // price (what "always" does); since step 5 voice and chat both follow it.
       volume_prices: "when_relevant",
       callback_when_stuck: "on",
     });
@@ -59,9 +59,11 @@ describe("the list", () => {
       expect(row, s.key).toBeDefined();
       expect(row, s.key).toContain(`**\`${s.default}\`**`);
       for (const o of s.options) expect(row, `${s.key}.${o.value}`).toContain(`\`${o.value}\``);
-      // Step 3: the VAT settings act on voice calls (lean calls); step 4: unit_prices_when too; the others have no effect yet.
+      // Step 3: the VAT settings act on voice calls (lean calls); step 4: unit_prices_when too; step 5: volume_prices
+      // (on chat already); the others have no effect yet.
       const on = ["amounts_said", "mention_vat", "unit_prices_when"].includes(s.key);
-      expect(row, s.key).toContain(on ? "voice: on (lean calls); chat: not yet" : "defined, no effect yet");
+      const status = s.key === "volume_prices" ? "voice: on (lean calls); chat: on (V2)" : on ? "voice: on (lean calls); chat: not yet" : "defined, no effect yet";
+      expect(row, s.key).toContain(status);
     }
   });
 });

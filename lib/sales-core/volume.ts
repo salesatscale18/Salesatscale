@@ -1,6 +1,7 @@
 /**
  * Whether a volume price is relevant to the buyer now (the sales setting `volume_prices: when_relevant`; owner, Dec
- * 2026). Used later by chat (the MVP session plugs it in) and by voice in plan step 5; no caller on voice yet.
+ * 2026). Used by chat (lib/agent/v2 volumeTierFilter) and by voice's unit prices since plan step 5
+ * (lib/voice-guarded/unit-prices.ts volumeTierShown), per item and tier.
  *
  * Pure: no database, no I/O, no channel code.
  */

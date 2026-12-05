@@ -100,9 +100,10 @@ export const SALES_SETTINGS = [
       { value: "when_relevant", label: "When relevant", description: "Only when the buyer's quantity is close to a volume price." },
       { value: "always", label: "Always", description: "An item's volume prices come with its unit price whenever unit prices are given." },
     ],
-    // The owner's target (agreed with the MVP session, Dec 2026), not today's behaviour. Known gap: voice still attaches
-    // every item's volume tiers whenever unit prices are given (unitPricesBeforeVat), as "always" would, until plan
-    // step 5 wires this setting. Nothing reads it yet, so no output changes.
+    // The owner's target (agreed with the MVP session, Dec 2026), not the behaviour before it: until plan step 5 voice
+    // attached every item's volume tiers whenever unit prices were given, as "always" does. Read by chat (V2,
+    // lib/agent/v2 volumeTierFilter) and, since step 5, by voice's unit prices (lib/voice-guarded/unit-prices.ts
+    // volumeTierShown; "never" there: none unless the buyer asks about volume or bulk prices).
     default: "when_relevant",
     acts_in: ["unit prices (price asked again)", "search_catalog (chat, when prices are open)"],
     money: true,

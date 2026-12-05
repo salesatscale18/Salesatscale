@@ -5,6 +5,8 @@
  * Style (owner): tools return facts and data, not scripts; the prompt stays short.
  */
 import type { AssistantArea } from "@/db/schema";
+import { SALES_SETTINGS_IN_EFFECT } from "@/lib/agent/sales-settings";
+import { salesSettingDef } from "@/lib/sales-core";
 
 export const ASSISTANT_PROMPT = `You are the AI helper in the app the owner uses to run their AI sales agent. You help with anything in the app: explain a page or how to do something, give links to pages, answer questions about the account's own leads, quotes, orders and conversations, and change the agent's settings.
 
@@ -79,7 +81,7 @@ export const TOOL_TEXT = {
 - delivery: {"minDays": 3, "maxDays": 5, "businessDays": true} or {"clear": true}
 - knowledge: {"action": "add_fact", "topic", "statement", "source"?} | {"action": "set_fact_status", "factId", "status": "approved"|"rejected"} | {"action": "resolve_contradiction", "runId", "index", "choice": "<fact id>"|"other", "other"?}
 - prices: {"action": "set_entry", "lineageId", "sku", "oneTime"?: {"charged": true, "price": "1200"}, "recurring"?: {"charged": true, "price": "99", "period": "month"|"year"}} | {"action": "adjust_entries", "lineageId", "skus": [...], "percent": "5", "rounding": "minor"|"whole"|"whole_up"} | {"action": "set_valid_from", "lineageId", "validFrom": "YYYY-MM-DD"|null} | {"action": "copy_adjust", "sourceListId", "name", "percent"?, "factor"?, "currency"?, "rounding", "validFrom"?} | {"action": "publish", "lineageId"}. Prices in major units as the owner said them.
-- playbook: {"kind": "set", "values": {"tone"?, "goal"?, "maxDiscount"? (percent), "offerMeetingWhen"?, "handOffWhen"?, "agentName"?, ...}} | {"kind": "add"|"edit"|"delete"|"move", "list": "objections"|"neverDo"|"fields"|"openerTopics", "index"?, "to"?, "item"?} (objection item: {"objection", "answer"}) | {"kind": "offer", "type", "pct", "units"?} | {"kind": "offerSwitch", "type", "on"} | {"kind": "offerMove", "type", "to"} | {"kind": "publish"} (the agent's draft version goes live, plays included)
+- playbook: {"kind": "set", "values": {"tone"?, "goal"?, "maxDiscount"? (percent), "offerMeetingWhen"?, "handOffWhen"?, "agentName"?, ...}} | {"kind": "add"|"edit"|"delete"|"move", "list": "objections"|"neverDo"|"fields"|"openerTopics", "index"?, "to"?, "item"?} (objection item: {"objection", "answer"}) | {"kind": "offer", "type", "pct", "units"?} | {"kind": "offerSwitch", "type", "on"} | {"kind": "offerMove", "type", "to"} | {"kind": "publish"} (the agent's draft version goes live, plays included) | {"kind": "setting", "key", "value"} (one sales setting to one of its options; keys and option values in read_settings playbook → salesSettings)
 - plays: {"play": "<key>", "facts"?: [{"text", "source"?}], "own"?: {"when", "do": ["move", ...], "example", "notThis"} | null}
 - catalog: {"sku", "texts": {"name"?, "description"?, "plainName"?, "valueLine"?}} | {"action": "publish"}
 Money and percentages need evidence: the owner's exact words from this conversation, or a quote from a source. A publish card needs none: it shows the draft the owner already confirmed.`,
@@ -94,12 +96,24 @@ Money and percentages need evidence: the owner's exact words from this conversat
   },
 } as const;
 
+/** The sales settings in effect, from their definitions (lib/sales-core/settings.ts): one line each, default marked. */
+function salesSettingsExplain(): string {
+  const lines = SALES_SETTINGS_IN_EFFECT.map((key) => {
+    const def = salesSettingDef(key)!;
+    const options = def.options.map((o) => `${o.label}${o.value === def.default ? " (default)" : ""}: ${o.description}`).join(" ");
+    return `- ${def.title}${def.money ? " (money: its card is confirmed on its own)" : ""}: ${options}`;
+  });
+  return `Sales settings (Playbook › How a deal closes › Prices and quote): each is one of its named options; the default is fine until the owner wants another. A confirmed change goes into the agent's draft, like the rest of the playbook.
+${lines.join("\n")}`;
+}
+
 export const EXPLAIN: Record<AssistantArea, string> = {
   company: "Company details: trade name, legal name, company ID, address, support contact and brand colour. Shown on the order form and used by the agent. A confirmed change is saved at once (Setup › Company).",
   delivery: "The default delivery lead time (from N to M days, business or calendar days). The agent and the order form use it; a market can set its own. A confirmed change is saved at once (Setup › Company).",
   knowledge: "Facts the agent may state, each with where it came from. Only approved facts are used. A confirmed change is live at once (Setup › Knowledge).",
   prices: "Price lists: a price per item, one-time and/or recurring. Each list has a draft and a live version. A confirmed change goes into the draft; buyers see it after it is published (a publish card, or Publish on the price list's page). The version that was live is kept in the list's history.",
-  playbook: "How the agent sells: goal, tone, questions, objections and answers, things it never does, offers and the discount it may give without approval. A confirmed change goes into the agent's draft; it goes live when the draft version is published (a publish card, or Publish in the test lab). The version that was live can be made live again from the test lab.",
+  playbook: `How the agent sells: goal, tone, questions, objections and answers, things it never does, offers and the discount it may give without approval. A confirmed change goes into the agent's draft; it goes live when the draft version is published (a publish card, or Publish in the test lab). The version that was live can be made live again from the test lab.
+${salesSettingsExplain()}`,
   plays: "Sales plays: what the agent does in a situation (too expensive, need to think, …): the company's facts for it and, if set, the company's own card instead of the default. A confirmed change goes into the agent's draft; it goes live when the draft version is published.",
   catalog: "Catalog items: name, description, the name the agent uses in chat and a one-line value. Prices are in the price lists. A confirmed change goes into the catalog draft; it goes live when the catalog is published (a publish card, or Publish on the Catalog page).",
 };
@@ -152,4 +166,8 @@ export const RESULT_TEXT = {
   noAgentDraft: "The agent has no draft version: nothing to publish.",
   agentLiveProblems: (problems: string[]) => `The draft cannot go live yet: ${problems.join(" ")}`,
   notPublishable: "Only a confirmed change in prices, the catalog, the playbook or the sales plays can be published.",
+  // Sales settings (playbook {"kind": "setting"})
+  unknownSetting: (keys: string[]) => `Unknown sales setting. Settings that can be changed: ${keys.join(", ")}.`,
+  settingNotAvailable: (title: string) => `"${title}" is not available yet: it cannot be changed.`,
+  settingOptions: (title: string, options: string[]) => `"${title}" is one of: ${options.join(", ")}.`,
 } as const;

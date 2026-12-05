@@ -1,6 +1,6 @@
 /**
  * Playbook › How a deal closes › "Prices and quote": the sales settings in effect today (amounts_said, mention_vat,
- * volume_prices) shown as radio groups from their lib/sales-core definitions, saved into the DRAFT by
+ * unit_prices_when, volume_prices) shown as radio groups from their lib/sales-core definitions, saved into the DRAFT by
  * saveSalesSettingsAction (saveDraftSalesSettings) with the same access check as the other playbook saves.
  * Against the database; no model is called.
  *
@@ -50,7 +50,7 @@ const { default: PartPage } = await import("@/app/app/[account]/setup/playbook/[
 type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
 type Rec = Record<string, unknown>;
 
-const DEFAULTS = { amounts_said: "before_vat", mention_vat: "only_if_asked", volume_prices: "when_relevant" };
+const DEFAULTS = { amounts_said: "before_vat", mention_vat: "only_if_asked", unit_prices_when: "second_ask", volume_prices: "when_relevant" };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 /** The checked option of a setting in rendered HTML. */
 const checked = (html: string, key: string) => html.match(new RegExp(`<input type="radio" name="settings\\.${key}" checked="" value="([a-z_]+)"`))?.[1] ?? null;
@@ -99,23 +99,27 @@ describe("Playbook › Prices and quote (sales settings on the draft)", () => {
     expect(html.indexOf('data-row="quotePresentation"')).toBeGreaterThan(-1);
     expect(html.indexOf("data-prices-quote")).toBeGreaterThan(html.indexOf('data-row="quotePresentation"'));
     expect(plain).toContain("Prices and quote");
-    for (const title of ["Amounts the agent says", "Mention VAT", "Volume prices"]) expect(plain).toContain(title);
+    for (const title of ["Amounts the agent says", "Mention VAT", "When unit prices are given before a quote", "Volume prices"]) expect(plain).toContain(title);
     for (const line of [
       "Before VAT (default) Every amount the agent says is before VAT.", "Including VAT Every amount the agent says includes VAT.",
       "Only if the buyer asks (default) The agent says nothing about VAT unless the buyer asks.", "Always The agent says whether amounts include VAT each time it gives one.",
+      "Up front On the buyer's first price question, even before the quote can be made.",
+      "When asked again (default) When the buyer asks the price a second time and the quote still lacks something.",
+      "Only with a quote Never before a quote: prices come only with the quote.",
       "Never Volume prices are not given unless the buyer asks for more units.", "When relevant (default) Only when the buyer's quantity is close to a volume price.",
     ]) expect(plain).toContain(line);
-    expect(html.match(/data-default=""/g)).toHaveLength(3);
+    expect(html.match(/data-default=""/g)).toHaveLength(4);
     // Not wired yet: not shown.
-    for (const hidden of ["When unit prices are given before a quote", "How a quote is presented", "Offer a call back when stuck"]) expect(plain).not.toContain(hidden);
-    expect([checked(html, "amounts_said"), checked(html, "mention_vat"), checked(html, "volume_prices")]).toEqual(["before_vat", "only_if_asked", "when_relevant"]);
+    for (const hidden of ["How a quote is presented", "Offer a call back when stuck"]) expect(plain).not.toContain(hidden);
+    expect([checked(html, "amounts_said"), checked(html, "mention_vat"), checked(html, "unit_prices_when"), checked(html, "volume_prices")]).toEqual(["before_vat", "only_if_asked", "second_ask", "when_relevant"]);
     expect(html).not.toContain("data-prices-status");
   });
 
   it("the section checks the current value and marks it on", () => {
-    const html = renderToStaticMarkup(<PricesQuoteSection slug={acc.slug} labHref="/lab" values={{ amounts_said: "including_vat", mention_vat: "always", volume_prices: "never" }} />);
+    const html = renderToStaticMarkup(<PricesQuoteSection slug={acc.slug} labHref="/lab" values={{ amounts_said: "including_vat", mention_vat: "always", unit_prices_when: "up_front", volume_prices: "never" }} />);
     expect(checked(html, "amounts_said")).toBe("including_vat");
     expect(checked(html, "mention_vat")).toBe("always");
+    expect(checked(html, "unit_prices_when")).toBe("up_front");
     expect(checked(html, "volume_prices")).toBe("never");
     expect(html).toMatch(/data-option="including_vat" data-on=""/);
     expect(html).not.toMatch(/data-option="before_vat" data-on=""/);

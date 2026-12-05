@@ -438,7 +438,8 @@ describe("price questions on a lean test call (lib/sales-core price_before_quote
       asks: 2, missing: MISSING,
       unit_prices: {
         items: [
-          { item: "wireless fridge sensor", per: "device", price: "five hundred and ninety shekels", volume: ["from ten: five hundred and fifty shekels"] },
+          // No quantity known yet: no volume price (volume_prices when_relevant, the default; plan step 5).
+          { item: "wireless fridge sensor", per: "device", price: "five hundred and ninety shekels" },
           { item: "kitchen hub", per: "site", price: "six hundred and sixty shekels", fee: "ninety shekels a month" },
           { item: "installation", per: "site", price: "two hundred and fifty shekels" },
         ],
