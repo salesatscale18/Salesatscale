@@ -22,6 +22,8 @@ import { readOpener } from "@/lib/agent/core/opener";
 import { offersOf } from "@/lib/agent/offer-settings";
 import { QUOTE_VALID_DAYS } from "@/lib/quotes/service";
 import { OffersRows } from "../offers";
+import { PricesQuoteSection } from "../prices-quote";
+import { PRICES_QUOTE_SETTINGS, salesSettingsOf } from "@/lib/agent/sales-settings";
 
 /** The notice cookie, or nothing outside a request (render tests). */
 async function noticeCookie(): Promise<string | undefined> {
@@ -69,9 +71,18 @@ export default async function PlaybookPartPage({ params, searchParams }: { param
       preview = <AgentPreview p={opener} account={names} langs={langs} />;
       break;
     }
-    case "close":
-      body = <CloseRows {...base} p={p} />;
+    case "close": {
+      // Prices and quote: the draft's sales settings in effect today (lib/sales-core/settings.ts), after How we present a quote.
+      const settings = salesSettingsOf(p);
+      const values = Object.fromEntries(PRICES_QUOTE_SETTINGS.map((k) => [k, settings[k]])) as Record<(typeof PRICES_QUOTE_SETTINGS)[number], string>;
+      body = (
+        <>
+          <CloseRows {...base} p={p} />
+          <PricesQuoteSection slug={account.slug} values={values} labHref={data.lab} />
+        </>
+      );
       break;
+    }
     case "limits": {
       // O1: unknown questions no longer hand off; tell sellers whose hand-off rule still says so, until they dismiss it.
       const handOffNotice = showHandoffNotice(p.handOffWhen, await noticeCookie(), user.id) ? { playHref: `${data.hrefs.plays}/no_answer` } : null;

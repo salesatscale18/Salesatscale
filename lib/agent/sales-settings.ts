@@ -8,7 +8,7 @@
  * settings live in the playbook, Save version, Make live, Start from this version and Undo carry them with the rest.
  */
 import type { Playbook } from "@/db/schema";
-import { resolveSalesSettings, validateSalesSettings, type SalesSettings, type SalesSettingsInput } from "@/lib/sales-core";
+import { resolveSalesSettings, salesSettingDef, validateSalesSettings, type SalesSettingKey, type SalesSettings, type SalesSettingsInput } from "@/lib/sales-core";
 
 /** A playbook as stored, with its sales settings (no column: jsonb on the version). */
 export type PlaybookWithSalesSettings = Playbook & { settings?: SalesSettingsInput };
@@ -37,4 +37,42 @@ export function withPlaybookSettings<T extends object>(p: T, value: SalesSetting
   const { settings: _old, ...rest } = p as T & { settings?: unknown };
   void _old;
   return (value && Object.keys(value).length ? { ...rest, settings: value } : rest) as T;
+}
+
+/**
+ * The settings the Playbook's "Prices and quote" section shows, in its order: the ones in effect today. The others in
+ * the list (unit_prices_when, quote_style, callback_when_stuck) are not wired yet and are not shown.
+ */
+export const PRICES_QUOTE_SETTINGS = ["amounts_said", "mention_vat", "volume_prices"] as const satisfies readonly SalesSettingKey[];
+export type PricesQuoteKey = (typeof PRICES_QUOTE_SETTINGS)[number];
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * What to store after the "Prices and quote" section was saved (pure): `stored` is the playbook's current `settings`
+ * (any value), `input` the section's choices. Only the section's keys may be sent (others: "This setting cannot be
+ * changed here."), each with one of its values; a key at its default is left out, so only changed-from-default keys
+ * are stored. Keys not sent (also the ones the section does not show) keep their stored value. Errors are keyed `settings.<key>`.
+ */
+export function mergePricesQuoteSettings(stored: unknown, input: unknown): { ok: true; value: Record<string, string> } | { ok: false; errors: Record<string, string> } {
+  if (!isRecord(input)) return { ok: false, errors: { settings: "Settings must be an object." } };
+  const errors: Record<string, string> = {};
+  const sent: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if ((PRICES_QUOTE_SETTINGS as readonly string[]).includes(k)) sent[k] = v;
+    else errors[`settings.${k}`] = salesSettingDef(k) ? "This setting cannot be changed here." : "Unknown setting.";
+  }
+  const checked = validateSalesSettings(sent);
+  if (!checked.ok) for (const [k, msg] of Object.entries(checked.errors)) errors[`settings.${k}`] = msg;
+  if (Object.keys(errors).length || !checked.ok) return { ok: false, errors };
+  // What is stored stays, where valid (an invalid stored value already reads as the default, so it is dropped).
+  const out: Record<string, string> = {};
+  if (isRecord(stored)) {
+    for (const [k, v] of Object.entries(stored)) if (salesSettingDef(k)?.options.some((o) => o.value === v)) out[k] = v as string;
+  }
+  for (const [k, v] of Object.entries(checked.value) as [string, string][]) {
+    if (v === salesSettingDef(k)?.default) delete out[k];
+    else out[k] = v;
+  }
+  return { ok: true, value: out };
 }
