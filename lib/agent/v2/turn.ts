@@ -136,11 +136,12 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   if (stage.quote !== "none") return null;
   if (!recorded && !priceAsked(deal?.fields)) return null;
   const n = recorded ? recordThisLine(asks) : asks.counter.count;
-  const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields));
+  // unit_prices_when (absent: second_ask) decides from which ask the unit prices come (never: with_quote_only).
+  const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields), ctx.salesSettings?.unit_prices_when);
   if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
   const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
-  return chatPriceNext(step, !!unit, ctx.salesSettings);
+  return chatPriceNext(step, !!unit, ctx.salesSettings, Math.max(1, n));
 }
 
 const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -196,7 +197,7 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
       latestQuoteOf(db, ctx.accountId, ctx.leadId),
     ]);
     const done = await doneFlagsOf(db, ctx.accountId, ctx.leadId, deal?.fields, facts);
-    extras.stage = stageBlockV2({ ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done }).block;
+    extras.stage = stageBlockV2({ ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done, unitPricesWhen: ctx.salesSettings?.unit_prices_when }).block;
     const card = cardOf(r.result, input, ctx.playbook, quote);
     if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
     const next = await priceQuestionV2(db, ctx, input, r, asks);

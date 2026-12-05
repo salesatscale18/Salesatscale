@@ -1,7 +1,8 @@
 /**
  * Chat benchmark conversations: a fixed regression set that runs FREE on every `npm test` (docs/BENCHMARKS.md, "Chat
- * set"). Nine scripted test-lab chats (six at the default settings, a near-tier volume case, and two with VAT sales
- * settings on their own accounts: amounts said including VAT, VAT always mentioned), each a list of buyer messages with the scripted model rounds of each turn
+ * set"). Eleven scripted test-lab chats (six at the default settings, a near-tier volume case, two with VAT sales
+ * settings on their own accounts: amounts said including VAT, VAT always mentioned, and two with `unit_prices_when`:
+ * up_front, with_quote_only), each a list of buyer messages with the scripted model rounds of each turn
  * (ScriptedLlm), through the real V2 chat turn and the real tools (tests/helpers/chat-benchmark.ts). No paid call.
  *
  * Each scenario's record is compared with tests/fixtures/chat-benchmark/baseline.json: the stable prompt's and the
@@ -274,6 +275,57 @@ const SCENARIOS: ChatBenchScenario[] = [
       (req) => `No, those are before VAT. With VAT it is ${quoteIn(req)!.vat.one_time_including_vat} one time.`,
     ),
   },
+  {
+    id: "unit_prices_up_front",
+    title: "Sales setting unit_prices_when up_front: the first price question gets the unit prices; then the details and the quote",
+    settings: { unit_prices_when: "up_front" },
+    turns: [
+      {
+        buyer: "Hi, how much does it cost?",
+        rounds: [
+          () => ({ content: [use("uf-1a", "update_deal_state", deal(true, { price_asked: true, asked: ["business_type", "sites"] }))] }),
+          (req) => ({ content: [say(`Sure: a fridge sensor is ${unitPrice(req)} each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?`)] }),
+        ],
+      },
+      {
+        buyer: "A restaurant, one site, three fridges.",
+        rounds: [
+          () => ({ content: [use("uf-2a", "update_deal_state", deal(true, { updates: [field("business_type", "Restaurant"), field("sites", "1")] }))] }),
+          () => ({ content: [use("uf-2b", "create_quote", quoteArgs([{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }], 1))] }),
+          (req) => ({ content: [say(`Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}. Shall I send the order form?`)] }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "unit_prices_with_quote_only",
+    title: "Sales setting unit_prices_when with_quote_only: price asked twice, no unit prices (the call back offered on the second); lookups show no price; then the quote",
+    settings: { unit_prices_when: "with_quote_only" },
+    turns: [
+      {
+        buyer: "Hi, how much does it cost?",
+        rounds: [
+          () => ({ content: [use("wq-1a", "update_deal_state", deal(true, { price_asked: true, asked: ["business_type", "sites"] })), use("wq-1b", "search_catalog", { query: "sensor gateway plan" })] }),
+          () => ({ content: [say("You will get the exact price with the quote. What kind of business is it, and how many sites?")] }),
+        ],
+      },
+      {
+        buyer: "Just tell me the price please.",
+        rounds: [
+          () => ({ content: [use("wq-2a", "update_deal_state", deal(true, { price_asked: true }))] }),
+          () => ({ content: [say("The exact price comes with the quote. What kind of business is it, and how many sites? If you would rather not say now, someone from the team can call you.")] }),
+        ],
+      },
+      {
+        buyer: "A restaurant, one site, three fridges.",
+        rounds: [
+          () => ({ content: [use("wq-3a", "update_deal_state", deal(true, { updates: [field("business_type", "Restaurant"), field("sites", "1")] })), use("wq-3b", "check_fit", { lines: [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }], sites: 1 })] }),
+          () => ({ content: [use("wq-3c", "create_quote", quoteArgs([{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }], 1))] }),
+          (req) => ({ content: [say(`Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}. Shall I send the order form?`)] }),
+        ],
+      },
+    ],
+  },
 ];
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -392,6 +444,27 @@ describe("chat benchmark conversations: each scenario does what it is named for"
     expect((q.price_logic as { parts: string[] }).parts.at(-1)).toBe("these prices are before VAT");
     expect(q.vat).toMatchObject({ mention: "once with the amounts, as the part that states it says" });
     expect(runs.vat_always.record.turns[2].reply).toBe("Here is your quote: ₪2,059.32 one time and ₪76.27/month; these prices are before VAT. Shall I send the order form?");
+  });
+
+  it("9 unit prices up front: the first price question gets the unit prices, then the quote", () => {
+    const [first] = resultsOf("unit_prices_up_front", "update_deal_state");
+    expect(first.price_question).toMatchObject({ asks: 1, missing: ["Business type", "Number of sites"], unit_prices: expect.anything() });
+    expect(String(first.next)).toMatch(/^give the unit prices/);
+    expect(runs.unit_prices_up_front.record.turns[0].reply).toContain("₪500.00");
+    expect(resultsOf("unit_prices_up_front", "create_quote")[0]).toMatchObject({ status: "ready" });
+    expect(runs.unit_prices_up_front.record.turns.flatMap((x) => x.calls)).not.toContain("reply_figures");
+  });
+
+  it("10 unit prices with the quote only: no unit prices on either ask, the call back from the second; no price in lookups; then the quote", () => {
+    const [first, second] = resultsOf("unit_prices_with_quote_only", "update_deal_state");
+    expect(first.price_question).toEqual({ asks: 1, missing: ["Business type", "Number of sites"] });
+    expect(second.price_question).toEqual({ asks: 2, missing: ["Business type", "Number of sites"] });
+    expect(String(first.next)).toMatch(/^say the exact price comes with the quote/);
+    expect(String(first.next)).not.toContain("call back");
+    expect(String(second.next)).toContain("offer a call back from the team or carry on");
+    for (const tool of ["search_catalog", "check_fit"]) expect(JSON.stringify(resultsOf("unit_prices_with_quote_only", tool)[0]), tool).not.toMatch(/₪/);
+    expect(resultsOf("unit_prices_with_quote_only", "create_quote")[0]).toMatchObject({ status: "ready" });
+    expect(runs.unit_prices_with_quote_only.record.turns.flatMap((x) => x.calls)).not.toContain("reply_figures");
   });
 
   it("6 callback when stuck: the objection recorded, then the callback request answered", () => {

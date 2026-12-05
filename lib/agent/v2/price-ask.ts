@@ -12,12 +12,18 @@
  * - create_quote's "quote on an assumption" stays and comes after that: a field needed for the quote is asked at
  *   most twice (create_quote refuses before), so once every missing field was asked twice, the price step is the quote
  *   on a stated assumption, not a third ask (PRICE_ASKED_AGAIN: never stall a buyer who wants to move ahead).
+ *
+ * The sales setting `unit_prices_when` (Dec 2026, plan step 4; as on a voice call, lib/voice-guarded/price-question.ts)
+ * moves the unit prices: `second_ask` (the default) as above; `up_front` from the first price question; `with_quote_only`
+ * never before the quote (each ask: the exact price comes with the quote, ask for what is missing; from the second also
+ * offer a call back or to carry on; lookups show no prices before the quote: lib/agent/tools.ts pricesOpen). Nothing
+ * missing: the quote now, in every option.
  * Pure (lib/agent/v2/turn.ts reads the price list and the messages).
  */
 import type { DealFieldValue, Playbook, PriceList, PriceListEntry } from "@/db/schema";
 import {
   amountSaid, amountsIncludeVat, beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep, vatAlwaysMentioned, vatBasisPart, vatMentionFact, volumeRelevant,
-  type SalesSettingValue, type VatSettings,
+  type SalesSettingValue, type UnitPricesWhen, type VatSettings,
 } from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
@@ -111,8 +117,9 @@ export const missingFieldsOf = (playbook: Pick<Playbook, "fields">, fields: Reco
   missingForQuote(playbook, fields).map((f) => ({ label: f.label, asked: askedCount(fields, f.key) }));
 
 /**
- * What a price question opens on a chat: priceAskStep (lib/sales-core), and "assume" when every field still missing
- * was asked twice already (create_quote then quotes on a stated assumption; a field is never asked a third time).
+ * What a price question opens on a chat: priceAskStep (lib/sales-core) with the setting `unit_prices_when` (`when`;
+ * absent: `second_ask`, the default), and "assume" when every field still missing was asked twice already (create_quote
+ * then quotes on a stated assumption; a field is never asked a third time). In every option: nothing missing, the quote.
  */
 export type ChatPriceStep =
   | { kind: "quote" }
@@ -120,8 +127,8 @@ export type ChatPriceStep =
   | { kind: "unit_prices"; missing: string[] }
   | { kind: "assume"; missing: string[] };
 
-export function chatPriceStep(asks: number, missing: readonly MissingField[]): ChatPriceStep {
-  const step = priceAskStep(asks, missing.map((m) => m.label));
+export function chatPriceStep(asks: number, missing: readonly MissingField[], when?: UnitPricesWhen): ChatPriceStep {
+  const step = priceAskStep(asks, missing.map((m) => m.label), when);
   if (step.kind !== "quote" && missing.length && missing.every((m) => m.asked >= 2)) return { kind: "assume", missing: step.missing };
   return step;
 }
@@ -144,15 +151,29 @@ export const CHAT_PRICE_NEXT = {
   unitPrices: (missing: readonly string[], s?: VatSettings) =>
     `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for ${list(missing)}`,
   assume: (missing: readonly string[]) => `make the quote now on a stated assumption for ${list(missing)} (create_quote with assumed), and say the assumption in one short clause`,
+  /**
+   * unit_prices_when with_quote_only (the voice call's PRICE_NEXT.withQuote, lib/voice-guarded/price-question.ts): no
+   * unit prices before the quote, on any ask. `again`: from the second ask, the buyer may also be offered a call back
+   * or to carry on (never a stall).
+   */
+  withQuote: (missing: readonly string[], again = false) =>
+    `say the exact price comes with the quote, and ask for ${list(missing)} in your own words, so you can make it${again ? "; if they would rather not say now, offer a call back from the team or carry on with what they want to know" : ""}`,
 } as const;
 
-/** The `next` of a step. `unitPrices`: whether price_question carries them (none in the price list: ask instead). */
-export function chatPriceNext(step: ChatPriceStep, unitPrices = true, s?: VatSettings): string {
+/** The settings a chat price step reads: the VAT settings and `unit_prices_when` (absent: the defaults). */
+export type ChatPriceSettings = VatSettings & { readonly unit_prices_when?: UnitPricesWhen };
+
+/**
+ * The `next` of a step. `unitPrices`: whether price_question carries them (none in the price list: ask instead).
+ * `s`: the VAT settings and `unit_prices_when`; `asks`: the buyer's price questions, this one included (with
+ * `with_quote_only`, from the second the ask also offers a call back or to carry on).
+ */
+export function chatPriceNext(step: ChatPriceStep, unitPrices = true, s?: ChatPriceSettings, asks = 1): string {
   switch (step.kind) {
     case "quote":
       return CHAT_PRICE_NEXT.quote;
     case "ask_missing":
-      return CHAT_PRICE_NEXT.ask(step.missing);
+      return s?.unit_prices_when === "with_quote_only" ? CHAT_PRICE_NEXT.withQuote(step.missing, asks >= 2) : CHAT_PRICE_NEXT.ask(step.missing);
     case "unit_prices":
       return unitPrices ? CHAT_PRICE_NEXT.unitPrices(step.missing, s) : CHAT_PRICE_NEXT.ask(step.missing);
     case "assume":
@@ -170,16 +191,20 @@ export function priceVatLine(s?: VatSettings): string {
   return amountsIncludeVat(s) ? `Every amount is said ${basis}, with no VAT words unless the buyer asks about VAT.` : PRICE_VAT_LINE;
 }
 
-/** The per-turn "## Price question" block (pure): only while there is no quote and the buyer has asked the price. */
-export function priceQuestionBlock(asks: number, counted: boolean, missing: readonly MissingField[], s?: VatSettings): string {
+/**
+ * The per-turn "## Price question" block (pure): only while there is no quote and the buyer has asked the price. `s`:
+ * the VAT settings and `unit_prices_when` (the step and its wording; absent: the defaults).
+ */
+export function priceQuestionBlock(asks: number, counted: boolean, missing: readonly MissingField[], s?: ChatPriceSettings): string {
   if (asks < 1) return "";
   const times = (n: number) => `${n} time${n === 1 ? "" : "s"}`;
+  const when = s?.unit_prices_when;
   if (counted) {
-    const step = chatPriceStep(asks, missing);
+    const step = chatPriceStep(asks, missing, when);
     const unit = step.kind === "unit_prices" ? " (record price_asked with update_deal_state: its result gives them)" : "";
-    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step, true, s)}${unit}. ${priceVatLine(s)}`;
+    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step, true, s, asks)}${unit}. ${priceVatLine(s)}`;
   }
-  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing), true, s)}. ${priceVatLine(s)}`;
+  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing, when), true, s, asks + 1)}. ${priceVatLine(s)}`;
 }
 
 /** One item's unit prices before VAT (or including VAT: `amounts_said`), as figures (chat writes amounts as figures). */
