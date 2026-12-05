@@ -19,6 +19,7 @@ import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
 import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/agent/offer-settings";
 import { quotePresentationOf } from "@/lib/agent/quote-presentation";
 import { salesSettingsOf } from "@/lib/agent/sales-settings";
+import { stagesOf } from "@/lib/agent/stage-definitions";
 import { SALES_SETTINGS, type SalesSettingDef } from "@/lib/sales-core";
 import { t, type MessageKey } from "@/lib/i18n";
 import { callLimitShort } from "@/lib/voice/lab";
@@ -172,7 +173,7 @@ export function alignList<T>(before: readonly T[], after: readonly T[], key: (x:
 // ---------------------------------------------------------------------------
 
 /** The areas of a version, in the order the page shows them. */
-export const DIFF_AREAS = ["plays", "questions", "limits", "never", "agent", "opening", "objections", "offers", "close", "settings", "after", "other", "model", "voice"] as const;
+export const DIFF_AREAS = ["plays", "questions", "limits", "never", "agent", "opening", "objections", "offers", "close", "settings", "stages", "after", "other", "model", "voice"] as const;
 export type DiffArea = (typeof DIFF_AREAS)[number];
 
 /**
@@ -443,6 +444,31 @@ function diffSettings(r: Rows, a: Playbook, b: Playbook) {
 }
 
 /**
+ * Stage definitions (lib/sales-core/stages.ts), compared as the agent reads them (stagesOf: absent or invalid = the
+ * default). So a version without `stages` and one that stores exactly the defaults compare equal. Per stage, named by
+ * its number and default title ("3 Recommend"): its title, goal, extra questions (one by one) and whether it is skipped.
+ */
+function diffStages(r: Rows, a: Playbook, b: Playbook) {
+  r.in("stages");
+  const sa = stagesOf(a);
+  const sb = stagesOf(b);
+  sb.forEach((y, i) => {
+    const x = sa[i]!;
+    const at = (k: MessageKey, v?: Record<string, string | number>) => `${y.defaultLabel} · ${L(k, v)}`;
+    r.text(at("compare.item.stage_title"), x.title, y.title);
+    r.text(at("compare.item.stage_goal"), x.goal, y.goal);
+    for (const s of alignList(x.questions, y.questions, norm, true)) {
+      const q = (n: number) => at("compare.item.stage_question", { n: n + 1 });
+      if (s.kind === "paired") r.text(q(s.bi), s.a, s.b);
+      else if (s.kind === "added") r.whole(q(s.bi), "added", s.b);
+      else if (s.kind === "removed") r.whole(q(s.ai), "removed", s.a);
+      else if (s.kind === "moved") r.moved(q(s.bi), s.ai, s.bi, s.b);
+    }
+    if (x.skipped !== y.skipped) r.text(at("compare.item.stage_skipped"), yesNo(x.skipped), yesNo(y.skipped));
+  });
+}
+
+/**
  * After the order: "Signed, not paid yet", compared as the reminder runner reads
  * it (unpaidRemindersOf: missing = the defaults 2 / 5 / 7, all on). So a version
  * without the setting and one that holds exactly the defaults compare equal
@@ -463,7 +489,7 @@ function diffAfter(r: Rows, a: Playbook, b: Playbook) {
 const COVERED = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation", "settings",
+  "quotePresentation", "settings", "stages",
 ]);
 
 /** Anything else a playbook holds (a part added later): compared as its stored value. */
@@ -516,6 +542,7 @@ export function diffVersions(a: VersionContent, b: VersionContent, opts: DiffOpt
   diffOffers(r, a.playbook, b.playbook);
   diffClose(r, a.playbook, b.playbook);
   diffSettings(r, a.playbook, b.playbook);
+  diffStages(r, a.playbook, b.playbook);
   diffAfter(r, a.playbook, b.playbook);
   diffOther(r, a.playbook, b.playbook);
   if (opts.platformDetails) {
