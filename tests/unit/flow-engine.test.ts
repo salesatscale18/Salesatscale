@@ -1,0 +1,151 @@
+/**
+ * The flow interpreter (lib/agent/core/flow-engine.ts, flow engine phase 1): each Cond kind, and the nine rules of
+ * today's stage cascade (design B1) one by one over DEFAULT_FLOW. Pure; no model, no database.
+ */
+import { describe, expect, it } from "vitest";
+import type { DealFieldValue } from "@/db/schema";
+import { currentStep, factsOf, holds, type FlowFacts } from "@/lib/agent/core/flow-engine";
+import { DEFAULT_FLOW, type Cond, type Flow } from "@/lib/sales-core";
+
+const v = (value: string): DealFieldValue => ({ value, provenance: "buyer", updatedAt: "2026-12-01T00:00:00Z" });
+
+const base: FlowFacts = {
+  quote: "none", orderForm: "none", signed: false, paid: false,
+  agentMessages: 1, questionsAsked: 0, budget: 3, ceiling: 6, missing: 1, fields: {},
+};
+const F = (over: Partial<FlowFacts> = {}): FlowFacts => ({ ...base, ...over });
+const step = (over: Partial<FlowFacts> = {}) => currentStep(DEFAULT_FLOW, F(over)).id;
+
+describe("factsOf", () => {
+  it("copies the facts and counts a missing list", () => {
+    const fields = { a: v("1") };
+    expect(factsOf({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, ceiling: 6, missing: ["X", "Y"], fields }))
+      .toEqual({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, ceiling: 6, missing: 2, fields });
+    expect(factsOf({ ...base, missing: 0 }).missing).toBe(0);
+  });
+});
+
+describe("holds: each Cond kind", () => {
+  it("agent_spoke", () => {
+    expect(holds({ is: "agent_spoke" }, F({ agentMessages: 0 }))).toBe(false);
+    expect(holds({ is: "agent_spoke" }, F({ agentMessages: 1 }))).toBe(true);
+  });
+  it("exchanges", () => {
+    expect(holds({ is: "exchanges", atLeast: 2 }, F({ agentMessages: 1 }))).toBe(false);
+    expect(holds({ is: "exchanges", atLeast: 2 }, F({ agentMessages: 2 }))).toBe(true);
+  });
+  it("facts_known: before_quote and a list of keys", () => {
+    expect(holds({ is: "facts_known", of: "before_quote" }, F({ missing: 1 }))).toBe(false);
+    expect(holds({ is: "facts_known", of: "before_quote" }, F({ missing: 0 }))).toBe(true);
+    const fields = { a: v("x"), b: v("  ") };
+    expect(holds({ is: "facts_known", of: ["a"] }, F({ fields }))).toBe(true);
+    expect(holds({ is: "facts_known", of: ["a", "b"] }, F({ fields }))).toBe(false);
+    expect(holds({ is: "facts_known", of: ["c"] }, F({ fields: null }))).toBe(false);
+    expect(holds({ is: "facts_known", of: [] }, F())).toBe(true);
+  });
+  it("questions_asked: a number, the budget, the ceiling", () => {
+    expect(holds({ is: "questions_asked", atLeast: 1 }, F({ questionsAsked: 0 }))).toBe(false);
+    expect(holds({ is: "questions_asked", atLeast: 1 }, F({ questionsAsked: 1 }))).toBe(true);
+    expect(holds({ is: "questions_asked", atLeast: "budget" }, F({ questionsAsked: 3, budget: 4 }))).toBe(false);
+    expect(holds({ is: "questions_asked", atLeast: "budget" }, F({ questionsAsked: 4, budget: 4 }))).toBe(true);
+    expect(holds({ is: "questions_asked", atLeast: "ceiling" }, F({ questionsAsked: 5 }))).toBe(false);
+    expect(holds({ is: "questions_asked", atLeast: "ceiling" }, F({ questionsAsked: 6 }))).toBe(true);
+  });
+  it("confirmed: the key is \"yes\" (trimmed, any case)", () => {
+    const c: Cond = { is: "confirmed", key: "_recommendation_confirmed" };
+    expect(holds(c, F())).toBe(false);
+    expect(holds(c, F({ fields: { _recommendation_confirmed: v(" YES ") } }))).toBe(true);
+    expect(holds(c, F({ fields: { _recommendation_confirmed: v("no") } }))).toBe(false);
+    expect(holds(c, F({ fields: { _other: v("yes") } }))).toBe(false);
+  });
+  it("price_asked", () => {
+    expect(holds({ is: "price_asked" }, F())).toBe(false);
+    expect(holds({ is: "price_asked" }, F({ fields: { _price_asked: v("yes") } }))).toBe(true);
+  });
+  it("quote, order_form, order", () => {
+    expect(holds({ is: "quote", in: ["ready"] }, F({ quote: "ready" }))).toBe(true);
+    expect(holds({ is: "quote", in: ["ready"] }, F({ quote: "awaiting_approval" }))).toBe(false);
+    expect(holds({ is: "quote", in: ["none", "awaiting_approval"] }, F({ quote: "none" }))).toBe(true);
+    expect(holds({ is: "order_form", in: ["sent"] }, F({ orderForm: "outdated" }))).toBe(false);
+    expect(holds({ is: "order_form", in: ["sent", "outdated"] }, F({ orderForm: "outdated" }))).toBe(true);
+    expect(holds({ is: "order", state: "signed" }, F({ signed: true }))).toBe(true);
+    expect(holds({ is: "order", state: "signed" }, F({ paid: true }))).toBe(false);
+    expect(holds({ is: "order", state: "paid" }, F({ paid: true }))).toBe(true);
+  });
+  it("meeting, handed_over, judged_done: no fact yet, never hold", () => {
+    expect(holds({ is: "meeting", state: "booked" }, F())).toBe(false);
+    expect(holds({ is: "handed_over" }, F())).toBe(false);
+    expect(holds({ is: "judged_done", maxTurns: 1 }, F())).toBe(false);
+  });
+  it("all, any, not (empty all holds, empty any never)", () => {
+    const t: Cond = { is: "agent_spoke" };
+    const f: Cond = { is: "price_asked" };
+    expect(holds({ all: [t, t] }, F())).toBe(true);
+    expect(holds({ all: [t, f] }, F())).toBe(false);
+    expect(holds({ all: [] }, F())).toBe(true);
+    expect(holds({ any: [f, t] }, F())).toBe(true);
+    expect(holds({ any: [f] }, F())).toBe(false);
+    expect(holds({ any: [] }, F())).toBe(false);
+    expect(holds({ not: f }, F())).toBe(true);
+    expect(holds({ not: t }, F())).toBe(false);
+  });
+  it("an unknown shape never holds", () => {
+    expect(holds({ is: "nope" } as unknown as Cond, F())).toBe(false);
+  });
+});
+
+describe("currentStep over DEFAULT_FLOW: the nine rules of the cascade (B1)", () => {
+  const confirmed = { _recommendation_confirmed: v("yes") };
+  const asked = { _price_asked: v("yes") };
+
+  it("1. paid, signed or the form sent for the current quote: after (an outdated form does not count)", () => {
+    expect(step({ paid: true })).toBe("after");
+    expect(step({ signed: true })).toBe("after");
+    expect(step({ orderForm: "sent", quote: "ready" })).toBe("after");
+    expect(step({ orderForm: "sent", agentMessages: 0 })).toBe("after");
+    expect(step({ orderForm: "outdated", quote: "ready" })).toBe("order_form");
+  });
+  it("2. a live quote ready: order_form", () => {
+    expect(step({ quote: "ready" })).toBe("order_form");
+    expect(step({ quote: "ready", agentMessages: 0 })).toBe("order_form");
+  });
+  it("3. a held quote, or the recommendation confirmed: quote_close (even with no agent message)", () => {
+    expect(step({ quote: "awaiting_approval" })).toBe("quote_close");
+    expect(step({ fields: confirmed })).toBe("quote_close");
+    expect(step({ fields: confirmed, agentMessages: 0 })).toBe("quote_close");
+  });
+  it("4. price asked and nothing missing: quote_close (skips Recommend)", () => {
+    expect(step({ fields: asked, missing: 0 })).toBe("quote_close");
+    expect(step({ fields: asked, missing: 0, agentMessages: 0 })).toBe("quote_close");
+  });
+  it("5. the agent has written nothing yet: open", () => {
+    expect(step({ agentMessages: 0 })).toBe("open");
+    expect(step({ agentMessages: 0, questionsAsked: 6, missing: 0 })).toBe("open");
+    expect(step({ agentMessages: 0, fields: asked, missing: 1 })).toBe("open");
+  });
+  it("6. the safety ceiling: recommend, even after a price question", () => {
+    expect(step({ questionsAsked: 6 })).toBe("recommend");
+    expect(step({ questionsAsked: 7, fields: asked, missing: 2 })).toBe("recommend");
+  });
+  it("7. price asked, something missing: understand (the budget rule is off)", () => {
+    expect(step({ fields: asked, missing: 1, questionsAsked: 5, budget: 2 })).toBe("understand");
+  });
+  it("8. know enough (one question or two exchanges), or the budget is spent: recommend", () => {
+    expect(step({ missing: 0, questionsAsked: 1 })).toBe("recommend");
+    expect(step({ missing: 0, agentMessages: 2 })).toBe("recommend");
+    expect(step({ missing: 2, questionsAsked: 3, budget: 3 })).toBe("recommend");
+  });
+  it("9. else: understand", () => {
+    expect(step({ missing: 0, questionsAsked: 0, agentMessages: 1 })).toBe("understand");
+    expect(step({ missing: 1, questionsAsked: 2, budget: 3, agentMessages: 3 })).toBe("understand");
+  });
+});
+
+describe("currentStep: steps that are off", () => {
+  it("an off step is removed and its neighbour's done-when takes over", () => {
+    const flow: Flow = { ...DEFAULT_FLOW, steps: DEFAULT_FLOW.steps.map((s) => (s.id === "recommend" ? { ...s, on: false } : s)) };
+    // Understand done: recommend is off, so quote_close is entered on understand's done-when.
+    expect(currentStep(flow, F({ missing: 0, questionsAsked: 1 })).id).toBe("quote_close");
+    expect(currentStep(flow, F({ agentMessages: 0 })).id).toBe("open");
+  });
+});
