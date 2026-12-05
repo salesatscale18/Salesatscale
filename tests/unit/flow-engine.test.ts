@@ -5,13 +5,13 @@
 import { describe, expect, it } from "vitest";
 import type { DealFieldValue } from "@/db/schema";
 import { currentStep, factsOf, holds, type FlowFacts } from "@/lib/agent/core/flow-engine";
-import { DEFAULT_FLOW, type Cond, type Flow } from "@/lib/sales-core";
+import { DEFAULT_FLOW, doneWhenOf, enterWhenOf, type Cond, type Flow, type StepParamsPatch } from "@/lib/sales-core";
 
 const v = (value: string): DealFieldValue => ({ value, provenance: "buyer", updatedAt: "2026-12-01T00:00:00Z" });
 
 const base: FlowFacts = {
   quote: "none", orderForm: "none", signed: false, paid: false,
-  agentMessages: 1, questionsAsked: 0, budget: 3, ceiling: 6, missing: 1, fields: {},
+  agentMessages: 1, questionsAsked: 0, budget: 3, missing: 1, fields: {},
 };
 const F = (over: Partial<FlowFacts> = {}): FlowFacts => ({ ...base, ...over });
 const step = (over: Partial<FlowFacts> = {}) => currentStep(DEFAULT_FLOW, F(over)).id;
@@ -19,8 +19,8 @@ const step = (over: Partial<FlowFacts> = {}) => currentStep(DEFAULT_FLOW, F(over
 describe("factsOf", () => {
   it("copies the facts and counts a missing list", () => {
     const fields = { a: v("1") };
-    expect(factsOf({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, ceiling: 6, missing: ["X", "Y"], fields }))
-      .toEqual({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, ceiling: 6, missing: 2, fields });
+    expect(factsOf({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, missing: ["X", "Y"], fields }))
+      .toEqual({ quote: "ready", orderForm: "sent", signed: true, paid: false, agentMessages: 2, questionsAsked: 3, budget: 4, missing: 2, fields });
     expect(factsOf({ ...base, missing: 0 }).missing).toBe(0);
   });
 });
@@ -43,13 +43,11 @@ describe("holds: each Cond kind", () => {
     expect(holds({ is: "facts_known", of: ["c"] }, F({ fields: null }))).toBe(false);
     expect(holds({ is: "facts_known", of: [] }, F())).toBe(true);
   });
-  it("questions_asked: a number, the budget, the ceiling", () => {
+  it("questions_asked: a number, the budget", () => {
     expect(holds({ is: "questions_asked", atLeast: 1 }, F({ questionsAsked: 0 }))).toBe(false);
     expect(holds({ is: "questions_asked", atLeast: 1 }, F({ questionsAsked: 1 }))).toBe(true);
     expect(holds({ is: "questions_asked", atLeast: "budget" }, F({ questionsAsked: 3, budget: 4 }))).toBe(false);
     expect(holds({ is: "questions_asked", atLeast: "budget" }, F({ questionsAsked: 4, budget: 4 }))).toBe(true);
-    expect(holds({ is: "questions_asked", atLeast: "ceiling" }, F({ questionsAsked: 5 }))).toBe(false);
-    expect(holds({ is: "questions_asked", atLeast: "ceiling" }, F({ questionsAsked: 6 }))).toBe(true);
   });
   it("confirmed: the key is \"yes\" (trimmed, any case)", () => {
     const c: Cond = { is: "confirmed", key: "_recommendation_confirmed" };
@@ -147,5 +145,40 @@ describe("currentStep: steps that are off", () => {
     // Understand done: recommend is off, so quote_close is entered on understand's done-when.
     expect(currentStep(flow, F({ missing: 0, questionsAsked: 1 })).id).toBe("quote_close");
     expect(currentStep(flow, F({ agentMessages: 0 })).id).toBe("open");
+  });
+});
+
+describe("currentStep: a flow built from other params (later: a company's toggles and numbers)", () => {
+  const withParams = (id: string, params: StepParamsPatch): Flow => ({
+    ...DEFAULT_FLOW,
+    steps: DEFAULT_FLOW.steps.map((s) => (s.id === id ? { ...s, params, doneWhen: doneWhenOf(s.kind, params), enterWhen: enterWhenOf(s.kind, params) } : s)),
+  });
+  const asked = { _price_asked: v("yes") };
+
+  it("understand.ceiling", () => {
+    const flow = withParams("understand", { ceiling: 4 });
+    expect(currentStep(flow, F({ questionsAsked: 4, fields: asked, missing: 2 })).id).toBe("recommend");
+    expect(currentStep(DEFAULT_FLOW, F({ questionsAsked: 4, fields: asked, missing: 2 })).id).toBe("understand");
+  });
+  it("understand.afterQuestions: a number instead of the budget", () => {
+    const flow = withParams("understand", { afterQuestions: 2 });
+    expect(currentStep(flow, F({ questionsAsked: 2, budget: 5, missing: 1 })).id).toBe("recommend");
+    expect(currentStep(flow, F({ questionsAsked: 1, budget: 1, missing: 1 })).id).toBe("understand");
+  });
+  it("understand.factsKnown off: nothing missing no longer ends the step early", () => {
+    const flow = withParams("understand", { factsKnown: false });
+    expect(currentStep(flow, F({ missing: 0, questionsAsked: 1, agentMessages: 3 })).id).toBe("understand");
+    expect(currentStep(flow, F({ missing: 0, questionsAsked: 3 })).id).toBe("recommend");
+  });
+  it("understand: questions and exchanges when nothing is missing", () => {
+    const flow = withParams("understand", { questionsWhenNothingMissing: 2, exchangesWhenNothingMissing: 3 });
+    expect(currentStep(flow, F({ missing: 0, questionsAsked: 1, agentMessages: 2 })).id).toBe("understand");
+    expect(currentStep(flow, F({ missing: 0, questionsAsked: 2 })).id).toBe("recommend");
+    expect(currentStep(flow, F({ missing: 0, agentMessages: 3 })).id).toBe("recommend");
+  });
+  it("quote_close.enterOnPriceAsked off: a price question no longer skips Recommend; a held quote still enters", () => {
+    const flow = withParams("quote_close", { enterOnPriceAsked: false });
+    expect(currentStep(flow, F({ fields: asked, missing: 0 })).id).toBe("understand");
+    expect(currentStep(flow, F({ quote: "awaiting_approval" })).id).toBe("quote_close");
   });
 });

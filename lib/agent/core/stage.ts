@@ -144,7 +144,7 @@ export function deriveStage(input: StageInput): StageResult {
   // (lib/sales-core/flow.ts), read back to front by currentStep. DEFAULT_FLOW's step kinds are the six stage ids.
   const stage = currentStep(DEFAULT_FLOW, factsOf({
     quote: input.quote, orderForm: input.orderForm, signed: input.signed, paid: input.paid, agentMessages: input.agentMessages,
-    questionsAsked, budget, ceiling: QUESTION_CEILING, missing, fields: input.fields,
+    questionsAsked, budget, missing, fields: input.fields,
   })).kind as Stage;
 
   const lines = [`## Stage now: ${STAGE_TITLE[stage]}`, ...stageLines(stage, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget })];
