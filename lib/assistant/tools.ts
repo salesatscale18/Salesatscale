@@ -14,6 +14,8 @@ import { versionOptionLabel } from "@/lib/agent/version-label";
 import { formatDayMonthIn } from "@/lib/format";
 import { storedRowsInput } from "@/lib/agent/playbook-save";
 import { offerRowsOf, offersOf } from "@/lib/agent/offer-settings";
+import { SALES_SETTINGS_IN_EFFECT, salesSettingsOf } from "@/lib/agent/sales-settings";
+import { salesSettingDef } from "@/lib/sales-core";
 import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
 import { latestSuggestions, openContradictions } from "@/lib/pipeline/service";
 import { entriesOf, listPriceLists } from "@/lib/pricing/price-lists";
@@ -101,6 +103,21 @@ async function shownPlaybook(db: Db, account: SellerAccount) {
   return { playbook: (draft ?? live)?.playbook ?? defaultPlaybook(account.tradeName, account.maxDiscountBp), hasDraft: !!draft, liveVersion: live?.version ?? null, versions: saved };
 }
 
+/**
+ * The sales settings in effect (Playbook › How a deal closes › Prices and quote) of the shown playbook: each one's
+ * current and default value with every option's label and description, from the definitions in lib/sales-core.
+ */
+function salesSettingsData(playbook: object) {
+  const current = salesSettingsOf(playbook) as Record<string, string>;
+  return SALES_SETTINGS_IN_EFFECT.map((key) => {
+    const def = salesSettingDef(key)!;
+    return {
+      key, title: def.title, current: current[key], default: def.default, money: def.money,
+      options: def.options.map((o) => ({ value: o.value, label: o.label, description: o.description })),
+    };
+  });
+}
+
 /** read_settings: the area's current values as data. */
 export async function readSettings(db: Db, account: SellerAccount, area: AssistantArea): Promise<unknown> {
   switch (area) {
@@ -154,6 +171,7 @@ export async function readSettings(db: Db, account: SellerAccount, area: Assista
         fields: rows.fields.map((f, index) => ({ index, label: f.label, stage: f.stage })),
         openerTopics: (rows.opener?.topics ?? []).map((x, index) => ({ index, text: x.en })),
         offers: offerRowsOf(offersOf(playbook)).map((o) => ({ type: o.type, on: o.on === "1", percent: o.pct || null, minUnits: o.units || null })),
+        salesSettings: salesSettingsData(playbook),
       };
     }
     case "plays": {

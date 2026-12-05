@@ -46,6 +46,13 @@ export function withPlaybookSettings<T extends object>(p: T, value: SalesSetting
 export const PRICES_QUOTE_SETTINGS = ["amounts_said", "mention_vat", "volume_prices"] as const satisfies readonly SalesSettingKey[];
 export type PricesQuoteKey = (typeof PRICES_QUOTE_SETTINGS)[number];
 
+/**
+ * The sales settings in effect, in the order an admin sees them: the ones the AI helper reads, explains and changes
+ * (lib/assistant). The single shared list: the "Prices and quote" section is meant to show these too
+ * (PRICES_QUOTE_SETTINGS above until prices-quote.tsx imports this one).
+ */
+export const SALES_SETTINGS_IN_EFFECT = ["amounts_said", "mention_vat", "unit_prices_when", "volume_prices"] as const satisfies readonly SalesSettingKey[];
+
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
@@ -53,13 +60,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * (any value), `input` the section's choices. Only the section's keys may be sent (others: "This setting cannot be
  * changed here."), each with one of its values; a key at its default is left out, so only changed-from-default keys
  * are stored. Keys not sent (also the ones the section does not show) keep their stored value. Errors are keyed `settings.<key>`.
+ * `keys`: the settings that may be sent (default: the section's; the AI helper passes SALES_SETTINGS_IN_EFFECT).
  */
-export function mergePricesQuoteSettings(stored: unknown, input: unknown): { ok: true; value: Record<string, string> } | { ok: false; errors: Record<string, string> } {
+export function mergePricesQuoteSettings(
+  stored: unknown, input: unknown, keys: readonly SalesSettingKey[] = PRICES_QUOTE_SETTINGS,
+): { ok: true; value: Record<string, string> } | { ok: false; errors: Record<string, string> } {
   if (!isRecord(input)) return { ok: false, errors: { settings: "Settings must be an object." } };
   const errors: Record<string, string> = {};
   const sent: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
-    if ((PRICES_QUOTE_SETTINGS as readonly string[]).includes(k)) sent[k] = v;
+    if ((keys as readonly string[]).includes(k)) sent[k] = v;
     else errors[`settings.${k}`] = salesSettingDef(k) ? "This setting cannot be changed here." : "Unknown setting.";
   }
   const checked = validateSalesSettings(sent);
