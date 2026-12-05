@@ -9,7 +9,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
-import { catalogItems, quoteLines, quoteVersions, type Playbook, type PlayKey } from "@/db/schema";
+import { catalogItems, quoteLines, quoteVersions, type DealFieldValue, type Playbook, type PlayKey } from "@/db/schema";
 import { readDealState, applyAgentUpdates } from "../service";
 import { loadStageFacts } from "../core/stage-facts";
 import { priceAsked, recommendationConfirmed } from "../core/facts";
@@ -18,12 +18,14 @@ import { callRoleOf } from "../core/call-role";
 import type { ConversationFacts } from "../conversation-facts";
 import { historyToolUseId, replayedResult, type StoredCall } from "../history";
 import { pricingOf, resultForModel, type ToolContext, type ToolResult } from "../tools";
+import { dealItemCounts } from "@/lib/leads/deal-estimate";
+import { catalogAutoAdd, type PricingContext } from "@/lib/quotes/pricing";
 import { latestBookingOffer } from "@/lib/team-calls/service";
 import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "@/lib/voice-guarded/objection-card";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
-import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
+import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures, INCLUDING_VAT_KEY, includingVatFigures, VOLUME_SHOWN_KEY, volumeShownOf } from "./vat-view";
@@ -84,14 +86,29 @@ export async function afterReplyV2(
 type FactsOf = (db: Db, accountId: string, leadId: string) => Promise<ConversationFacts>;
 
 /**
- * The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. Volume
- * prices follow the turn's `volume_prices` setting (ctx.salesSettings; absent = the default, when_relevant).
+ * What decides the volume tiers of a chat answer (pure; as a call's volumeContext, lib/voice/engine.ts): the buyer's
+ * quantity of each item from the deal state first (lib/leads/deal-estimate.ts dealItemCounts: a field that counts the
+ * item, or the site count for the one product charged per site), else what the buyer said (`said`, volumeAskOf).
  */
-async function chatUnitPrices(ctx: ToolContext, volume: VolumeAsk): Promise<ChatUnitPrices | null> {
+export function chatVolumeOf(p: Pick<PricingContext, "catalog" | "priceList">, playbook: Pick<Playbook, "fields">, fields: Record<string, DealFieldValue> | null | undefined, said: VolumeAsk): ChatVolume {
+  if (!p.catalog) return said;
+  const { counts } = dealItemCounts({
+    fields: playbook.fields ?? [], values: fields ?? {}, items: p.catalog.items, autoAdd: catalogAutoAdd(p.catalog),
+    sold: new Set((p.priceList?.entries ?? []).map((e) => e.sku)),
+  });
+  return counts.size ? { ...said, counts } : said;
+}
+
+/**
+ * The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. Volume
+ * prices follow the turn's `volume_prices` setting (ctx.salesSettings; absent = the default, when_relevant), with each
+ * item's quantity from the deal state (`fields`) first, else what the buyer said (`said`).
+ */
+async function chatUnitPrices(ctx: ToolContext, said: VolumeAsk, fields: Record<string, DealFieldValue> | null | undefined): Promise<ChatUnitPrices | null> {
   const p = await pricingOf(ctx);
   if (!p.catalog || !p.priceList) return null;
   const s = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
-  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume, s.volume_prices, s);
+  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, chatVolumeOf(p, ctx.playbook, fields, said), s.volume_prices, s);
 }
 
 /** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */
@@ -139,7 +156,7 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   // unit_prices_when (absent: second_ask) decides from which ask the unit prices come (never: with_quote_only).
   const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields), ctx.salesSettings?.unit_prices_when);
   if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
-  const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume) : null;
+  const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume, deal?.fields) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
   return chatPriceNext(step, !!unit, ctx.salesSettings, Math.max(1, n));
 }
@@ -216,7 +233,10 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
       const said = amountsIncludeVat(sales) && !(INCLUDING_VAT_KEY in r.result) ? includingVatFigures(name, r.result, list, entries) : null;
       if (said) r.result[INCLUDING_VAT_KEY] = said;
       if (name === "search_catalog" && !(VOLUME_SHOWN_KEY in r.result)) {
-        const shown = volumeShownOf(r.result, entries, volumeTierFilter(sales.volume_prices, asks?.volume ?? { quantity: null, asked: false }));
+        const said = asks?.volume ?? { quantity: null, asked: false };
+        // The deal state's per-item counts only matter for when_relevant without an explicit volume ask.
+        const fields = sales.volume_prices === "when_relevant" && !said.asked ? (await readDealState(db, ctx.accountId, ctx.leadId).catch(() => null))?.fields : null;
+        const shown = volumeShownOf(r.result, entries, volumeTierFilter(sales.volume_prices, chatVolumeOf(p, ctx.playbook, fields, said)));
         if (shown) r.result[VOLUME_SHOWN_KEY] = shown;
       }
     }

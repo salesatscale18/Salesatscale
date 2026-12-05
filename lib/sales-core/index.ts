@@ -8,12 +8,17 @@ export {
   amountSaid, beforeVat, includingVat, isFreeItem, mainProducts, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, setWords,
   type QuoteItem, type QuoteWords, type QuoteWordsInput, type QuoteWordsLanguage, type QuoteWordsLine,
 } from "./quote-words";
-/** Whether a volume price is relevant now (volume.ts; volume_prices when_relevant). */
-export { VOLUME_NEAR_SHARE, volumeRelevant } from "./volume";
+/** Whether a volume price is relevant now, and what the buyer said about quantity and volume (volume.ts; volume_prices). */
+export { BETTER_PRICE_WORDS, VOLUME_NEAR_SHARE, VOLUME_WORDS, volumeAskOf, volumeRelevant, type VolumeAsk } from "./volume";
 /** Sales settings (settings.ts): each company-configurable sales behaviour, defined once; the resolver and validator. */
 export {
   DEFAULT_SALES_SETTINGS, nonDefaultSalesSettings, resolveSalesSettings, SALES_SETTINGS, salesSettingDef, salesSettingsSummary, validateSalesSettings,
   type SalesSettingDef, type SalesSettingGroup, type SalesSettingKey, type SalesSettingOption, type SalesSettings, type SalesSettingsInput, type SalesSettingValue,
 } from "./settings";
+/** Conversation stage definitions (stages.ts): the six default stages as data, a company's overrides, the validator and resolver. */
+export {
+  DEFAULT_STAGES, resolveStages, SALES_STAGE_IDS, SALES_STAGES, salesStageDef, STAGE_LIMITS, stageGoalLine, stageOf, stageQuestionsLine, stagesOverridden, stagesSummary,
+  validateStageOverrides, withStageDefinitions, type ResolvedStage, type SalesStageDef, type SalesStageId, type StageOverride, type StageOverrides,
+} from "./stages";
 /** The VAT wording of the settings amounts_said and mention_vat (vat-words.ts): the generated prompt line, rule clause and basis part. */
 export { amountsIncludeVat, unitPricesVatClause, vatAlwaysMentioned, vatBasisPart, vatLine, vatMentionFact, type VatSettings } from "./vat-words";

@@ -1,7 +1,7 @@
 /**
  * lib/sales-core/vat-words.ts: the VAT wording generated from the settings amounts_said and mention_vat, and the VAT
  * settings on what is said (quoteWords, the short quote, the unit prices). With the defaults (or no settings) every
- * generated text is today's, byte for byte. Also volumeRelevant (lib/sales-core/volume.ts).
+ * generated text is today's, byte for byte. Also volumeRelevant and volumeAskOf (lib/sales-core/volume.ts).
  * Polar demo figures: 3 sensors at 590, 1 kitchen hub at 660 + 90 a month, 1 installation at 250: 2,680 one time and
  * 90 a month before VAT (3,162.40 and 106.20 with VAT 18%).
  */
@@ -9,12 +9,13 @@ import { describe, expect, it } from "vitest";
 import type { PriceListEntry } from "@/db/schema";
 import {
   amountSaid, beforeVat, DEFAULT_SALES_SETTINGS, includingVat, PRICE_ASKED_AGAIN, priceAskedAgainRule, quoteWords, unitPricesVatClause, vatBasisPart, vatLine,
-  vatMentionFact, volumeRelevant, type QuoteWordsInput, type QuoteWordsLine, type VatSettings,
+  vatMentionFact, volumeAskOf, volumeRelevant, BETTER_PRICE_WORDS, VOLUME_WORDS, type QuoteWordsInput, type QuoteWordsLine, type VatSettings,
 } from "@/lib/sales-core";
 import { LEAN_PRICES_LINE, leanPricesLine, leanStable } from "@/lib/voice-guarded/lean";
 import { PRICE_NEXT, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { quoteSpokenText, type SpokenInput } from "@/lib/voice-guarded/quote-spoken";
 import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
+import * as chatPriceAsk from "@/lib/agent/v2/price-ask";
 
 const TODAY_VAT_LINE = "Amounts are before VAT; mention VAT only if the buyer asks (from the result's facts).";
 const TODAY_RULE = "Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned unless the buyer asks) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.";
@@ -241,5 +242,21 @@ describe("volumeRelevant", () => {
     expect(volumeRelevant({ qty: 0, tierMinQty: 10 })).toBe(false);
     expect(volumeRelevant({ qty: Number.NaN, tierMinQty: 10 })).toBe(false);
     expect(volumeRelevant({ qty: 5, tierMinQty: 0 })).toBe(false);
+  });
+});
+
+describe("volumeAskOf (moved from lib/agent/v2/price-ask.ts, which re-exports it)", () => {
+  it("chat's old import path gives the same detectors", () => {
+    expect(chatPriceAsk.volumeAskOf).toBe(volumeAskOf);
+    expect(chatPriceAsk.VOLUME_WORDS).toBe(VOLUME_WORDS);
+    expect(chatPriceAsk.BETTER_PRICE_WORDS).toBe(BETTER_PRICE_WORDS);
+  });
+  it("the largest quantity that is not money, a date, a time, a phone number or a year; volume and better-price asks", () => {
+    expect(volumeAskOf(["We have 3 fridges", "How much for 12 sensors?"])).toEqual({ quantity: 12, asked: false });
+    expect(volumeAskOf(["Budget is ₪5,000 and 500 NIS a month, 10% off?", "Call me 050-1234567 on 15/12 at 10:30, before 2027"])).toEqual({ quantity: null, asked: false });
+    expect(volumeAskOf(["Is there a bulk price?"])).toEqual({ quantity: null, asked: true });
+    expect(volumeAskOf(["יש הנחת כמות?"])).toEqual({ quantity: null, asked: true });
+    expect(volumeAskOf(["אפשר הנחה?"])).toEqual({ quantity: null, asked: false, betterPrice: true });
+    expect(volumeAskOf(["Can you do better on 40 units?"])).toEqual({ quantity: 40, asked: false, betterPrice: true });
   });
 });
