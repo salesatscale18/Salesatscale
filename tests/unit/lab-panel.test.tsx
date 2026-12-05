@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import type { Playbook } from "@/db/schema";
 import { t } from "@/lib/i18n";
 import { LabPanel, VersionFacts, VersionSummary } from "@/app/app/[account]/setup/test-lab/lab-panel";
@@ -39,9 +40,10 @@ const sections = (html: string) => [...html.matchAll(/data-lab-section="(\w+)"/g
 const expanded = (html: string) => Object.fromEntries([...html.matchAll(/data-lab-section="(\w+)"[\s\S]*?aria-expanded="(true|false)"/g)].map((m) => [m[1], m[2] === "true"]));
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
 
-const panel = (phase: "before" | "during") => renderToStaticMarkup(
+const panel = (phase: "before" | "during", test?: { summary: string; body: ReactNode }) => renderToStaticMarkup(
   <LabPanel
     phase={phase}
+    test={test}
     version={{ pill: versionPill(labelled(draft, null), day), summary: <VersionSummary {...versionSummary(facts(draft, live), 1)} />, body: <p>version body</p> }}
     call={{ summary: callSummary({ status: "ended", durationSec: 75, cost: "₪0.14" }), body: <p>call body</p> }}
     deal={{ summary: dealSummary(2, 8, "Create the quote"), body: <p>deal body</p>, className: "lab-deal lab-deal--side", data: { "data-deal-card": "side" } }}
@@ -69,7 +71,27 @@ describe("test lab side panel: sections and order", () => {
     expect(sections(html)).toEqual(["version", "recent", "versions"]);
     expect(html).not.toContain("call body");
     expect(html).not.toContain("deal body");
-    expect(sectionsFor("during", { call: false, deal: true })).toEqual(["version", "deal", "recent", "versions"]);
+    expect(sectionsFor("during", { call: false, deal: true, test: false })).toEqual(["version", "deal", "recent", "versions"]);
+  });
+
+  it("Test this agent (FLOW_TEST_ENABLED): its own section right after This version, closed by default; absent without it", () => {
+    expect(sectionsFor("before", { call: true, deal: true, test: true })).toEqual(["version", "test", "recent", "versions"]);
+    expect(sectionsFor("during", { call: true, deal: true, test: true })).toEqual(["version", "test", "call", "deal", "recent", "versions"]);
+    expect(sectionsFor("before", { call: true, deal: true, test: false })).toEqual(["version", "recent", "versions"]);
+    expect(sectionsFor("during", { call: true, deal: true, test: false })).toEqual(["version", "call", "deal", "recent", "versions"]);
+    expect(defaultOpen("before").test).toBe(false);
+    expect(defaultOpen("during").test).toBe(false);
+    const test = { summary: "Not tested yet", body: <p>test body</p> };
+    const before = panel("before", test);
+    expect(sections(before)).toEqual(["version", "test", "recent", "versions"]);
+    expect(expanded(before)).toEqual({ version: true, test: false, recent: true, versions: false });
+    expect(before).toMatch(/class="lab-fold__body" hidden=""><p>test body/);
+    const during = panel("during", test);
+    expect(sections(during)).toEqual(["version", "test", "call", "deal", "recent", "versions"]);
+    expect(expanded(during)).toEqual({ version: false, test: false, call: true, deal: true, recent: false, versions: false });
+    // Without it (FLOW_TEST_ENABLED off) the panel is exactly as before.
+    expect(panel("during", undefined)).toBe(panel("during"));
+    expect(panel("during")).not.toContain("data-lab-section=\"test\"");
   });
 });
 
@@ -98,6 +120,13 @@ describe("test lab side panel: default open state", () => {
     // Anything unreadable falls back to the defaults.
     expect(applyStored(defaultOpen("before"), "{not json")).toEqual(defaultOpen("before"));
     expect(applyStored(defaultOpen("before"), JSON.stringify({ version: "yes", recent: false }))).toEqual({ ...defaultOpen("before"), recent: false });
+  });
+
+  it("a stored choice saved before Test this agent existed (no \"test\" key) keeps every other choice; test takes its default", () => {
+    const old = JSON.stringify({ version: false, call: false, deal: true, recent: true, versions: true });
+    expect(applyStored(defaultOpen("before"), old)).toEqual({ version: false, test: false, call: false, deal: true, recent: true, versions: true });
+    expect(applyStored(defaultOpen("during"), old)).toEqual({ version: false, test: false, call: false, deal: true, recent: true, versions: true });
+    expect(applyStored(defaultOpen("before"), JSON.stringify({ test: true }))).toEqual({ ...defaultOpen("before"), test: true });
   });
 });
 
