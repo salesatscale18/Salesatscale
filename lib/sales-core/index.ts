@@ -22,3 +22,8 @@ export {
 } from "./stages";
 /** The VAT wording of the settings amounts_said and mention_vat (vat-words.ts): the generated prompt line, rule clause and basis part. */
 export { amountsIncludeVat, unitPricesVatClause, vatAlwaysMentioned, vatBasisPart, vatLine, vatMentionFact, type VatSettings } from "./vat-words";
+/** The conversation flow as data (flow.ts): the step types, DEFAULT_FLOW (today's six stages and cascade) and resolveFlow (phase 1: always the default). */
+export {
+  ACTION_IDS, DEFAULT_FLOW, resolveFlow,
+  type ActionId, type Cond, type Flow, type FlowOutcome, type FlowStep, type StepId, type StepKind, type StoredFlow,
+} from "./flow";
