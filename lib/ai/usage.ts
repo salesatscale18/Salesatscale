@@ -22,11 +22,14 @@
  * SETUP_MONTHLY_BUDGET_USD per account per calendar month, separate from the
  * spend cap): the setup assistant (`assistant_messages.usage`, lib/assistant),
  * the source analysis (`pipeline_runs`, lib/pipeline: facts and playbook
- * suggestions read from the seller's website and other sources) and
- * call-recording transcriptions (below). It never counts against the spend
- * cap; at or over the setup budget the assistant, "Analyze sources" and new
- * transcriptions refuse (setupBudget). No new column: those rows hold setup
- * work only, so where they are stored tells the kind of spend.
+ * suggestions read from the seller's website and other sources),
+ * call-recording transcriptions (below) and the automatic versions of the
+ * agent's name (lib/agent/names-auto.ts, one `agent.names_generated` audit
+ * entry per model call, its token usage in `details.usage`). It never counts
+ * against the spend cap; at or over the setup budget the assistant, "Analyze
+ * sources", new transcriptions and new name versions refuse (setupBudget). No
+ * new column: those rows hold setup work only, so where they are stored (and,
+ * for audit rows, their action) tells the kind of spend.
  *
  * The platform budget (AI_PLATFORM_MONTHLY_BUDGET_USD) is a development guard
  * on total usage across every account (both kinds above): at or over it,
@@ -66,12 +69,15 @@ export type UsageRollup = {
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
 
-/** Where usage is stored: agent messages, pipeline runs, assistant calls, live voice calls, recording transcriptions. */
-type UsagePart = "messages" | "pipeline" | "assistant" | "voice" | "transcription";
+/**
+ * Where usage is stored: agent messages, pipeline runs, assistant calls, live voice calls, recording transcriptions,
+ * automatic agent-name versions.
+ */
+type UsagePart = "messages" | "pipeline" | "assistant" | "voice" | "transcription" | "names";
 /** Seller traffic: what the account's spend cap counts. */
 const SPEND_CAP_PARTS: ReadonlySet<UsagePart> = new Set(["messages", "voice"]);
-/** Setup work: what the setup budget counts (the assistant, the source analysis and recording transcriptions). */
-const SETUP_PARTS: ReadonlySet<UsagePart> = new Set(["pipeline", "assistant", "transcription"]);
+/** Setup work: what the setup budget counts (the assistant, the source analysis, recording transcriptions, agent-name versions). */
+const SETUP_PARTS: ReadonlySet<UsagePart> = new Set(["pipeline", "assistant", "transcription", "names"]);
 const ALL_PARTS: ReadonlySet<UsagePart> = new Set([...SPEND_CAP_PARTS, ...SETUP_PARTS]);
 
 async function rollup(db: Db, accountId: string | null, now: Date, parts: ReadonlySet<UsagePart>): Promise<UsageRollup> {
@@ -117,8 +123,22 @@ async function rollup(db: Db, accountId: string | null, now: Date, parts: Readon
     .from(assistantMessages)
     .where(and(isNotNull(au), gte(assistantMessages.createdAt, from), accountId ? eq(assistantMessages.accountId, accountId) : undefined))
     .groupBy(sql`1`);
+  // Automatic agent-name versions: one audit entry per model call, its tokens in details.usage (setup spend).
+  const nu = sql`(${auditLog.details}->'usage')`;
+  const nameRows = !parts.has("names") ? [] : await db
+    .select({
+      model: sql<string>`coalesce(${auditLog.details}->>'model', '')`,
+      calls: sql<string>`count(*)`,
+      input: sql<string>`coalesce(sum((${nu}->>'inputTokens')::bigint), 0)`,
+      output: sql<string>`coalesce(sum((${nu}->>'outputTokens')::bigint), 0)`,
+      cacheRead: sql<string>`coalesce(sum((${nu}->>'cacheReadTokens')::bigint), 0)`,
+      cacheWrite: sql<string>`coalesce(sum((${nu}->>'cacheWriteTokens')::bigint), 0)`,
+    })
+    .from(auditLog)
+    .where(and(eq(auditLog.action, NAMES_USAGE_ACTION), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
+    .groupBy(sql`1`);
   const merged = new Map<string, { model: string; calls: number; input: number; output: number; cacheRead: number; cacheWrite: number }>();
-  for (const r of [...rows, ...runRows, ...assistantRows]) {
+  for (const r of [...rows, ...runRows, ...assistantRows, ...nameRows]) {
     const m = merged.get(r.model) ?? { model: r.model, calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     m.calls += num(r.calls); m.input += num(r.input); m.output += num(r.output); m.cacheRead += num(r.cacheRead); m.cacheWrite += num(r.cacheWrite);
     merged.set(r.model, m);
@@ -176,6 +196,8 @@ async function voiceRollup(db: Db, accountId: string | null, from: Date): Promis
 
 /** The audit action one finished call-recording transcription writes (its cost is in `details.costMicros`). */
 export const TRANSCRIPTION_USAGE_ACTION = "source.transcribed";
+/** The audit action one automatic agent-name model call writes (lib/agent/names-auto.ts; tokens in `details.usage`). */
+export const NAMES_USAGE_ACTION = "agent.names_generated";
 
 /** Call-recording transcriptions since `from`, per model: no tokens, the stored cost (audio seconds x price). */
 async function transcriptionRollup(db: Db, accountId: string | null, from: Date): Promise<ModelUsage[]> {
@@ -196,13 +218,14 @@ async function transcriptionRollup(db: Db, accountId: string | null, from: Date)
 
 /**
  * One account's seller-traffic AI usage this calendar month (UTC), what the spend cap counts: tokens by type and
- * model, and the estimated cost. Setup work (assistant, source analysis, transcriptions) is in setupUsageThisMonth.
+ * model, and the estimated cost. Setup work (assistant, source analysis, transcriptions, name versions) is in
+ * setupUsageThisMonth.
  */
 export function aiUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
   return rollup(db, accountId, now, SPEND_CAP_PARTS);
 }
 
-/** One account's setup AI usage this calendar month (UTC): the setup assistant, the source analysis and recording transcriptions. */
+/** One account's setup AI usage this calendar month (UTC): assistant, source analysis, transcriptions, agent-name versions. */
 export function setupUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
   return rollup(db, accountId, now, SETUP_PARTS);
 }
@@ -262,7 +285,7 @@ export async function spendCapped(db: Db, accountId: string, now = new Date()): 
 // Setup budget (per account, separate from the spend cap)
 // ---------------------------------------------------------------------------
 
-/** What each account may spend on setup AI (assistant, source analysis, transcriptions) per calendar month (UTC), in USD. */
+/** What each account may spend on setup AI (assistant, source analysis, transcriptions, name versions) per calendar month (UTC), in USD. */
 export const SETUP_MONTHLY_BUDGET_USD = 15;
 export const SETUP_MONTHLY_BUDGET_MICROS = SETUP_MONTHLY_BUDGET_USD * 1_000_000;
 
