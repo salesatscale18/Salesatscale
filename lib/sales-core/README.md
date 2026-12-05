@@ -142,22 +142,26 @@ so by default a call's unit prices give a volume tier only when it is relevant (
 default call).
 
 - **What `volume_prices` does** (step 5; voice, lean calls: the unit prices of a price question,
-  `lib/voice-guarded/unit-prices.ts` `volumeTierShown`, per item and tier). A tier that is given keeps its wording
+  `lib/voice-guarded/unit-prices.ts` `volumeTierShown`, per item and tier; chat (V2), the same rule since Dec 2026:
+  the unit prices of a price question and search_catalog's volume prices, `lib/agent/v2/price-ask.ts`
+  `volumeTierFilter`, per item and tier). A tier that is given keeps its wording
   ("from ten: five hundred and fifty shekels").
   - `always`: every tier of every item (the call's output before step 5).
   - `when_relevant` (default): a tier when `volumeRelevant` is true for that item and tier, or when the buyer asked
-    about volume or bulk prices (as chat does).
-  - `never`: no tier unless the buyer explicitly asks about volume or bulk prices (chat's `never`: none, even then).
+    about volume or bulk prices.
+  - `never`: no tier unless the buyer explicitly asks about volume or bulk prices (then every tier).
   - The buyer's quantity of an item: the deal state's count first (a deal field that counts the item, by a word of
     its name or unit, or the site count for the one product charged per site: `lib/leads/deal-estimate.ts`
     `dealItemCounts`, the deal estimate's own mapping); else the largest quantity the buyer named in the conversation,
     and whether they asked about volume prices or for a better price or a discount, from their words as chat reads
-    them (`volumeAskOf`, `volume.ts`). Engine: `lib/voice/engine.ts` (`volumeContext`,
-    `Loaded.sales.volume_prices`).
+    them (`volumeAskOf`, `volume.ts`). Voice: `lib/voice/engine.ts` (`volumeContext`, `Loaded.sales.volume_prices`).
+    Chat: `lib/agent/v2/turn.ts` (`chatVolumeOf`, the deal state read in the turn) and `chatVolumeQty`
+    (`lib/agent/v2/price-ask.ts`).
   - Not changed: the quote (the pricing engine prices by tier itself; what the quote says is its own lines) and the
     offer; search_catalog on a call never shows prices.
   - Tests: `tests/unit/voice-volume-prices.test.ts` (the filter × 3 options, the quantity sources) and
-    `tests/integration/voice-volume-prices.test.ts` (a Polar call with the default, `always` and `never`).
+    `tests/integration/voice-volume-prices.test.ts` (a Polar call with the default, `always` and `never`); chat:
+    `tests/unit/agent-sales-settings.test.ts` (the filter × 3 options, the per-item quantity from the deal state).
 
 **`volume.ts`** (for `volume_prices`, used by chat and by voice's unit prices): whether a tier is relevant, and what
 the buyer said about quantity and volume (moved from `lib/agent/v2/price-ask.ts`, which re-exports them):

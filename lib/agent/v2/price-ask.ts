@@ -195,21 +195,35 @@ const VAT_MENTION = "only if the buyer asks about VAT";
 export type VolumePricesMode = SalesSettingValue<"volume_prices">;
 
 /**
- * Which volume tiers a chat price answer gives (pure), by the `volume_prices` setting: `never` none, `always` every
- * tier, `when_relevant` (the default): every tier when the buyer asked about volume prices, else the owner's rule
- * (lib/sales-core volumeRelevant, Dec 2026): a tier whose minimum the buyer's quantity is at least 80% of, or every
- * tier when the buyer asked for a better price or a discount. Used by the unit prices and by search_catalog's view.
+ * What decides a chat's volume tiers: what the buyer said (VolumeAsk, lib/sales-core volumeAskOf) and `counts`, the
+ * buyer's quantity of each item (by SKU) from the deal state (lib/leads/deal-estimate.ts dealItemCounts, the deal
+ * estimate's field to item mapping), as on a call (lib/voice-guarded/unit-prices.ts VolumeContext).
  */
-export function volumeTierFilter(mode: VolumePricesMode, volume: VolumeAsk): (t: { minQty: number }) => boolean {
+export type ChatVolume = VolumeAsk & { readonly counts?: ReadonlyMap<string, number> };
+
+/** The buyer's quantity of one item: the deal state's count for it first, else the largest quantity they named. */
+export const chatVolumeQty = (volume: ChatVolume, sku?: string): number | null =>
+  (sku === undefined ? undefined : volume.counts?.get(sku)) ?? volume.quantity;
+
+/**
+ * Which volume tiers a chat price answer gives (pure), by the `volume_prices` setting, as a call does (lib/voice-guarded/
+ * unit-prices.ts volumeTierShown): `always` every tier; every tier when the buyer explicitly asked about volume or
+ * bulk prices (any mode); otherwise `never` none, and `when_relevant` (the default) the owner's rule (lib/sales-core
+ * volumeRelevant, Dec 2026): a tier whose minimum the buyer's quantity of the item (chatVolumeQty) is at least 80% of,
+ * or every tier when the buyer asked for a better price or a discount. Used by the unit prices and by search_catalog's
+ * view; `sku`: the item the tier is of (absent: the quantity the buyer named).
+ */
+export function volumeTierFilter(mode: VolumePricesMode, volume: ChatVolume): (t: { minQty: number }, sku?: string) => boolean {
+  if (mode === "always" || volume.asked) return () => true;
   if (mode === "never") return () => false;
-  if (mode === "always") return () => true;
-  return (t) => volume.asked || volumeRelevant({ qty: volume.quantity, tierMinQty: t.minQty, askedForBetterPrice: !!volume.betterPrice });
+  return (t, sku) => volumeRelevant({ qty: chatVolumeQty(volume, sku), tierMinQty: t.minQty, askedForBetterPrice: !!volume.betterPrice });
 }
 
 /**
  * The unit prices before VAT of the items sold in this market (active, priced), in the catalog's order (pure); null
  * when none has a price. The amounts carry no VAT words (owner, 4 Dec 2026); the VAT is a fact apart, to use only if
- * the buyer asks (`vat`). Volume prices by the `volume_prices` setting (volumeTierFilter; default when_relevant).
+ * the buyer asks (`vat`). Volume prices by the `volume_prices` setting (volumeTierFilter; default when_relevant), with
+ * each item's quantity from `volume` (chatVolumeQty: the deal state's count first).
  * `sales` (the VAT settings; absent: the defaults): `amounts_said: including_vat` gives every amount including VAT
  * (lib/sales-core amountSaid: never twice) with each item's prices before VAT under `vat`; `mention_vat: always`
  * adds `say_basis` (vatBasisPart) and the `mention` of vatMentionFact.
@@ -217,11 +231,11 @@ export function volumeTierFilter(mode: VolumePricesMode, volume: VolumeAsk): (t:
 export function unitPricesOf(
   items: readonly { sku: string; name: string; plainName?: string | null; unit: string; active: boolean }[],
   entries: readonly PriceListEntry[], l: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">,
-  volume: VolumeAsk = { quantity: null, asked: false },
+  volume: ChatVolume = { quantity: null, asked: false },
   mode: VolumePricesMode = "when_relevant",
   sales?: VatSettings,
 ): ChatUnitPrices | null {
-  const relevant = volumeTierFilter(mode, volume);
+  const tierShown = volumeTierFilter(mode, volume);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   const money = (minor: number, period?: "month" | "year") => formatMoney(amountSaid(minor, l, sales), l.currency, period ? { period } : {});
   const net = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
@@ -235,6 +249,7 @@ export function unitPricesOf(
     const line: ChatUnitPrice = { item: i.plainName?.trim() || i.name, per: i.unit };
     if (e.oneTimeCharged) line.price = e.oneTimeMinor === null ? "priced by the seller on request" : money(e.oneTimeMinor);
     if (e.recurringCharged) line.fee = e.recurringMinor === null ? "priced by the seller on request" : money(e.recurringMinor, period);
+    const relevant = (t: { minQty: number }) => tierShown(t, i.sku);
     const volume = [
       ...(e.oneTimeCharged ? [...e.oneTimeTiers].filter(relevant).sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor)}`) : []),
       ...(e.recurringCharged ? [...e.recurringTiers].filter(relevant).sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${money(t.priceMinor, period)}`) : []),
