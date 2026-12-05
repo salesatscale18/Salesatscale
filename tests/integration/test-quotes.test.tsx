@@ -1,0 +1,165 @@
+/**
+ * Test quotes (owner decision, Dec 2026): a test lead's quote is numbered in its own sequence and shown to
+ * people as T-<n> (lib/quotes/numbers.ts quoteNumberLabel), in a list of its own ("Test quotes" on Quotes and
+ * orders), never mixed into Quotes. Inside a chat it stays "Q-<number>" (not covered here: model input is unchanged).
+ * Scripted data only, never the API.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { eq } from "drizzle-orm";
+import { toolCalls, users, type SellerAccount, type User } from "@/db/schema";
+import { parseCreateAccount } from "@/lib/accounts/rules";
+import { createAccount } from "@/lib/accounts/service";
+import { parseLead } from "@/lib/leads/rules";
+import { upsertLead } from "@/lib/leads/service";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
+import { quoteRef } from "@/components/sas/id-text";
+import { createTestDb, type TestDb } from "../helpers/db";
+import { seedCatalog, seedPricing } from "../helpers/pricing";
+
+const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown }));
+vi.mock("@/lib/auth/account", () => ({
+  get appDb() { return holder.db; },
+  requireAccount: async () => holder.access,
+  actorOf: (a: { user: { id: string }; actingAs: boolean }) => ({ userId: a.user.id, actingAs: a.actingAs }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => { throw Object.assign(new Error("NEXT_REDIRECT"), { url }); },
+  notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+  usePathname: () => "/",
+  useRouter: () => ({ refresh: () => {} }),
+}));
+
+const { default: OrdersPage } = await import("@/app/app/[account]/orders/page");
+const { countTestQuotes, createQuote, listQuotes, listTestQuotes, sentDraftQuoteIds } = await import("@/lib/quotes/service");
+const { startTestConversation } = await import("@/lib/agent/service");
+const { offerOrderFormInChat } = await import("@/lib/sms/outbound");
+
+describe("quote labels", () => {
+  it("a real quote reads Q-<number>; a test quote T-<number - 1000>, unique per account like its number", () => {
+    expect(quoteNumberLabel(1001, false)).toBe("Q-1001");
+    expect(quoteNumberLabel(1001, true)).toBe("T-1");
+    expect(quoteNumberLabel(1012, true)).toBe("T-12");
+    expect(quoteRef(1001, 2, true)).toBe("T-1 v2");
+    expect(quoteRef(1001, 2)).toBe("Q-1001 v2");
+    expect(quoteRef("", null)).toBe("Q-");
+  });
+});
+
+describe("Test quotes list", () => {
+  let t: Awaited<ReturnType<typeof createTestDb>>;
+  let db: TestDb;
+  let me: User;
+  let accA: SellerAccount, accB: SellerAccount, accC: SellerAccount;
+  let realQuote = "", testQuote1 = "", testQuote2 = "", otherTest = "";
+  let testLead = "", testConv = "";
+  const human = () => ({ kind: "human" as const, userId: me.id, actingAs: false });
+  const page = async (acc: SellerAccount, sp: Record<string, string>) => {
+    holder.access = { account: acc, user: me, actingAs: false, role: "seller_admin" as const };
+    return renderToStaticMarkup(await OrdersPage({ params: Promise.resolve({ account: acc.slug }), searchParams: Promise.resolve(sp) }));
+  };
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    db = t.db;
+    holder.db = db;
+    [me] = await db.insert(users).values({ clerkId: "u", email: "me@tq.test", firstName: "Dana", role: "super_admin" }).returning();
+    const mk = async (name: string) => {
+      const p = parseCreateAccount({ tradeName: name, market: "IL", languages: ["en"], timezone: "Asia/Jerusalem", currency: "ILS", plan: "pilot", monthlySpendCap: "100", ownerName: "O", ownerEmail: `${name}@tq.test` });
+      if (!p.ok) throw new Error();
+      const acc = (await createAccount(db, { userId: me.id, actingAs: false }, p.value)).account;
+      await seedCatalog(db, acc.id, [{ sku: "GW-10", name: "Site gateway" }]);
+      await seedPricing(db, acc.id, [{ sku: "GW-10", oneTime: 66_000 }], { userId: me.id });
+      return acc;
+    };
+    [accA, accB, accC] = [await mk("Alpha"), await mk("Beta"), await mk("Gamma")];
+    const l = parseLead({ fullName: "Rina Cohen", phone: "0521234567", consent: "yes", consentSource: "form" }, "IL", { language: "en", now: new Date() });
+    if (!l.ok) throw new Error();
+    const real = await upsertLead(db, accA.id, { userId: me.id, actingAs: false }, l.value, "manual");
+    if (!real.ok) throw new Error();
+    const quote = async (acc: string, lead: string) => {
+      const r = await createQuote(db, acc, human(), lead, { lines: [{ sku: "GW-10", qty: 1 }], discountBp: 0 });
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.quote;
+    };
+    const lab = (await startTestConversation(db, accA.id, me.id, { language: "en" }))!;
+    testLead = lab.leadId;
+    testConv = lab.conversationId;
+    realQuote = (await quote(accA.id, real.lead.id)).id;
+    testQuote1 = (await quote(accA.id, testLead)).id;
+    testQuote2 = (await quote(accA.id, testLead)).id;
+    const labB = (await startTestConversation(db, accB.id, me.id, { language: "en" }))!;
+    otherTest = (await quote(accB.id, labB.leadId)).id;
+  });
+  afterAll(async () => t.close());
+
+  it("lists only the account's test quotes, newest first; Quotes keeps them out", async () => {
+    const tests = await listTestQuotes(db, accA.id);
+    expect(tests.map((r) => r.quote.id)).toEqual([testQuote2, testQuote1]);
+    expect(tests.map((r) => [r.quote.number, r.quote.isTest])).toEqual([[1002, true], [1001, true]]);
+    expect(tests.every((r) => r.conversationId === testConv)).toBe(true);
+    expect(tests.map((r) => r.quote.id)).not.toContain(otherTest);
+    expect(await countTestQuotes(db, accA.id)).toBe(2);
+    expect(await countTestQuotes(db, accC.id)).toBe(0);
+    const real = await listQuotes(db, accA.id);
+    expect(real.map((r) => r.quote.id)).toEqual([realQuote]);
+    expect(real[0].quote.number).toBe(1001);
+  });
+
+  it("a test chat's sent Q-1001 marks only the test quote sent, never the real Q-1001", async () => {
+    await db.insert(toolCalls).values({
+      accountId: accA.id, conversationId: testConv, sequence: 1, name: "create_quote", input: {},
+      result: { quote: "Q-1001 v1", quote_message_id: "m1" }, outcome: "ok",
+    });
+    const [real] = await listQuotes(db, accA.id);
+    expect(real.quote.status).toBe("draft");
+    const t1 = (await listTestQuotes(db, accA.id)).find((r) => r.quote.id === testQuote1)!;
+    expect(t1.quote.status).toBe("sent");
+    // Without lead ids (the agent's own facts), matching stays by label as before.
+    expect((await sentDraftQuoteIds(db, accA.id, [{ id: realQuote, number: 1001, status: "draft", currentVersion: 1 }])).has(realQuote)).toBe(true);
+    await db.delete(toolCalls).where(eq(toolCalls.conversationId, testConv));
+  });
+
+  it("Quotes and orders: a Test quotes tab with T-n rows and a link to the test chat; Quotes never shows them", async () => {
+    const quotesTab = await page(accA, {});
+    expect(quotesTab).toContain('data-tab="test"');
+    expect(quotesTab).toMatch(/Test quotes <span class="sas-num">2<\/span>/);
+    expect(quotesTab).toContain(`data-quote-row="${realQuote}"`);
+    expect(quotesTab).not.toContain(testQuote1);
+    expect(quotesTab).not.toContain(testQuote2);
+
+    const testTab = await page(accA, { tab: "test" });
+    expect(testTab).toContain(`data-test-quote-row="${testQuote2}"`);
+    expect(testTab).toContain(`data-test-quote-row="${testQuote1}"`);
+    expect(testTab.indexOf(testQuote2)).toBeLessThan(testTab.indexOf(testQuote1));
+    expect(testTab).toContain(">T-1</span>");
+    expect(testTab).toContain(">T-2</span>");
+    expect(testTab).not.toContain(realQuote);
+    expect(testTab).not.toContain(otherTest);
+    expect(testTab).toContain(`href="/app/${accA.slug}/conversations?filter=test&amp;c=${testConv}"`);
+    expect(testTab).toContain(`href="/app/${accA.slug}/orders?tab=test&amp;quote=${testQuote1}"`);
+  });
+
+  it("the quote panel names a test quote T-n with a Test label; a real one stays Q-n", async () => {
+    const test = await page(accA, { tab: "test", quote: testQuote1 });
+    expect(test).toContain(">T-1 v1</span>");
+    expect(test).toContain("data-test-badge");
+    const real = await page(accA, { quote: realQuote });
+    expect(real).toContain(">Q-1001 v1</span>");
+    expect(real).not.toContain("data-test-badge");
+  });
+
+  it("an account without test quotes: no tab; the tab's URL says so in one sentence", async () => {
+    expect(await page(accC, {})).not.toContain('data-tab="test"');
+    expect(await page(accC, { tab: "test" })).toContain("No test quotes yet.");
+  });
+
+  it("another account's test quote never opens", async () => {
+    expect(await page(accA, { tab: "test", quote: otherTest })).not.toContain("data-test-badge");
+  });
+
+  it("a test quote's order form is never offered to a buyer (the send path refuses test leads)", async () => {
+    expect(await offerOrderFormInChat(db, { userId: me.id, actingAs: false }, accA.id, testLead, "https://x.test/f/1")).toMatchObject({ posted: false, reason: "test_lead" });
+  });
+});
