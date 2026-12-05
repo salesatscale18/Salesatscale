@@ -22,13 +22,15 @@ export function LabPanel({ phase, version, call, deal, recent, versions, test }:
   test?: Section | null;
 }) {
   const open = defaultOpen(phase);
-  const shown = sectionsFor(phase, { call: !!call, deal: !!deal }).filter((s) => s !== "version" || version);
+  const shown = sectionsFor(phase, { call: !!call, deal: !!deal, test: !!test }).filter((s) => s !== "version" || version);
   const fold = (id: LabSectionId) => {
     // The key carries the phase: a new phase starts from its own defaults and remembered choices.
     const common = { key: `${phase}:${id}`, id, phase, defaultOpen: open[id] };
     switch (id) {
       case "version":
         return <LabFold {...common} title={t("lab.panel.version.title")} pill={<span className="sas-pill lab-fold__pill" data-lab-version-pill="" title={version!.pill}>{version!.pill}</span>} summary={version!.summary}>{version!.body}</LabFold>;
+      case "test":
+        return <LabFold {...common} title={t("flowtest.title")} summary={test!.summary}>{test!.body}</LabFold>;
       case "call":
         return <LabFold {...common} title={t("voice.stats.title")} summary={call!.summary}>{call!.body}</LabFold>;
       case "deal":
@@ -39,10 +41,7 @@ export function LabPanel({ phase, version, call, deal, recent, versions, test }:
         return <LabFold {...common} title={t("lab.versions")} summary={versions.summary}>{versions.body}</LabFold>;
     }
   };
-  const testFold = test ? (
-    <LabFold key={`${phase}:test`} id={"test" as LabSectionId} phase={phase} defaultOpen={false} title={t("flowtest.title")} summary={test.summary}>{test.body}</LabFold>
-  ) : null;
-  return <>{shown.flatMap((id) => (id === "version" ? [fold(id), testFold] : [fold(id)]))}{shown.includes("version") ? null : testFold}</>;
+  return <>{shown.map(fold)}</>;
 }
 
 /**
