@@ -77,7 +77,9 @@ export type FlowSave = { ok: true; notes: string[] } | { ok: false; errors: Play
  * Saves the conversation flow (lib/sales-core/flow.ts) into the account's draft: `input` replaces the stored `flow`
  * (null, or the standard flow, removes it). Checked with the flow check first, against the draft's sales settings and
  * stage texts (errors keyed `flow`, `flow.outcome`, `flow.steps.<id>[.<param>]`); the notes do not stop the save. The
- * rest of the playbook is left as stored. Nothing reads the flow at run time yet, and no screen calls this yet.
+ * rest of the playbook is left as stored, except the question budget: Understand's number of questions
+ * (`afterQuestions`, a number) is the playbook's `questionBudget`, one value, written here. Conversations read the
+ * flow through resolveFlow; no screen calls this yet.
  *
  * `playbook.outcomes` is not written here yet: the only ending the check accepts today is "paid on the call", and
  * writing `orderForm: true` with it would change what an agent with the order form off does. The save that writes
@@ -86,9 +88,9 @@ export type FlowSave = { ok: true; notes: string[] } | { ok: false; errors: Play
 export async function saveDraftFlow(db: Db, accountId: string, input: unknown): Promise<FlowSave> {
   const errors: PlaybookErrors = {};
   const current = (await ensureDraftVersion(db, accountId)).playbook;
-  const { value, notes } = parsePlaybookFlow(input, current as { settings?: unknown; stages?: unknown }, errors);
+  const { value, notes, questionBudget } = parsePlaybookFlow(input, current as { settings?: unknown; stages?: unknown }, errors);
   if (Object.keys(errors).length) return { ok: false, errors };
-  await saveDraftPlaybook(db, accountId, withPlaybookFlow(current, value));
+  await saveDraftPlaybook(db, accountId, withPlaybookFlow(questionBudget !== undefined ? { ...current, questionBudget } : current, value));
   return { ok: true, notes };
 }
 

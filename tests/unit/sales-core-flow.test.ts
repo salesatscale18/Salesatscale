@@ -1,14 +1,18 @@
 /**
- * The conversation flow as data (lib/sales-core/flow.ts, flow engine phase 1): the default flow and the resolver.
- * Pure; no model, no database.
+ * The conversation flow as data (lib/sales-core/flow.ts, flow engine phase 1 and 2): the default flow, the resolver
+ * (push 2b: it reads a stored flow), the price hold's context and the flow map sentence. Pure; no model, no database.
  */
 import { describe, expect, it } from "vitest";
-import { QUESTION_CEILING } from "@/lib/agent/core/stage";
+import { QUESTION_BUDGET, QUESTION_CEILING } from "@/lib/agent/core/stage";
 import {
-  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, resolveFlow, resolveStages, resolveSteps, SALES_STAGE_IDS, SALES_STAGES,
-  STEP_DEFAULTS, stepParamsOf, validateFlowParams,
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, FLOW_QUESTION_BUDGET, flowMapSentence, resolveFlow, resolveStages, resolveSteps, SALES_STAGE_IDS,
+  SALES_STAGES, STEP_DEFAULTS, stepOn, stepParamsOf, validateFlowParams,
   type Flow, type FlowOutcome, type StoredFlow,
 } from "@/lib/sales-core";
+
+/** The standard flow's six steps, stored in full, with changes by id. */
+const stored = (over: Record<string, Record<string, unknown>> = {}): StoredFlow =>
+  ({ v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...over[id] })) }) as StoredFlow;
 
 describe("step params", () => {
   it("the defaults map today's literals: the ceiling is QUESTION_CEILING, one question or two exchanges, the budget", () => {
@@ -128,10 +132,63 @@ describe("DEFAULT_FLOW", () => {
   });
 });
 
-describe("resolveFlow (phase 1: does not read playbook.flow)", () => {
+describe("resolveFlow (push 2b: reads playbook.flow)", () => {
   it("returns DEFAULT_FLOW for undefined and null", () => {
     expect(resolveFlow(undefined)).toBe(DEFAULT_FLOW);
     expect(resolveFlow(null)).toBe(DEFAULT_FLOW);
+  });
+
+  it("the standard flow stored explicitly is DEFAULT_FLOW itself", () => {
+    expect(resolveFlow(stored())).toBe(DEFAULT_FLOW);
+    expect(resolveFlow({ ...stored({ open: { on: true }, understand: { params: { questionsWhenNothingMissing: 1, afterQuestions: "budget" } }, quote_close: { params: { enterOnPriceAsked: true } } }), outcome: "paid_on_call" }))
+      .toBe(DEFAULT_FLOW);
+    // Understand's number of questions is the question budget, never read from the flow.
+    expect(resolveFlow(stored({ understand: { params: { afterQuestions: 5 } } }))).toBe(DEFAULT_FLOW);
+  });
+
+  it("Recommend off: the steps that are on, in order; the others as the default", () => {
+    const f = resolveFlow(stored({ recommend: { on: false } }));
+    expect(f).not.toBe(DEFAULT_FLOW);
+    expect(f.outcome).toBe("paid_on_call");
+    expect(f.steps.map((s) => [s.id, s.on])).toEqual([["open", true], ["understand", true], ["recommend", false], ["quote_close", true], ["order_form", true], ["after", true]]);
+    for (const s of f.steps) {
+      const d = DEFAULT_FLOW.steps.find((x) => x.id === s.id)!;
+      expect(s.doneWhen).toEqual(d.doneWhen);
+      expect(s.enterWhen).toEqual(d.enterWhen);
+      expect(s.allow).toEqual(d.allow);
+      expect(s.params).toBeUndefined();
+    }
+    expect(stepOn(f, "recommend")).toBe(false);
+    expect(stepOn(f, "understand")).toBe(true);
+    expect(stepOn(DEFAULT_FLOW, "recommend")).toBe(true);
+    expect(Object.isFrozen(f)).toBe(true);
+    expect(Object.isFrozen(f.steps[1]!.doneWhen)).toBe(true);
+  });
+
+  it("Understand off, both off", () => {
+    expect(resolveFlow(stored({ understand: { on: false } })).steps.filter((s) => s.on).map((s) => s.id)).toEqual(["open", "recommend", "quote_close", "order_form", "after"]);
+    expect(resolveFlow(stored({ understand: { on: false }, recommend: { on: false } })).steps.filter((s) => s.on).map((s) => s.id)).toEqual(["open", "quote_close", "order_form", "after"]);
+  });
+
+  it("the three params act: questionsWhenNothingMissing, enterOnPriceAsked (with the narrowed price hold)", () => {
+    const f = resolveFlow(stored({ understand: { params: { questionsWhenNothingMissing: 3 } }, quote_close: { params: { enterOnPriceAsked: false } } }));
+    const by = Object.fromEntries(f.steps.map((s) => [s.id, s]));
+    expect(by.understand!.params).toEqual({ questionsWhenNothingMissing: 3 });
+    expect(by.understand!.doneWhen).toEqual(doneWhenOf("understand", { questionsWhenNothingMissing: 3 }, { hasQuote: true, quoteOnPriceAsked: false }));
+    expect(by.quote_close!.enterWhen).toEqual({ is: "quote", in: ["awaiting_approval"] });
+    expect(by.quote_close!.params).toEqual({ enterOnPriceAsked: false });
+  });
+
+  it("a flow the check refuses is DEFAULT_FLOW as a whole (never half applied)", () => {
+    // Recommend off, but a param refused for now: nothing of it applies.
+    expect(resolveFlow(stored({ recommend: { on: false }, understand: { params: { ceiling: 4 } } }))).toBe(DEFAULT_FLOW);
+    expect(resolveFlow(stored({ recommend: { on: false }, open: { on: false } }))).toBe(DEFAULT_FLOW);
+    expect(resolveFlow({ ...stored({ recommend: { on: false } }), outcome: "quote_given" })).toBe(DEFAULT_FLOW);
+  });
+
+  it("resolves a stored value once (the same object: the same flow)", () => {
+    const s = stored({ recommend: { on: false } });
+    expect(resolveFlow(s)).toBe(resolveFlow(s));
   });
 
   it("never throws on junk, and returns DEFAULT_FLOW", () => {
@@ -145,9 +202,46 @@ describe("resolveFlow (phase 1: does not read playbook.flow)", () => {
     for (const j of junk) expect(resolveFlow(j)).toBe(DEFAULT_FLOW);
   });
 
-  it("a valid-looking stored flow is not read yet", () => {
-    const stored: StoredFlow = { v: 1, outcome: "quote_given", steps: [{ id: "open", kind: "open", on: false, title: "Hello" }] };
-    expect(resolveFlow(stored)).toBe(DEFAULT_FLOW);
+  it("a stored flow with kinds, endings or texts not built yet is the default", () => {
+    const s: StoredFlow = { v: 1, outcome: "quote_given", steps: [{ id: "open", kind: "open", on: false, title: "Hello" }] };
+    expect(resolveFlow(s)).toBe(DEFAULT_FLOW);
+  });
+});
+
+describe("doneWhenOf(understand): the price hold and the flow around it", () => {
+  const B = { is: "facts_known", of: "before_quote" };
+  const holdOf = (c: ReturnType<typeof doneWhenOf>) => (((c as { all: unknown[] }).all[1] as { any: unknown[] }).any[1] as { all: unknown[] }).all;
+  it("the default (a Quote step entered on a price question): today's hold, the same condition", () => {
+    expect(doneWhenOf("understand", undefined, { hasQuote: true, quoteOnPriceAsked: true })).toEqual(doneWhenOf("understand"));
+    expect(holdOf(doneWhenOf("understand"))[0]).toEqual({ not: { is: "price_asked" } });
+  });
+  it("Quote not entered on a price question: the hold applies only while something is missing", () => {
+    expect(holdOf(doneWhenOf("understand", undefined, { quoteOnPriceAsked: false }))[0]).toEqual({ not: { all: [{ is: "price_asked" }, { not: B }] } });
+  });
+  it("no Quote step: no hold", () => {
+    const h = holdOf(doneWhenOf("understand", undefined, { hasQuote: false }));
+    expect(h).toHaveLength(1);
+    expect(JSON.stringify(h)).not.toContain("price_asked");
+  });
+});
+
+describe("flowMapSentence (W5)", () => {
+  const five: Flow = { ...DEFAULT_FLOW, steps: DEFAULT_FLOW.steps.map((s) => (s.id === "recommend" ? { ...s, on: false } : s)) };
+  it("null for the standard steps in the standard order, renamed or not", () => {
+    expect(flowMapSentence(resolveSteps(DEFAULT_FLOW, undefined))).toBeNull();
+    expect(flowMapSentence(resolveSteps(DEFAULT_FLOW, { recommend: { title: "Suggest" }, quote_close: { title: "Price and close" } }))).toBeNull();
+    expect(flowMapSentence([])).toBeNull();
+  });
+  it("another flow: the company's step names, as written, in order", () => {
+    expect(flowMapSentence(resolveSteps(five, undefined))).toBe("A sale usually goes: Open, Understand, Quote and close, Order form, After.");
+    expect(flowMapSentence(resolveSteps(five, { understand: { title: "Discovery call" }, quote_close: { title: "ROI and price" } })))
+      .toBe("A sale usually goes: Open, Discovery call, ROI and price, Order form, After.");
+  });
+});
+
+describe("FLOW_QUESTION_BUDGET", () => {
+  it("is the question budget's range (lib/agent/core/stage.ts QUESTION_BUDGET)", () => {
+    expect(FLOW_QUESTION_BUDGET).toEqual({ min: QUESTION_BUDGET.min, max: QUESTION_BUDGET.max });
   });
 });
 

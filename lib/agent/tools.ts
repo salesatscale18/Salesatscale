@@ -35,6 +35,8 @@ import { askedCount, askedKey, isReservedFieldKey, repeatAskCounts } from "./cor
 import { applyAgentUpdates, approvedFacts, rankFacts, readDealState } from "./service";
 import { deriveStage } from "./core/stage";
 import { loadStageFacts } from "./core/stage-facts";
+import { priceGateStep } from "./core/flow-engine";
+import { resolveFlow } from "@/lib/sales-core/flow";
 import { DEFAULT_PLAYS } from "./core/plays";
 import { OBJECTION_PLAYS, OBJECTION_STATUSES, parseObjectionInput, readObjections } from "./core/objections";
 import { localTradeName } from "./core/names";
@@ -376,6 +378,8 @@ const NO_PRICES_MESSAGE = "Tell the buyer you will confirm prices with the team.
 
 /** What `prices` says while lookups hold prices back (P11: no price before the recommendation is confirmed). */
 export const PRICES_WITHHELD = "withheld until the buyer confirms the recommendation or asks for the price";
+/** The same while Recommend is not the step before the quote (a flow with Recommend off; W4). */
+export const PRICES_WITHHELD_FLOW = "withheld until the quote step or until the buyer asks for the price";
 
 /**
  * What `prices` says while the sales setting `unit_prices_when` is `with_quote_only` and there is no quote: the prices
@@ -383,9 +387,16 @@ export const PRICES_WITHHELD = "withheld until the buyer confirms the recommenda
  */
 export const PRICES_WITH_QUOTE = "given only with the quote (create_quote)";
 
+/** Whether Recommend is the price gate's step of the version's flow (the default flow: yes; lib/agent/core/flow-engine.ts). */
+const recommendGates = (ctx: ToolContext) => priceGateStep(resolveFlow((ctx.playbook as { flow?: unknown }).flow))?.kind === "recommend";
+
 /**
- * True once prices may reach the buyer: the recommendation is confirmed, the buyer asked, or a quote exists. Read each
- * call (facts change mid-turn). With `unit_prices_when: with_quote_only` (ctx.salesSettings): only once a quote exists.
+ * True once prices may reach the buyer, by the flow's price gate (lib/agent/core/flow-engine.ts pricesOpenFor): with
+ * Recommend before the quote (the default flow), the recommendation is confirmed, the buyer asked, or a quote exists
+ * (today's two reads); otherwise a quote exists, the buyer asked, or the step before the quote is done (the stage is
+ * derived: loadStageFacts and the deal state). Read each call (facts change mid-turn). With `unit_prices_when:
+ * with_quote_only` (ctx.salesSettings): only once a quote exists. A quote here is any quote row of the lead, while
+ * deriveStage counts only a live one (a known difference, kept).
  */
 async function pricesOpen(ctx: ToolContext): Promise<boolean> {
   const [deal, [quoted]] = await Promise.all([
@@ -393,12 +404,15 @@ async function pricesOpen(ctx: ToolContext): Promise<boolean> {
     ctx.db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId))).limit(1),
   ]);
   if (withQuoteOnly(ctx)) return !!quoted;
-  return pricesAllowed(deal?.fields, !!quoted);
+  if (recommendGates(ctx)) return pricesAllowed(deal?.fields, !!quoted);
+  if (quoted) return true;
+  const facts = await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
+  return deriveStage({ ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 }).pricesAllowed;
 }
 
 const withQuoteOnly = (ctx: ToolContext) => ctx.salesSettings?.unit_prices_when === "with_quote_only";
 /** What `prices` says while prices are held back. */
-const pricesWithheld = (ctx: ToolContext) => (withQuoteOnly(ctx) ? PRICES_WITH_QUOTE : PRICES_WITHHELD);
+const pricesWithheld = (ctx: ToolContext) => (withQuoteOnly(ctx) ? PRICES_WITH_QUOTE : recommendGates(ctx) ? PRICES_WITHHELD : PRICES_WITHHELD_FLOW);
 
 /**
  * What a price-list amount means for VAT. Line and unit prices are as the

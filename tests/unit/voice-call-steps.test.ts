@@ -2,7 +2,7 @@
  * Flow engine, phase 2, the voice half (lib/voice/call-steps.ts): a call's stage wording keyed on the step's KIND (not
  * its title), stage blocks read through the call's steps (resolveSteps), the header's number kept by
  * withStageDefinitions (lib/sales-core/stages.ts), sentences that name a stage number rewritten for the call's steps,
- * voiceRunsFlows (lib/voice/settings.ts) and the inert flow map hook (lib/voice-guarded/lean.ts withFlowMap). Pure; no
+ * voiceRunsFlows (lib/voice/settings.ts) and the flow map hook (lib/voice-guarded/lean.ts withFlowMap). Pure; no
  * model call.
  */
 import { describe, expect, it } from "vitest";
@@ -224,7 +224,7 @@ describe("(f) voiceRunsFlows", () => {
   });
 });
 
-describe("(g) the flow map hook (inert)", () => {
+describe("(g) the flow map hook", () => {
   const stageNow = LEAN_V2_SWAPS.find((s) => s.label === "stage now")!.to;
   const stable = `Intro.\n${stageNow}\nMore.`;
   it("no sentence: the text itself; a sentence: right after the Stage now sentence", () => {
@@ -234,7 +234,7 @@ describe("(g) the flow map hook (inert)", () => {
     });
     expect(withFlowMap("no anchor", "x")).toEqual({ text: "no anchor", placed: false });
   });
-  it("leanCallInstructions without a map sentence: as before (nothing passes one yet)", () => {
+  it("leanCallInstructions without a map sentence (the standard flow): as before", () => {
     const v2 = `You are X.\nEach turn, after these instructions, "Stage now" says where this conversation stands, the detail of that step, what is already done and what is still missing.\n## Seller playbook\nP.`;
     const current = "## Voice\n- Language: this call is in English. This seller sells in English.\n## Stage now: 2 Understand\nDo: x.";
     const before = leanCallInstructions(v2, current);

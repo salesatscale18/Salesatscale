@@ -9,10 +9,10 @@
  * yes to the close and then sends the link.
  */
 import type { DealFieldValue, Playbook, PlaybookField, StoredObjection } from "@/db/schema";
-import { ASKED_PREFIX, askedCount, isReservedFieldKey, priceAsked, pricesAllowed, recommendationConfirmed } from "./facts";
+import { ASKED_PREFIX, askedCount, isReservedFieldKey, priceAsked, recommendationConfirmed } from "./facts";
 import { objectionTitle, openObjections } from "./objections";
-import { currentStep, factsOf } from "./flow-engine";
-import { resolveFlow, resolveSteps, STEP_DEFAULTS, type StepKind } from "@/lib/sales-core/flow";
+import { currentStep, factsOf, pricesOpenFor } from "./flow-engine";
+import { resolveFlow, resolveSteps, STEP_DEFAULTS, stepOn, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { SALES_STAGES, type SalesStageId } from "@/lib/sales-core/stages";
 
 /** The six stage ids (lib/sales-core/stages.ts SALES_STAGE_IDS). */
@@ -106,9 +106,11 @@ export type StageResult = {
   /**
    * The step the conversation is in: the truth for every reader. `id` and `kind` (the six built-in steps: both the
    * stage id), `number` (its place among the flow's steps that are on), `label` ("<number> <the company's title>",
-   * e.g. "3 Suggest" for a renamed Recommend; the default: STAGE_TITLE).
+   * e.g. "3 Suggest" for a renamed Recommend; the default: STAGE_TITLE). `variant` (lib/sales-core/flow.ts
+   * StepVariant): which text variant of the step the block has, so a channel keys its wording on kind + variant
+   * instead of matching sentences; absent for the usual texts (always, in the default flow).
    */
-  step: { id: string; kind: StepKind; number: number; label: string };
+  step: { id: string; kind: StepKind; number: number; label: string; variant?: StepVariant };
   /**
    * Deprecated: one of the six stage ids, for old readers. For a later step kind, the nearest of the six. Do not read
    * it in new code: read `step`.
@@ -170,7 +172,6 @@ export function deriveStage(input: StageInput): StageResult {
   const missingFields = missingForQuote(input.playbook, input.fields);
   const missing = missingFields.map((f) => f.label);
   const quoted = input.quote !== "none";
-  const allowed = pricesAllowed(input.fields, quoted);
   const confirmed = recommendationConfirmed(input.fields);
   const asked = priceAsked(input.fields);
   const open = openObjections(input.objections);
@@ -179,21 +180,26 @@ export function deriveStage(input: StageInput): StageResult {
   const questionsAsked = agentQuestionsAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
 
-  // The step is picked by data (flow engine): the version's flow (resolveFlow: still always DEFAULT_FLOW, today's
-  // cascade as conditions, lib/sales-core/flow.ts), read back to front by currentStep. The step's number and label
-  // come from its place among the flow's steps that are on (resolveSteps); the wording is keyed on its kind.
+  // The step is picked by data (flow engine): the version's flow (resolveFlow: the stored flow when it passes the flow
+  // check, else DEFAULT_FLOW, today's cascade as conditions, lib/sales-core/flow.ts), read back to front by
+  // currentStep. The step's number and label come from its place among the flow's steps that are on (resolveSteps);
+  // the wording is keyed on its kind and variant. Prices follow the flow (pricesOpenFor: today's rule while Recommend
+  // is the step before the quote).
   const flow = resolveFlow(input.playbook.flow);
-  const cur = currentStep(flow, factsOf({
+  const facts = factsOf({
     quote: input.quote, orderForm: input.orderForm, signed: input.signed, paid: input.paid, agentMessages: input.agentMessages,
     questionsAsked, budget, missing, fields: input.fields,
-  }));
+  });
+  const cur = currentStep(flow, facts);
+  const allowed = pricesOpenFor(flow, facts, quoted);
   const steps = resolveSteps(flow, input.playbook.stages);
   const step = steps.find((s) => s.id === cur.id) ?? steps[0]!;
   const kind = step.kind;
+  const variant = stepVariantOf(kind, { recommendOn: stepOn(flow, "recommend"), asked, confirmed, quote: input.quote });
 
   // The header: the step's number and the kind's default title (the default flow: STAGE_TITLE, byte for byte); a
   // company's title is applied by the channel afterwards (withStageDefinitions).
-  const lines = [`## Stage now: ${step.defaultLabel}`, ...stageLines(kind, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget })];
+  const lines = [`## Stage now: ${step.defaultLabel}`, ...stageLines(kind, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget, variant })];
   if (kind === "open" || kind === "understand" || kind === "recommend" || (kind === "quote_close" && input.quote === "none")) {
     lines.push(`Still missing for a quote: ${missing.length ? missing.join(", ") : "nothing"}.`);
     const unanswered = askedNotAnswered(input.playbook, input.fields);
@@ -207,11 +213,24 @@ export function deriveStage(input: StageInput): StageResult {
     lines.push(`Paused: the buyer has an open objection (${named}). Take the next step of its card not yet used, unless the buyer moved on: a buying signal ends it at once. Record it with update_deal_state objection (settled or dropped when it ends), then return to the stage.`);
   }
   return {
-    step: { id: step.id, kind, number: step.number, label: step.label },    stage: nearestStage(kind), paused: open.length > 0, missingForQuote: missing, pricesAllowed: allowed, instruction: lines.join("\n"),
+    step: { id: step.id, kind, number: step.number, label: step.label, ...(variant ? { variant } : {}) },
+    stage: nearestStage(kind), paused: open.length > 0, missingForQuote: missing, pricesAllowed: allowed, instruction: lines.join("\n"),
   };
 }
 
-type Detail = StageInput & { missing: string[]; missingFields: PlaybookField[]; confirmed: boolean; asked: boolean; questionsAsked: number; budget: number };
+/**
+ * The step's text variant (StepVariant), from the flow and the facts. Never set in the default flow: Recommend is on,
+ * and Quote and close with no quote is reached only on a confirmed recommendation or a price question.
+ */
+function stepVariantOf(kind: StepKind, f: { recommendOn: boolean; asked: boolean; confirmed: boolean; quote: StageFacts["quote"] }): StepVariant | undefined {
+  if (kind === "understand" && !f.recommendOn && !f.asked) return "recommend_off";
+  if (kind === "quote_close" && f.quote === "none" && !f.confirmed && !f.asked) return "questions_done";
+  return undefined;
+}
+
+type Detail = StageInput & {
+  missing: string[]; missingFields: PlaybookField[]; confirmed: boolean; asked: boolean; questionsAsked: number; budget: number; variant?: StepVariant;
+};
 
 /** What to do about the fields still missing for the quote, by how often each was asked. */
 function missingForQuoteLine(d: Detail): string {
@@ -246,10 +265,14 @@ function stageLines(kind: StepKind, d: Detail): string[] {
         ];
       }
       const left = Math.max(1, d.budget - d.questionsAsked);
+      // Recommend off (W2): the questions lead to the quote.
+      const noRecommend = d.variant === "recommend_off";
       return [
-        `Do: react to the buyer's last answer, then ask one question that changes which products you recommend. You have ${left} question${left === 1 ? "" : "s"} left before you must recommend. Answering the buyer's own questions does not use them.`,
+        `Do: react to the buyer's last answer, then ask one question that changes which products you recommend. You have ${left} question${left === 1 ? "" : "s"} left before ${noRecommend ? "the quote" : "you must recommend"}. Answering the buyer's own questions does not use them.`,
         `Ask the questions needed for the quote first. ${HELPS_THE_PITCH_RULE} Drop it when the buyer shows a buying signal. Record each question you start with update_deal_state asked.`,
-        "Moves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.",
+        noRecommend
+          ? "Moves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote."
+          : "Moves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more.",
       ];
     }
     case "recommend":
@@ -268,7 +291,9 @@ function stageLines(kind: StepKind, d: Detail): string[] {
         ];
       }
       return [
-        d.confirmed ? "The buyer confirmed the recommendation." : "The buyer asked the price and nothing is missing for a quote.",
+        // W3 (calls): reached with neither a confirmation nor a price question (the step before it is done).
+        d.variant === "questions_done" ? "The questions are done."
+          : d.confirmed ? "The buyer confirmed the recommendation." : "The buyer asked the price and nothing is missing for a quote.",
         d.missing.length
           ? missingForQuoteLine(d)
           : "Do: call create_quote now (check_fit first). Do not ask whether to prepare a quote. If you do not yet know which items or how many, ask that one question first.",

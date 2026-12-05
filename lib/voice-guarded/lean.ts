@@ -46,7 +46,8 @@ import { baseLanguage, thisCallLanguageLine } from "./language";
 import { OPENER_LINE_TO } from "./welcome";
 import { salesProfileFor, withSalesProfile } from "@/lib/voice/sales-profile";
 import { leanStage, type LeanSwap } from "./lean-stage";
-import type { CallSteps } from "@/lib/voice/call-steps";
+import { callStepsOf, type CallSteps } from "@/lib/voice/call-steps";
+import { flowMapSentence } from "@/lib/sales-core/flow";
 
 export { LEAN_STAGE_SWAPS, leanStage, type LeanSwap } from "./lean-stage";
 
@@ -422,10 +423,11 @@ export function leanStable(v2Stable: string, sales?: CallPriceSettings): { text:
 const STAGE_NOW_SENTENCE = LEAN_V2_SWAPS.find((s) => s.label === "stage now")!.to;
 
 /**
- * Flow engine, phase 2 (the hook only, inert): the stable lean instructions with a non-default flow's map sentence
- * (lib/sales-core `flowMapSentence(flow)`, the per-kind phrases, still to come) right after the "Stage now" sentence, on
- * its line. No sentence (absent, null or blank: the default flow, and every call today, since nothing passes one yet):
- * `stable` itself, byte for byte. `placed` is false when a sentence was given and the "Stage now" sentence is not there.
+ * Flow engine, phase 2: the stable lean instructions with a non-default flow's map sentence (lib/sales-core/flow.ts
+ * `flowMapSentence(steps)`: "A sale usually goes: <the company's step titles>.", W5) right after the "Stage now"
+ * sentence, on its line (the default's own "A sale usually goes: …" sentence is cut, LEAN_V2_SWAPS "sale steps"). No
+ * sentence (absent, null or blank: the standard six in the standard order, renamed or not): `stable` itself, byte for
+ * byte. `placed` is false when a sentence was given and the "Stage now" sentence is not there.
  */
 export function withFlowMap(stable: string, sentence?: string | null): { text: string; placed: boolean } {
   const s = typeof sentence === "string" ? sentence.trim() : "";
@@ -450,7 +452,8 @@ function namesFromText(upFront: string): { now: string; all: string[] } | null {
  * the same call (`current`: what loadGuardedInstructions builds for it). `call`: the call's language and languages
  * (codes); absent, the names in today's language line. `missing`: swaps and lines not found (the call still starts;
  * logged). `sales`: the call's sales settings (VAT and unit_prices_when; absent: the defaults). `flowMap`: a non-default
- * flow's map sentence (withFlowMap; nothing passes one yet: absent, the text is as before, byte for byte).
+ * flow's map sentence (withFlowMap; loadCallInstructions passes flowMapSentence of the call's steps; absent or null:
+ * the text is as before, byte for byte).
  */
 export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: CallPriceSettings, flowMap?: string | null): { text: string; missing: string[] } {
   const leanText = leanStable(v2Stable, sales);
@@ -532,6 +535,9 @@ export async function loadCallInstructions(
   const call = ctx.callLanguages?.length ? { language: ctx.language || "en", languages: ctx.callLanguages } : undefined;
   // The call's sales settings (the engine's, resolved once when the call loads; else the version's playbook).
   const sales = a.sales ?? salesSettingsOf(a.version.playbook);
-  const lean = leanCallInstructions(v2, ctx.instructions, call, sales);
+  // The flow map (W5): the call's steps (the engine's, resolved once when the call loads, so a reconnect gets the same;
+  // else the version's playbook). The standard six in the standard order: null, nothing added.
+  const flowMap = flowMapSentence(a.steps ?? callStepsOf(a.version.playbook));
+  const lean = leanCallInstructions(v2, ctx.instructions, call, sales, flowMap);
   return profiled({ ...ctx, instructions: lean.text, lean: { chars: lean.text.length, missing: lean.missing }, toolOverrides: LEAN_TOOL_OVERRIDES });
 }

@@ -1,7 +1,7 @@
 /**
  * Flow engine phase 2, push 1, risk E1.1: a caller that builds its own playbook object would lose the flow, and chat,
- * calls and the Leads list would then disagree. `resolveFlow` still returns the default for anything stored, so this
- * test replaces it (vi.mock) with one that returns a five-step flow (Recommend off) for a test-only marker in
+ * calls and the Leads list would then disagree. This test replaces `resolveFlow` (vi.mock) with one that returns a
+ * hand-built five-step flow (Recommend off) for a test-only marker in
  * `playbook.flow`, and the default for anything else. Each MVP caller of deriveStage / stageBlockV2 is then given the
  * marked playbook and must show that flow's step: the facts "nothing missing, one question asked" are "3 Recommend" in
  * the default flow and "3 Quote and close" in the five-step one. This proves the playbook reaches deriveStage whole.
@@ -44,7 +44,8 @@ describe("the playbook reaches deriveStage whole (pure callers)", () => {
     const def = deriveStage({ ...input, playbook: base });
     const five = deriveStage({ ...input, playbook: marked });
     expect(def.step).toEqual({ id: "recommend", kind: "recommend", number: 3, label: "3 Recommend" });
-    expect(five.step).toEqual({ id: "quote_close", kind: "quote_close", number: 3, label: "3 Quote and close" });
+    // Reached with no confirmation and no price question: the "questions done" text variant (push 2b).
+    expect(five.step).toEqual({ id: "quote_close", kind: "quote_close", number: 3, label: "3 Quote and close", variant: "questions_done" });
     expect(header(def.instruction)).toBe("## Stage now: 3 Recommend");
     expect(header(five.instruction)).toBe("## Stage now: 3 Quote and close");
     // A later step keeps its kind and gets its new number.

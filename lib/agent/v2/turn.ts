@@ -14,6 +14,7 @@ import { readDealState, applyAgentUpdates } from "../service";
 import { loadStageFacts } from "../core/stage-facts";
 import { priceAsked, recommendationConfirmed } from "../core/facts";
 import { deriveStage, type StageInput } from "../core/stage";
+import { resolveFlow, stepOn } from "@/lib/sales-core/flow";
 import { callRoleOf } from "../core/call-role";
 import type { ConversationFacts } from "../conversation-facts";
 import { historyToolUseId, replayedResult, type StoredCall } from "../history";
@@ -67,12 +68,14 @@ export async function afterToolV2(db: Db, ctx: ToolContext, name: string, r: Too
 /**
  * After a V2 turn replied: "recommendation given" from what happened (lib/agent/v2/stage.ts replyGaveRecommendation),
  * read with the stage the turn started in and the stage after its tools ran. Stored under the same reserved key as
- * the model's own `done` mark, so the next turn's "Already done" shows it.
+ * the model's own `done` mark, so the next turn's "Already done" shows it. Only in a flow with a Recommend step.
  */
 export async function afterReplyV2(
   db: Db, ctx: ToolContext,
   i: { atStart: Omit<StageInput, "playbook">; text: string; catalog: readonly { sku: string; plainName?: string | null }[] },
 ): Promise<void> {
+  // A flow with Recommend off has no recommendation to give: nothing to record.
+  if (!stepOn(resolveFlow((ctx.playbook as { flow?: unknown }).flow), "recommend")) return;
   const deal = await readDealState(db, ctx.accountId, ctx.leadId);
   if (doneFlag(deal?.fields, "recommendation_given")) return;
   const atStart = deriveStage({ ...i.atStart, playbook: ctx.playbook }).stage;

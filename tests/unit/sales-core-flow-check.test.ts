@@ -49,6 +49,28 @@ describe("validateFlow: accepted flows", () => {
     });
   });
 
+  it("push 2b: Understand's number of questions is the question budget, returned for the save and never stored in the flow", () => {
+    expect(validateFlow(flow(steps({ understand: { params: { afterQuestions: 4 } } })))).toEqual({ ok: true, value: undefined, notes: [], questionBudget: 4 });
+    expect(validateFlow(flow(steps({ recommend: { on: false }, understand: { params: { afterQuestions: 2, questionsWhenNothingMissing: 2 } } })))).toEqual({
+      ok: true,
+      notes: [M.noteNoRecommend],
+      questionBudget: 2,
+      value: {
+        v: 1,
+        steps: [
+          { id: "open", kind: "open" },
+          { id: "understand", kind: "understand", params: { questionsWhenNothingMissing: 2 } },
+          { id: "recommend", kind: "recommend", on: false },
+          { id: "quote_close", kind: "quote_close" },
+          { id: "order_form", kind: "order_form" },
+          { id: "after", kind: "after" },
+        ],
+      },
+    });
+    // "budget" (the default) gives no number.
+    expect(validateFlow(flow(steps({ understand: { params: { afterQuestions: "budget" } } })))).toEqual({ ok: true, value: undefined, notes: [] });
+  });
+
   it("notes: both off, and Recommend off", () => {
     expect(validateFlow(flow(steps({ understand: { on: false }, recommend: { on: false } }))).notes).toEqual([M.noteNoQuestions]);
     expect(validateFlow(flow(steps({ recommend: { on: false } }))).notes).toEqual([M.noteNoRecommend]);
@@ -113,9 +135,14 @@ describe("validateFlow: one case per rule (section B)", () => {
     expect(e("understand", { questionsWhenNothingMissing: 7 })).toEqual({ "steps.understand.questionsWhenNothingMissing": M.wholeNumber(1, 6) });
     expect(e("understand", { exchangesWhenNothingMissing: 1.5 })).toEqual({ "steps.understand.exchangesWhenNothingMissing": "Enter a whole number from 1 to 6." });
     expect(e("open", { anything: true })).toEqual({ "steps.open.anything": M.settingNotYet });
-    expect(e("understand", { afterQuestions: 3 })).toEqual({ "steps.understand.afterQuestions": M.settingNotYet });
+    // Push 2b: the params refused for now (only their defaults may be stored).
     expect(e("understand", { factsKnown: false })).toEqual({ "steps.understand.factsKnown": M.settingNotYet });
     expect(e("understand", { ceiling: 5 })).toEqual({ "steps.understand.ceiling": M.settingNotYet });
+    expect(e("understand", { exchangesWhenNothingMissing: 3 })).toEqual({ "steps.understand.exchangesWhenNothingMissing": M.settingNotYet });
+    // The number of questions is the question budget: 2 to 6.
+    expect(e("understand", { afterQuestions: 1 })).toEqual({ "steps.understand.afterQuestions": M.wholeNumber(2, 6) });
+    expect(e("understand", { afterQuestions: 7 })).toEqual({ "steps.understand.afterQuestions": M.wholeNumber(2, 6) });
+    expect(e("understand", { afterQuestions: 2.5 })).toEqual({ "steps.understand.afterQuestions": M.wholeNumber(2, 6) });
     expect(e("recommend", { buyerConfirmed: false })).toEqual({ "steps.recommend.buyerConfirmed": M.settingNotYet });
     expect(e("quote_close", { enterOnPriceAsked: "no" })).toEqual({ "steps.quote_close.enterOnPriceAsked": M.unreadable });
     expect(e("quote_close", "x" as never)).toEqual({ "steps.quote_close": M.unreadable });
