@@ -20,12 +20,14 @@ import { deriveStage, questionBudgetOf, type Stage, type StageFacts } from "@/li
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { objectionTitle, openObjections } from "@/lib/agent/core/objections";
 import { priceAsked, recommendationConfirmed } from "@/lib/agent/core/facts";
+import type { SalesStageId } from "@/lib/sales-core/stages";
 
 /** The stepper's steps. The spec's Close goes out with the quote, so it is part of Quote. */
 export const STAGE_STEPS = ["open", "understand", "recommend", "quote", "order_form", "after"] as const;
 export type StageStep = (typeof STAGE_STEPS)[number];
 
-const STEP_OF: Record<Stage, StageStep> = {
+/** Each stage id (lib/sales-core/stages.ts SALES_STAGE_IDS) to its stepper step. */
+const STEP_OF: Record<SalesStageId, StageStep> = {
   open: "open", understand: "understand", recommend: "recommend", quote_close: "quote", order_form: "order_form", after: "after",
 };
 

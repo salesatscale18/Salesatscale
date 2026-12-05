@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import type {
   PracticeGoodOutcome, PracticeMode, PracticeProfileOrigin, PracticeProfileStatus, PracticeScorecard, PracticeSnapshot, PracticeStatus, Readiness,
 } from "../lib/practice/types";
+import type { StoredFlow } from "../lib/sales-core/flow";
+import type { StageOverrides } from "../lib/sales-core/stages";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -718,6 +720,16 @@ export type Playbook = {
    * text, read as a single fact (lib/agent/core/plays.ts playFacts).
    */
   plays?: Partial<Record<PlayKey, { facts?: PlayFact[]; content?: string; own?: PlayCard }>>;
+  /**
+   * A company's stage overrides, keyed by stage id (lib/sales-core/stages.ts; title, goal, questions, skip). Optional:
+   * older playbooks have none. Read through resolveStages (total), never trusted as typed.
+   */
+  stages?: StageOverrides;
+  /**
+   * The company's part of the conversation flow (lib/sales-core/flow.ts StoredFlow). Optional. Not read yet: flow
+   * engine phase 1 always runs DEFAULT_FLOW (resolveFlow).
+   */
+  flow?: StoredFlow;
 };
 
 /** A seller text with an English and an optional Hebrew version (P11 opener inputs). */
