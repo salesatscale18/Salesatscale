@@ -695,7 +695,7 @@ const salesSetting = {
   },
   async apply(db: Db, account: SellerAccount, op: Op): Promise<{ ok: true } | Fail> {
     const current = await ensureDraftVersion(db, account.id);
-    const merged = mergePricesQuoteSettings((current.playbook as { settings?: unknown }).settings, { [op.key as string]: op.value }, SALES_SETTINGS_IN_EFFECT);
+    const merged = mergePricesQuoteSettings((current.playbook as { settings?: unknown }).settings, { [op.key as string]: op.value });
     if (!merged.ok) return fail(firstError(merged.errors));
     const r = await saveDraftSalesSettings(db, account.id, merged.value);
     return r.ok ? { ok: true } : fail(firstError(r.errors));

@@ -37,10 +37,10 @@ The pieces outside this folder:
   - "Publish now?": a confirmed draft change offers a button that makes the publish card for its draft by code (`proposePublishAfter`, no model call). The model may also propose one when the owner asks to publish.
 - **Sales settings are a playbook change.**
   - Shape: playbook `{"kind": "setting", "key", "value"}`: one setting to one of its named options (lib/sales-core/settings.ts).
-  - Only the settings in effect can be changed: `SALES_SETTINGS_IN_EFFECT` in `lib/agent/sales-settings.ts` (amounts_said, mention_vat, unit_prices_when, volume_prices), the single list the Playbook › How a deal closes › "Prices and quote" section is meant to show too. Any other setting is refused as "not available yet".
+  - Only the settings in effect can be changed: `SALES_SETTINGS_IN_EFFECT` in `lib/agent/sales-settings.ts` (amounts_said, mention_vat, unit_prices_when, volume_prices), the single list; `PRICES_QUOTE_SETTINGS`, which the Playbook › How a deal closes › "Prices and quote" section shows, is the same list. Any other setting is refused as "not available yet".
   - `read_settings("playbook")` returns them under `salesSettings` (current value, default, options with labels and descriptions) for the draft, else the live version, else the defaults. `explain("playbook")` describes them from their definitions.
   - The card shows the setting's title with the option labels before → after and links to Playbook › How a deal closes.
-  - Confirm saves the draft through `saveDraftSalesSettings` with only that key changed (the section's own merge, `mergePricesQuoteSettings` with the in-effect keys): the other stored settings and the rest of the playbook stay as they are; the live version is untouched.
+  - Confirm saves the draft through `saveDraftSalesSettings` with only that key changed (the section's own merge, `mergePricesQuoteSettings`): the other stored settings and the rest of the playbook stay as they are; the live version is untouched.
   - A setting with `money: true` is a money card: confirmed one by one, with the owner's words (or a source quote) as evidence. It sets no amount, so there is no number to find in the quote.
   - "Missing in settings" never lists them: the defaults are fine.
 - **Outside the settings it only reads.** It explains pages (`app_guide`) and reads the account's data (`read_account`); it changes nothing outside the settings areas.
