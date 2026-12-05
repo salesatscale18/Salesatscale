@@ -49,6 +49,17 @@ describe("validateFlow: accepted flows", () => {
     });
   });
 
+  it("Understand's exchanges: 2 or the tied N + 1 count as the default (not stored); another value is refused for now", () => {
+    const und = (params: Record<string, unknown>) => {
+      const r = validateFlow(flow(steps({ understand: { params } })));
+      return r.ok ? r.value?.steps.find((s) => s.id === "understand")?.params : r.errors;
+    };
+    expect(und({ questionsWhenNothingMissing: 3, exchangesWhenNothingMissing: 4 })).toEqual({ questionsWhenNothingMissing: 3 });
+    expect(und({ questionsWhenNothingMissing: 3, exchangesWhenNothingMissing: 2 })).toEqual({ questionsWhenNothingMissing: 3 });
+    expect(und({ questionsWhenNothingMissing: 3, exchangesWhenNothingMissing: 5 })).toEqual({ "steps.understand.exchangesWhenNothingMissing": M.settingNotYet });
+    expect(und({ questionsWhenNothingMissing: 1, exchangesWhenNothingMissing: 3 })).toEqual({ "steps.understand.exchangesWhenNothingMissing": M.settingNotYet });
+  });
+
   it("push 2b: Understand's number of questions is the question budget, returned for the save and never stored in the flow", () => {
     expect(validateFlow(flow(steps({ understand: { params: { afterQuestions: 4 } } })))).toEqual({ ok: true, value: undefined, notes: [], questionBudget: 4 });
     expect(validateFlow(flow(steps({ recommend: { on: false }, understand: { params: { afterQuestions: 2, questionsWhenNothingMissing: 2 } } })))).toEqual({

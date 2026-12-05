@@ -11,6 +11,12 @@
  *   through the call's steps.
  * - Sentences that name a stage NUMBER (lib/agent/core/stage.ts and the core design write them for the default flow)
  *   are rewritten from the call's steps (`withStepNumbers`): the default flow's text stays as it is.
+ * - A step's text variant (StageResult.step.variant, push 2b: `recommend_off`, `questions_done`) needs no key of its
+ *   own on a call: deriveStage writes the variant's call wording itself (Understand: "…left before the quote…",
+ *   "Moves on when: … Then go on to the quote."; Quote and close: "The questions are done."), and the call's swaps,
+ *   keyed on the kind, apply to it as to the usual text (tests/unit/voice-flow-variants.test.ts). With W2 the
+ *   Understand block of a flow without Recommend no longer says "recommend now (stage 3)", so withStepNumbers'
+ *   Recommend-off rewrite of it is a fallback only.
  */
 import { DEFAULT_FLOW, resolveFlow, resolveSteps, type ResolvedStep, type StepKind } from "@/lib/sales-core/flow";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
