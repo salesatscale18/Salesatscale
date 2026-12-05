@@ -25,7 +25,7 @@ const DESIGN_SYSTEM: Record<string, [string, string][]> = {
   market: [["Setting up", "warning"], ["Live", "success"], ["Paused", "neutral"]],
   generated_suggestion: [["Suggested", "agent"], ["Accepted", "success"], ["Rejected", "neutral"]],
   source: [["Processing", "agent"], ["Not analyzed yet", "neutral"], ["Ready for review", "neutral"], ["Approved", "success"], ["Needs input", "warning"], ["Partly failed", "danger"], ["Failed", "danger"]],
-  analysis_run: [["Running", "agent"], ["Completed", "neutral"], ["Stopped at spend cap", "warning"], ["Failed", "danger"]],
+  analysis_run: [["Running", "agent"], ["Completed", "neutral"], ["Stopped at spend cap", "warning"], ["Stopped at setup budget", "warning"], ["Failed", "danger"]],
   // "Archived" is a display state (options.archivedAt), not a status in the database.
   lead_page: [["Draft", "neutral"], ["Live", "success"], ["Paused", "warning"], ["Archived", "neutral"]],
 };

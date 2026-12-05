@@ -418,7 +418,7 @@ step("P1 Analyze sources (PAID, once)", async () => {
     const running = await visible(page.getByText("Analyzing your sources.", { exact: false }), 1000);
     // Only the newest analysis (its two stage rows, listed first) counts; older failed runs stay in the list.
     const latest = rows.slice(0, 2);
-    const bad = latest.find((r) => /Failed|Stopped at spend cap/.test(r));
+    const bad = latest.find((r) => /Failed|Stopped at spend cap|Stopped at setup budget/.test(r));
     if (bad) {
       S.analysis.error = bad;
       S.analysis.finished = true;

@@ -48,7 +48,7 @@ The pieces outside this folder:
 - **Every confirm is audited.** The audit action is `assistant.change_confirmed`, with `source: "assistant"`, the conversation id, before, after and the evidence.
 - **Setup budget, not the spend cap (owner decision, December 2026).**
   - Usage is stored on `assistant_messages.usage`.
-  - `lib/ai/usage.ts` counts it as setup spend (`setupUsageThisMonth`, with the source analysis) and in the platform rollup, never in the account's spend cap for seller traffic.
+  - `lib/ai/usage.ts` counts it as setup spend (`setupUsageThisMonth`, with the source analysis and call-recording transcriptions) and in the platform rollup, never in the account's spend cap for seller traffic.
   - Each turn first checks the account's setup budget (`SETUP_MONTHLY_BUDGET_USD`, $15 per calendar month, UTC). When it is used up, the turn makes no model call and replies with `assistant.setup_budget`.
   - Every call goes through `budgetGuarded`, which enforces the platform's monthly budget.
   - The limit is 60 owner messages per account per hour.

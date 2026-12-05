@@ -7,11 +7,11 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { accountMembers, auditLog, sellerAccounts, sources, users, type User } from "@/db/schema";
+import { accountMembers, auditLog, pipelineRuns, sellerAccounts, sources, users, type User } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
-import { aiUsageThisMonth, TRANSCRIPTION_USAGE_ACTION } from "@/lib/ai/usage";
+import { aiUsageThisMonth, setupUsageThisMonth, TRANSCRIPTION_USAGE_ACTION } from "@/lib/ai/usage";
 import { loadCorpusSources } from "@/lib/pipeline/service";
 import type { FileStore } from "@/lib/sources/blob";
 import type { TranscriptionOutput } from "@/lib/sources/recording";
@@ -218,11 +218,12 @@ describe("call recordings", () => {
     // The analysis reads it like a typed transcript (ready, needs analysis).
     const corpus = await loadCorpusSources(db, acc);
     expect(corpus.find((c) => c.id === id)?.changed).toBe(true);
-    // The cost counts in the account's AI spend (the spend cap counter).
+    // The cost counts in the account's setup spend (its own budget), not in the spend cap for seller traffic.
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.accountId, acc), eq(auditLog.action, TRANSCRIPTION_USAGE_ACTION), eq(auditLog.targetId, id)));
     expect(audit.details).toMatchObject({ model: "elevenlabs/scribe-v2", audioSeconds: 720, costMicros: 44001 });
-    const usage = await aiUsageThisMonth(db, acc);
+    const usage = await setupUsageThisMonth(db, acc);
     expect(usage.byModel.find((m) => m.model === "elevenlabs/scribe-v2")).toMatchObject({ calls: 1, costMicros: 44001 });
+    expect((await aiUsageThisMonth(db, acc)).byModel.find((m) => m.model === "elevenlabs/scribe-v2")).toBeUndefined();
     // The transcript downloads as TXT, for members only.
     const txt = await transcriptDownload(db, me, slug, id);
     expect(txt.status).toBe(200);
@@ -273,7 +274,7 @@ describe("call recordings", () => {
     await deleteSource(db, acc, id, { store: f.fileStore });
   });
 
-  it("spend guards: no upload and no model call at the account's cap; the platform budget stops the call", async () => {
+  it("spend guards: no upload and no model call over the setup budget (the spend cap does not stop it); the platform budget stops the call", async () => {
     const f = fakeStore();
     const { id } = await uploaded(f);
     // Platform budget (AI_PLATFORM_MONTHLY_BUDGET_USD) used up: budgetGuarded refuses before the model.
@@ -284,14 +285,22 @@ describe("call recordings", () => {
     expect(s.status).toBe("failed");
     expect(recordingOf(s.origin)?.error).toMatch(/platform's monthly AI budget/);
     delete process.env.AI_PLATFORM_MONTHLY_BUDGET_USD;
-    // The account's cap reached (cap 0): transcription and new uploads are refused.
+    // The spend cap (seller traffic) at 0 does not stop setup work: a new upload still starts.
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, acc));
+    const started = await startCallRecording(db, actor, acc, input(), { store: f.store, env: ENV });
+    await deleteSource(db, acc, started.source.id, { store: f.fileStore });
+    await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc));
+    // The setup budget used up ($15: a 750k-output Opus analysis run this month): transcription and new uploads are refused.
+    const runId = crypto.randomUUID();
+    await db.insert(pipelineRuns).values({ id: runId, accountId: acc, kind: "facts", status: "done", model: "claude-opus-5-5", usage: { input: 0, output: 750_000, cacheRead: 0, cacheWrite: 0 } });
+    const refusal = "This month's setup AI budget of $15.00 is used up, so the recording cannot be transcribed. Try again next month.";
     await retryRecording(db, acc, id);
     const capped = (await transcribeRecording(db, acc, id, { transcriber: tr, store: f.store, env: ENV }))!;
     expect(tr.requests).toHaveLength(0);
-    expect(recordingOf(capped.origin)?.error).toMatch(/spend cap/);
-    await expect(startCallRecording(db, actor, acc, input(), { store: f.store, env: ENV })).rejects.toThrow(/spend cap/);
-    await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc));
+    expect(capped.status).toBe("failed");
+    expect(recordingOf(capped.origin)?.error).toBe(refusal);
+    await expect(startCallRecording(db, actor, acc, input(), { store: f.store, env: ENV })).rejects.toThrow(refusal);
+    await db.delete(pipelineRuns).where(eq(pipelineRuns.id, runId));
     await deleteSource(db, acc, id, { store: f.fileStore });
   });
 
