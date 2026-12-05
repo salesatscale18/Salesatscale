@@ -227,6 +227,28 @@ Adding or reordering stages is not in scope.
   and `tests/integration/voice-stages.test.ts` (a Polar call with a renamed stage, an edited goal and extra questions;
   the defaults stored explicitly: byte-identical).
 
+## Flow
+
+The conversation flow as data (`flow.ts`; flow engine, phase 1, Dec 2026). WHICH step a conversation is in is picked
+by data: `lib/agent/core/flow-engine.ts` `currentStep(flow, facts)` walks the steps that are on from back to front and
+returns the first step whose `enterWhen` holds or whose previous step's `doneWhen` holds (the latest step the facts
+prove was reached); `deriveStage` runs it over `DEFAULT_FLOW`. Nothing is stored about the step; it is derived on every
+read, as before.
+
+- **Types**: `StepKind` (today's six ids, plus kinds reserved for later), `StepId`, `Cond` (the conditions:
+  `agent_spoke`, `exchanges`, `facts_known`, `questions_asked`, `confirmed`, `price_asked`, `quote`, `order_form`,
+  `order`, and `all` / `any` / `not`; `meeting`, `handed_over` and `judged_done` have no fact yet and never hold),
+  `ActionId`, `FlowStep`, `FlowOutcome`, `Flow`, `StoredFlow`.
+- **`DEFAULT_FLOW`**: the six steps in `SALES_STAGE_IDS` order, id = kind, all on, with today's `deriveStage` cascade
+  as `doneWhen` / `enterWhen` (Quote and close is entered on a held quote or on a price question with nothing missing;
+  After is last, its `doneWhen` is `{ any: [] }`, never). Every step allows every action: today no step narrows the
+  tools. Frozen. The step's wording, number and title stay where they are (`stages.ts`, the channels).
+- **`resolveFlow(stored)`**: total, never throws. Phase 1 does NOT read `playbook.flow`: it returns `DEFAULT_FLOW` for
+  anything. No templates, no step library, no editor yet.
+- Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts` and
+  `tests/unit/derive-stage-equivalence.test.ts` (today's cascade, kept as a private copy, against `deriveStage` over the
+  full input grid: the whole result, text included).
+
 ## Who uses what
 
 | Rule | Voice: lean test-call prompt | Voice: server (test calls) | Chat (V2, `lib/agent/v2`) |
