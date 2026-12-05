@@ -144,12 +144,12 @@ describe("seller stage stepper: Order form until paid", () => {
   const v = (patch: Partial<StageInputs>) => stageView({ facts: NO_STAGE_FACTS, playbook: pb, deal: null, agentMessages: 3, conversationStatus: "open", ...patch });
   it("form with the buyer or signed and unpaid stays on Order form; the sentence follows the agent stage", () => {
     const withBuyer = v({ facts: { quote: "ready", orderForm: "sent", signed: false, paid: false } });
-    expect(withBuyer).toMatchObject({ step: "order_form", stage: "after" });
+    expect(withBuyer).toMatchObject({ step: { id: "order_form" }, stage: "after" });
     expect(stageSentence(withBuyer, "Eli").wait).toBe("The order form is with Eli.");
     const signed = v({ facts: { quote: "ready", orderForm: "sent", signed: true, paid: false } });
-    expect(signed).toMatchObject({ step: "order_form", signed: true });
+    expect(signed).toMatchObject({ step: { id: "order_form" }, signed: true });
     expect(stageSentence(signed, "Eli").wait).toBe("Eli signed the order form. Waiting for the payment.");
-    expect(v({ facts: { quote: "ready", orderForm: "sent", signed: true, paid: true } })).toMatchObject({ step: "after", paid: true });
+    expect(v({ facts: { quote: "ready", orderForm: "sent", signed: true, paid: true } })).toMatchObject({ step: { id: "after" }, paid: true });
   });
   it("the paid banner names the order and its amount, in the success tone (S1)", () => {
     const paid = v({ facts: { quote: "ready", orderForm: "sent", signed: true, paid: true } });

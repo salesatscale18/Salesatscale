@@ -123,7 +123,8 @@ export async function leadScheduledNextStep(db: Db, accountId: string, leadId: s
  */
 export function nextStepText(i: {
   latestOrder: { order: { number: number; paymentStatus: string } } | null;
-  stage: Pick<LeadStageView, "stage"> | null;
+  /** The lead's stage: the kind of the agent's step (`agentKind`), else the deprecated `stage`. */
+  stage: (Pick<LeadStageView, "stage"> & Partial<Pick<LeadStageView, "agentKind">>) | null;
   agentNextStep: string | null | undefined;
   tradeName: string;
   buyerName: string;
@@ -134,8 +135,9 @@ export function nextStepText(i: {
     return t(i.latestOrder.order.paymentStatus === "paid" ? "lead.card.next_after_paid" : "lead.card.next_after_signed", { order: orderLabel(i.tradeName, i.latestOrder.order.number) });
   }
   const name = i.buyerName.trim().split(/\s+/)[0] || i.buyerName;
-  if (i.stage?.stage === "after") return t("lead.card.next_form_out", { name });
-  if (i.stage?.stage === "order_form") return t("lead.card.next_quote_out", { name });
+  const kind = i.stage?.agentKind ?? i.stage?.stage;
+  if (kind === "after") return t("lead.card.next_form_out", { name });
+  if (kind === "order_form") return t("lead.card.next_quote_out", { name });
   const text = i.scheduled || i.agentNextStep;
   return text ? asSentence(text) : null;
 }
@@ -145,7 +147,7 @@ export function dealPaneView(i: {
   playbook: Pick<Playbook, "fields"> | null;
   deal: { fields: Record<string, DealFieldValue>; objections: readonly StoredObjection[]; nextStep: string | null } | null;
   latestOrder: LatestOrder | null;
-  stage: Pick<LeadStageView, "stage"> | null;
+  stage: (Pick<LeadStageView, "stage"> & Partial<Pick<LeadStageView, "agentKind">>) | null;
   tradeName: string;
   buyerName: string;
   /** The account's zone, for the verified dates. */

@@ -1,16 +1,23 @@
 /**
  * The conversation stage as the seller sees it (P11, canvas: LeadStage): the
- * six steps of the stepper (Open, Understand, Recommend, Quote, Order form,
- * After), worked out with the agent's own stage derivation
+ * steps of the stepper, worked out with the agent's own stage derivation
  * (lib/agent/core/stage.ts, read-only use) from the same facts the agent
  * reads each turn: the deal state, the latest quote, order form and order,
  * and how many messages the agent sent in the lead's latest conversation.
  *
+ * The steps are the company's own (flow engine, phase 2): those of the flow the
+ * conversation's agent version runs (resolveFlow), that are on, with the
+ * company's step names (the playbook's `stages`, resolveSteps). For the default
+ * flow with no renamed step they are today's six: Open, Understand, Recommend,
+ * Quote, Order form, After (the spec's Close goes out with the quote, so it is
+ * part of Quote).
+ *
  * `leadStage` reads one lead; `leadStages` reads many with a fixed number of
- * queries (no query per lead), for the Leads list. Every read is scoped by
+ * queries (no query per lead), for the Leads list; `stepsInUse` lists the steps
+ * of every flow in use, for the list's stage filter. Every read is scoped by
  * account id.
  */
-import { and, count, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, notInArray, or } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import {
   agentVersions, conversations, dealStates, messages, orderForms, orders, quoteVersions, quotes,
@@ -20,20 +27,62 @@ import { deriveStage, questionBudgetOf, type Stage, type StageFacts } from "@/li
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { objectionTitle, openObjections } from "@/lib/agent/core/objections";
 import { priceAsked, recommendationConfirmed } from "@/lib/agent/core/facts";
-import type { SalesStageId } from "@/lib/sales-core/stages";
+import { resolveFlow, resolveSteps, STEP_DEFAULTS, type ResolvedStep, type StepKind } from "@/lib/sales-core/flow";
+import { t, type MessageKey } from "@/lib/i18n";
 
-/** The stepper's steps. The spec's Close goes out with the quote, so it is part of Quote. */
-export const STAGE_STEPS = ["open", "understand", "recommend", "quote", "order_form", "after"] as const;
-export type StageStep = (typeof STAGE_STEPS)[number];
+/**
+ * One step of the stepper. `title`: the company's name for the step (a renamed built-in step, or a later step's own
+ * title); null: the platform's name for it (lead.stage.step.<key>, "Quote" for Quote and close).
+ */
+export type LeadStep = { id: string; kind: StepKind; number: number; title: string | null };
 
-/** Each stage id (lib/sales-core/stages.ts SALES_STAGE_IDS) to its stepper step. */
-const STEP_OF: Record<SalesStageId, StageStep> = {
-  open: "open", understand: "understand", recommend: "recommend", quote_close: "quote", order_form: "order_form", after: "after",
+/** What a playbook gives the steps: its stored flow and its stage texts, read defensively. */
+export type StepsSource = { flow?: unknown; stages?: unknown };
+
+/**
+ * The `?stage=` value of a step (also its data-stage mark and its lead.stage.* key): the step id, except Quote and
+ * close, which keeps the stepper's old key "quote" so bookmarked URLs stay valid.
+ */
+export const stepParam = (id: string): string => (id === "quote_close" ? "quote" : id);
+/** The step id a `?stage=` value names: "quote" (and "quote_close") is Quote and close. */
+export const stepOfParam = (param: string): string => (param === "quote" ? "quote_close" : param);
+
+/** The platform's name of each built-in step, by its stepper key (stepParam). */
+const STEP_LABEL: Record<string, MessageKey> = {
+  open: "lead.stage.step.open", understand: "lead.stage.step.understand", recommend: "lead.stage.step.recommend",
+  quote: "lead.stage.step.quote", order_form: "lead.stage.step.order_form", after: "lead.stage.step.after",
 };
 
+/** A step's name as the seller reads it: the company's, else the platform's ("Quote" for Quote and close), else its id. */
+export function stepTitle(s: Pick<LeadStep, "id" | "title">): string {
+  if (s.title) return s.title;
+  const key = Object.hasOwn(STEP_LABEL, stepParam(s.id)) ? STEP_LABEL[stepParam(s.id)] : undefined;
+  return key ? t(key) : s.id;
+}
+
+/** The Leads list's stage filter options: each step's `?stage=` value and name. */
+export function stageFilterOptions(steps: readonly LeadStep[]): { value: string; label: string }[] {
+  return steps.map((s) => ({ value: stepParam(s.id), label: stepTitle(s) }));
+}
+
+const builtIn = (s: { id: string; kind: StepKind }) => Object.hasOwn(STEP_DEFAULTS, s.kind) && s.id === s.kind;
+const leadStep = (s: ResolvedStep): LeadStep => ({
+  id: s.id, kind: s.kind, number: s.number, title: !builtIn(s) ? s.title : s.overridden.title ? s.title : null,
+});
+
+/** The steps a playbook's conversations go through: its flow's steps that are on, in order, with the company's names. */
+export function leadSteps(playbook: StepsSource): LeadStep[] {
+  return resolveSteps(resolveFlow(playbook.flow), playbook.stages).map(leadStep);
+}
+
 export type LeadStageView = {
-  step: StageStep;
-  /** The derived stage (lib/agent/core/stage.ts). */
+  /** The step the stepper shows: the agent's step, except After before the payment, which shows as Order form. */
+  step: LeadStep;
+  /** The conversation's steps that are on, in order (the stepper). */
+  steps: LeadStep[];
+  /** The kind of the agent's own step (StageResult.step.kind). */
+  agentKind: StepKind;
+  /** Deprecated (StageResult.stage): one of the six stage ids. Read `step` / `agentKind`. */
   stage: Stage;
   /** An open objection pauses the stage; its text. */
   objection: string | null;
@@ -45,7 +94,7 @@ export type LeadStageView = {
   signed: boolean;
   /** The quote waits for the seller's approval. */
   awaitingApproval: boolean;
-  /** The buyer asked the price or the form before confirming a recommendation: Recommend was skipped. */
+  /** The buyer asked the price or the form before confirming a recommendation: Recommend (when on) was skipped. */
   skippedRecommend: boolean;
   /** The order form went out for an older quote: the need changed after the quote. */
   backAfterChange: boolean;
@@ -57,7 +106,7 @@ export type LeadStageView = {
 
 export type StageInputs = {
   facts: StageFacts;
-  playbook: Pick<Playbook, "fields" | "outcomes" | "questionBudget">;
+  playbook: Pick<Playbook, "fields" | "outcomes" | "questionBudget"> & StepsSource;
   deal: { fields: Record<string, DealFieldValue>; objections: readonly StoredObjection[] } | null;
   agentMessages: number;
   conversationStatus: string;
@@ -66,13 +115,17 @@ export type StageInputs = {
 /** The view for one lead from its facts (pure). */
 export function stageView(i: StageInputs): LeadStageView {
   const r = deriveStage({ ...i.facts, playbook: i.playbook, fields: i.deal?.fields, objections: i.deal?.objections, agentMessages: i.agentMessages });
-  // The agent stops selling once the form is out ("after"), but for the seller the
-  // deal stays on Order form until it is paid (form with the buyer, or signed and unpaid).
-  const step = r.stage === "after" && !i.facts.paid ? "order_form" : STEP_OF[r.stage];
-  const past = STAGE_STEPS.indexOf(step) > STAGE_STEPS.indexOf("recommend");
+  const steps = leadSteps(i.playbook);
+  const agentStep = steps.find((s) => s.id === r.step.id) ?? steps[0]!;
+  // The agent stops selling once the form is out ("after"), but for the seller the deal stays on Order form until it
+  // is paid (form with the buyer, or signed and unpaid), when the flow has both steps.
+  const formStep = steps.find((s) => s.kind === "order_form" && builtIn(s));
+  const step = r.step.kind === "after" && !i.facts.paid && formStep ? formStep : agentStep;
+  const recommend = steps.find((s) => s.kind === "recommend" && builtIn(s));
+  const past = !!recommend && step.number > recommend.number;
   const open = openObjections(i.deal?.objections);
   return {
-    step, stage: r.stage,
+    step, steps, agentKind: r.step.kind, stage: r.stage,
     // The buyer's own words (O1); a play with no words recorded shows the play's title.
     objection: r.paused ? open.map((o) => o.words || objectionTitle(o)).join("; ") : null,
     human: i.conversationStatus === "human",
@@ -87,7 +140,7 @@ export function stageView(i: StageInputs): LeadStageView {
   };
 }
 
-const NO_PLAYBOOK: Pick<Playbook, "fields" | "outcomes" | "questionBudget"> = { fields: [], outcomes: { orderForm: true, bankTransfer: true, meeting: true } };
+const NO_PLAYBOOK: StageInputs["playbook"] = { fields: [], outcomes: { orderForm: true, bankTransfer: true, meeting: true } };
 
 /** One lead's stage, or null when it has no conversation yet. */
 export async function leadStage(db: Db, accountId: string, leadId: string): Promise<LeadStageView | null> {
@@ -164,4 +217,28 @@ export async function leadStages(db: Db, accountId: string, leadIds: string[]): 
     }));
   }
   return out;
+}
+
+/**
+ * The steps of every flow in use in the account, for the Leads list's stage filter: the live version's, then those of
+ * each version an open conversation (open or with a person) runs on, merged by step id in the order of the live flow;
+ * a step the live flow does not have goes after the step before it in its own flow. Names: the first version that has
+ * the step (the live one first). No version at all: the default steps. One query.
+ */
+export async function stepsInUse(db: Db, accountId: string): Promise<LeadStep[]> {
+  const running = db.selectDistinct({ id: conversations.agentVersionId }).from(conversations)
+    .where(and(eq(conversations.accountId, accountId), inArray(conversations.status, ["open", "human"])));
+  const rows = await db.select({ status: agentVersions.status, version: agentVersions.version, playbook: agentVersions.playbook }).from(agentVersions)
+    .where(and(eq(agentVersions.accountId, accountId), or(eq(agentVersions.status, "live"), inArray(agentVersions.id, running))));
+  const ordered = [...rows].sort((a, b) => Number(b.status === "live") - Number(a.status === "live") || b.version - a.version);
+  const lists = ordered.length ? ordered.map((v) => leadSteps(v.playbook as StepsSource)) : [leadSteps({})];
+  const out: LeadStep[] = [];
+  for (const list of lists) {
+    list.forEach((s, i) => {
+      if (out.some((o) => o.id === s.id)) return;
+      const after = i > 0 ? out.findIndex((o) => o.id === list[i - 1]!.id) : -1;
+      out.splice(after + 1, 0, s);
+    });
+  }
+  return out.map((s, i) => ({ ...s, number: i + 1 }));
 }
