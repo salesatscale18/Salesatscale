@@ -5,8 +5,9 @@
  * Stored on the agent version's playbook (jsonb) as an optional `flow` value: the full ordered list of the steps, each
  * `{ id, kind, on?, params? }`, holding only what differs from the default (`on: false`, the params that differ). No
  * migration: absent means the standard flow, and a flow equal to the standard flow is stored as absent. Save version,
- * Make live, Start from this version and Undo carry it with the rest of the playbook. Nothing reads it at run time yet
- * (resolveFlow still returns the standard flow), and there is no editor for it yet.
+ * Make live, Start from this version and Undo carry it with the rest of the playbook. Read at run time through
+ * resolveFlow (lib/sales-core/flow.ts); there is no editor for it yet. Understand's number of questions
+ * (`afterQuestions`) is never stored in the flow: it is the playbook's `questionBudget`, one value.
  */
 import { DEFAULT_FLOW, validateFlow, type FlowStep, type StepParamsPatch, type StoredFlow } from "@/lib/sales-core/flow";
 
@@ -16,18 +17,19 @@ const errorKey = (k: string) => (k === "_" ? "flow" : `flow.${k}`);
 /**
  * Checks a playbook's `flow` before a save (lib/sales-core validateFlow), against the playbook it goes into (its sales
  * settings and stage texts, as stored). Errors are added to `errors`, keyed `flow`, `flow.outcome` or
- * `flow.steps.<id>[.<param>]`. Returns what to store (undefined: the standard flow, the key is then left out) and the
- * notes to show (they do not stop the save).
+ * `flow.steps.<id>[.<param>]`. Returns what to store (undefined: the standard flow, the key is then left out), the
+ * notes to show (they do not stop the save) and `questionBudget`: Understand's number of questions when the flow gave
+ * one, for the save to write as the playbook's question budget.
  */
 export function parsePlaybookFlow(
   input: unknown, playbook: { settings?: unknown; stages?: unknown } | null | undefined, errors: Record<string, string>,
-): { value: StoredFlow | undefined; notes: string[] } {
+): { value: StoredFlow | undefined; notes: string[]; questionBudget?: number } {
   const r = validateFlow(input, { settings: playbook?.settings, stages: playbook?.stages });
   if (!r.ok) {
     for (const [k, msg] of Object.entries(r.errors)) errors[errorKey(k)] = msg;
     return { value: undefined, notes: r.notes };
   }
-  return { value: r.value, notes: r.notes };
+  return { value: r.value, notes: r.notes, ...(r.questionBudget !== undefined ? { questionBudget: r.questionBudget } : {}) };
 }
 
 /** A playbook with `flow` set to `value` (undefined: the key is left out, the standard flow). */

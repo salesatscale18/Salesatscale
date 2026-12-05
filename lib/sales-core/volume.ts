@@ -4,8 +4,12 @@
  * (lib/voice-guarded/unit-prices.ts volumeTierShown), per item and tier. Also what the buyer said about quantity and
  * volume (volumeAskOf: VOLUME_WORDS, BETTER_PRICE_WORDS), read by both channels.
  *
+ * Also the next cheaper volume tier after a quote (nextTierFor, nextTiersFor) and whether to surface it
+ * (nextTierRelevant): a buyer quoted 9 units with a tier from 10 can be told what 10 would cost.
+ *
  * Pure: no database, no I/O, no channel code.
  */
+import type { SalesSettingValue } from "./settings";
 
 /** A known quantity at least this share of a tier's minimum is "close" to it (within about 20% below it, or above). */
 export const VOLUME_NEAR_SHARE = 0.8;
@@ -58,4 +62,85 @@ export function volumeAskOf(lines: readonly string[]): VolumeAsk {
     }
   }
   return { quantity, asked, ...(betterPrice ? { betterPrice } : {}) };
+}
+
+/** One quoted line, as the quote priced it: the item, its quantity and its unit price (minor units, before VAT as stored). */
+export type NextTierLine = { sku: string; qty: number; unitMinor: number };
+/** One volume tier of an item: from `minQty` units each costs `unitMinor` (the price list's `{ minQty, priceMinor }`). */
+export type NextTierPrice = { minQty: number; unitMinor: number };
+/**
+ * The next cheaper tier above a quoted line's quantity. `unitsToReach` = fromQty − qty; `savingPerUnitMinor` = the
+ * line's unit price − the tier's; `totalAtTierMinor` = fromQty × the tier's unit price; `totalNowMinor` = qty × the
+ * line's unit price. Reaching the tier can raise the total (10 × 550 = 5,500 against 9 × 590 = 5,310): both totals are
+ * given, and nothing here claims a saving on the total. Minor units, before VAT as stored; no wording.
+ */
+export type NextTier = {
+  sku: string; fromQty: number; unitMinor: number; unitsToReach: number; savingPerUnitMinor: number; totalAtTierMinor: number; totalNowMinor: number;
+};
+
+const wholePositive = (n: number) => Number.isInteger(n) && n > 0;
+const isAmount = (n: number) => Number.isFinite(n) && n >= 0;
+
+/**
+ * The NEXT volume tier above a quoted line's quantity that is cheaper than its unit price (pure; tiers in any order).
+ * Not the best tier: among the cheaper tiers above `qty`, the one with the smallest minimum quantity. Null when there is
+ * none (no higher tier, the quantity already qualifies for the best tier, or no higher tier is cheaper) or the line is
+ * invalid (quantity not a whole number above 0, unit price not an amount). Invalid tiers are skipped.
+ */
+export function nextTierFor(line: NextTierLine, tiers: readonly NextTierPrice[]): NextTier | null {
+  if (!line || typeof line.sku !== "string" || !wholePositive(line.qty) || !isAmount(line.unitMinor)) return null;
+  let next: NextTierPrice | null = null;
+  for (const t of tiers ?? []) {
+    if (!t || !wholePositive(t.minQty) || !isAmount(t.unitMinor)) continue;
+    if (t.minQty <= line.qty || t.unitMinor >= line.unitMinor) continue;
+    if (!next || t.minQty < next.minQty || (t.minQty === next.minQty && t.unitMinor < next.unitMinor)) next = t;
+  }
+  if (!next) return null;
+  return {
+    sku: line.sku,
+    fromQty: next.minQty,
+    unitMinor: next.unitMinor,
+    unitsToReach: next.minQty - line.qty,
+    savingPerUnitMinor: line.unitMinor - next.unitMinor,
+    totalAtTierMinor: next.minQty * next.unitMinor,
+    totalNowMinor: line.qty * line.unitMinor,
+  };
+}
+
+/** Each item's volume tiers by SKU, a Map or a plain object. An item with no tiers: absent or an empty list. */
+export type TiersBySku = ReadonlyMap<string, readonly NextTierPrice[]> | Readonly<Record<string, readonly NextTierPrice[]>>;
+
+function tiersOf(bySku: TiersBySku, sku: string): readonly NextTierPrice[] {
+  if (bySku instanceof Map) return bySku.get(sku) ?? [];
+  const rec = bySku as Readonly<Record<string, readonly NextTierPrice[]>>;
+  return Object.prototype.hasOwnProperty.call(rec, sku) ? (rec[sku] ?? []) : [];
+}
+
+/** nextTierFor for every line of a quote: the lines that have a next cheaper tier, in line order (pure). */
+export function nextTiersFor(lines: readonly NextTierLine[], tiersBySku: TiersBySku): NextTier[] {
+  const out: NextTier[] = [];
+  for (const line of lines ?? []) {
+    const next = line ? nextTierFor(line, tiersOf(tiersBySku, line.sku)) : null;
+    if (next) out.push(next);
+  }
+  return out;
+}
+
+/**
+ * Whether to surface a next tier after a quote (pure), by the owner's rule and the `volume_prices` setting:
+ * - an explicit ask for a better price or for more units: true under every setting (`never` too);
+ * - `always`: true;
+ * - `when_relevant`, no ask: volumeRelevant for the quoted quantity (fromQty − unitsToReach) and the tier's minimum,
+ *   i.e. the quantity is within the near share of the tier (VOLUME_NEAR_SHARE);
+ * - `never`, no ask: false.
+ * No next tier (null): false.
+ */
+export function nextTierRelevant(
+  next: Pick<NextTier, "fromQty" | "unitsToReach"> | null,
+  o: { askedForBetterPrice: boolean; volumePrices: SalesSettingValue<"volume_prices"> },
+): boolean {
+  if (!next) return false;
+  if (o.askedForBetterPrice || o.volumePrices === "always") return true;
+  if (o.volumePrices === "never") return false;
+  return volumeRelevant({ qty: next.fromQty - next.unitsToReach, tierMinQty: next.fromQty, askedForBetterPrice: false });
 }

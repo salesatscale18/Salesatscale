@@ -2,7 +2,8 @@
  * The conversation flow on the agent version (flow engine phase 2, push 2a): saveDraftFlow checks and stores it; every
  * other save path keeps it (the playbook form, a row change, a play, the sales settings, Save version, Make live,
  * Start from this version, Undo); the sales settings save refuses "Only with a quote" for a flow without a Quote step;
- * Compare shows what changed. Nothing reads the flow at run time yet. No model call.
+ * Compare shows what changed. Push 2b: Understand's number of questions is saved as the question budget; the params not
+ * exposed yet are refused (what the chat then runs: tests/integration/flow-resolve.test.ts). No model call.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -71,6 +72,26 @@ describe("saveDraftFlow", () => {
     expect(await saveDraftFlow(db, acc, NO_RECOMMEND)).toEqual({ ok: true, notes: [M.noteNoRecommend] });
     expect(await saveDraftFlow(db, acc, null)).toEqual({ ok: true, notes: [] });
     expect(Object.hasOwn((await draftOf(acc)).playbook, "flow")).toBe(false);
+  });
+
+  it("push 2b: Understand's number of questions is saved as the question budget; the params not exposed yet are refused", async () => {
+    const acc = await seedChatBenchAccount(db, userId, "Flowbudget");
+    const before = (await draftOf(acc)).playbook;
+    for (const [params, key, msg] of [
+      [{ afterQuestions: 7 }, "afterQuestions", M.wholeNumber(2, 6)], [{ ceiling: 4 }, "ceiling", M.settingNotYet],
+      [{ exchangesWhenNothingMissing: 3 }, "exchangesWhenNothingMissing", M.settingNotYet], [{ factsKnown: false }, "factsKnown", M.settingNotYet],
+    ] as const) {
+      expect(await saveDraftFlow(db, acc, { v: 1, steps: steps({ understand: { params } }) })).toEqual({ ok: false, errors: { [`flow.steps.understand.${key}`]: msg } });
+    }
+    expect((await draftOf(acc)).playbook).toEqual(before);
+    // The standard flow with 5 questions: no flow stored, the budget written.
+    expect(await saveDraftFlow(db, acc, { v: 1, steps: steps({ understand: { params: { afterQuestions: 5 } } }) })).toEqual({ ok: true, notes: [] });
+    expect(Object.hasOwn((await draftOf(acc)).playbook, "flow")).toBe(false);
+    expect((await draftOf(acc)).playbook.questionBudget).toBe(5);
+    // A flow without the number keeps the budget as stored.
+    expect(await saveDraftFlow(db, acc, NO_RECOMMEND)).toMatchObject({ ok: true });
+    expect((await draftOf(acc)).playbook.questionBudget).toBe(5);
+    expect(await storedFlow(acc)).toEqual(NO_RECOMMEND);
   });
 
   it("checks against the playbook: 'Only with a quote' and the stage names", async () => {

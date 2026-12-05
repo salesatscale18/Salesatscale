@@ -6,10 +6,11 @@
  * per-turn context and into update_deal_state's result (the stage as it is after the save).
  */
 import type { DealFieldValue } from "@/db/schema";
-import { resolveStages, withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
+import { withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
-import type { StepKind } from "@/lib/sales-core/flow";
+import { priceGateStep } from "../core/flow-engine";
+import { resolveFlow, resolveSteps, stepOn, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
@@ -54,11 +55,14 @@ export function replyGaveRecommendation(i: {
 
 const yesNo = (b: boolean) => (b ? "yes" : "no");
 
-/** The "Already done" block: one line per fact the model must not redo or forget. */
-export function doneBlock(d: DoneFlags): string {
+/**
+ * The "Already done" block: one line per fact the model must not redo or forget. `recommend` false (a flow with
+ * Recommend off): no recommendation line, there is no recommendation to give.
+ */
+export function doneBlock(d: DoneFlags, opts: { recommend?: boolean } = {}): string {
   return [
     "## Already done",
-    `- Recommendation given: ${yesNo(d.recommendationGiven)}`,
+    ...(opts.recommend === false ? [] : [`- Recommendation given: ${yesNo(d.recommendationGiven)}`]),
     `- Quote made: ${d.quote ? `yes (${d.quote})` : "no"}`,
     `- Price offer made: ${d.offer ? `yes (${d.offer.id}, ${d.offer.outcome})` : "no"}`,
     `- Order form offered: ${yesNo(d.orderFormOffered)}; sent: ${yesNo(d.orderFormSent)}`,
@@ -66,7 +70,7 @@ export function doneBlock(d: DoneFlags): string {
   ].join("\n");
 }
 
-type Detail = StageInput & { missing: string[]; asked: boolean; questionsAsked: number; budget: number; done: DoneFlags };
+type Detail = StageInput & { missing: string[]; asked: boolean; questionsAsked: number; budget: number; done: DoneFlags; variant?: StepVariant };
 
 /** The fields still missing for the quote, by how often each was asked: the state, with what each count allows. */
 function missingLine(d: Detail): string {
@@ -96,6 +100,13 @@ function stepLines(d: Detail, kind: StepKind): string[] {
           "Moves on when: nothing is missing for a quote. Then make the quote.",
         ];
       }
+      if (d.variant === "recommend_off") {
+        // W1: Recommend is off, so the questions lead to the quote.
+        return [
+          `Find what decides which products and how many. Questions left before the quote: ${Math.max(1, d.budget - d.questionsAsked)} (answering the buyer's own questions uses none). Fields needed for the quote come first.`,
+          "Moves on when: nothing is missing for a quote, or the questions are used up.",
+        ];
+      }
       if (d.done.recommendationGiven) {
         return [
           "Your recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.",
@@ -122,8 +133,8 @@ function stepLines(d: Detail, kind: StepKind): string[] {
       }
       return [
         d.missing.length
-          ? `The buyer ${recommendationText(d)}. Make the quote as soon as nothing is left to ask.`
-          : `The buyer ${recommendationText(d)}. Make the quote now (check_fit, then create_quote), in this turn.`,
+          ? `${quoteReason(d)}. Make the quote as soon as nothing is left to ask.`
+          : `${quoteReason(d)}. Make the quote now (check_fit, then create_quote), in this turn.`,
         "Moves on when: the quote is in the chat.",
       ];
     case "order_form":
@@ -149,6 +160,11 @@ function stepLines(d: Detail, kind: StepKind): string[] {
 }
 
 const recommendationText = (d: Detail) => (recommendationConfirmed(d.fields) ? "confirmed the recommendation" : "asked the price and nothing is missing for a quote");
+/** Why the conversation is at the quote: W3 ("The questions are done") when reached with no confirmation and no price question. */
+const quoteReason = (d: Detail) => (d.variant === "questions_done" ? "The questions are done" : `The buyer ${recommendationText(d)}`);
+
+/** The price state line while prices are held back and Recommend is not the step before the quote (W4). */
+export const PRICES_NOT_YET_FLOW_LINE = "Prices: not yet (lookups withhold them until the quote step or a price question).";
 
 /** The price state line while unit_prices_when is with_quote_only and there is no quote: lookups show no prices. */
 export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show none before it is made).";
@@ -165,7 +181,10 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   const questionsAsked = agentQuestionsAsked(input.fields);
   const asked = priceAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
-  const d: Detail = { ...input, missing: s.missingForQuote, asked, questionsAsked, budget };
+  const d: Detail = { ...input, missing: s.missingForQuote, asked, questionsAsked, budget, variant: s.step.variant };
+  // The version's flow (deriveStage read it the same way): which steps are on, and the price gate's step.
+  const flow = resolveFlow(input.playbook.flow);
+  const recommendGates = priceGateStep(flow)?.kind === "recommend";
   // The header: the step's number and the kind's default title (the default flow: STAGE_TITLE, byte for byte); the
   // company's title is applied last (withStageDefinitions, below).
   const kind = s.step.kind;
@@ -177,10 +196,15 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
     if (unanswered.length) lines.push(`Asked and not answered: ${unanswered.join("; ")}.`);
   }
   if (input.unitPricesWhen === "with_quote_only" && input.quote === "none") lines.push(PRICES_WITH_QUOTE_LINE);
-  else lines.push(s.pricesAllowed ? "Prices: allowed (from the tools)." : "Prices: not yet (lookups withhold them until the buyer confirms or asks the price).");
+  else {
+    lines.push(s.pricesAllowed ? "Prices: allowed (from the tools)."
+      : recommendGates ? "Prices: not yet (lookups withhold them until the buyer confirms or asks the price)." : PRICES_NOT_YET_FLOW_LINE);
+  }
   const open = openObjections(input.objections);
   if (open.length) lines.push(`Open objection: ${open.map((o) => `${objectionTitle(o)}${o.words ? ` ("${o.words}")` : ""}`).join("; ")}. The stage waits until it is settled or dropped.`);
-  lines.push(doneBlock(input.done));
-  const stages = resolveStages((input.playbook as { stages?: unknown }).stages);
-  return { block: withStageDefinitions(lines.join("\n"), stages), missingForQuote: s.missingForQuote };
+  lines.push(doneBlock(input.done, { recommend: stepOn(flow, "recommend") }));
+  // The company's stage texts, applied through the flow's steps (numbered by position: a header "3 Quote and close"
+  // in a flow with Recommend off is the Quote step). For the default flow: resolveStages' six, the same bytes.
+  const steps = resolveSteps(flow, (input.playbook as { stages?: unknown }).stages);
+  return { block: withStageDefinitions(lines.join("\n"), steps), missingForQuote: s.missingForQuote };
 }

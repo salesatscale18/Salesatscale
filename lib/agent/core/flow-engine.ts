@@ -10,7 +10,7 @@
  */
 import type { DealFieldValue } from "@/db/schema";
 import type { Cond, Flow, FlowStep } from "@/lib/sales-core/flow";
-import { priceAsked } from "./facts";
+import { priceAsked, pricesAllowed } from "./facts";
 import type { StageFacts } from "./stage";
 
 /** What a Cond reads: StageInput reduced to the facts (lib/agent/core/stage.ts). */
@@ -85,4 +85,28 @@ export function currentStep(flow: Flow, f: FlowFacts): FlowStep {
     if ((enter && holds(enter, f)) || holds(steps[i - 1].doneWhen, f)) return steps[i];
   }
   return steps[0];
+}
+
+/**
+ * The price gate's step (flow engine phase 2): the step that is on right before the closing step (Quote and close,
+ * else Book a meeting), or null when there is none. Recommend in the default flow.
+ */
+export function priceGateStep(flow: Flow): FlowStep | null {
+  const steps = flow.steps.filter((s) => s.on);
+  const close = steps.findIndex((s) => s.kind === "quote_close");
+  const at = close >= 0 ? close : steps.findIndex((s) => s.kind === "book_meeting");
+  return at > 0 ? steps[at - 1]! : null;
+}
+
+/**
+ * Whether prices may reach the agent (and so the buyer): a flow-level rule. A quote exists (`quoted`), or the buyer
+ * asked the price, or the step before the closing step is done (priceGateStep). With Recommend as that step (the
+ * default flow) it is today's rule exactly (lib/agent/core/facts.ts pricesAllowed: the recommendation confirmed, the
+ * price asked, or a quote). With Recommend off, Understand's done-when (the questions are done) opens them; with both
+ * off, Open's (the agent spoke). "Prices only with a quote" (unit_prices_when) is applied by the readers on top.
+ */
+export function pricesOpenFor(flow: Flow, f: FlowFacts, quoted: boolean): boolean {
+  const gate = priceGateStep(flow);
+  if (!gate || gate.kind === "recommend") return pricesAllowed(f.fields, quoted);
+  return quoted || priceAsked(f.fields) || holds(gate.doneWhen, f);
 }

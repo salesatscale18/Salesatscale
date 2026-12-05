@@ -1,7 +1,7 @@
 /**
- * Flow engine, phase 2, the voice half: a call on a flow that is NOT the default one. `resolveFlow` still ignores a
- * stored flow (until the MVP session's push 2b), so this test replaces it (vi.mock, as tests/integration/
- * flow-passing.test.ts does) with one that returns a five-step flow (the default with Recommend off: Quote and close is
+ * Flow engine, phase 2, the voice half: a call on a flow that is NOT the default one. This test replaces `resolveFlow`
+ * (vi.mock, as tests/integration/flow-passing.test.ts does) with one that returns a five-step flow (the default with
+ * Recommend off, built by hand: Quote and close is
  * step 3, Order form step 4, After step 5) for a test-only marker in `playbook.flow`, and the default for anything else.
  * The engine then runs that flow end to end: deriveStage (lib/agent/core/stage.ts) picks and numbers the step from it,
  * and the call reads its steps through the same resolveFlow (lib/voice/call-steps.ts callStepsOf).
@@ -32,6 +32,9 @@ import { liveVersion, PARITY_NOW, parityCall, parityConversation } from "../help
 const GEMINI = "google/gemini-3.8-live";
 const BASELINE = "tests/fixtures/voice-benchmark/baseline.json";
 const MARK = { test: "five" };
+/** Understand's lines with Recommend off (W2, push 2b: lib/agent/core/stage.ts), as a call reads them. */
+const W2_LEFT = "left before the quote.";
+const W2_MOVES = "Moves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote.";
 
 const save = (over: Record<string, unknown>): VoiceBenchStep => ({
   tool: "update_deal_state",
@@ -154,21 +157,24 @@ describe("a call on a flow with Recommend off (resolveFlow mocked for a test mar
     const masked = (s: string) => s.replace(/\bQ-\d+/g, "Q-#");
     expect(masked(form)).toBe(masked(defForm.replace("## Stage now: 5 ", "## Stage now: 4 ")));
 
-    // Everything else as the default call: with the numbers put back, every answer is the default call's.
+    // Everything else as the default call: with the numbers and Understand's Recommend-off lines (W2, push 2b) put
+    // back, every answer is the default call's.
     const undo = (v: unknown) => JSON.parse(JSON.stringify(v)
       .split("3 Quote and close").join("4 Quote and close")
       .split("4 Order form").join("5 Order form")
       .split("5 After").join("6 After")
-      .split("go on to the next step now (stage 3, Quote and close)").join("recommend now (stage 3)"));
+      .split(W2_LEFT).join("left before you must recommend.")
+      .split(W2_MOVES).join("Moves on when: you know enough to recommend one set. If you already do, recommend now (stage 3) and ask nothing more."));
     expect(undo(five.record.answers)).toEqual(def.record.answers);
     expect(five.record.calls).toEqual(def.record.calls);
     expect(five.record.say).toEqual(def.record.say);
 
-    // No sentence names stage 3 as Recommend: the Understand block names the next step by number and title.
+    // No sentence names stage 3 as Recommend: the Understand block has its Recommend-off lines (W2, push 2b).
     const instructions = await instructionsOf({ flow: MARK });
     expect(instructions).toContain("## Stage now: 2 Understand\n");
     expect(instructions).not.toContain("recommend now (stage 3)");
-    expect(instructions).toContain("go on to the next step now (stage 3, Quote and close)");
+    expect(instructions).toContain(W2_LEFT);
+    expect(instructions).toContain(W2_MOVES);
     for (const s of stagesOf(five)) expect(s).not.toContain("recommend now (stage 3)");
   }, 180_000);
 
@@ -179,6 +185,7 @@ describe("a call on a flow with Recommend off (resolveFlow mocked for a test mar
     expect(quote).toContain("Do: call create_quote now. Do not call check_fit first");
     expect(quote).toContain(QUOTE_NEEDS_LINE);
     const instructions = await instructionsOf({ flow: MARK, stages: OVERRIDES });
-    expect(instructions).toContain("go on to the next step now (stage 3, Price and close)");
+    expect(instructions).toContain(W2_MOVES);
+    expect(instructions).not.toContain("recommend now (stage 3)");
   }, 180_000);
 });

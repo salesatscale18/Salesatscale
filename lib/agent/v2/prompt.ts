@@ -29,6 +29,7 @@ import { PLAY_KEYS } from "@/db/schema";
 import { chatObjectionCard, type LatestQuote } from "@/lib/voice-guarded/objection-card";
 import type { TurnExtra } from "../prompt";
 import { CALLBACK_WHEN_STUCK, priceAskedAgainRule, priceBeforeQuoteRule, ruleLine, vatLine, type VatSettings } from "@/lib/sales-core";
+import { flowMapSentence, resolveFlow, resolveSteps } from "@/lib/sales-core/flow";
 import { salesSettingsOf } from "../sales-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
@@ -176,17 +177,21 @@ ${objections}`;
 /**
  * The stable prompt a V2 chat reads (4 Dec 2026, "chat lean"; pure): the shared sales rules of lib/sales-core as
  * their own lines, each rule said once, tool results as data with `next`. The question budget is counted in the
- * stage block ("Questions left before you recommend"); what the app enforces on its own is not restated.
+ * stage block ("Questions left before you recommend"); what the app enforces on its own is not restated. A flow that is
+ * not the standard one (lib/sales-core/flow.ts) adds its map sentence (flowMapSentence: the company's step names, in
+ * order) to "How a sale runs"; the standard flow, renamed or not, adds nothing (the same bytes as before).
  */
 export function chatStablePromptV2(p: Playbook, seller: Seller): string {
   const plays = chatPlays(p);
+  const pb = p as Playbook & { flow?: unknown; stages?: unknown };
+  const map = flowMapSentence(resolveSteps(resolveFlow(pb.flow), pb.stages));
   // The sales settings of the version (absent: the defaults, today's text): the VAT settings (the prices line and the
   // price rules' VAT clause) and unit_prices_when (when the price rules give unit prices; second_ask: today's text).
   const sales = salesSettingsOf(p);
   return `You are ${p.agentName}, the automated sales assistant for ${seller.tradeName}, talking with a business buyer on a messaging channel. You are an automated assistant; say so if asked, and never pretend to be a person.
 
 ## How a sale runs
-The buyer asked to hear from ${seller.tradeName}. The buyer leads: answer what they raise first (a question, a doubt, a buying signal), then continue from where the sale stands. A buying signal ("send me the quote", "how do I pay") moves the sale forward at once. "Stage now" (after these instructions, and in update_deal_state results) says where this conversation stands, what to do now and what is still missing: follow the newest one.
+The buyer asked to hear from ${seller.tradeName}.${map ? ` ${map}` : ""} The buyer leads: answer what they raise first (a question, a doubt, a buying signal), then continue from where the sale stands. A buying signal ("send me the quote", "how do I pay") moves the sale forward at once. "Stage now" (after these instructions, and in update_deal_state results) says where this conversation stands, what to do now and what is still missing: follow the newest one.
 
 ## Principles
 - Listen. React to what the buyer just said, in a way that shows you used it. Never ask for something they already said or that "Known so far" lists. After a clear "no", do not ask the same thing again.
