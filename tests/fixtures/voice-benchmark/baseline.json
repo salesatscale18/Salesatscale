@@ -306,10 +306,7 @@
                     {
                       "item": "wireless fridge sensor",
                       "per": "device",
-                      "price": "five hundred and ninety shekels",
-                      "volume": [
-                        "from ten: five hundred and fifty shekels"
-                      ]
+                      "price": "five hundred and ninety shekels"
                     },
                     {
                       "item": "kitchen hub",

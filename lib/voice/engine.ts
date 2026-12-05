@@ -48,8 +48,10 @@ import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_T
 import { looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, unitPricesFromAsk, withoutPriceFigures, type SalesSettings } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
-import { unitPricesBeforeVat } from "@/lib/voice-guarded/unit-prices";
-import { pricingContext } from "@/lib/quotes/pricing";
+import { unitPricesBeforeVat, type VolumeContext } from "@/lib/voice-guarded/unit-prices";
+import { catalogAutoAdd, pricingContext, type PricingContext } from "@/lib/quotes/pricing";
+import { dealItemCounts } from "@/lib/leads/deal-estimate";
+import { volumeAskOf } from "@/lib/agent/v2/price-ask";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
 import { lineSaysNumber, quantityLogLine, quantityNotGiven, quoteQuantityGuardOn, siteTiedSkus, ungroundedQuoteLine, type BuyerLine } from "./quote-quantities";
@@ -3803,15 +3805,43 @@ export class VoiceEngine {
     const asks = this.priceAsks.ask(line);
     const missing = await this.quoteMissing(from === "words" ? null : from.result);
     const pricing = asks >= unitPricesFromAsk(sales.unit_prices_when) && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
+    // volume_prices: which volume tiers come with the unit prices (always: every one; the default: only relevant ones).
+    const volume = pricing?.catalog && pricing.priceList && sales.volume_prices !== "always" ? await this.volumeContext(pricing) : undefined;
     const language = this.spokenLanguage === "he" ? "he" : "en";
     const q = priceQuestionResult(
       asks, missing,
-      () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language, sales) : null),
+      () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language, sales, volume) : null),
       sales.unit_prices_when,
     );
     const what = q.facts.unit_prices ? "unit prices" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
     this.log.info(voiceLine(this.sessionId, from === "words" ? `price question by the buyer's words (#${asks}): ${what}` : `price question #${asks}: ${what}`));
     return q;
+  }
+
+  /**
+   * What decides which volume tiers a call's unit prices give (the `volume_prices` setting, plan step 5): the buyer's
+   * quantity of each item from the deal state first (a field that counts the item, one whose name shares a word with
+   * the item's name or unit, or the site count for the one product charged per site; lib/leads/deal-estimate.ts
+   * dealItemCounts),
+   * else the largest quantity the buyer named in the conversation (the chat's and this call's buyer lines, as chat
+   * reads it: lib/agent/v2/price-ask.ts volumeAskOf); and from the same lines whether the buyer asked about volume
+   * prices or for a better price or a discount.
+   */
+  private async volumeContext(pricing: PricingContext): Promise<VolumeContext> {
+    const { account, conv, version } = this.loaded!;
+    const [deal, stored] = await Promise.all([
+      readDealState(this.db, account.id, conv.leadId),
+      this.db.select({ body: messages.body }).from(messages)
+        .where(and(eq(messages.accountId, account.id), eq(messages.conversationId, conv.id), eq(messages.actor, "buyer")))
+        .orderBy(asc(messages.createdAt)),
+    ]);
+    const catalog = pricing.catalog!;
+    const { counts } = dealItemCounts({
+      fields: version.playbook.fields ?? [], values: deal?.fields ?? {}, items: catalog.items, autoAdd: catalogAutoAdd(catalog),
+      sold: new Set((pricing.priceList?.entries ?? []).map((e) => e.sku)),
+    });
+    const said = volumeAskOf([...stored.map((m) => m.body ?? ""), ...this.lines.filter((l) => l.role === "buyer").map((l) => l.text)]);
+    return { qty: (sku) => counts.get(sku) ?? said.quantity, asked: said.asked, betterPrice: !!said.betterPrice };
   }
 
   /**

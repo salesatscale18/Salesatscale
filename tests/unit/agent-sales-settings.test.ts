@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import type { Playbook } from "@/db/schema";
 import { defaultPlaybook, parsePlaybookRows, type PlaybookRowsInput } from "@/lib/agent/playbook";
 import { parsePlaybookSettings, salesSettingsOf, withPlaybookSettings } from "@/lib/agent/sales-settings";
-import { unitPricesOf, volumeTierFilter } from "@/lib/agent/v2/price-ask";
+import { chatVolumeQty, unitPricesOf, volumeTierFilter } from "@/lib/agent/v2/price-ask";
+import { chatVolumeOf } from "@/lib/agent/v2/turn";
+import { volumeShownOf } from "@/lib/agent/v2/vat-view";
 import { diffVersions } from "@/lib/agent/version-diff";
 import { DEFAULT_SALES_SETTINGS } from "@/lib/sales-core";
 
@@ -106,8 +108,11 @@ describe("chat unit prices: volume_prices", () => {
     expect(unitPricesOf(items, [entry], list)!.items[0].volume).toBeUndefined();
   });
 
-  it("never: no tiers, even when the quantity reaches one or the buyer asks", () => {
-    expect(volumeOf(60, true, "never")).toBeUndefined();
+  it("never: no tiers, even when the quantity reaches one or the buyer asks for a better price; every tier on an explicit volume ask (as voice)", () => {
+    expect(volumeOf(60, false, "never")).toBeUndefined();
+    expect(unitPricesOf(items, [entry], list, { quantity: 60, asked: false, betterPrice: true }, "never")!.items[0].volume).toBeUndefined();
+    expect(volumeOf(null, true, "never")).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
+    expect(volumeOf(3, true, "never")).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
   });
 
   it("always: every tier, whatever the quantity", () => {
@@ -122,7 +127,60 @@ describe("chat unit prices: volume_prices", () => {
     expect(volumeTierFilter("when_relevant", { quantity: 7, asked: false })({ minQty: 10 })).toBe(false);
     expect(volumeTierFilter("when_relevant", { quantity: null, asked: false, betterPrice: true })({ minQty: 50 })).toBe(true);
     expect(volumeTierFilter("when_relevant", { quantity: null, asked: false })({ minQty: 10 })).toBe(false);
-    expect(volumeTierFilter("never", { quantity: 99, asked: true })({ minQty: 10 })).toBe(false);
+    expect(volumeTierFilter("never", { quantity: 99, asked: false })({ minQty: 10 })).toBe(false);
+    expect(volumeTierFilter("never", { quantity: 99, asked: false, betterPrice: true })({ minQty: 10 })).toBe(false);
+    expect(volumeTierFilter("never", { quantity: null, asked: true })({ minQty: 10 })).toBe(true);
     expect(volumeTierFilter("always", { quantity: null, asked: false })({ minQty: 10 })).toBe(true);
+  });
+});
+
+describe("chat volume prices: the buyer's quantity of each item, the deal state first (as on a call)", () => {
+  const fields = [
+    { key: "sites", label: "Number of sites", stage: "before_quote" as const },
+    { key: "fridges", label: "Number of fridges and freezers", stage: "before_quote" as const },
+  ];
+  const catalogItems = [
+    { sku: "SNS-200", name: "Wireless fridge sensor", plainName: "wireless fridge sensor", unit: "device", unitCustom: null, kind: "product", active: true },
+    { sku: "GW-10", name: "Site gateway", plainName: "kitchen hub", unit: "site", unitCustom: null, kind: "product", active: true },
+  ];
+  const tierEntry = (sku: string, minQty: number) => ({
+    sku, oneTimeCharged: true, oneTimeMinor: 50_000, oneTimeTiers: [{ minQty, priceMinor: 45_000 }],
+    recurringCharged: false, recurringMinor: null, recurringPeriod: null, recurringTiers: [], customPricingFromQty: null,
+  }) as unknown as Parameters<typeof unitPricesOf>[1][number];
+  const entries = [tierEntry("SNS-200", 10), tierEntry("GW-10", 5)];
+  const list = { currency: "ILS", pricesIncludeTax: false, taxRateBp: 1800 };
+  const pricing = { catalog: { items: catalogItems, rules: [], autoAdd: [] }, priceList: { list, entries } } as unknown as Parameters<typeof chatVolumeOf>[0];
+  const playbook = { fields } as unknown as Parameters<typeof chatVolumeOf>[1];
+  const said = (quantity: number | null) => ({ quantity, asked: false });
+
+  it("chatVolumeOf: the deal fields' count of each item (lib/leads/deal-estimate.ts dealItemCounts); none: what the buyer said", () => {
+    const v = chatVolumeOf(pricing, playbook, { fridges: { value: "9" } as never, sites: { value: "2" } as never }, said(3));
+    expect([...(v.counts ?? [])]).toEqual([["SNS-200", 9], ["GW-10", 2]]);
+    expect(chatVolumeQty(v, "SNS-200")).toBe(9);
+    expect(chatVolumeQty(v, "GW-10")).toBe(2);
+    expect(chatVolumeQty(v, "OTHER")).toBe(3);
+    expect(chatVolumeQty(v)).toBe(3);
+    // No deal fields (or no catalog): what the buyer said, unchanged.
+    expect(chatVolumeOf(pricing, playbook, {}, said(3))).toEqual(said(3));
+    expect(chatVolumeOf(pricing, playbook, null, said(3))).toEqual(said(3));
+    expect(chatVolumeOf({ catalog: null, priceList: null } as never, playbook, { fridges: { value: "9" } as never }, said(3))).toEqual(said(3));
+  });
+
+  it("unit prices: each item's tier by its own count (9 fridges reach the 10 tier; 2 sites do not reach the 5 tier), not the largest number named", () => {
+    const v = chatVolumeOf(pricing, playbook, { fridges: { value: "9" } as never, sites: { value: "2" } as never }, said(40));
+    const u = unitPricesOf(catalogItems, entries, list, v)!;
+    expect(u.items.map((i) => [i.item, i.volume])).toEqual([["wireless fridge sensor", ["from 10: ₪450.00"]], ["kitchen hub", undefined]]);
+    // Without the deal state, the 40 named reaches both tiers (the earlier behaviour).
+    expect(unitPricesOf(catalogItems, entries, list, said(40))!.items.map((i) => i.volume)).toEqual([["from 10: ₪450.00"], ["from 5: ₪450.00"]]);
+    // A count from the deal state beats a smaller number named.
+    expect(unitPricesOf(catalogItems, entries, list, chatVolumeOf(pricing, playbook, { fridges: { value: "9" } as never }, said(2)))!.items[0].volume).toEqual(["from 10: ₪450.00"]);
+  });
+
+  it("search_catalog's view: the tiers kept per SKU by the item's own count", () => {
+    const v = chatVolumeOf(pricing, playbook, { fridges: { value: "9" } as never, sites: { value: "2" } as never }, said(null));
+    const search = { ok: true, items: [{ sku: "SNS-200", volume_prices: ["one-time from 10: ₪450.00"] }, { sku: "GW-10", volume_prices: ["one-time from 5: ₪450.00"] }] };
+    expect(volumeShownOf(search, entries, volumeTierFilter("when_relevant", v))).toEqual({ "GW-10": [] });
+    expect(volumeShownOf(search, entries, volumeTierFilter("never", v))).toEqual({ "SNS-200": [], "GW-10": [] });
+    expect(volumeShownOf(search, entries, volumeTierFilter("never", { ...v, asked: true }))).toBeNull();
   });
 });

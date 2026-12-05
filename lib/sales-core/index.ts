@@ -8,8 +8,8 @@ export {
   amountSaid, beforeVat, includingVat, isFreeItem, mainProducts, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, setWords,
   type QuoteItem, type QuoteWords, type QuoteWordsInput, type QuoteWordsLanguage, type QuoteWordsLine,
 } from "./quote-words";
-/** Whether a volume price is relevant now (volume.ts; volume_prices when_relevant). */
-export { VOLUME_NEAR_SHARE, volumeRelevant } from "./volume";
+/** Whether a volume price is relevant now, and what the buyer said about quantity and volume (volume.ts; volume_prices). */
+export { BETTER_PRICE_WORDS, VOLUME_NEAR_SHARE, VOLUME_WORDS, volumeAskOf, volumeRelevant, type VolumeAsk } from "./volume";
 /** Sales settings (settings.ts): each company-configurable sales behaviour, defined once; the resolver and validator. */
 export {
   DEFAULT_SALES_SETTINGS, nonDefaultSalesSettings, resolveSalesSettings, SALES_SETTINGS, salesSettingDef, salesSettingsSummary, validateSalesSettings,

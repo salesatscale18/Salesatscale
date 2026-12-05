@@ -153,10 +153,10 @@ function figuresAs(name: string, result: Record<string, unknown>, l: List, entri
 
 /**
  * Which of search_catalog's volume prices to show (VOLUME_SHOWN_KEY), by `keep` (lib/agent/v2/price-ask.ts
- * volumeTierFilter): per SKU, the indexes kept, in the order the tool lists them (one-time tiers, then recurring
+ * volumeTierFilter, given each tier and its item's SKU): per SKU, the indexes kept, in the order the tool lists them (one-time tiers, then recurring
  * tiers, each in the entry's order). Null when every volume price stays.
  */
-export function volumeShownOf(result: Record<string, unknown>, entries: readonly PriceListEntry[], keep: (t: { minQty: number }) => boolean): Record<string, number[]> | null {
+export function volumeShownOf(result: Record<string, unknown>, entries: readonly PriceListEntry[], keep: (t: { minQty: number }, sku: string) => boolean): Record<string, number[]> | null {
   if (!Array.isArray(result.items)) return null;
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   const shown: Record<string, number[]> = {};
@@ -165,7 +165,7 @@ export function volumeShownOf(result: Record<string, unknown>, entries: readonly
     if (!e || !Array.isArray(i.volume_prices) || !i.volume_prices.length) continue;
     const tiers = [...(e.oneTimeCharged ? e.oneTimeTiers : []), ...(e.recurringCharged ? e.recurringTiers : [])];
     if (tiers.length !== i.volume_prices.length) continue;
-    const kept = tiers.flatMap((t, n) => (keep(t) ? [n] : []));
+    const kept = tiers.flatMap((t, n) => (keep(t, i.sku as string) ? [n] : []));
     if (kept.length < tiers.length) shown[i.sku as string] = kept;
   }
   return Object.keys(shown).length ? shown : null;

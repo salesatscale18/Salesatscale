@@ -75,7 +75,8 @@ helper and keeps a generated fallback line).
 - **Market facts are not settings**: the VAT rate and whether list prices include VAT come from the market and its
   price list and are never copied into settings.
 - Voice resolves them when a call loads (`lib/voice/engine.ts`, `Loaded.sales`, the log line `sales settings:
-  defaults` or the keys that differ). Chat: not yet.
+  defaults` or the keys that differ). Chat (V2): once per turn from the agent version's playbook
+  (`lib/agent/sales-settings.ts` salesSettingsOf, `lib/agent/turn.ts`, `ToolContext.salesSettings`).
 - **The VAT wording** of `amounts_said` and `mention_vat` (`vat-words.ts`): the money rules' one generated line, never
   free text. `vatLine(settings)` is the prompt's VAT sentence (voice: the end of the call's prices line,
   `lib/voice-guarded/lean.ts` leanPricesLine); `unitPricesVatClause(settings)` is the VAT clause of `price_asked_again`,
@@ -114,18 +115,19 @@ helper and keeps a generated fallback line).
     search_catalog on a call never shows prices (as always). On a call the prices line names no unit prices.
   - Voice: `lib/voice-guarded/price-question.ts` (`PRICE_NEXT.withQuote`), the lean prompt's "price asked" swap and
     prices line (`lib/voice-guarded/lean.ts`), the stage wording (`leanStage(text, when)`,
-    `lib/voice-guarded/lean-stage.ts`), the engine (`lib/voice/engine.ts`, `Loaded.sales.unit_prices_when`). Chat: not
-    yet (it calls `priceAskStep` and the rules without `when`).
+    `lib/voice-guarded/lean-stage.ts`), the engine (`lib/voice/engine.ts`, `Loaded.sales.unit_prices_when`). Chat (V2):
+    `lib/agent/v2/price-ask.ts` (`chatPriceStep`, `CHAT_PRICE_NEXT.withQuote`) and the stage block
+    (`lib/agent/v2/stage.ts`, `unitPricesWhen`).
   - Tests: `tests/unit/sales-core-price-timing.test.ts` (the steps × 3 options, the generated lines, the defaults) and
     `tests/integration/voice-price-timing.test.ts` (a Polar call with `up_front` and with `with_quote_only`).
 
 | Setting | Options (default first in bold) | Acts in | Money | Status |
 | --- | --- | --- | --- | --- |
-| `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | voice: on (lean calls); chat: not yet |
-| `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | voice: on (lean calls); chat: not yet |
-| `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices, the price rules' lines | yes | voice: on (lean calls); chat: not yet |
+| `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | voice: on (lean calls); chat: on (V2) |
+| `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | voice: on (lean calls); chat: on (V2) |
+| `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices, the price rules' lines | yes | voice: on (lean calls); chat: on (V2) |
 | `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
-| `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet (known gap: voice still attaches volume tiers whenever unit prices are given, until plan step 5 wires this setting) |
+| `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | voice: on (lean calls); chat: on (V2) |
 | `callback_when_stuck` | **`on`**, `off` | instructions (callback when stuck), request_callback | no | defined, no effect yet |
 
 Why each default is today's behaviour (all but `volume_prices`, below): `amounts_said` and `mention_vat` follow `quoteWords`/`beforeVat` and
@@ -134,15 +136,40 @@ Why each default is today's behaviour (all but `volume_prices`, below): `amounts
 everyone.
 
 The one exception is `volume_prices`: its default `when_relevant` is the owner's target (agreed with the MVP session;
-chat adopts it), not today's behaviour. **Known gap:** voice still attaches every item's volume tiers whenever unit
-prices are given (`unitPricesBeforeVat`), whatever the buyer's quantity, which is what `always` describes, until plan
-step 5 wires this setting. Nothing reads the setting yet, so no output changes.
+chat adopts it), not the behaviour before it. Until plan step 5 voice attached every item's volume tiers whenever unit
+prices were given, whatever the buyer's quantity (what `always` does); since step 5 voice follows the setting (below),
+so by default a call's unit prices give a volume tier only when it is relevant (an owner-approved change of the
+default call).
 
-**`volumeRelevant`** (`volume.ts`; for `volume_prices: when_relevant`, no caller on voice yet, chat plugs it in):
+- **What `volume_prices` does** (step 5; voice, lean calls: the unit prices of a price question,
+  `lib/voice-guarded/unit-prices.ts` `volumeTierShown`, per item and tier; chat (V2), the same rule since Dec 2026:
+  the unit prices of a price question and search_catalog's volume prices, `lib/agent/v2/price-ask.ts`
+  `volumeTierFilter`, per item and tier). A tier that is given keeps its wording
+  ("from ten: five hundred and fifty shekels").
+  - `always`: every tier of every item (the call's output before step 5).
+  - `when_relevant` (default): a tier when `volumeRelevant` is true for that item and tier, or when the buyer asked
+    about volume or bulk prices.
+  - `never`: no tier unless the buyer explicitly asks about volume or bulk prices (then every tier).
+  - The buyer's quantity of an item: the deal state's count first (a deal field that counts the item, by a word of
+    its name or unit, or the site count for the one product charged per site: `lib/leads/deal-estimate.ts`
+    `dealItemCounts`, the deal estimate's own mapping); else the largest quantity the buyer named in the conversation,
+    and whether they asked about volume prices or for a better price or a discount, from their words as chat reads
+    them (`volumeAskOf`, `volume.ts`). Voice: `lib/voice/engine.ts` (`volumeContext`, `Loaded.sales.volume_prices`).
+    Chat: `lib/agent/v2/turn.ts` (`chatVolumeOf`, the deal state read in the turn) and `chatVolumeQty`
+    (`lib/agent/v2/price-ask.ts`).
+  - Not changed: the quote (the pricing engine prices by tier itself; what the quote says is its own lines) and the
+    offer; search_catalog on a call never shows prices.
+  - Tests: `tests/unit/voice-volume-prices.test.ts` (the filter × 3 options, the quantity sources) and
+    `tests/integration/voice-volume-prices.test.ts` (a Polar call with the default, `always` and `never`); chat:
+    `tests/unit/agent-sales-settings.test.ts` (the filter × 3 options, the per-item quantity from the deal state).
+
+**`volume.ts`** (for `volume_prices`, used by chat and by voice's unit prices): whether a tier is relevant, and what
+the buyer said about quantity and volume (moved from `lib/agent/v2/price-ask.ts`, which re-exports them):
 
 | Helper | Input | True when |
 | --- | --- | --- |
 | `volumeRelevant({ qty, tierMinQty, askedForBetterPrice })` | the buyer's known quantity (or none), the tier's minimum quantity, whether the buyer asked for a better price or a discount | the buyer asked for a better price or a discount; or a known `qty` is at least 80% of `tierMinQty` (`VOLUME_NEAR_SHARE`: within about 20% below it, or above). An unknown quantity with no ask: false |
+| `volumeAskOf(lines)` → `VolumeAsk` | the buyer's lines of the conversation | `quantity`: the largest whole number named that is not money, a share, part of a date, time or phone number, or a year (null: none); `asked`: a line matches `VOLUME_WORDS` (volume, bulk, wholesale, tiers, a quantity discount; Hebrew כמות, סיטונאי, בכמויות); `betterPrice` (set only when true): a line matches `BETTER_PRICE_WORDS` (a better or lower price, a discount, cheaper; Hebrew הנחה, זול יותר) |
 
 ## Who uses what
 
