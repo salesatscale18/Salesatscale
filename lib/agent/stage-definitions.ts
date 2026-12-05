@@ -4,7 +4,7 @@
  * is only how a playbook stores them. Pure; safe in the browser.
  *
  * Stored on the agent version's playbook (jsonb) as an optional `stages` object keyed by stage id, holding only what a
- * company overrode (`{ title?, goal?, questions?, skip?: true }`). No migration: absent (or an empty object) means the
+ * company overrode (`{ title?, goal?, questions? }`). No migration: absent (or an empty object) means the
  * platform default for every stage, which is today's behaviour. Save version, Make live, Start from this version and
  * Undo carry it with the rest of the playbook. There is no editor for it yet (it waits for the owner's wording).
  */

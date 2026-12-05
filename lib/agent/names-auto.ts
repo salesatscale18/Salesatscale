@@ -9,7 +9,10 @@
  *
  * One small call per generation, on the light pipeline model, through the
  * agent's LlmClient wrapped in budgetGuarded, returning JSON for every missing
- * language at once. The output is checked in code (script, length, letters).
+ * language at once. It is setup work: the account's setup AI budget
+ * (lib/ai/usage.ts setupBudget) is checked before the call, not the spend cap
+ * for seller traffic, and its usage (the `agent.names_generated` audit entry)
+ * counts as setup spend. The output is checked in code (script, length, letters).
  * When the model is unavailable, refuses, is over budget or fails, those
  * languages are marked `asWritten`: buyers see the name as typed and the page
  * says so. Tests use ScriptedLlm only.
@@ -19,7 +22,7 @@ import type { Db } from "@/db/types";
 import { agentVersions, markets, sellerAccounts, type Playbook } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { estimateCostMicros, modelFor } from "@/lib/ai/models";
-import { budgetGuarded, spendState } from "@/lib/ai/usage";
+import { budgetGuarded, NAMES_USAGE_ACTION, setupBudget } from "@/lib/ai/usage";
 import { sanitizeOverrides } from "@/lib/markets/settings";
 import { languageName, languageScript, nameLanguages, textScript, typedLanguage, writtenInScript } from "./core/names";
 import { AnthropicLlm, llmConfigured, type Block, type LlmClient, type LlmResponse } from "./llm";
@@ -88,8 +91,8 @@ export async function generateAutoNames(db: Db, llm: LlmClient | null, accountId
   const none = (reason: AutoNamesResult["reason"], usage: AutoNamesResult["usage"] = null, model: string | null = null): AutoNamesResult => ({ values: {}, asWritten: [...languages], reason, usage, model });
   if (!languages.length) return { values: {}, asWritten: [], reason: "ok", usage: null, model: null };
   if (!llm) return none("unavailable");
-  // The account's own spend cap: at the cap no new model calls.
-  if ((await spendState(db, accountId))?.state === "capped") return none("over_budget");
+  // Setup work: the account's setup AI budget (not the spend cap). Used up: no model call.
+  if ((await setupBudget(db, accountId)).exceeded) return none("over_budget");
   const model = modelFor("pipeline_light", env);
   let res: LlmResponse;
   try {
@@ -171,7 +174,7 @@ export async function refreshAgentNameAuto(db: Db, accountId: string, llm: LlmCl
   if (r.usage) {
     const model = r.model ?? modelFor("pipeline_light", opts.env);
     const costMicros = estimateCostMicros(model, { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens, cacheReadTokens: r.usage.cacheReadTokens });
-    await writeAudit(db, opts.actor ?? null, { accountId, action: "agent.names_generated", targetType: "agent_version", targetId: draft.id, details: { languages: todo, made: Object.keys(r.values), model, usage: r.usage, costMicros } });
+    await writeAudit(db, opts.actor ?? null, { accountId, action: NAMES_USAGE_ACTION, targetType: "agent_version", targetId: draft.id, details: { languages: todo, made: Object.keys(r.values), model, usage: r.usage, costMicros } });
   }
   return { playbook: { ...p, agentNameAuto: next }, generated: Object.keys(r.values), asWritten: r.asWritten, reason: r.reason };
 }

@@ -1,6 +1,6 @@
 /**
  * Stage definitions in a V2 chat (plan step 6, chat side): the playbook's `stages` survives every save path, and a
- * turn's stage block shows a company's title, goal and questions. A stored skip changes nothing yet. Without
+ * turn's stage block shows a company's title, goal and questions. A stored skip is ignored. Without
  * `stages` the chat is unchanged (the chat benchmark holds the byte-for-byte proof). ScriptedLlm only: no paid call.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ const setStages = async (acc: string, stages: StageOverrides | undefined) => {
 describe("stages on the playbook: every save path keeps them", () => {
   it("the editor's form, a row change, a play and a whole write", async () => {
     const acc = await seedChatBenchAccount(db, userId, "Stagesave");
-    const stages: StageOverrides = { recommend: { skip: true }, understand: { title: "Discover", questions: ["Which brand?"] } };
+    const stages: StageOverrides = { recommend: { goal: "Suggest one set." }, understand: { title: "Discover", questions: ["Which brand?"] } };
     await setStages(acc, stages);
     const pb = (await draftOf(acc)).playbook;
     const form: [string, string][] = [
@@ -95,9 +95,9 @@ describe("the V2 chat turn reads the version's stages", () => {
     await setStages(acc, undefined);
   });
 
-  it("skips are stored but change nothing yet: the same chat, byte for byte", async () => {
+  it("stored skips (no editor writes them; an older draft might hold one) are ignored: the same chat, byte for byte", async () => {
     const today = await run();
-    await setStages(acc, { open: { skip: true }, understand: { skip: true }, recommend: { skip: true } });
+    await setStages(acc, { open: { skip: true }, understand: { skip: true }, recommend: { skip: true } } as unknown as StageOverrides);
     expect((await run()).r.record).toEqual(today.r.record);
     await setStages(acc, undefined);
   });

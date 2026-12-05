@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ReactElement } from "react";
 import { and, eq } from "drizzle-orm";
-import { agentVersions, auditLog, markets, sellerAccounts, users, type PlaybookField, type SellerAccount, type User } from "@/db/schema";
+import { agentVersions, assistantConversations, assistantMessages, auditLog, markets, sellerAccounts, users, type PlaybookField, type SellerAccount, type User } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
 
 const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown }));
@@ -40,6 +40,7 @@ const { ScriptedLlm } = await import("@/lib/agent/llm");
 const { ensureDraftVersion, publishDraftVersion, saveDraftPlaybook, startTestConversation } = await import("@/lib/agent/service");
 const { savePlaybookForm } = await import("@/lib/agent/playbook-save");
 const { refreshAgentNameAuto, agentNameLanguages } = await import("@/lib/agent/names-auto");
+const { aiUsageThisMonth, NAMES_USAGE_ACTION, setupBudget, setupUsageThisMonth } = await import("@/lib/ai/usage");
 const { runBuyerTurn } = await import("@/lib/agent/turn");
 const { chatNames } = await import("@/lib/simulator/service");
 const { default: PlaybookPage } = await import("@/app/app/[account]/setup/playbook/page");
@@ -120,6 +121,11 @@ describe("B2 and C2 against the database", () => {
     expect((await draftOf(acc.id)).agentNameAuto).toEqual({ source: "Daniel", values: { he: "דניאל" } });
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.accountId, acc.id), eq(auditLog.action, "agent.names_generated")));
     expect(audit.details).toMatchObject({ languages: ["he"], made: ["he"], model: "scripted", usage: { inputTokens: 10, outputTokens: 5 } });
+    expect(NAMES_USAGE_ACTION).toBe("agent.names_generated");
+    // Setup spend (its own budget), not the spend cap for seller traffic.
+    expect((await setupUsageThisMonth(db, acc.id)).byModel.find((m) => m.model === "scripted")).toMatchObject({ calls: 1, inputTokens: 10, outputTokens: 5 });
+    expect((await aiUsageThisMonth(db, acc.id)).byModel.find((m) => m.model === "scripted")).toBeUndefined();
+    expect((await setupUsageThisMonth(db, other.id)).byModel).toEqual([]);
     // Nothing missing: no call, on a view or on a save.
     expect((await refreshAgentNameAuto(db, acc.id, llm)).reason).toBe("nothing");
     expect((await refreshAgentNameAuto(db, acc.id, llm, { retry: true })).reason).toBe("nothing");
@@ -185,6 +191,41 @@ describe("B2 and C2 against the database", () => {
     }
     const { localAgentName } = await import("@/lib/agent/core/names");
     expect(localAgentName(await draftOf(acc.id), "he", "Acme")).toBe("Tal");
+  });
+
+  it("setup budget, not the spend cap: priced as setup spend; used up, no model call; a cap of 0 does not stop it", async () => {
+    // A priced name call (light model): counted in setup spend at the model's price.
+    const before = (await setupBudget(db, acc.id)).usedMicros;
+    await db.insert(auditLog).values({
+      accountId: acc.id, action: NAMES_USAGE_ACTION, targetType: "agent_version", targetId: randomUUID(),
+      details: { languages: ["he"], made: ["he"], model: "claude-haiku-5-5", usage: { inputTokens: 0, outputTokens: 1_000_000, cacheReadTokens: 0 }, costMicros: 500_000 },
+    });
+    expect((await setupBudget(db, acc.id)).usedMicros - before).toBe(500_000);
+    expect((await aiUsageThisMonth(db, acc.id)).byModel.find((m) => m.model === "claude-haiku-5-5")).toBeUndefined();
+
+    // Spend cap at 0 (seller traffic): the name versions are still made.
+    await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, acc.id));
+    await saveDraftPlaybook(db, acc.id, { ...(await draftOf(acc.id)), agentName: "Yael" });
+    const ok: Llm = new ScriptedLlm([reply('{"he": "יעל"}')]);
+    expect((await refreshAgentNameAuto(db, acc.id, ok)).reason).toBe("ok");
+    expect(ok.requests).toHaveLength(1);
+    await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc.id));
+
+    // Setup budget used up ($15 of AI helper calls this month): no model call, the name stays as written.
+    const [conv] = await db.insert(assistantConversations).values({ accountId: acc.id }).returning();
+    await db.insert(assistantMessages).values({
+      accountId: acc.id, conversationId: conv.id, role: "assistant", content: "seed",
+      usage: { model: "claude-opus-5-5", inputTokens: 0, outputTokens: 750_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    expect((await setupBudget(db, acc.id)).exceeded).toBe(true);
+    await saveDraftPlaybook(db, acc.id, { ...(await draftOf(acc.id)), agentName: "Omer" });
+    const unused: Llm = new ScriptedLlm([reply('{"he": "עומר"}')]);
+    expect(await refreshAgentNameAuto(db, acc.id, unused, { retry: true })).toMatchObject({ reason: "over_budget", generated: [], asWritten: ["he"] });
+    expect(unused.requests).toHaveLength(0);
+    expect((await draftOf(acc.id)).agentNameAuto).toEqual({ source: "Omer", values: {}, asWritten: ["he"] });
+    // Another account's setup budget is its own.
+    expect((await setupBudget(db, other.id)).exceeded).toBe(false);
+    await db.delete(assistantConversations).where(eq(assistantConversations.id, conv.id));
   });
 
   it("own versions: typed over the automatic one, Reset removes it; saves stay in their account", async () => {

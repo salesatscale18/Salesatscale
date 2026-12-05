@@ -446,7 +446,7 @@ function diffSettings(r: Rows, a: Playbook, b: Playbook) {
 /**
  * Stage definitions (lib/sales-core/stages.ts), compared as the agent reads them (stagesOf: absent or invalid = the
  * default). So a version without `stages` and one that stores exactly the defaults compare equal. Per stage, named by
- * its number and default title ("3 Recommend"): its title, goal, extra questions (one by one) and whether it is skipped.
+ * its number and default title ("3 Recommend"): its title, goal and extra questions (one by one).
  */
 function diffStages(r: Rows, a: Playbook, b: Playbook) {
   r.in("stages");
@@ -464,7 +464,6 @@ function diffStages(r: Rows, a: Playbook, b: Playbook) {
       else if (s.kind === "removed") r.whole(q(s.ai), "removed", s.a);
       else if (s.kind === "moved") r.moved(q(s.bi), s.ai, s.bi, s.b);
     }
-    if (x.skipped !== y.skipped) r.text(at("compare.item.stage_skipped"), yesNo(x.skipped), yesNo(y.skipped));
   });
 }
 

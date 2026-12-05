@@ -4600,7 +4600,6 @@
   "compare.item.stage_title": "title",
   "compare.item.stage_goal": "goal",
   "compare.item.stage_question": "extra question {n}",
-  "compare.item.stage_skipped": "skipped",
   "playbook.home.sub": "How your agent sells, on one page. Open a line to change it.",
   "playbook.home.parts": "Parts of the playbook",
   "playbook.group.who": "Who it is",

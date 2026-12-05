@@ -154,7 +154,7 @@ export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show
  * the sales setting (absent: the default); with `with_quote_only` no price is shown before the quote
  * (lib/agent/tools.ts pricesOpen), and the price state says so. The company's stage definitions (the playbook's
  * `stages`, lib/sales-core/stages.ts) are applied last: a renamed title, an edited goal, extra questions; with none
- * the block is as before, byte for byte. A stored skip does nothing here (yet).
+ * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages).
  */
 export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen }): { block: string; missingForQuote: string[] } {
   const s = deriveStage(input);
