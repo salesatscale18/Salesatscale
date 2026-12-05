@@ -205,8 +205,10 @@ export async function runBuyerTurn(
   const recentIds = recent.map(({ m }) => m.id);
   const storedCalls: StoredCall[] = callTurn ? [] : await storedCallsOf(db, args.accountId, conv.id, recentIds);
   const { history, replayed } = buildHistory(recent, storedCalls, new Set(tools.map((t) => t.name)));
-  // V2: the replayed results in their V2 view (the stored rows stay as they are).
-  if (v2) replayHistory(history, replayed);
+  // The version's sales settings (lib/sales-core/settings.ts), resolved once for the turn (absent: every default).
+  const salesSettings = salesSettingsOf(version.playbook);
+  // V2: the replayed results in their V2 view (the stored rows stay as they are), with the turn's VAT settings.
+  if (v2) replayHistory(history, replayed, salesSettings);
   // The per-turn context goes right after the history (lib/agent/llm.ts withTurnContext): the history is cached
   // across turns. Fixed before the turn's rounds add to `history`.
   const historyLength = history.length;
@@ -246,8 +248,6 @@ export async function runBuyerTurn(
     })}${afterCall ? "\nThe voice call has just ended, and the buyer's last line from it is unanswered. Answer it now, here in the chat, in writing, as a natural continuation: answer the question directly, without referring back to the call unless that is needed to make the answer clear. Do not mention a technical problem." : ""}\nReply language: ${lang} (the language of the buyer's latest message). Write your reply and any text you pass to tools in it.${callLine ? `\n${callLine}` : ""}`,
   ];
   const memo: TurnMemo = { account, catalog: catalogRead };
-  // The version's sales settings (lib/sales-core/settings.ts), resolved once for the turn (absent: every default).
-  const salesSettings = salesSettingsOf(version.playbook);
   const ctx = (callId: string): ToolContext => ({
     db, accountId: args.accountId, conversationId: conv.id, leadId: lead.id, playbook: version.playbook, currency: account.currency,
     callId, language: lang, memo, agentMessages, salesSettings,

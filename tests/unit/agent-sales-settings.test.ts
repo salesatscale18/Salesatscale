@@ -94,8 +94,11 @@ describe("chat unit prices: volume_prices", () => {
   const list = { currency: "ILS", pricesIncludeTax: true, taxRateBp: 1800 };
   const volumeOf = (q: number | null, asked = false, mode?: Parameters<typeof unitPricesOf>[4]) => unitPricesOf(items, [entry], list, { quantity: q, asked }, mode)!.items[0].volume;
 
-  it("when_relevant (the default) is today's rule: the tiers the quantity reaches, every tier when asked, none otherwise", () => {
+  it("when_relevant (the default) is the owner's rule: a tier the quantity is within 20% of (or above), every tier when asked, none otherwise", () => {
     expect(volumeOf(12)).toEqual(["from 10: ₪450.00"]);
+    expect(volumeOf(8)).toEqual(["from 10: ₪450.00"]);
+    expect(volumeOf(7)).toBeUndefined();
+    expect(volumeOf(40)).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
     expect(volumeOf(12, false, "when_relevant")).toEqual(["from 10: ₪450.00"]);
     expect(volumeOf(3)).toBeUndefined();
     expect(volumeOf(null, true)).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
@@ -114,7 +117,11 @@ describe("chat unit prices: volume_prices", () => {
 
   it("volumeTierFilter is the rule on its own", () => {
     expect(volumeTierFilter("when_relevant", { quantity: 10, asked: false })({ minQty: 10 })).toBe(true);
-    expect(volumeTierFilter("when_relevant", { quantity: 9, asked: false })({ minQty: 10 })).toBe(false);
+    // lib/sales-core volumeRelevant: 80% of the tier's minimum is near enough; a better-price ask opens every tier.
+    expect(volumeTierFilter("when_relevant", { quantity: 9, asked: false })({ minQty: 10 })).toBe(true);
+    expect(volumeTierFilter("when_relevant", { quantity: 7, asked: false })({ minQty: 10 })).toBe(false);
+    expect(volumeTierFilter("when_relevant", { quantity: null, asked: false, betterPrice: true })({ minQty: 50 })).toBe(true);
+    expect(volumeTierFilter("when_relevant", { quantity: null, asked: false })({ minQty: 10 })).toBe(false);
     expect(volumeTierFilter("never", { quantity: 99, asked: true })({ minQty: 10 })).toBe(false);
     expect(volumeTierFilter("always", { quantity: null, asked: false })({ minQty: 10 })).toBe(true);
   });

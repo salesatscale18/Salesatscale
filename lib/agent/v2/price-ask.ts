@@ -15,7 +15,10 @@
  * Pure (lib/agent/v2/turn.ts reads the price list and the messages).
  */
 import type { DealFieldValue, Playbook, PriceList, PriceListEntry } from "@/db/schema";
-import { beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep, type SalesSettingValue } from "@/lib/sales-core";
+import {
+  amountSaid, amountsIncludeVat, beforeVat, looksLikePriceQuestion, PriceAskCounter, priceAskStep, vatAlwaysMentioned, vatBasisPart, vatMentionFact, volumeRelevant,
+  type SalesSettingValue, type VatSettings,
+} from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { missingForQuote } from "../core/stage";
@@ -31,11 +34,16 @@ export type PriceAsks = {
   readonly volume: VolumeAsk;
 };
 
-/** What the buyer said about quantity: the largest quantity named (not an amount of money), and a volume-price question. */
-export type VolumeAsk = { quantity: number | null; asked: boolean };
+/**
+ * What the buyer said about quantity: the largest quantity named (not an amount of money), a volume-price question,
+ * and (`betterPrice`, set only when true) an ask for a better price or a discount (lib/sales-core volumeRelevant).
+ */
+export type VolumeAsk = { quantity: number | null; asked: boolean; betterPrice?: boolean };
 
 /** A question about volume, bulk or quantity prices (English and Hebrew). */
 const VOLUME_WORDS = /\b(volume|bulk|wholesale|quantity discount|discount for (?:more|quantity)|price (?:per|for) (?:more|larger)|tier(?:s|ed)?)\b|כמות|סיטונא|בכמויות/i;
+/** An ask for a better price or a discount (English and Hebrew): the owner's "when relevant" rule (Dec 2026). */
+const BETTER_PRICE_WORDS = /\b(better (?:price|deal|offer)|best price|lower price|discount(?:s|ed)?|cheaper|price break|do (?:any )?better)\b|הנחה|הנחות|מחיר טוב יותר|מחיר יותר טוב|מחיר נמוך יותר|זול יותר|יותר זול/i;
 /** A number that is money or a share, not a quantity (₪500, 500 ₪, $5, 500 NIS, 10%). */
 const MONEY_BEFORE = /[₪$€£]\s?$/;
 const MONEY_AFTER = /^\s*(?:₪|\$|€|£|%|nis\b|ils\b|shekel|ש"ח|ש״ח|שח|שקל)/i;
@@ -47,8 +55,10 @@ const PART_AFTER = /^(?:[/:\-]|\.\d)/;
 export function volumeAskOf(lines: readonly string[]): VolumeAsk {
   let quantity: number | null = null;
   let asked = false;
+  let betterPrice = false;
   for (const body of lines) {
     if (VOLUME_WORDS.test(body)) asked = true;
+    if (BETTER_PRICE_WORDS.test(body)) betterPrice = true;
     for (const m of body.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
       const at = m.index ?? 0;
       const before = body.slice(Math.max(0, at - 2), at);
@@ -60,7 +70,7 @@ export function volumeAskOf(lines: readonly string[]): VolumeAsk {
       if (quantity === null || n > quantity) quantity = n;
     }
   }
-  return { quantity, asked };
+  return { quantity, asked, ...(betterPrice ? { betterPrice } : {}) };
 }
 
 /** A price question recorded on this turn's buyer line (update_deal_state price_asked true): counted once; returns the count. */
@@ -118,24 +128,33 @@ export function chatPriceStep(asks: number, missing: readonly MissingField[]): C
 
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
+/**
+ * How the unit prices are said about VAT, by the VAT settings (lib/sales-core/vat-words.ts; defaults: today's words):
+ * no VAT words unless asked, or (mention_vat always) their say_basis said once.
+ */
+export function unitPricesVatWords(s?: VatSettings): string {
+  if (vatAlwaysMentioned(s)) return "with their say_basis said once";
+  return `with no VAT words (not even "${amountsIncludeVat(s) ? "including" : "before"} VAT") unless the buyer asked about VAT`;
+}
+
 /** The one action a price step leaves open, as a result's `next` and the per-turn "Price question" line say it. */
 export const CHAT_PRICE_NEXT = {
   quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)",
   ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, saying it is so you can give the price`,
-  unitPrices: (missing: readonly string[]) =>
-    `give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even "before VAT") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for ${list(missing)}`,
+  unitPrices: (missing: readonly string[], s?: VatSettings) =>
+    `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for ${list(missing)}`,
   assume: (missing: readonly string[]) => `make the quote now on a stated assumption for ${list(missing)} (create_quote with assumed), and say the assumption in one short clause`,
 } as const;
 
 /** The `next` of a step. `unitPrices`: whether price_question carries them (none in the price list: ask instead). */
-export function chatPriceNext(step: ChatPriceStep, unitPrices = true): string {
+export function chatPriceNext(step: ChatPriceStep, unitPrices = true, s?: VatSettings): string {
   switch (step.kind) {
     case "quote":
       return CHAT_PRICE_NEXT.quote;
     case "ask_missing":
       return CHAT_PRICE_NEXT.ask(step.missing);
     case "unit_prices":
-      return unitPrices ? CHAT_PRICE_NEXT.unitPrices(step.missing) : CHAT_PRICE_NEXT.ask(step.missing);
+      return unitPrices ? CHAT_PRICE_NEXT.unitPrices(step.missing, s) : CHAT_PRICE_NEXT.ask(step.missing);
     case "assume":
       return CHAT_PRICE_NEXT.assume(step.missing);
   }
@@ -144,23 +163,37 @@ export function chatPriceNext(step: ChatPriceStep, unitPrices = true): string {
 /** The VAT line of the per-turn price block (owner, 4 Dec 2026; PRICE_ASKED_AGAIN, lib/sales-core). */
 export const PRICE_VAT_LINE = "Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.";
 
+/** The VAT line of the per-turn price block, by the VAT settings (the defaults: PRICE_VAT_LINE, byte for byte). */
+export function priceVatLine(s?: VatSettings): string {
+  const basis = amountsIncludeVat(s) ? "including VAT" : "before VAT";
+  if (vatAlwaysMentioned(s)) return `Every amount is said ${basis}; say so once with the amounts.`;
+  return amountsIncludeVat(s) ? `Every amount is said ${basis}, with no VAT words unless the buyer asks about VAT.` : PRICE_VAT_LINE;
+}
+
 /** The per-turn "## Price question" block (pure): only while there is no quote and the buyer has asked the price. */
-export function priceQuestionBlock(asks: number, counted: boolean, missing: readonly MissingField[]): string {
+export function priceQuestionBlock(asks: number, counted: boolean, missing: readonly MissingField[], s?: VatSettings): string {
   if (asks < 1) return "";
   const times = (n: number) => `${n} time${n === 1 ? "" : "s"}`;
   if (counted) {
     const step = chatPriceStep(asks, missing);
     const unit = step.kind === "unit_prices" ? " (record price_asked with update_deal_state: its result gives them)" : "";
-    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step)}${unit}. ${PRICE_VAT_LINE}`;
+    return `## Price question\nThe buyer asked the price ${times(asks)}, this message included (counted by the app). Now: ${chatPriceNext(step, true, s)}${unit}. ${priceVatLine(s)}`;
   }
-  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing))}. ${PRICE_VAT_LINE}`;
+  return `## Price question\nThe buyer asked the price ${times(asks)} before this message (counted by the app). If they ask again now: ${chatPriceNext(chatPriceStep(asks + 1, missing), true, s)}. ${priceVatLine(s)}`;
 }
 
-/** One item's unit prices before VAT, as figures (chat writes amounts as figures). */
+/** One item's unit prices before VAT (or including VAT: `amounts_said`), as figures (chat writes amounts as figures). */
 export type ChatUnitPrice = { item: string; per: string; price?: string; fee?: string; volume?: string[] };
-/** The VAT as a fact apart from the amounts (as Voice's quote results give it), to use only if the buyer asks. */
-export type ChatVatFact = { amounts: "before VAT"; rate: string; mention: string } | { applies: "no VAT"; mention: string };
-export type ChatUnitPrices = { items: ChatUnitPrice[]; total_built_from: string; vat: ChatVatFact };
+/**
+ * The VAT as a fact apart from the amounts (as Voice's quote results give it), to use only if the buyer asks (or, with
+ * mention_vat always, as `mention` says). Amounts said including VAT: each item's prices before VAT come here.
+ */
+export type ChatVatFact =
+  | { amounts: "before VAT"; rate: string; mention: string }
+  | { amounts: "including VAT"; rate: string; prices_before_vat: Omit<ChatUnitPrice, "per" | "volume">[]; mention: string }
+  | { applies: "no VAT"; mention: string };
+/** `say_basis` (mention_vat always): the one part that states the basis, said once with the prices. */
+export type ChatUnitPrices = { items: ChatUnitPrice[]; say_basis?: string; total_built_from: string; vat: ChatVatFact };
 
 /** When the VAT may be mentioned (the same words as the V2 tool results: lib/agent/v2/tools.ts VAT_MENTION). */
 const VAT_MENTION = "only if the buyer asks about VAT";
@@ -171,32 +204,37 @@ export type VolumePricesMode = SalesSettingValue<"volume_prices">;
 
 /**
  * Which volume tiers a chat price answer gives (pure), by the `volume_prices` setting: `never` none, `always` every
- * tier, `when_relevant` (the default; chat's rule since 4 Dec 2026): every tier when the buyer asked about volume
- * prices, else the tiers the buyer's quantity reaches.
- * TODO(sales settings): switch `when_relevant` to sales-core's `volumeRelevant` once Voice adds it (the owner's
- * definition: the quantity within about 20% of a tier, or the buyer asks for a better price or a discount). Until then
- * chat keeps today's rule, so its output does not change by default.
+ * tier, `when_relevant` (the default): every tier when the buyer asked about volume prices, else the owner's rule
+ * (lib/sales-core volumeRelevant, Dec 2026): a tier whose minimum the buyer's quantity is at least 80% of, or every
+ * tier when the buyer asked for a better price or a discount. Used by the unit prices and by search_catalog's view.
  */
 export function volumeTierFilter(mode: VolumePricesMode, volume: VolumeAsk): (t: { minQty: number }) => boolean {
   if (mode === "never") return () => false;
   if (mode === "always") return () => true;
-  return (t) => volume.asked || (volume.quantity !== null && volume.quantity >= t.minQty);
+  return (t) => volume.asked || volumeRelevant({ qty: volume.quantity, tierMinQty: t.minQty, askedForBetterPrice: !!volume.betterPrice });
 }
 
 /**
  * The unit prices before VAT of the items sold in this market (active, priced), in the catalog's order (pure); null
  * when none has a price. The amounts carry no VAT words (owner, 4 Dec 2026); the VAT is a fact apart, to use only if
  * the buyer asks (`vat`). Volume prices by the `volume_prices` setting (volumeTierFilter; default when_relevant).
+ * `sales` (the VAT settings; absent: the defaults): `amounts_said: including_vat` gives every amount including VAT
+ * (lib/sales-core amountSaid: never twice) with each item's prices before VAT under `vat`; `mention_vat: always`
+ * adds `say_basis` (vatBasisPart) and the `mention` of vatMentionFact.
  */
 export function unitPricesOf(
   items: readonly { sku: string; name: string; plainName?: string | null; unit: string; active: boolean }[],
   entries: readonly PriceListEntry[], l: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">,
   volume: VolumeAsk = { quantity: null, asked: false },
   mode: VolumePricesMode = "when_relevant",
+  sales?: VatSettings,
 ): ChatUnitPrices | null {
   const relevant = volumeTierFilter(mode, volume);
   const bySku = new Map(entries.map((e) => [e.sku, e]));
-  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
+  const money = (minor: number, period?: "month" | "year") => formatMoney(amountSaid(minor, l, sales), l.currency, period ? { period } : {});
+  const net = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
+  const incl = amountsIncludeVat(sales) && l.taxRateBp > 0;
+  const before: Omit<ChatUnitPrice, "per" | "volume">[] = [];
   const out: ChatUnitPrice[] = [];
   for (const i of items) {
     const e = bySku.get(i.sku);
@@ -211,11 +249,24 @@ export function unitPricesOf(
     ];
     if (volume.length) line.volume = volume;
     out.push(line);
+    if (incl) {
+      const b: Omit<ChatUnitPrice, "per" | "volume"> = { item: line.item };
+      if (e.oneTimeCharged) b.price = e.oneTimeMinor === null ? "priced by the seller on request" : net(e.oneTimeMinor);
+      if (e.recurringCharged) b.fee = e.recurringMinor === null ? "priced by the seller on request" : net(e.recurringMinor, period);
+      before.push(b);
+    }
   }
   if (!out.length) return null;
+  const basis = l.taxRateBp > 0 ? vatBasisPart(sales, "en") : null;
+  const rate = `${l.taxRateBp / 100}%`;
   return {
     items: out,
+    ...(basis ? { say_basis: basis } : {}),
     total_built_from: `each item's unit price times how many${out.some((x) => x.fee) ? ", plus the fees for each period" : ""}`,
-    vat: l.taxRateBp > 0 ? { amounts: "before VAT", rate: `${l.taxRateBp / 100}%`, mention: VAT_MENTION } : { applies: "no VAT", mention: VAT_MENTION },
+    vat: l.taxRateBp > 0
+      ? incl
+        ? { amounts: "including VAT", rate, prices_before_vat: before, mention: vatMentionFact(sales) }
+        : { amounts: "before VAT", rate, mention: vatMentionFact(sales) }
+      : { applies: "no VAT", mention: VAT_MENTION },
   };
 }

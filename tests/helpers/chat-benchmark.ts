@@ -13,6 +13,8 @@ import { createHash } from "node:crypto";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { addFact, ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
+import { saveDraftSalesSettings } from "@/lib/agent/playbook-save";
+import type { SalesSettingsInput } from "@/lib/sales-core";
 import type { LlmRequest } from "@/lib/agent/llm";
 import { ScriptedLlm } from "@/lib/agent/llm";
 import { runBuyerTurn } from "@/lib/agent/turn";
@@ -31,6 +33,8 @@ export type ChatBenchScenario = {
   /** What the scenario covers, one line (kept in the baseline next to its record). */
   title: string;
   turns: ChatBenchTurn[];
+  /** Sales settings stored on the scenario's own account (absent: the shared account, every default). */
+  settings?: SalesSettingsInput;
 };
 
 /** One tool result as the model read it (masked). */
@@ -129,9 +133,12 @@ export async function runChatBenchmark(db: TestDb, accountId: string, userId: st
 /**
  * The benchmark account: the lean scenarios' catalog (sensors, a gateway per site, a monthly plan, installation),
  * prices including 18% VAT with two volume prices on the sensor (from 10 and from 50), one approved fact, the sales
- * terms and a 7% general discount. No sales settings stored: every default.
+ * terms and a 7% general discount. No sales settings stored: every default (`opts.settings`: these stored on the draft;
+ * `opts.pricesIncludeTax` false: the same prices on a list before VAT).
  */
-export async function seedChatBenchAccount(db: TestDb, userId: string, tradeName: string): Promise<string> {
+export async function seedChatBenchAccount(
+  db: TestDb, userId: string, tradeName: string, opts: { settings?: SalesSettingsInput; pricesIncludeTax?: boolean } = {},
+): Promise<string> {
   const p = parseCreateAccount({ tradeName, market: "IL", languages: ["en", "he"], timezone: "Asia/Jerusalem", currency: "ILS", plan: "pilot", monthlySpendCap: "100", ownerName: "O", ownerEmail: `${tradeName.toLowerCase()}@x.test` });
   if (!p.ok) throw new Error("account");
   const acc = (await createAccount(db, { userId, actingAs: false }, p.value)).account.id;
@@ -149,10 +156,14 @@ export async function seedChatBenchAccount(db: TestDb, userId: string, tradeName
     { sku: "GW-10", oneTime: 66_000 },
     { sku: "PLAN-M", recurring: 9_000 },
     { sku: "SVC-INST" },
-  ], { userId });
+  ], { userId, ...(opts.pricesIncludeTax === false ? { pricesIncludeTax: false } : {}) });
   await addFact(db, { userId, actingAs: false }, acc, { topic: "Warranty", statement: "Sensors have a 24-month warranty.", sourceLabel: "Product sheet p.2" });
   await saveLegalSection(db, acc, userId, { sectionKey: "sales_terms", title: "Sales terms", language: "en", body: "Terms" });
   const draft = await ensureDraftVersion(db, acc);
   await saveDraftPlaybook(db, acc, { ...draft.playbook, maxDiscountBp: 700 });
+  if (opts.settings) {
+    const r = await saveDraftSalesSettings(db, acc, opts.settings);
+    if (!r.ok) throw new Error(JSON.stringify(r));
+  }
   return acc;
 }

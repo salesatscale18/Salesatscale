@@ -300,7 +300,8 @@ export type ToolContext = {
   /**
    * The version's sales settings (lib/sales-core/settings.ts), resolved once per chat turn from the playbook's
    * `settings` (lib/agent/sales-settings.ts salesSettingsOf); undefined = every default. The V2 result builders read
-   * them (lib/agent/v2/turn.ts); today only `volume_prices` changes anything (the unit prices of a price question).
+   * them (lib/agent/v2/turn.ts): `amounts_said` and `mention_vat` (every amount the V2 model reads, its VAT fact and
+   * basis part) and `volume_prices` (the unit prices of a price question, search_catalog's volume prices).
    */
   salesSettings?: SalesSettings;
 };
