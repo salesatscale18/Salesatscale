@@ -3,7 +3,69 @@
  * Pure; no model, no database.
  */
 import { describe, expect, it } from "vitest";
-import { ACTION_IDS, DEFAULT_FLOW, resolveFlow, SALES_STAGE_IDS, type StoredFlow } from "@/lib/sales-core";
+import { QUESTION_CEILING } from "@/lib/agent/core/stage";
+import {
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, resolveFlow, SALES_STAGE_IDS, stepParamsOf, validateFlowParams,
+  type FlowOutcome, type StoredFlow,
+} from "@/lib/sales-core";
+
+describe("step params", () => {
+  it("the defaults map today's literals: the ceiling is QUESTION_CEILING, one question or two exchanges, the budget", () => {
+    expect(DEFAULT_STEP_PARAMS.understand).toEqual({
+      factsKnown: true, afterQuestions: "budget", ceiling: QUESTION_CEILING, questionsWhenNothingMissing: 1, exchangesWhenNothingMissing: 2,
+    });
+    expect(DEFAULT_STEP_PARAMS.recommend).toEqual({ buyerConfirmed: true });
+    expect(DEFAULT_STEP_PARAMS.quote_close).toEqual({ enterOnPriceAsked: true });
+    expect(Object.keys(DEFAULT_STEP_PARAMS)).toEqual([...SALES_STAGE_IDS]);
+    expect(Object.isFrozen(DEFAULT_STEP_PARAMS.understand)).toBe(true);
+  });
+
+  it("DEFAULT_FLOW is built from the default params, none stored on the steps", () => {
+    for (const s of DEFAULT_FLOW.steps) {
+      expect(s.doneWhen).toEqual(doneWhenOf(s.kind));
+      expect(s.doneWhen).toEqual(doneWhenOf(s.kind, DEFAULT_STEP_PARAMS[s.id as keyof typeof DEFAULT_STEP_PARAMS] as never));
+      expect(s.enterWhen).toEqual(enterWhenOf(s.kind));
+      expect(s.params).toBeUndefined();
+    }
+  });
+
+  it("stepParamsOf: valid params over the defaults; junk keeps the default; never throws", () => {
+    expect(stepParamsOf("understand", { ceiling: 4, afterQuestions: 2 })).toEqual({ ...DEFAULT_STEP_PARAMS.understand, ceiling: 4, afterQuestions: 2 });
+    expect(stepParamsOf("understand", { ceiling: 0, afterQuestions: "x", factsKnown: "yes", extra: 1 })).toEqual(DEFAULT_STEP_PARAMS.understand);
+    expect(stepParamsOf("recommend", { buyerConfirmed: false })).toEqual({ buyerConfirmed: true });
+    for (const j of [undefined, null, 3, "x", [], new Proxy({}, { has() { throw new Error("boom"); }, getOwnPropertyDescriptor() { throw new Error("boom"); } })]) {
+      expect(stepParamsOf("understand", j)).toEqual(DEFAULT_STEP_PARAMS.understand);
+    }
+  });
+
+  it("doneWhenOf / enterWhenOf: params change the conditions; later kinds are never done", () => {
+    expect(doneWhenOf("understand", { factsKnown: false })).toEqual({
+      all: [{ is: "agent_spoke" }, { any: [{ is: "questions_asked", atLeast: 6 }, { all: [{ not: { is: "price_asked" } }, { is: "questions_asked", atLeast: "budget" }] }] }],
+    });
+    expect(enterWhenOf("quote_close", { enterOnPriceAsked: false })).toEqual({ is: "quote", in: ["awaiting_approval"] });
+    expect(enterWhenOf("understand")).toBeUndefined();
+    expect(doneWhenOf("custom")).toEqual({ any: [] });
+    expect(doneWhenOf("book_meeting")).toEqual({ any: [] });
+  });
+
+  it("validateFlowParams: toggles and numbers only", () => {
+    expect(validateFlowParams("understand", undefined)).toEqual({});
+    expect(validateFlowParams("understand", { ceiling: 5, afterQuestions: "budget", factsKnown: false })).toEqual({});
+    expect(validateFlowParams("understand", "x")).toEqual({ params: "must be an object" });
+    expect(Object.keys(validateFlowParams("understand", { ceiling: 7, afterQuestions: 1.5, factsKnown: 1, when: "the buyer is happy" })).sort())
+      .toEqual(["afterQuestions", "ceiling", "factsKnown", "when"]);
+    expect(validateFlowParams("understand", { ceiling: 3, afterQuestions: 4 })).toEqual({ afterQuestions: "must not be above the ceiling" });
+    expect(validateFlowParams("recommend", { buyerConfirmed: false })).toEqual({ buyerConfirmed: "must be true" });
+    expect(validateFlowParams("open", { anything: true })).toEqual({ anything: "unknown" });
+    expect(validateFlowParams("custom", { maxTurns: 2 })).toEqual({ maxTurns: "unknown" });
+  });
+
+  it("the outcomes include the next meeting with another person", () => {
+    const o: FlowOutcome[] = ["paid_on_call", "quote_given", "meeting_booked", "handed_over", "next_meeting_other_person"];
+    expect(o).toHaveLength(5);
+    expect(DEFAULT_FLOW.outcome).toBe("paid_on_call");
+  });
+});
 
 describe("DEFAULT_FLOW", () => {
   it("has the six stage ids, in SALES_STAGE_IDS order, id equal to kind, all on", () => {
@@ -33,7 +95,7 @@ describe("DEFAULT_FLOW", () => {
         { is: "agent_spoke" },
         {
           any: [
-            { is: "questions_asked", atLeast: "ceiling" },
+            { is: "questions_asked", atLeast: 6 },
             {
               all: [
                 { not: { is: "price_asked" } },

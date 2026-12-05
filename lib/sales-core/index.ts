@@ -24,6 +24,7 @@ export {
 export { amountsIncludeVat, unitPricesVatClause, vatAlwaysMentioned, vatBasisPart, vatLine, vatMentionFact, type VatSettings } from "./vat-words";
 /** The conversation flow as data (flow.ts): the step types, DEFAULT_FLOW (today's six stages and cascade) and resolveFlow (phase 1: always the default). */
 export {
-  ACTION_IDS, DEFAULT_FLOW, resolveFlow,
-  type ActionId, type Cond, type Flow, type FlowOutcome, type FlowStep, type StepId, type StepKind, type StoredFlow,
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, FLOW_PARAM_LIMITS, resolveFlow, stepParamsOf, validateFlowParams,
+  type ActionId, type Cond, type Flow, type FlowOutcome, type FlowStep, type NoParams, type QuoteCloseParams, type RecommendParams, type StepId, type StepKind,
+  type StepParamsByKind, type StepParamsPatch, type StoredFlow, type UnderstandParams,
 } from "./flow";

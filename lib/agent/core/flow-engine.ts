@@ -21,8 +21,6 @@ export type FlowFacts = StageFacts & {
   questionsAsked: number;
   /** The seller's question budget (questionBudgetOf). */
   budget: number;
-  /** The safety ceiling of questions (QUESTION_CEILING). */
-  ceiling: number;
   /** How many before-quote playbook fields have no value yet (missingForQuote). */
   missing: number;
   /** The deal state's fields, reserved keys included. */
@@ -34,13 +32,12 @@ export function factsOf(v: StageFacts & {
   agentMessages: number;
   questionsAsked: number;
   budget: number;
-  ceiling: number;
   missing: number | readonly unknown[];
   fields: Record<string, DealFieldValue> | null | undefined;
 }): FlowFacts {
   return {
     quote: v.quote, orderForm: v.orderForm, signed: v.signed, paid: v.paid,
-    agentMessages: v.agentMessages, questionsAsked: v.questionsAsked, budget: v.budget, ceiling: v.ceiling,
+    agentMessages: v.agentMessages, questionsAsked: v.questionsAsked, budget: v.budget,
     missing: typeof v.missing === "number" ? v.missing : v.missing.length,
     fields: v.fields,
   };
@@ -59,7 +56,7 @@ export function holds(c: Cond, f: FlowFacts): boolean {
     case "exchanges": return f.agentMessages >= c.atLeast;
     case "facts_known": return c.of === "before_quote" ? f.missing === 0 : c.of.every((k) => hasValue(f.fields, k));
     case "questions_asked": {
-      const n = c.atLeast === "budget" ? f.budget : c.atLeast === "ceiling" ? f.ceiling : c.atLeast;
+      const n = c.atLeast === "budget" ? f.budget : c.atLeast;
       return f.questionsAsked >= n;
     }
     case "confirmed": return isYes(f.fields, c.key);

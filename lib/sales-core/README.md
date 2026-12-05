@@ -242,9 +242,20 @@ read, as before.
   `order`, and `all` / `any` / `not`; `meeting`, `handed_over` and `judged_done` have no fact yet and never hold),
   `ActionId`, `FlowStep`, `FlowOutcome`, `Flow`, `StoredFlow`.
 - **`DEFAULT_FLOW`**: the six steps in `SALES_STAGE_IDS` order, id = kind, all on, with today's `deriveStage` cascade
-  as `doneWhen` / `enterWhen` (Quote and close is entered on a held quote or on a price question with nothing missing;
+  as `doneWhen` / `enterWhen`, built from the default step params (Quote and close is entered on a held quote or on a price question with nothing missing;
   After is last, its `doneWhen` is `{ any: [] }`, never). Every step allows every action: today no step narrows the
   tools. Frozen. The step's wording, number and title stay where they are (`stages.ts`, the channels).
+- **Step params** (`StepParamsByKind`, `DEFAULT_STEP_PARAMS`): when a built-in step is done is platform-owned; a company
+  will set only toggles and numbers, never a condition or free text. `understand`: `factsKnown`, `afterQuestions`
+  (a number or `"budget"`), `ceiling` (6, `QUESTION_CEILING`), `questionsWhenNothingMissing` (1),
+  `exchangesWhenNothingMissing` (2); `recommend`: `buyerConfirmed` (only `true` until a "recommendation given" fact
+  exists in both channels); `quote_close`: `enterOnPriceAsked`; the other kinds have none (they end on the artifacts).
+  `doneWhenOf(kind, params)` and `enterWhenOf(kind, params)` build the conditions; the defaults give today's cascade
+  exactly. `stepParamsOf` (total) and `validateFlowParams` (errors by param) are for the editor; `FlowStep.params` and
+  the stored steps' `params` hold only what differs. Phase 1 reads no stored params.
+- **`FlowOutcome`**: `paid_on_call` (the default flow), `quote_given`, `meeting_booked`, `handed_over`,
+  `next_meeting_other_person` (the decision moves up the chain on the buyer's side; reporting phase "meeting"). Only
+  type values beyond the default: no mechanism yet.
 - **`resolveFlow(stored)`**: total, never throws. Phase 1 does NOT read `playbook.flow`: it returns `DEFAULT_FLOW` for
   anything. No templates, no step library, no editor yet.
 - Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts` and
