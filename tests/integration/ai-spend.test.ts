@@ -247,17 +247,16 @@ describe("AI usage, spend cap and platform budget", () => {
       expect.objectContaining({ role: "practice_buyer", model: "claude-sonnet-5-5", available: true }),
       expect.objectContaining({ role: "practice_judge", model: "claude-sonnet-5-5", available: true }),
       expect.objectContaining({ role: "assistant", model: "claude-opus-5-5", available: true }),
-      { role: "flow_test_buyer", model: "claude-haiku-5-5", available: false, displayName: null, contextWindow: null, maxOutput: null, error: "Model not found for this API key" },
     ]);
 
     calls.length = 0;
     expect(await lastModelsCheck(db)).toBeNull();
     const first = await runModelsCheck(db, fake, me.id);
     expect(first.cached).toBe(false);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(6);
     const second = await runModelsCheck(db, fake, me.id);
     expect(second).toMatchObject({ cached: true, results: first.results });
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(6);
     const audits = await db.select().from(auditLog).where(eq(auditLog.action, CHECK_ACTION));
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ accountId: null, actorUserId: me.id });
@@ -266,6 +265,6 @@ describe("AI usage, spend cap and platform budget", () => {
     // Older than 10 minutes: checked again.
     await db.update(auditLog).set({ createdAt: new Date(Date.now() - 11 * 60 * 1000) }).where(eq(auditLog.action, CHECK_ACTION));
     expect((await runModelsCheck(db, fake, me.id)).cached).toBe(false);
-    expect(calls).toHaveLength(14);
+    expect(calls).toHaveLength(12);
   });
 });

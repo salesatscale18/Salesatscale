@@ -24,7 +24,14 @@ export const LEAN_STAGE_SWAPS: readonly LeanSwap[] = [
   { label: "prices from the quote", find: "Prices: only from create_quote. State no price and no total before the quote is made.", to: "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question." },
   { label: "price asked do", find: /^Do: give no number yet: [^\n]*$/m, to: "Do: as \"Price before the quote\" says: ask only what the quote still needs, or call create_quote." },
   { label: "pitch question", find: / A question that helps the pitch is asked once, without insisting\.[^\n]*? Drop it when the buyer shows a buying signal\./, to: "" },
-  { label: "assumption", find: /quote on an assumption for ([^\n]+?) \(create_quote with assumed\) and say it in the close, e\.g\. "[^"\n]*"/, to: "do not ask again for $1" },
+  // The close is in either form: the core's example (`, e.g. "…"`), or the description a call's stage block has by the
+  // time leanStage runs (lib/voice-guarded/wording.ts STAGE_EXAMPLE_SWAPS, applied first by describedStage on tool
+  // results and by describedInstructions up front; tests/unit/voice-lean-stage-order.test.ts pins both).
+  {
+    label: "assumption",
+    find: /quote on an assumption for ([^\n]+?) \(create_quote with assumed\) and say it in the close(?:, e\.g\. "[^"\n]*"|: the value you assumed, and that they can tell you if it is different)/,
+    to: "do not ask again for $1",
+  },
   { label: "assumption asked", find: /; quote on a stated assumption\)/g, to: ")" },
   { label: "never hold", find: " Never hold the quote back for a question the buyer skipped twice.", to: "" },
 ];

@@ -6,11 +6,14 @@
  * model call.
  */
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FLOW, resolveSteps, resolveStages, withStageDefinitions, type Flow, type StepKind } from "@/lib/sales-core";
+import type { Playbook } from "@/db/schema";
+import { DEFAULT_FLOW, resolveSteps, resolveStages, SALES_STAGE_IDS, withStageDefinitions, type Flow, type StepKind } from "@/lib/sales-core";
 import {
   blockKind, callStepsOf, CALL_WORDED_KINDS, DEFAULT_CALL_STEPS, defaultNumbering, STAGE_NUMBER_SENTENCES, stepLabelOf, stepOfHeader, stepsSummary, withStepNumbers,
 } from "@/lib/voice/call-steps";
 import { callStageText } from "@/lib/voice/call-stage";
+import { deriveStage, NO_STAGE_FACTS } from "@/lib/agent/core/stage";
+import { defaultPlaybook } from "@/lib/agent/playbook";
 import {
   applySwaps, orderFormPrices, PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE, pricesAfterQuoteLine, QUOTE_STRAIGHT_LINE, quoteFlowInstructions, quoteFlowStage, RECOMMEND_LINE, STAGE_SWAPS,
 } from "@/lib/voice-guarded/quote-flow";
@@ -169,11 +172,14 @@ describe("(e) sentences that name a stage number", () => {
     }
     expect(Object.values(STAGE_NUMBER_SENTENCES).every((t) => `${understand}\n${core}`.includes(t))).toBe(true);
   });
-  it("Recommend off: the Understand block names the next step by number and title; no stage 3 meant as Recommend", () => {
-    expect(withStepNumbers(understand, NO_RECOMMEND)).toBe(
-      "## Stage now: 2 Understand\nMoves on when: you know enough to recommend one set. If you already do, go on to the next step now (stage 3, Quote and close) and ask nothing more.",
-    );
-    expect(withStepNumbers(understand, resolveSteps(flowWithout("recommend"), OVERRIDES))).toContain("(stage 3, Price and close)");
+  it("Recommend off: the core's Understand block names no stage (its own \"Moves on when\"), so it is left as it is; no stage 3 meant as Recommend", () => {
+    // The real Understand block of a stored flow with Recommend off (lib/agent/core/stage.ts, the recommend_off variant).
+    const STORED_NO_RECOMMEND = { v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(id === "recommend" ? { on: false } : {}) })) };
+    const off = deriveStage({ ...NO_STAGE_FACTS, playbook: { ...defaultPlaybook("Acme", 700), flow: STORED_NO_RECOMMEND } as unknown as Playbook, fields: {}, agentMessages: 1 }).instruction;
+    expect(off.split("\n")[0]).toBe("## Stage now: 2 Understand");
+    expect(off).toContain("Moves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote.");
+    expect(off).not.toContain(STAGE_NUMBER_SENTENCES.recommendNow);
+    expect(withStepNumbers(off, NO_RECOMMEND)).toBe(off);
     expect(withStepNumbers(core, NO_RECOMMEND)).toBe("- One or two short spoken sentences per turn; only the recommendation has 4, one per part.\nNo second question: if something is unclear, ask it in stage 2 first.");
   });
   it("Understand off: Recommend is stage 2; the Understand step is not named", () => {
@@ -183,8 +189,9 @@ describe("(e) sentences that name a stage number", () => {
   it("callStageText: the definitions, then the numbers; the default: the text itself", () => {
     expect(callStageText(understand, DEFAULT_CALL_STEPS)).toBe(understand);
     expect(callStageText(understand, callStepsOf({ stages: OVERRIDES }))).toBe(withStageDefinitions(understand, resolveStages(OVERRIDES)));
-    expect(callStageText(understand, resolveSteps(flowWithout("recommend"), OVERRIDES))).toBe(
-      "## Stage now: 2 Discovery\nMoves on when: you know enough to recommend one set. If you already do, go on to the next step now (stage 3, Price and close) and ask nothing more.",
+    const off = "## Stage now: 2 Understand\nMoves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote.";
+    expect(callStageText(off, resolveSteps(flowWithout("recommend"), OVERRIDES))).toBe(
+      "## Stage now: 2 Discovery\nMoves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote.",
     );
   });
 });

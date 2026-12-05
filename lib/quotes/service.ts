@@ -20,7 +20,6 @@ import {
   type ApprovalReason, type Quote, type QuoteStatus, type QuoteVersion,
 } from "@/db/schema";
 import { writeAudit } from "@/lib/accounts/audit";
-import { nextQuoteNumber } from "./numbers";
 import { displayName } from "@/lib/auth/display";
 import { approvalReasonText, type PricingError, type QuoteRequestLine } from "@/lib/catalog/pricing";
 import { checkFit, type FitResult } from "@/lib/catalog/fit";
@@ -84,10 +83,7 @@ export type QuoteRefusal =
 
 export type QuoteResult = { ok: true; quote: Quote; version: QuoteVersion; reused: boolean } | ({ ok: false } & QuoteRefusal);
 
-/** Postgres unique violation, also when wrapped by Drizzle (DrizzleQueryError.cause), as in lib/leads/service.ts. */
-const isUnique = (e: unknown): boolean =>
-  String((e as { code?: string })?.code ?? e).includes("23505") ||
-  (typeof e === "object" && e !== null && "cause" in e && isUnique((e as { cause?: unknown }).cause));
+const isUnique = (e: unknown) => String((e as { code?: string })?.code ?? e).includes("23505");
 
 async function versionByKey(db: Db, accountId: string, key: string) {
   const [v] = await db.select().from(quoteVersions).where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.idempotencyKey, key)));
@@ -284,14 +280,13 @@ export async function createQuote(db: Db, accountId: string, actor: QuoteActor, 
   const { status, approvedBy } = statusFor(p.priced.approvalReasons, p.priced.complete, actor);
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    // A test lead's quote takes the next number of the test sequence (lib/quotes/numbers.ts): real numbers stay continuous.
-    const [{ top }] = await db.select({ top: max(quotes.number) }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.isTest, lead.isTest)));
+    const [{ top }] = await db.select({ top: max(quotes.number) }).from(quotes).where(eq(quotes.accountId, accountId));
     const quoteId = randomUUID();
-    const number = nextQuoteNumber(top);
+    const number = (top ?? 1000) + 1;
     const { v, lines } = versionRows(accountId, quoteId, 1, p, actor, input, now, approvedBy);
     try {
       await atomic(db, (q) => [
-        q.insert(quotes).values({ id: quoteId, accountId, leadId, number, isTest: lead.isTest, status, currentVersion: 1, marketId: p.ctx.market.id, createdAt: now }),
+        q.insert(quotes).values({ id: quoteId, accountId, leadId, number, status, currentVersion: 1, marketId: p.ctx.market.id, createdAt: now }),
         q.insert(quoteVersions).values(v),
         ...lines.map((l) => q.insert(quoteLines).values(l)),
         q.insert(leadEvents).values({

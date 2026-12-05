@@ -28,13 +28,7 @@ import { describeCall } from "@/lib/agent/trace";
 import { offerCardsByMessage } from "@/lib/agent/offer-card";
 import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
-import { makeLiveAction, publishAction, startChatAction } from "./actions";
-import { canConfirm } from "@/lib/assistant/changes";
-import { usdText } from "@/lib/ai/usage";
-import { flowTestEnabled, FLOW_SCENARIO_PREFIX } from "@/lib/flow-test/config";
-import { flowTestView, runStepTitle, versionBadges } from "@/lib/flow-test/service";
-import { progressView } from "@/lib/flow-test/view";
-import { FlowTestPanel, flowTestSummary, type FlowTestPanelProps } from "./flow-test-panel";
+import { startChatAction } from "./actions";
 import { LIVE_PROBLEMS, LiveError, LiveNotice, SaveVersionDialog, VersionPill, VersionsList } from "./versions";
 import { versionLabel as sharedVersionLabel, versionOptionLabel } from "@/lib/agent/version-label";
 import { Composer } from "./composer";
@@ -192,10 +186,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const error = one(sp.error);
   // Make live refused by a check (./actions.ts): "catalog,prices".
   const liveProblems = LIVE_PROBLEMS.filter((p) => one(sp.live_error).split(",").includes(p));
-  // Make live of a version not tested in its current state, or with open Blockers (./actions.ts; FLOW_TEST_ENABLED):
-  // a warning with "Make live anyway". It never blocks.
-  const liveWarn = flowTestEnabled() && (one(sp.live_warn) === "untested" || one(sp.live_warn) === "blockers") && isUuid(one(sp.lv))
-    ? { state: one(sp.live_warn) as "untested" | "blockers", versionId: one(sp.lv), publish: one(sp.via) === "publish", name: one(sp.ln) } : null;
   const locale = conv && isLocale(conv.language) ? conv.language : "en";
   // "v6 · Value-first pricing · 4 Dec · Live" (lib/agent/version-label.ts): the name and save date of each version.
   const day = (d: Date) => formatDayMonthIn(d, tz);
@@ -279,8 +269,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
             </section>
   ) : null;
 
-  // A "Test this agent" chat (scenario "flow:<run>:<case>"): each message gets an anchor for "See the moment".
-  const flowChat = !!conv?.isTest && !!conv.scenario?.startsWith(FLOW_SCENARIO_PREFIX);
   const threadEl = conv && convVersion ? (
     <ChatThread label={t("lab.chat_with", { version: convVersion.version })}>
       {thread.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t(conv.scenario ? "lab.chat_empty_scenario" : "lab.chat_empty")}</p> : null}
@@ -298,8 +286,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         const v2Result = (sequence: number) => v2View?.results.find((r) => r.sequence === sequence);
         return (
           <Fragment key={m.id}>
-            {/* "Test this agent": a finding's "See the moment" opens the chat at this message. */}
-            {flowChat ? <span id={`m-${m.id}`} aria-hidden="true" /> : null}
             {before.map((mk, i) => markerNode(mk, `mk-${m.id}-${i}`))}
             {(calls.length || v2View) && showSteps ? (
               <ol className="sas-stack-2" aria-label={t("lab.trace")} style={{ margin: 0, paddingInlineStart: 0, listStyle: "none", alignSelf: "flex-end", maxWidth: "78%", width: "100%" }}>
@@ -379,25 +365,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // else live). With a conversation shown ("during"): that conversation's version, and This call / Deal state.
   const phase: LabPhase = conv && convVersion && showConv ? "during" : "before";
   const panelVersion = phase === "during" ? convVersion ?? null : settingsVersion ?? null;
-  // "Test this agent" (lib/flow-test; FLOW_TEST_ENABLED, off by default): its own section in the side panel. Anyone who
-  // sees the lab reads the report; only the account's own admins run it (canConfirm, checked again by the route).
-  const flowTest = flowTestEnabled() && panelVersion && mode !== "history" ? await (async () => {
-    const [view, stepTitle] = await Promise.all([flowTestView(appDb, account.id, panelVersion.id), runStepTitle(appDb, account.id, panelVersion.id)]);
-    if (!view) return null;
-    const run = view.run;
-    const props: FlowTestPanelProps = {
-      slug: account.slug, base, versionId: panelVersion.id, canRun: canConfirm(access), flowCheck: view.flowCheck,
-      estimateText: usdText(view.estimateMicros), chats: view.chats, outOfDate: view.outOfDate,
-      run: run ? {
-        id: run.id, status: run.status, report: run.findings ?? null,
-        finishedText: run.finishedAt ? local(run.finishedAt) : null,
-        costText: run.costMicros > 0 ? usdText(run.costMicros) : null,
-        progress: progressView(run, stepTitle),
-      } : null,
-    };
-    return { summary: flowTestSummary(props), body: <FlowTestPanel {...props} /> };
-  })() : null;
-  const badges = flowTestEnabled() ? await versionBadges(appDb, account.id) : null;
   const panelData = mode === "history" ? null : await labPanelData(appDb, account.id, recent[0] ? { id: recent[0].id, channel: recent[0].channel } : null);
   const facts = panelVersion ? versionFacts({
     version: panelVersion, live: panelVersion.status !== "live" ? liveVersion ?? null : null,
@@ -430,26 +397,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       {sp.saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.saved_version", { version: one(sp.saved), draft: one(sp.draft) })}</span></div> : null}
       {sp.from_version ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.started_from", { version: one(sp.from_version), draft: one(sp.draft) })}</span></div> : null}
       {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
-      {liveWarn ? (() => {
-        const v = versions.find((x) => x.id === liveWarn.versionId);
-        const text = liveWarn.publish
-          ? t(liveWarn.state === "blockers" ? "lab.live_warn.draft_blockers" : "lab.live_warn.draft_untested")
-          : t(liveWarn.state === "blockers" ? "lab.live_warn.blockers" : "lab.live_warn.untested", { version: v?.version ?? "?" });
-        return (
-          <div className="sas-alert sas-alert--warning" role="alert" data-live-warn={liveWarn.state}>
-            <Icon name="alert-triangle" />
-            <span className="sas-stack-2">
-              <span>{text} {t("lab.live_warn.hint")}</span>
-              <form action={liveWarn.publish ? publishAction : makeLiveAction}>
-                <input type="hidden" name="slug" value={account.slug} />
-                <input type="hidden" name="anyway" value="1" />
-                {liveWarn.publish ? (liveWarn.name ? <input type="hidden" name="name" value={liveWarn.name} /> : null) : <input type="hidden" name="versionId" value={liveWarn.versionId} />}
-                <button type="submit" className={buttonClass("secondary", "sm")} data-live-anyway="">{t("lab.live_warn.anyway")}</button>
-              </form>
-            </span>
-          </div>
-        );
-      })() : null}
       {liveProblems.length ? <LiveError base={base} version={versions.find((v) => v.id === one(sp.lv))?.version ?? null} problems={liveProblems} /> : null}
       {voice && sp.voice_saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: savedVoiceLabel })}</span></div> : null}
       {!llmConfigured() || error === "no_key" ? <div className="sas-alert sas-alert--warning" role="alert"><Icon name="alert-triangle" /><span>{t("lab.no_key")}</span></div> : null}
@@ -675,7 +622,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 return <div className="lab-fold__inner">{voice ? <VoiceLabStats conversationId={conv.id} bare>{saved}</VoiceLabStats> : saved}</div>;
               })(),
             } : null}
-            test={flowTest}
             deal={showConv && conv && convVersion ? {
               summary: dealSummary(convVersion.playbook.fields.filter((f) => !!deal?.fields[f.key]?.value?.trim()).length, convVersion.playbook.fields.length, nextStep),
               body: <div className="lab-fold__inner sas-stack-4">{dealFields}</div>,
@@ -724,13 +670,9 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               <VersionsList
                 slug={account.slug} versions={versions} lab={lab} day={day} changesFromLive={draftVsLive} unsaved={unsavedChanges}
                 // Model and effort for platform admins only (live review 7.1.3).
-                detail={showModel || badges ? (v) => {
+                detail={showModel ? (v) => {
                   const row = versions.find((x) => x.id === v.id)!;
-                  // "Test this agent": the version's last test result (lib/flow-test), when the feature is on.
-                  const b = badges?.get(v.id);
-                  const badge = badges ? <span data-flow-badge={b ? (b.blockers ? "blockers" : "ok") : "untested"}>{t(b ? (b.blockers ? "flowtest.badge.blockers" : "flowtest.badge.ok") : "flowtest.badge.untested")}</span> : null;
-                  const model = showModel ? <span data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span> : null;
-                  return badge && model ? <>{model} · {badge}</> : badge ?? model;
+                  return <span data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span>;
                 } : undefined}
               />
             </div>

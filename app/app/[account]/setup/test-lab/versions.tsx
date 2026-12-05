@@ -20,7 +20,7 @@ import "./versions.css";
 
 export { LiveNotice, SaveVersionDialog } from "./versions-client";
 
-export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices", "flow"];
+export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices"];
 type Row = Pick<AgentVersion, "id" | "version" | "status" | "changeNote" | "updatedAt" | "publishedAt">;
 
 /** The version pills: Draft (grey) and Live (primary blue). A saved version has none. */
@@ -91,7 +91,6 @@ export function LiveError({ base, version, problems }: { base: string; version: 
   const fix: Record<MakeLiveProblem, { href: string; label: string }> = {
     catalog: { href: `${base}/setup/catalog`, label: t("lab.live_problem.fix_catalog") },
     prices: { href: `${base}/setup/price-lists`, label: t("lab.live_problem.fix_prices") },
-    flow: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
   };
   return (
     <div className="sas-alert sas-alert--danger" role="alert" data-live-error="">
