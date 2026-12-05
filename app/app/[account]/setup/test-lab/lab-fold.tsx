@@ -52,7 +52,7 @@ export function LabFold({ id, phase, defaultOpen, title, pill, summary, classNam
   useEffect(() => {
     let phone = false;
     try { phone = window.matchMedia(PHONE).matches; } catch { phone = false; }
-    const base = { version: false, call: false, deal: false, recent: false, versions: false, [id]: phone ? false : defaultOpen };
+    const base = { version: false, test: false, call: false, deal: false, recent: false, versions: false, [id]: phone ? false : defaultOpen };
     // Applied after mount on purpose: the server cannot know the viewer's stored choice or screen width.
     setOpen(applyStored(base, readStore(phase))[id]);
   }, [id, phase, defaultOpen]);

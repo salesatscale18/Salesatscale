@@ -11,22 +11,26 @@ type Section = { summary: ReactNode; body: ReactNode };
  * and Deal state show only while a conversation or call is on screen ("during"); each section opens by its phase's
  * default (panel-facts.ts defaultOpen) and then by the viewer's remembered choice for that phase (lab-fold.tsx).
  */
-export function LabPanel({ phase, version, call, deal, recent, versions }: {
+export function LabPanel({ phase, version, call, deal, recent, versions, test }: {
   phase: LabPhase;
   version: (Section & { pill: string }) | null;
   call: Section | null;
   deal: (Section & { className?: string; data?: Record<`data-${string}`, string> }) | null;
   recent: Section & { title: string };
   versions: Section;
+  /** "Test this agent" (lib/flow-test; FLOW_TEST_ENABLED): its own section after This version, closed by default. */
+  test?: Section | null;
 }) {
   const open = defaultOpen(phase);
-  const shown = sectionsFor(phase, { call: !!call, deal: !!deal }).filter((s) => s !== "version" || version);
+  const shown = sectionsFor(phase, { call: !!call, deal: !!deal, test: !!test }).filter((s) => s !== "version" || version);
   const fold = (id: LabSectionId) => {
     // The key carries the phase: a new phase starts from its own defaults and remembered choices.
     const common = { key: `${phase}:${id}`, id, phase, defaultOpen: open[id] };
     switch (id) {
       case "version":
         return <LabFold {...common} title={t("lab.panel.version.title")} pill={<span className="sas-pill lab-fold__pill" data-lab-version-pill="" title={version!.pill}>{version!.pill}</span>} summary={version!.summary}>{version!.body}</LabFold>;
+      case "test":
+        return <LabFold {...common} title={t("flowtest.title")} summary={test!.summary}>{test!.body}</LabFold>;
       case "call":
         return <LabFold {...common} title={t("voice.stats.title")} summary={call!.summary}>{call!.body}</LabFold>;
       case "deal":
