@@ -8,16 +8,17 @@
  * Flow (every step takes `accountId` and only touches that account's rows):
  * 1. startCallRecording: consent, type, size and length checks; refuses on
  *    Preview (shared production database, no writes: as lib/sources/blob.ts)
- *    and when the month's AI spend cap is reached. Creates the call source
+ *    and when the month's setup AI budget is used up. Creates the call source
  *    (status processing, origin.recording.state "uploading") and returns the
  *    blob path the browser uploads to.
  * 2. The browser uploads straight to Vercel Blob (@vercel/blob/client); the
  *    token route calls authorizeRecordingUpload (the same path, type and size).
  * 3. finishCallRecording: the file is there (head) → origin.file, state
  *    "transcribing". The caller then runs transcribeRecording in after().
- * 4. transcribeRecording: spend cap + platform budget (budgetGuarded), one
- *    model call, the transcript stored, the cost recorded (audit
- *    `source.transcribed`, counted in the account's spend: lib/ai/usage.ts).
+ * 4. transcribeRecording: setup budget (checked before the call) + platform
+ *    budget (budgetGuarded), one model call, the transcript stored, the cost
+ *    recorded (audit `source.transcribed`, counted in the account's setup
+ *    spend, not its spend cap: lib/ai/usage.ts).
  *    Never throws: a failure is the source's problem with a Retry.
  */
 import { and, eq } from "drizzle-orm";
@@ -26,7 +27,8 @@ import type { Db } from "@/db/types";
 import { sources, type Source, type SourceOrigin } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { transcriptionCostMicros, transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
-import { AiBudgetError, budgetGuarded, spendState, TRANSCRIPTION_USAGE_ACTION } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, setupBudget, setupBudgetText, TRANSCRIPTION_USAGE_ACTION } from "@/lib/ai/usage";
+import { t } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
 import { blobEnvironment, sourceFilePath, storedFileOf, type OriginWithFile } from "./blob";
 import {
@@ -121,12 +123,14 @@ export const RECORDING_TEXT = {
   size: (name: string) => `${name}: the recording is larger than 100 MB.`,
   empty: (name: string) => `${name}: the file is empty.`,
   length: (name: string) => `${name}: the recording is longer than 90 minutes.`,
-  capped: "This month's AI spend cap is reached, so the recording cannot be transcribed.",
   notUploaded: "The upload did not finish. Delete this call and upload the recording again.",
   failed: "We could not transcribe this recording.",
   budget: "The platform's monthly AI budget is used up. Try again next month or ask the platform team.",
   stopped: "Transcribing stopped before it finished.",
 } as const;
+
+/** The setup AI budget (lib/ai/usage.ts) is used up: no upload and no transcription until next month. */
+export const setupBudgetRefusal = () => t("sources.rec.setup_budget", { budget: setupBudgetText() });
 
 /** What the "Add call" form needs to know about recordings here: limits, price, and why uploads are off (Preview, no store). */
 export function recordingLimits(env: Env = process.env): RecordingLimits {
@@ -163,7 +167,7 @@ export async function startCallRecording(
   const env = deps.env ?? process.env;
   const now = deps.now ?? new Date();
   const contentType = checkRecording(input, env, storeOf(deps));
-  if ((await spendState(db, accountId, now))?.state === "capped") throw new SourceInputError(RECORDING_TEXT.capped);
+  if ((await setupBudget(db, accountId, now)).exceeded) throw new SourceInputError(setupBudgetRefusal());
   const fileName = (input.fileName.split(/[\\/]/).pop() ?? "recording").slice(0, 200);
   const date = input.callDate && /^\d{4}-\d{2}-\d{2}$/.test(input.callDate) ? input.callDate : undefined;
   const declared = input.durationSec && input.durationSec > 0 ? Math.round(input.durationSec) : undefined;
@@ -299,8 +303,8 @@ export async function transcribeRecording(db: Db, accountId: string, sourceId: s
   const now = deps.now ?? new Date();
   const model = transcriptionModel(env);
   try {
-    if ((await spendState(db, accountId, now))?.state === "capped") {
-      await fail(db, accountId, src, RECORDING_TEXT.capped);
+    if ((await setupBudget(db, accountId, now)).exceeded) {
+      await fail(db, accountId, src, setupBudgetRefusal());
       return getSource(db, accountId, sourceId);
     }
     const store = storeOf(deps);

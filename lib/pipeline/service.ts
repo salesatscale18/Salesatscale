@@ -477,16 +477,20 @@ async function finishRun(db: Db, accountId: string, id: string, model: string, u
   }).where(runWhere(accountId, id));
 }
 
-/** Errors of runs stopped by a spend limit (shown as "Stopped at spend cap"). CAP_STOP: runs stopped before the setup budget existed. */
+/**
+ * Errors of runs stopped by a spend limit. BUDGET_STOP (platform budget) and CAP_STOP (runs stopped before the
+ * setup budget existed) show as "Stopped at spend cap"; SETUP_STOP as "Stopped at setup budget".
+ */
 export const BUDGET_STOP = "The platform's monthly AI budget is used up.";
 export const CAP_STOP = "Stopped: this month's AI spend cap is reached.";
 export const SETUP_STOP = "Stopped: this month's setup AI budget is used up.";
 
 /** The status pill of a run (design system "Analysis run"). */
-export function runPillState(r: Pick<PipelineRun, "status" | "error">): "running" | "completed" | "stopped_cap" | "failed" {
+export function runPillState(r: Pick<PipelineRun, "status" | "error">): "running" | "completed" | "stopped_cap" | "stopped_setup" | "failed" {
   if (r.status === "queued" || r.status === "running") return "running";
   if (r.status === "done") return "completed";
-  return r.error === BUDGET_STOP || r.error === CAP_STOP || r.error === SETUP_STOP ? "stopped_cap" : "failed";
+  if (r.error === SETUP_STOP) return "stopped_setup";
+  return r.error === BUDGET_STOP || r.error === CAP_STOP ? "stopped_cap" : "failed";
 }
 
 /** Plain words for a failed call. */

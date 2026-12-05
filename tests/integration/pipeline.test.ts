@@ -375,7 +375,7 @@ describe("knowledge -> playbook pipeline", () => {
     expect(llm.requests).toHaveLength(1);
     const [pr] = await db.select().from(pipelineRuns).where(eq(pipelineRuns.id, runs.playbookRunId!));
     expect(pr).toMatchObject({ status: "failed", error: SETUP_STOP });
-    expect(runPillState(pr)).toBe("stopped_cap");
+    expect(runPillState(pr)).toBe("stopped_setup");
     // The spend cap for seller traffic is untouched.
     expect((await aiUsageThisMonth(db, acc)).byModel.find((m) => m.model === SONNET)).toBeUndefined();
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.id, [runs.factsRunId!, runs.playbookRunId!]));

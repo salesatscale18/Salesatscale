@@ -130,6 +130,8 @@ export const STATUS = {
     running: { tone: "agent", icon: "sparkles" },
     completed: { tone: "neutral", icon: "check" },
     stopped_cap: { tone: "warning", icon: "pause" },
+    // Stopped because the account's setup AI budget is used up (lib/ai/usage.ts setupBudget).
+    stopped_setup: { tone: "warning", icon: "pause" },
     failed: { tone: "danger", icon: "x-circle" },
   },
   // Knowledge suggested from sources and recorded calls (P8), waiting for the admin.

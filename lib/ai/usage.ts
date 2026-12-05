@@ -11,8 +11,8 @@
  * separate per-account limits plus the platform guard.
  *
  * Seller traffic (the account's spend cap, `seller_accounts.monthly_spend_cap_minor`):
- * agent messages (chat, test and practice chats), live voice calls and
- * call-recording transcriptions. The spend state:
+ * agent messages (chat, test and practice chats) and live voice calls. The
+ * spend state:
  * - ok: under 80% of the cap;
  * - warn: at 80% or more (banner and a "Needs you" item);
  * - capped: at 100% or more (no new WhatsApp openers and no new test chats;
@@ -20,12 +20,13 @@
  *
  * Setup (owner decision, December 2026: its own budget of
  * SETUP_MONTHLY_BUDGET_USD per account per calendar month, separate from the
- * spend cap): the setup assistant (`assistant_messages.usage`, lib/assistant)
- * and the source analysis (`pipeline_runs`, lib/pipeline: facts and playbook
- * suggestions read from the seller's website and other sources). It never
- * counts against the spend cap; at or over the setup budget the assistant and
- * "Analyze sources" refuse (setupBudget). No new column: both tables hold
- * setup work only, so the table tells the kind of spend.
+ * spend cap): the setup assistant (`assistant_messages.usage`, lib/assistant),
+ * the source analysis (`pipeline_runs`, lib/pipeline: facts and playbook
+ * suggestions read from the seller's website and other sources) and
+ * call-recording transcriptions (below). It never counts against the spend
+ * cap; at or over the setup budget the assistant, "Analyze sources" and new
+ * transcriptions refuse (setupBudget). No new column: those rows hold setup
+ * work only, so where they are stored tells the kind of spend.
  *
  * The platform budget (AI_PLATFORM_MONTHLY_BUDGET_USD) is a development guard
  * on total usage across every account (both kinds above): at or over it,
@@ -33,8 +34,9 @@
  * Call-recording transcriptions (lib/sources/recording-service.ts) are priced
  * per second of audio when they finish and recorded as one `source.transcribed`
  * audit entry each (details: model, audioSeconds, costMicros): they count in the
- * account's usage and spend cap and in the platform's. The audit row outlives
- * the source, so deleting the call does not take its cost back.
+ * account's setup spend (owner decision, December 2026) and in the platform's.
+ * The audit row outlives the source, so deleting the call does not take its
+ * cost back.
  */
 import { cache } from "react";
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
@@ -67,9 +69,9 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
 /** Where usage is stored: agent messages, pipeline runs, assistant calls, live voice calls, recording transcriptions. */
 type UsagePart = "messages" | "pipeline" | "assistant" | "voice" | "transcription";
 /** Seller traffic: what the account's spend cap counts. */
-const SPEND_CAP_PARTS: ReadonlySet<UsagePart> = new Set(["messages", "voice", "transcription"]);
-/** Setup work: what the setup budget counts (the assistant and the source analysis). */
-const SETUP_PARTS: ReadonlySet<UsagePart> = new Set(["pipeline", "assistant"]);
+const SPEND_CAP_PARTS: ReadonlySet<UsagePart> = new Set(["messages", "voice"]);
+/** Setup work: what the setup budget counts (the assistant, the source analysis and recording transcriptions). */
+const SETUP_PARTS: ReadonlySet<UsagePart> = new Set(["pipeline", "assistant", "transcription"]);
 const ALL_PARTS: ReadonlySet<UsagePart> = new Set([...SPEND_CAP_PARTS, ...SETUP_PARTS]);
 
 async function rollup(db: Db, accountId: string | null, now: Date, parts: ReadonlySet<UsagePart>): Promise<UsageRollup> {
@@ -194,13 +196,13 @@ async function transcriptionRollup(db: Db, accountId: string | null, from: Date)
 
 /**
  * One account's seller-traffic AI usage this calendar month (UTC), what the spend cap counts: tokens by type and
- * model, and the estimated cost. Setup work (assistant, source analysis) is in setupUsageThisMonth instead.
+ * model, and the estimated cost. Setup work (assistant, source analysis, transcriptions) is in setupUsageThisMonth.
  */
 export function aiUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
   return rollup(db, accountId, now, SPEND_CAP_PARTS);
 }
 
-/** One account's setup AI usage this calendar month (UTC): the setup assistant and the source analysis. */
+/** One account's setup AI usage this calendar month (UTC): the setup assistant, the source analysis and recording transcriptions. */
 export function setupUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
   return rollup(db, accountId, now, SETUP_PARTS);
 }
@@ -260,7 +262,7 @@ export async function spendCapped(db: Db, accountId: string, now = new Date()): 
 // Setup budget (per account, separate from the spend cap)
 // ---------------------------------------------------------------------------
 
-/** What each account may spend on setup AI (assistant and source analysis) per calendar month (UTC), in USD. */
+/** What each account may spend on setup AI (assistant, source analysis, transcriptions) per calendar month (UTC), in USD. */
 export const SETUP_MONTHLY_BUDGET_USD = 15;
 export const SETUP_MONTHLY_BUDGET_MICROS = SETUP_MONTHLY_BUDGET_USD * 1_000_000;
 
