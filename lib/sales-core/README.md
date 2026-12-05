@@ -269,7 +269,11 @@ a company stored another). Nothing is stored about the step; it is derived on ev
   value: the flow never stores it, `saveDraftFlow` writes a number given there into `questionBudget`, 2 to 6,
   `FLOW_QUESTION_BUDGET`), Understand's "ask at least N even when nothing is missing" (`questionsWhenNothingMissing`)
   and Quote's `enterOnPriceAsked`. The flow check refuses the others (`ceiling`, `exchangesWhenNothingMissing`,
-  `factsKnown`, Recommend's `buyerConfirmed`) unless they hold their default.
+  `factsKnown`, Recommend's `buyerConfirmed`) unless they hold their default. Understand's exchanges follow its
+  questions: when `questionsWhenNothingMissing` (N) is given and `exchangesWhenNothingMissing` is not, the step also
+  ends after N + 1 agent messages (`exchangesForQuestions`: the fixed opener plus N replies), derived in `stepParamsOf`
+  only, so the N a company sets decides; the defaults (1, 2) already follow it. An explicit valid
+  `exchangesWhenNothingMissing` wins in `stepParamsOf`; the flow check treats both 2 and N + 1 as its default (dropped).
 - **Understand's price hold** (`doneWhenOf("understand", params, ctx)`, `DoneWhenContext`): a price question with
   something missing holds Understand (its price-step wording). With Quote entered on a price question (the default)
   the condition is today's, byte for byte; with `enterOnPriceAsked` off the hold applies only while something is
