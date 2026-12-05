@@ -9,7 +9,8 @@ import type { DealFieldValue } from "@/db/schema";
 import { resolveStages, withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
-import { agentQuestionsAsked, askedNotAnswered, deriveStage, questionBudgetOf, STAGE_TITLE, type StageInput } from "../core/stage";
+import type { StepKind } from "@/lib/sales-core/flow";
+import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
@@ -79,9 +80,10 @@ function missingLine(d: Detail): string {
   return `Missing for the quote: ${parts.join("; ")}.`;
 }
 
-function stepLines(d: Detail, stage: ReturnType<typeof deriveStage>["stage"]): string[] {
+/** The step's lines, keyed on its kind (the six built-in kinds; a later kind has no wording yet: no lines). */
+function stepLines(d: Detail, kind: StepKind): string[] {
   const meetingOrHandOff = d.playbook.outcomes.meeting ? "offer a meeting" : "hand off to a person";
-  switch (stage) {
+  switch (kind) {
     case "open":
       return [
         "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
@@ -141,6 +143,8 @@ function stepLines(d: Detail, stage: ReturnType<typeof deriveStage>["stage"]): s
         `${d.signed ? "The buyer signed the order form; payment is not confirmed yet." : "The order form is with the buyer."} Answer questions. When the buyer says they signed or paid, check_payment. The form collects the company and signer details. No new selling; a change of need: a new quote.`,
         "Moves on when: the order is paid, or the buyer ends the chat.",
       ];
+    default:
+      return [];
   }
 }
 
@@ -162,8 +166,11 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   const asked = priceAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
   const d: Detail = { ...input, missing: s.missingForQuote, asked, questionsAsked, budget };
-  const lines = [`## Stage now: ${STAGE_TITLE[s.stage]}`, ...stepLines(d, s.stage)];
-  if (s.stage !== "order_form" && s.stage !== "after" && !(s.stage === "quote_close" && input.quote !== "none")) {
+  // The header: the step's number and the kind's default title (the default flow: STAGE_TITLE, byte for byte); the
+  // company's title is applied last (withStageDefinitions, below).
+  const kind = s.step.kind;
+  const lines = [`## Stage now: ${defaultLabelOf(s.step)}`, ...stepLines(d, kind)];
+  if (kind !== "order_form" && kind !== "after" && !(kind === "quote_close" && input.quote !== "none")) {
     if (s.missingForQuote.length) lines.push(missingLine(d));
     else lines.push("Missing for the quote: nothing.");
     const unanswered = askedNotAnswered(input.playbook, input.fields);

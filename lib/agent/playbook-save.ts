@@ -17,6 +17,8 @@ import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferCha
 import type { PlaybookWithQuotePresentation } from "./quote-presentation";
 import { parsePlaybookSettings, withPlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 import type { PlaybookWithStages } from "./stage-definitions";
+import { parsePlaybookFlow, withPlaybookFlow } from "./flow-definitions";
+import { quoteOnlyProblem } from "@/lib/sales-core/flow";
 import type { LlmClient } from "./llm";
 import type { Actor } from "@/lib/accounts/audit";
 
@@ -55,14 +57,39 @@ export type SalesSettingsSave = { ok: true } | { ok: false; errors: PlaybookErro
  * Saves the sales settings (lib/sales-core/settings.ts) into the account's draft: `input` replaces the stored
  * `settings` and holds only the keys set explicitly (an empty object or null removes them: every default). Checked
  * with validateSalesSettings first (errors keyed `settings.<key>`); the rest of the playbook is left as stored.
+ * "Only with a quote" (`unit_prices_when: with_quote_only`) is refused when the stored conversation flow has no Quote
+ * step (flow check, rule 12; lib/sales-core/flow.ts quoteOnlyProblem).
  */
 export async function saveDraftSalesSettings(db: Db, accountId: string, input: unknown): Promise<SalesSettingsSave> {
   const errors: PlaybookErrors = {};
   const value = parsePlaybookSettings(input, errors);
   if (Object.keys(errors).length) return { ok: false, errors };
   const current = (await ensureDraftVersion(db, accountId)).playbook;
+  const priceProblem = quoteOnlyProblem((current as { flow?: unknown }).flow, value);
+  if (priceProblem) return { ok: false, errors: { "settings.unit_prices_when": priceProblem } };
   await saveDraftPlaybook(db, accountId, withPlaybookSettings(current, value));
   return { ok: true };
+}
+
+export type FlowSave = { ok: true; notes: string[] } | { ok: false; errors: PlaybookErrors };
+
+/**
+ * Saves the conversation flow (lib/sales-core/flow.ts) into the account's draft: `input` replaces the stored `flow`
+ * (null, or the standard flow, removes it). Checked with the flow check first, against the draft's sales settings and
+ * stage texts (errors keyed `flow`, `flow.outcome`, `flow.steps.<id>[.<param>]`); the notes do not stop the save. The
+ * rest of the playbook is left as stored. Nothing reads the flow at run time yet, and no screen calls this yet.
+ *
+ * `playbook.outcomes` is not written here yet: the only ending the check accepts today is "paid on the call", and
+ * writing `orderForm: true` with it would change what an agent with the order form off does. The save that writes
+ * both together comes with the other endings.
+ */
+export async function saveDraftFlow(db: Db, accountId: string, input: unknown): Promise<FlowSave> {
+  const errors: PlaybookErrors = {};
+  const current = (await ensureDraftVersion(db, accountId)).playbook;
+  const { value, notes } = parsePlaybookFlow(input, current as { settings?: unknown; stages?: unknown }, errors);
+  if (Object.keys(errors).length) return { ok: false, errors };
+  await saveDraftPlaybook(db, accountId, withPlaybookFlow(current, value));
+  return { ok: true, notes };
 }
 
 type SaveOpts = { names?: LlmClient | null; actor?: Actor | null };
@@ -130,6 +157,8 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
   const keepSettings = input.settings === undefined ? current.settings : settings;
   // Stage definitions (lib/sales-core/stages.ts): likewise; only what is overridden is stored (absent = the default).
   const keepStages = input.stages === undefined ? current.stages : stages;
+  // The conversation flow (lib/sales-core/flow.ts): the form never sends it, so it is kept as stored (saveDraftFlow writes it).
+  const keepFlow = current.flow;
   // Automatic name versions are kept; they are stale (and remade) when the name changed (lib/agent/names-auto.ts).
   const keepAuto = current.agentNameAuto;
   // Offers (23 Nov): the rows sent replace the list; a form without them keeps a stored list, its General row moved to the limit sent.
@@ -152,6 +181,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
       ...(keepQuote ? { quotePresentation: keepQuote } : {}),
       ...(keepSettings ? { settings: keepSettings } : {}),
       ...(keepStages ? { stages: keepStages } : {}),
+      ...(keepFlow ? { flow: keepFlow } : {}),
     },
   };
 }
@@ -160,7 +190,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
 const EDITOR_KEYS = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation", "settings", "stages",
+  "quotePresentation", "settings", "stages", "flow",
 ]);
 
 /** Structural equality of stored JSON values; a property set to undefined counts as missing. */

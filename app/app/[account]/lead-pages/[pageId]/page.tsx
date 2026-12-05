@@ -7,7 +7,7 @@ import { timeAgo } from "@/lib/format";
 import { t, translator, type MessageKey } from "@/lib/i18n";
 import { firstParam, hrefWith } from "@/lib/list-kit";
 import { publicUrl } from "@/lib/orders/token";
-import { leadStages } from "@/lib/leads/stage";
+import { leadStages, stepTitle } from "@/lib/leads/stage";
 import { listMarkets } from "@/lib/markets/service";
 import { leadPageConsentLine } from "@/lib/leads/consent-line";
 import { chatNames } from "@/lib/simulator/service";
@@ -23,7 +23,6 @@ import {
   CONNECTION_LABEL, countText, countsVisits, fieldsLine, funnelEmpty, funnelSteps, marketLine, ownFormAction, ownFormExample, ownFormPreviewField,
   READINESS_LABEL, seenOriginSuggestion, shortAddress, snippetCode, snippetPreviewUrl, sourceLabel, topicLine,
 } from "@/lib/lead-pages/view";
-import { STEP_LABEL } from "../../leads/[leadId]/stage";
 import { addOriginAction, previewLinkAction, removeOriginAction, setLeadPageStatusAction } from "../actions";
 import { DONE, LeadPageDeleteConfirm, LeadPageMenu, WAY_ERROR } from "../page-menu";
 import { ForgetParams, PendingButton } from "../pending-button";
@@ -450,7 +449,7 @@ export default async function LeadPageView({ params, searchParams }: { params: P
                   return (
                     <li key={r.leadId} data-lead={r.leadId}>
                       <a href={`/app/${account.slug}/leads/${r.leadId}`}><strong><bdi>{r.fullName}</bdi></strong></a>
-                      {stage ? <span className="sas-small"> · {t(STEP_LABEL[stage.step])}</span> : null}
+                      {stage ? <span className="sas-small"> · {stepTitle(stage.step)}</span> : null}
                       {r.preview ? <span className="lpg-tag" data-test-lead="" data-preview-run={isPreviewRunLead(r) ? "" : undefined}>{t(isPreviewRunLead(r) ? "lead_pages.latest.preview_run" : "lead_pages.latest.test")}</span> : null}
                       <span className="sas-small sas-when lpg-latest__when" title={r.at.toISOString()}>{timeAgo(r.at, now, account.timezone)}</span>
                     </li>

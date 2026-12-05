@@ -50,8 +50,8 @@ describe("nav: Meetings and Reports hidden until built", () => {
 
 describe("stage banner: waiting states use the clock", () => {
   const base: LeadStageView = { step: "understand", stage: "understand", missing: [], human: false, closed: false, paid: false, signed: false, objection: null, awaitingApproval: false, backAfterChange: false, skippedRecommend: false, questionBudget: 3 } as unknown as LeadStageView;
-  it.each(["open", "understand", "recommend", "quote", "order_form"] as const)("%s", (step) => {
-    expect(stageSentence({ ...base, step, stage: step } as unknown as LeadStageView, "Tamar").icon).toBe("clock");
+  it.each(["open", "understand", "recommend", "quote_close", "order_form"] as const)("%s", (step) => {
+    expect(stageSentence({ ...base, step: { id: step, kind: step, number: 1, title: null }, agentKind: step, stage: step } as unknown as LeadStageView, "Tamar").icon).toBe("clock");
   });
 });
 

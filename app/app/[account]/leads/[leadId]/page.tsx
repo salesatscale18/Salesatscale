@@ -42,7 +42,7 @@ import { leadEventIcon, leadEventTitle } from "@/lib/leads/event-icons";
 import { contactHoursFixHref } from "@/lib/markets/lead-settings";
 import { SimulatorPanel } from "./simulator-panel";
 import { SimulatedChip } from "../simulated-chip";
-import { leadStage } from "@/lib/leads/stage";
+import { leadStage, leadSteps, type StepsSource } from "@/lib/leads/stage";
 import { handoffReasonsByLead } from "@/lib/leads/handoff-reason";
 import { StageStepper, type PaidOrder } from "./stage";
 import { FollowUpPanel } from "./follow-up";
@@ -351,7 +351,10 @@ export default async function LeadCardPage({
             </form>
           ) : null}
         </header>
-        <StageStepper v={stage} name={lead.fullName.trim().split(/\s+/)[0] || lead.fullName} paidOrder={paidOrder} handoffWhy={handoffWhyLine?.whole ?? null} />
+        <StageStepper
+          v={stage} name={lead.fullName.trim().split(/\s+/)[0] || lead.fullName} paidOrder={paidOrder} handoffWhy={handoffWhyLine?.whole ?? null}
+          steps={!stage && playbook ? leadSteps(playbook as StepsSource) : null}
+        />
         {/* Phone only (sas.css): a compact deal summary, then tabs Chat · Deal · Timeline. Radio inputs, so they work without JS. */}
         {/* `?tab=deal` (Needs you's call items, O7) opens on the Deal tab, so the call card is in view. */}
         <input type="radio" name="lead-tab" id="lt-chat" className="sas-lead__tab-radio" defaultChecked={sp.tab !== "deal"} aria-label={t("lead.tabs.chat")} />

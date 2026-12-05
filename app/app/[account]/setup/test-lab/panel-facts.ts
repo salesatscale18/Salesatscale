@@ -9,7 +9,7 @@
 import { PLAY_KEYS, type AgentVersion, type Playbook } from "@/db/schema";
 import { t, type MessageKey } from "@/lib/i18n";
 import { versionOptionLabel } from "@/lib/agent/version-label";
-import { STAGE_STEPS } from "@/lib/leads/stage";
+import { leadSteps, stepTitle, type StepsSource } from "@/lib/leads/stage";
 import { callClock, callLimitShort, defaultVoiceOf, elevenChosen } from "@/lib/voice/lab";
 import { salesProfileLabel } from "@/lib/voice/sales-profile";
 import { resolveVoiceSettings, voiceCapabilities, voiceModelLabel, type VoiceSettings } from "@/lib/voice/settings";
@@ -107,12 +107,14 @@ export function versionFacts(i: VersionFactsInput): FactGroup[] {
     const live = i.live ? f(i.live) : null;
     return { key, label, value, live: live !== null && live !== value ? live : null, ...extra };
   };
-  const stages = t("lab.panel.row.stages_value", {
-    n: STAGE_STEPS.length, first: t(`lead.stage.step.${STAGE_STEPS[0]}` as MessageKey), last: t(`lead.stage.step.${STAGE_STEPS[STAGE_STEPS.length - 1]}` as MessageKey),
-  });
+  // The version's own steps (its flow's steps that are on, with the company's names): "6 · Open to After" for the default.
+  const stages = (v: PanelVersion) => {
+    const steps = leadSteps(v.playbook as StepsSource);
+    return t("lab.panel.row.stages_value", { n: steps.length, first: stepTitle(steps[0]!), last: stepTitle(steps[steps.length - 1]!) });
+  };
   const groups: FactGroup[] = [{
     key: "playbook", label: t("lab.panel.version.playbook"), rows: [
-      { key: "stages", label: t("lab.panel.row.stages"), value: stages, live: null },
+      sides(stages, "stages", t("lab.panel.row.stages")),
       sides((v) => t("lab.panel.row.objection_cards_value", { n: PLAY_KEYS.length, own: ownCards(v.playbook) }), "cards", t("lab.panel.row.objection_cards")),
       sides((v) => String(v.playbook.objections.length), "answers", t("lab.panel.row.answers")),
     ],

@@ -22,8 +22,8 @@ import { AddSimBuyerForm } from "./add-sim-buyer-form";
 import { countryName } from "@/lib/markets/rules";
 import { SimulatedChip } from "./simulated-chip";
 import { nextSimBuyerRef } from "@/lib/simulator/service";
-import { leadStages, STAGE_STEPS, type LeadStageView, type StageStep } from "@/lib/leads/stage";
-import { StageChip, STEP_LABEL } from "./[leadId]/stage";
+import { leadStages, leadSteps, stageFilterOptions, stepOfParam, stepParam, stepsInUse, type LeadStageView, type LeadStep } from "@/lib/leads/stage";
+import { StageChip } from "./[leadId]/stage";
 import { needsYouForRequest } from "@/lib/overview/service";
 import {
   countLeadsByGroup, groupRank, isNeedsGroup, needsByLead, NEEDS_GROUP_ICON, NEEDS_GROUP_LABEL, NEEDS_GROUP_OF, NEEDS_GROUPS, waitingFor,
@@ -86,12 +86,15 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
   let sources: string[] = [];
   // With a market chosen, "no leads yet" is about the account, not the market.
   let anyLeads = true;
+  // The stage filter's steps: those of every flow in use (lib/leads/stage.ts stepsInUse); the default steps if unread.
+  let filterSteps: LeadStep[] = leadSteps({});
   try {
-    [needItems, tabCounts, sources, anyLeads] = await Promise.all([
+    [needItems, tabCounts, sources, anyLeads, filterSteps] = await Promise.all([
       needsYouForRequest(appDb, account.id),
       countLeadsByTab(appDb, account.id, market),
       listSourceLabels(appDb, account.id),
       market ? countLeadsByTab(appDb, account.id).then((c) => c.all > 0) : Promise.resolve(true),
+      stepsInUse(appDb, account.id).catch((e) => { console.error("[leads] steps failed", e); return leadSteps({}); }),
     ]);
   } catch (e) {
     console.error("[leads] counts failed", e);
@@ -131,8 +134,9 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
     leadIds: isNeeds ? [...shownNeeds.keys()] : undefined,
     leadPageId: leadPage?.id,
   };
-  const stageRaw = one(sp.stage);
-  const stageFilter = (STAGE_STEPS as readonly string[]).includes(stageRaw) ? (stageRaw as StageStep) : undefined;
+  // `?stage=` names a step id; an old bookmarked `?stage=quote` is Quote and close (stepOfParam).
+  const stageId = stepOfParam(one(sp.stage));
+  const stageFilter = filterSteps.some((s) => s.id === stageId) ? stageId : undefined;
   const filtered = !!(filters.q || filters.sourceLabel || filters.language || filters.sinceDays || stageFilter || need || leadPage);
   const moreActive = [filters.sourceLabel, filters.language, filters.sinceDays].filter(Boolean).length;
   const phoneActive = moreActive + (stageFilter ? 1 : 0) + (need ? 1 : 0);
@@ -143,7 +147,7 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
     const p = new URLSearchParams();
     const cur: Record<string, string | undefined> = {
       view: tab === defaultTab ? undefined : tab, need, q: filters.q, source: filters.sourceLabel, language: filters.language,
-      days: filters.sinceDays ? String(filters.sinceDays) : undefined, stage: stageFilter, ...sortParams(sort), [MARKET_PARAM]: urlMarket,
+      days: filters.sinceDays ? String(filters.sinceDays) : undefined, stage: stageFilter ? stepParam(stageFilter) : undefined, ...sortParams(sort), [MARKET_PARAM]: urlMarket,
       page: leadPage?.id,
     };
     for (const [k, v] of Object.entries({ ...cur, ...patch })) if (v) p.set(k, v);
@@ -178,7 +182,7 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
       data = await listLeads(appDb, account.id, scan ? { ...filters, sort: sqlSort, limit: SCAN } : filters);
       stages = await leadStages(appDb, account.id, data.rows.map((r) => r.lead.id));
       if (scan) {
-        let rows = stageFilter ? data.rows.filter((r) => stages.get(r.lead.id)?.step === stageFilter) : data.rows;
+        let rows = stageFilter ? data.rows.filter((r) => stages.get(r.lead.id)?.step.id === stageFilter) : data.rows;
         if (isNeeds && (sort.key === "waiting" || sort.key === "need")) {
           const sign = sort.dir === "desc" ? 1 : -1;
           const since = (id: string) => shownNeeds.get(id)?.since.getTime() ?? 0;
@@ -233,7 +237,7 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
       </select>
     </label>
   );
-  const stageSelect = select("stage", t("leads.filter.stage"), stageFilter ?? "", STAGE_STEPS.map((s) => ({ value: s, label: t(STEP_LABEL[s]) })), t("leads.filter.any"));
+  const stageSelect = select("stage", t("leads.filter.stage"), stageFilter ? stepParam(stageFilter) : "", stageFilterOptions(filterSteps), t("leads.filter.any"));
   const moreSelects = [
     select("source", t("leads.filter.source"), filters.sourceLabel ?? "", sources.map((s) => ({ value: s, label: s })), t("leads.filter.any")),
     select("language", t("leads.filter.language"), filters.language ?? "", (account.languages as Locale[]).map((l) => ({ value: l, label: t(`lang.${l}`) })), t("leads.filter.any")),

@@ -169,6 +169,49 @@ export const LEAN_BUYER_CALLS: boolean = VOICE_LEAN_PROMPT_FOR_BUYER_CALLS && CA
 export function leanSalesFor(isTest: boolean, forBuyers: boolean = LEAN_BUYER_CALLS): boolean {
   return isTest || forBuyers;
 }
+
+/**
+ * The voice engines whose calls speak from the lean call path (lib/voice-guarded/profile.ts GUARDED_PROFILE and the
+ * profiles built from it: loadCallInstructions, lean instructions with call wiring v2, the call's steps read by kind).
+ * Names as lib/voice-classic/engine-choice.ts VOICE_ENGINES has them; not imported (engine-choice imports
+ * lib/voice/lab.ts, which imports this file): tests/unit/voice-runs-flows.test.ts pins them. Every other engine
+ * ("current", "classic", the pipelines) and the Simulation room's practice profile build their own instructions,
+ * which know only the standard steps.
+ */
+export const FLOW_CALL_ENGINES: readonly string[] = ["guarded", "guarded_silent", "rt_eleven", "rt_eleven_mini"];
+/** The engine of every buyer call (lib/voice-classic/engine-choice.ts BUYER_VOICE_ENGINE; a test pins that they agree). */
+const BUYER_ENGINE = "guarded";
+
+/**
+ * Whether calls on a version can run a conversation flow other than the standard one (flow engine, phase 2; "Make
+ * live" asks it for a version with a non-default flow). Ok when every call on it runs the lean call path: the lean
+ * instructions with call wiring v2 (true for every call, buyer and test, while LEAN_BUYER_CALLS is on) on an engine of
+ * FLOW_CALL_ENGINES (buyer calls: BUYER_VOICE_ENGINE). Not ok, with a reason an admin can read, when the buyer
+ * switches are rolled back or the engine is one that follows only the standard steps. `voiceSettings`: the version's
+ * (read defensively; a version cannot choose its engine today, so only an `engine` it might carry is read). `o`: for
+ * tests and for a test call's engine (`engine`: "practice" for the Simulation room).
+ */
+export function voiceRunsFlows(
+  voiceSettings: unknown, o: { leanBuyerCalls?: boolean; engine?: string } = {},
+): { ok: true } | { ok: false; reason: string } {
+  if (!(o.leanBuyerCalls ?? LEAN_BUYER_CALLS)) {
+    return { ok: false, reason: "Voice calls are back on the older call instructions, which follow only the standard steps. Turn the lean buyer calls back on before you make a version with its own steps live." };
+  }
+  let stored: unknown;
+  try {
+    stored = voiceSettings && typeof voiceSettings === "object" ? (voiceSettings as { engine?: unknown }).engine : undefined;
+  } catch {
+    stored = undefined;
+  }
+  const engine = o.engine ?? (typeof stored === "string" ? stored : BUYER_ENGINE);
+  if (FLOW_CALL_ENGINES.includes(engine)) return { ok: true };
+  const what = engine === "practice"
+    ? "Practice calls (the Simulation room) play a buyer and follow only the standard steps."
+    : engine === "classic" || engine === "current"
+      ? `Calls on this version run an older call engine (${engine === "classic" ? "Classic" : "Current"}), which follows only the standard steps.`
+      : `Calls on this version run a call engine (${engine.slice(0, 40)}) that follows only the standard steps.`;
+  return { ok: false, reason: `${what} Use the standard steps for voice, or switch the version to the current call engine.` };
+}
 /**
  * ElevenLabs Realtime on BUYER calls. Off: a version set to it runs its buyer calls on the platform default model
  * (lib/voice/eleven-realtime.ts callModelFor, logged); test calls use it. On with LEAN_BUYER_CALLS (owner, 4 Dec 2026:

@@ -11,8 +11,27 @@
 import type { DealFieldValue, Playbook, PlaybookField, StoredObjection } from "@/db/schema";
 import { ASKED_PREFIX, askedCount, isReservedFieldKey, priceAsked, pricesAllowed, recommendationConfirmed } from "./facts";
 import { objectionTitle, openObjections } from "./objections";
+import { currentStep, factsOf } from "./flow-engine";
+import { resolveFlow, resolveSteps, STEP_DEFAULTS, type StepKind } from "@/lib/sales-core/flow";
+import { SALES_STAGES, type SalesStageId } from "@/lib/sales-core/stages";
 
-export type Stage = "open" | "understand" | "recommend" | "quote_close" | "order_form" | "after";
+/** The six stage ids (lib/sales-core/stages.ts SALES_STAGE_IDS). */
+export type Stage = SalesStageId;
+
+/**
+ * For old readers of `StageResult.stage` only: the nearest of the six stages to a step kind (the six map to
+ * themselves). No flow has a later kind yet.
+ */
+const NEAREST_STAGE: Record<Exclude<StepKind, Stage>, Stage> = {
+  explore_needs: "understand",
+  size_solution: "understand",
+  qualify: "understand",
+  present: "recommend",
+  custom: "understand",
+  next_step: "order_form",
+  book_meeting: "order_form",
+};
+const nearestStage = (kind: StepKind): Stage => (Object.hasOwn(NEAREST_STAGE, kind) ? NEAREST_STAGE[kind as keyof typeof NEAREST_STAGE] : (kind as Stage));
 
 /**
  * Questions before recommending (B2, 18 Nov): the seller's number
@@ -60,7 +79,11 @@ export type StageFacts = {
 export const NO_STAGE_FACTS: StageFacts = { quote: "none", orderForm: "none", signed: false, paid: false };
 
 export type StageInput = StageFacts & {
-  playbook: Pick<Playbook, "fields" | "outcomes" | "questionBudget">;
+  /**
+   * The version's playbook. `flow` (the stored conversation flow, read through resolveFlow) and `stages` (the
+   * company's stage texts, read through resolveSteps) are read defensively: pass the playbook whole.
+   */
+  playbook: Pick<Playbook, "fields" | "outcomes" | "questionBudget"> & { flow?: unknown; stages?: unknown };
   fields: Record<string, DealFieldValue> | null | undefined;
   /** The deal's objections, either stored shape (lib/agent/core/objections.ts). */
   objections?: readonly StoredObjection[] | null;
@@ -80,6 +103,16 @@ export type StageInput = StageFacts & {
 export const writtenByAgent = (m: { actor: string; agentVersionId: string | null }): boolean => m.actor === "agent" && m.agentVersionId !== null;
 
 export type StageResult = {
+  /**
+   * The step the conversation is in: the truth for every reader. `id` and `kind` (the six built-in steps: both the
+   * stage id), `number` (its place among the flow's steps that are on), `label` ("<number> <the company's title>",
+   * e.g. "3 Suggest" for a renamed Recommend; the default: STAGE_TITLE).
+   */
+  step: { id: string; kind: StepKind; number: number; label: string };
+  /**
+   * Deprecated: one of the six stage ids, for old readers. For a later step kind, the nearest of the six. Do not read
+   * it in new code: read `step`.
+   */
   stage: Stage;
   /** An open objection pauses the stage: settle it, then return. */
   paused: boolean;
@@ -90,14 +123,18 @@ export type StageResult = {
   instruction: string;
 };
 
-export const STAGE_TITLE: Record<Stage, string> = {
-  open: "1 Open",
-  understand: "2 Understand",
-  recommend: "3 Recommend",
-  quote_close: "4 Quote and close",
-  order_form: "5 Order form",
-  after: "6 After",
-};
+/** "<number> <title>" of each default stage ("4 Quote and close"), from lib/sales-core/stages.ts SALES_STAGES, in their order. */
+export const STAGE_TITLE: Record<Stage, string> = Object.fromEntries(SALES_STAGES.map((s) => [s.id, `${s.number} ${s.title}`])) as Record<Stage, string>;
+
+/**
+ * "<number> <the kind's default title>" of a step (StageResult.step): what a stage block's header shows before the
+ * company's definitions are applied. A built-in step of the default flow: STAGE_TITLE. A later kind: its label.
+ */
+export function defaultLabelOf(step: StageResult["step"]): string {
+  return Object.hasOwn(STEP_DEFAULTS, step.kind) && step.id === step.kind
+    ? `${step.number} ${STEP_DEFAULTS[step.kind as Stage].title}`
+    : step.label;
+}
 
 /** Before-quote playbook fields with no value yet (reserved keys never count). */
 export function missingForQuote(playbook: Pick<Playbook, "fields">, fields: Record<string, DealFieldValue> | null | undefined) {
@@ -142,22 +179,22 @@ export function deriveStage(input: StageInput): StageResult {
   const questionsAsked = agentQuestionsAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
 
-  let stage: Stage;
-  if (input.paid || input.signed || input.orderForm === "sent") stage = "after";
-  else if (input.quote === "ready") stage = "order_form";
-  else if (input.quote === "awaiting_approval" || confirmed) stage = "quote_close";
-  // A price question skips the check question of stage 3 once nothing is missing for a quote.
-  else if (asked && missing.length === 0) stage = "quote_close";
-  else if (input.agentMessages === 0) stage = "open";
-  // The safety ceiling: whatever the setting and even after a price question.
-  else if (questionsAsked >= QUESTION_CEILING) stage = "recommend";
-  else if (asked) stage = "understand";
-  // Nothing missing: recommend after the first exchange. Else at the seller's number.
-  else if (missing.length === 0 ? questionsAsked >= 1 || input.agentMessages >= 2 : questionsAsked >= budget) stage = "recommend";
-  else stage = "understand";
+  // The step is picked by data (flow engine): the version's flow (resolveFlow: still always DEFAULT_FLOW, today's
+  // cascade as conditions, lib/sales-core/flow.ts), read back to front by currentStep. The step's number and label
+  // come from its place among the flow's steps that are on (resolveSteps); the wording is keyed on its kind.
+  const flow = resolveFlow(input.playbook.flow);
+  const cur = currentStep(flow, factsOf({
+    quote: input.quote, orderForm: input.orderForm, signed: input.signed, paid: input.paid, agentMessages: input.agentMessages,
+    questionsAsked, budget, missing, fields: input.fields,
+  }));
+  const steps = resolveSteps(flow, input.playbook.stages);
+  const step = steps.find((s) => s.id === cur.id) ?? steps[0]!;
+  const kind = step.kind;
 
-  const lines = [`## Stage now: ${STAGE_TITLE[stage]}`, ...stageLines(stage, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget })];
-  if (stage === "open" || stage === "understand" || stage === "recommend" || (stage === "quote_close" && input.quote === "none")) {
+  // The header: the step's number and the kind's default title (the default flow: STAGE_TITLE, byte for byte); a
+  // company's title is applied by the channel afterwards (withStageDefinitions).
+  const lines = [`## Stage now: ${step.defaultLabel}`, ...stageLines(kind, { ...input, missing, missingFields, confirmed, asked, questionsAsked, budget })];
+  if (kind === "open" || kind === "understand" || kind === "recommend" || (kind === "quote_close" && input.quote === "none")) {
     lines.push(`Still missing for a quote: ${missing.length ? missing.join(", ") : "nothing"}.`);
     const unanswered = askedNotAnswered(input.playbook, input.fields);
     if (unanswered.length) lines.push(`Asked and not answered: ${unanswered.join("; ")}.`);
@@ -169,7 +206,9 @@ export function deriveStage(input: StageInput): StageResult {
     const named = open.map((o) => (o.play ? `${objectionTitle(o)}${o.words ? `: "${o.words}"` : ""}` : objectionTitle(o))).join("; ");
     lines.push(`Paused: the buyer has an open objection (${named}). Take the next step of its card not yet used, unless the buyer moved on: a buying signal ends it at once. Record it with update_deal_state objection (settled or dropped when it ends), then return to the stage.`);
   }
-  return { stage, paused: open.length > 0, missingForQuote: missing, pricesAllowed: allowed, instruction: lines.join("\n") };
+  return {
+    step: { id: step.id, kind, number: step.number, label: step.label },    stage: nearestStage(kind), paused: open.length > 0, missingForQuote: missing, pricesAllowed: allowed, instruction: lines.join("\n"),
+  };
 }
 
 type Detail = StageInput & { missing: string[]; missingFields: PlaybookField[]; confirmed: boolean; asked: boolean; questionsAsked: number; budget: number };
@@ -188,9 +227,10 @@ function missingForQuoteLine(d: Detail): string {
   return `Do: ${parts.join("; then ")}. As soon as nothing is left to ask, call create_quote. Never hold the quote back for a question the buyer skipped twice.`;
 }
 
-function stageLines(stage: Stage, d: Detail): string[] {
+/** The step's lines, keyed on its kind (the six built-in kinds; a later kind has no wording yet: no lines). */
+function stageLines(kind: StepKind, d: Detail): string[] {
   const meetingOrHandOff = d.playbook.outcomes.meeting ? "offer a meeting" : "hand off to a person";
-  switch (stage) {
+  switch (kind) {
     case "open":
       return [
         "Do: this is your first message. Say who you are in a few words, react to what the buyer wrote, and ask one easy question about their situation today.",
@@ -267,5 +307,7 @@ function stageLines(stage: Stage, d: Detail): string[] {
         "If the buyer changes what they need: make a new quote and close again. Do not recommend again.",
         "Moves on when: the order is paid, or the buyer ends the chat.",
       ];
+    default:
+      return [];
   }
 }

@@ -18,7 +18,15 @@ export {
 /** Conversation stage definitions (stages.ts): the six default stages as data, a company's overrides, the validator and resolver. */
 export {
   DEFAULT_STAGES, resolveStages, SALES_STAGE_IDS, SALES_STAGES, salesStageDef, STAGE_LIMITS, stageGoalLine, stageOf, stageQuestionsLine, stagesOverridden, stagesSummary,
-  validateStageOverrides, withStageDefinitions, type ResolvedStage, type SalesStageDef, type SalesStageId, type StageOverride, type StageOverrides,
+  validateStageOverrides, withStageDefinitions, type ResolvedStage, type SalesStageDef, type SalesStageId, type StageOverride, type StageOverrides, type StageTexts,
 } from "./stages";
 /** The VAT wording of the settings amounts_said and mention_vat (vat-words.ts): the generated prompt line, rule clause and basis part. */
 export { amountsIncludeVat, unitPricesVatClause, vatAlwaysMentioned, vatBasisPart, vatLine, vatMentionFact, type VatSettings } from "./vat-words";
+/** The conversation flow as data (flow.ts): the step types, DEFAULT_FLOW (today's six stages and cascade), resolveFlow (still always the default), resolveSteps (the steps that are on, numbered, with their texts) and the flow check (validateFlow). */
+export {
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, FLOW_CHECK_MESSAGES, FLOW_OUTCOMES, FLOW_PARAM_LIMITS, quoteOnlyProblem, resolveFlow, resolveSteps,
+  STEP_DEFAULTS, STEP_KINDS, stepParamsOf, validateFlow, validateFlowParams,
+  type ActionId, type Cond, type Flow, type FlowCheck, type FlowCheckContext, type FlowOutcome, type FlowStep, type NoParams, type QuoteCloseParams, type RecommendParams,
+  type ResolvedStep, type StepId, type StepKind,
+  type StepParamsByKind, type StepParamsPatch, type StoredFlow, type UnderstandParams,
+} from "./flow";

@@ -20,7 +20,8 @@ import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/
 import { quotePresentationOf } from "@/lib/agent/quote-presentation";
 import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { stagesOf } from "@/lib/agent/stage-definitions";
-import { SALES_SETTINGS, type SalesSettingDef } from "@/lib/sales-core";
+import { storedFlowSteps } from "@/lib/agent/flow-definitions";
+import { DEFAULT_STEP_PARAMS, FLOW_OUTCOMES, SALES_SETTINGS, STEP_DEFAULTS, type SalesSettingDef } from "@/lib/sales-core";
 import { t, type MessageKey } from "@/lib/i18n";
 import { callLimitShort } from "@/lib/voice/lab";
 import { callVoice, resolveVoiceSettings, voiceCapabilities, voiceModelLabel } from "@/lib/voice/settings";
@@ -467,6 +468,40 @@ function diffStages(r: Rows, a: Playbook, b: Playbook) {
   });
 }
 
+/** The flow params the Compare view names in words (the ones a flow can store today); any other shows its key. */
+const FLOW_PARAM_LABELS = new Set(["questionsWhenNothingMissing", "exchangesWhenNothingMissing", "enterOnPriceAsked"]);
+
+/**
+ * The conversation flow (lib/sales-core/flow.ts), in the stages area, compared as stored and checked
+ * (storedFlowSteps: absent, the standard flow stored explicitly, or a flow that cannot be read = the standard flow).
+ * So a version without `flow` and one that stores the standard flow compare equal. The ending; per step (by the
+ * kind's default title), on or off and each param that differs; the order of the steps.
+ */
+function diffFlow(r: Rows, a: Playbook, b: Playbook) {
+  r.in("stages");
+  const fa = storedFlowSteps(a);
+  const fb = storedFlowSteps(b);
+  const at = (...parts: string[]) => [L("compare.item.flow"), ...parts].join(" · ");
+  const outcome = (o: string) => ((FLOW_OUTCOMES as readonly string[]).includes(o) ? L(`compare.value.flow_outcome.${o}` as MessageKey) : o);
+  r.text(at(L("compare.item.flow_outcome")), outcome(fa.outcome), outcome(fb.outcome));
+  const title = (kind: string) => (Object.hasOwn(STEP_DEFAULTS, kind) ? STEP_DEFAULTS[kind as keyof typeof STEP_DEFAULTS].title : kind);
+  const paramLabel = (p: string) => (FLOW_PARAM_LABELS.has(p) ? L(`compare.item.flow_param.${p}` as MessageKey) : p);
+  const paramValue = (v: unknown) => (typeof v === "boolean" ? yesNo(v) : v === undefined || v === null ? "" : String(v));
+  for (const y of fb.steps) {
+    const x = fa.steps.find((s) => s.id === y.id);
+    const name = title(y.kind);
+    r.text(at(name, L("compare.item.flow_step_on")), x ? yesNo(x.on) : "", yesNo(y.on));
+    const px = (x?.params ?? {}) as Record<string, unknown>;
+    const py = y.params as Record<string, unknown>;
+    const defaults = (Object.hasOwn(DEFAULT_STEP_PARAMS, y.kind) ? DEFAULT_STEP_PARAMS[y.kind as keyof typeof DEFAULT_STEP_PARAMS] : {}) as Record<string, unknown>;
+    for (const p of [...new Set([...Object.keys(px), ...Object.keys(py)])]) {
+      r.text(at(name, paramLabel(p)), paramValue(Object.hasOwn(px, p) ? px[p] : defaults[p]), paramValue(Object.hasOwn(py, p) ? py[p] : defaults[p]));
+    }
+  }
+  const names = (f: typeof fa) => f.steps.map((s) => title(s.kind)).join(", ");
+  r.text(at(L("compare.item.flow_order")), names(fa), names(fb));
+}
+
 /**
  * After the order: "Signed, not paid yet", compared as the reminder runner reads
  * it (unpaidRemindersOf: missing = the defaults 2 / 5 / 7, all on). So a version
@@ -488,7 +523,7 @@ function diffAfter(r: Rows, a: Playbook, b: Playbook) {
 const COVERED = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation", "settings", "stages",
+  "quotePresentation", "settings", "stages", "flow",
 ]);
 
 /** Anything else a playbook holds (a part added later): compared as its stored value. */
@@ -542,6 +577,7 @@ export function diffVersions(a: VersionContent, b: VersionContent, opts: DiffOpt
   diffClose(r, a.playbook, b.playbook);
   diffSettings(r, a.playbook, b.playbook);
   diffStages(r, a.playbook, b.playbook);
+  diffFlow(r, a.playbook, b.playbook);
   diffAfter(r, a.playbook, b.playbook);
   diffOther(r, a.playbook, b.playbook);
   if (opts.platformDetails) {
