@@ -1294,7 +1294,7 @@
           "price_block": null,
           "requests": [
             "8d0c75526adf6f6b",
-            "3e12b4e232afeccc"
+            "41d449f9d1c15dca"
           ],
           "calls": [
             "search_catalog"
@@ -1316,10 +1316,7 @@
                     "value": "An alert on your phone before food spoils.",
                     "one_time_price": "₪500.00",
                     "recurring_price": null,
-                    "volume_prices": [
-                      "one-time from 10: ₪450.00",
-                      "one-time from 50: ₪400.00"
-                    ]
+                    "volume_prices": []
                   },
                   {
                     "sku": "GW-10",
@@ -1355,10 +1352,7 @@
                     "SNS-200": {
                       "one_time_price": "₪590.00",
                       "recurring_price": null,
-                      "volume_prices": [
-                        "one-time from 10: ₪531.00",
-                        "one-time from 50: ₪472.00"
-                      ]
+                      "volume_prices": []
                     },
                     "GW-10": {
                       "one_time_price": "₪660.00",
@@ -1971,6 +1965,641 @@
               }
             }
           ]
+        }
+      ]
+    },
+    "volume_near_tier_80": {
+      "title": "A quantity just under a volume price (9 sensors, a price from 10: within 20%), price asked twice: the unit prices and the catalog show that tier only",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We have 9 fridges. How much would that cost?",
+          "status": "replied",
+          "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1550,
+            "sha256": "7566bd20a06b1f4a"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "6a8c37fb6a86c251",
+            "fc5940261c6dd06c"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "recorded_as_asked": [
+                  "business_type",
+                  "sites"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 1,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ]
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Please just give me the price first.",
+          "status": "replied",
+          "reply": "A fridge sensor is ₪500.00 each, less from 10 sensors. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1940,
+            "sha256": "666b90bb225bd880"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "58c670663f3c01f0",
+            "e22a8c272e97b3a2"
+          ],
+          "calls": [
+            "update_deal_state",
+            "search_catalog"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 2,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ],
+                  "unit_prices": {
+                    "items": [
+                      {
+                        "item": "fridge sensor",
+                        "per": "device",
+                        "price": "₪500.00",
+                        "volume": [
+                          "from 10: ₪450.00"
+                        ]
+                      },
+                      {
+                        "item": "gateway",
+                        "per": "site",
+                        "price": "₪559.32"
+                      },
+                      {
+                        "item": "monitoring plan",
+                        "per": "site",
+                        "fee": "₪76.27/month"
+                      }
+                    ],
+                    "total_built_from": "each item's unit price times how many, plus the fees for each period",
+                    "vat": {
+                      "amounts": "before VAT",
+                      "rate": "18%",
+                      "mention": "only if the buyer asks about VAT"
+                    }
+                  }
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+              }
+            },
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils.",
+                    "one_time_price": "₪500.00",
+                    "recurring_price": null,
+                    "volume_prices": [
+                      "one-time from 10: ₪450.00"
+                    ]
+                  }
+                ],
+                "currency": "ILS",
+                "vat": {
+                  "listed_prices": "Prices include VAT 18%.",
+                  "list_prices_including_vat": {
+                    "SNS-200": {
+                      "one_time_price": "₪590.00",
+                      "recurring_price": null,
+                      "volume_prices": [
+                        "one-time from 10: ₪531.00"
+                      ]
+                    }
+                  },
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "including_vat": {
+      "title": "Sales setting amounts_said including_vat: the unit prices and the quote's totals said including VAT, the before-VAT figures under vat",
+      "prompt": {
+        "chars": 7821,
+        "sha256": "7378deaa8d39b68c"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "Hi, how much does it cost?",
+          "status": "replied",
+          "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1601,
+            "sha256": "b12af151ddf7b9b4"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "b7939a7c299e55eb",
+            "925ae9f37dcd33d6"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "recorded_as_asked": [
+                  "business_type",
+                  "sites"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 1,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ]
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Just tell me the price please.",
+          "status": "replied",
+          "reply": "Sure: a fridge sensor is ₪590.00 each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1994,
+            "sha256": "210ef4ec94489fea"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "72caca2a03b20b19",
+            "727d241e7ccb18c9"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 2,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ],
+                  "unit_prices": {
+                    "items": [
+                      {
+                        "item": "fridge sensor",
+                        "per": "device",
+                        "price": "₪590.00"
+                      },
+                      {
+                        "item": "gateway",
+                        "per": "site",
+                        "price": "₪660.00"
+                      },
+                      {
+                        "item": "monitoring plan",
+                        "per": "site",
+                        "fee": "₪90.00/month"
+                      }
+                    ],
+                    "total_built_from": "each item's unit price times how many, plus the fees for each period",
+                    "vat": {
+                      "amounts": "including VAT",
+                      "rate": "18%",
+                      "prices_before_vat": [
+                        {
+                          "item": "fridge sensor",
+                          "price": "₪500.00"
+                        },
+                        {
+                          "item": "gateway",
+                          "price": "₪559.32"
+                        },
+                        {
+                          "item": "monitoring plan",
+                          "fee": "₪76.27/month"
+                        }
+                      ],
+                      "mention": "only if the buyer asks about VAT"
+                    }
+                  }
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "A restaurant, one site, three fridges.",
+          "status": "replied",
+          "reply": "Here is your quote: ₪2,430.00 one time and ₪90.00/month. Shall I send the order form?",
+          "context": {
+            "chars": 1942,
+            "sha256": "a91c2a198f2a7898"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "595a22820ed13bd0",
+            "59dfce29534e5dfa",
+            "5b4a0c6391a78d23"
+          ],
+          "calls": [
+            "update_deal_state",
+            "create_quote"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪2,430.00",
+                  "recurring": "₪90.00/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "including VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪590.00",
+                    "each gateway: ₪660.00",
+                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "the one-time total: ₪2,430.00",
+                    "the monthly total: ₪90.00 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "including VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪370.68",
+                  "one_time_before_vat": "₪2,059.32",
+                  "recurring_vat": "₪13.73/month",
+                  "recurring_before_vat": "₪76.27/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount including VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Is that with VAT?",
+          "status": "replied",
+          "reply": "Yes, those amounts include VAT. Before VAT it is ₪2,059.32 one time.",
+          "context": {
+            "chars": 1542,
+            "sha256": "5614ab9de6899c5e"
+          },
+          "price_block": null,
+          "requests": [
+            "8da94128e7062db8"
+          ],
+          "calls": [],
+          "results": []
+        }
+      ]
+    },
+    "vat_always": {
+      "title": "Sales setting mention_vat always: amounts before VAT, the basis said once with the unit prices and the quote",
+      "prompt": {
+        "chars": 7810,
+        "sha256": "569f7383239ca025"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "Hi, how much does it cost?",
+          "status": "replied",
+          "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1565,
+            "sha256": "96bfc0615c3b0ce2"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT; say so once with the amounts.",
+          "requests": [
+            "40e441e1c335af41",
+            "ddb2a3cc7cf046af"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "recorded_as_asked": [
+                  "business_type",
+                  "sites"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 1,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ]
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Just tell me the price please.",
+          "status": "replied",
+          "reply": "Sure: a fridge sensor is ₪500.00 each; these prices are before VAT. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1911,
+            "sha256": "b0fea6755a5f12d2"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
+          "requests": [
+            "7b29b604fe8b0f49",
+            "7df2d7a120ec61fc"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 2,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ],
+                  "unit_prices": {
+                    "items": [
+                      {
+                        "item": "fridge sensor",
+                        "per": "device",
+                        "price": "₪500.00"
+                      },
+                      {
+                        "item": "gateway",
+                        "per": "site",
+                        "price": "₪559.32"
+                      },
+                      {
+                        "item": "monitoring plan",
+                        "per": "site",
+                        "fee": "₪76.27/month"
+                      }
+                    ],
+                    "say_basis": "these prices are before VAT",
+                    "total_built_from": "each item's unit price times how many, plus the fees for each period",
+                    "vat": {
+                      "amounts": "before VAT",
+                      "rate": "18%",
+                      "mention": "once with the amounts, as the part that states it says"
+                    }
+                  }
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "A restaurant, one site, three fridges.",
+          "status": "replied",
+          "reply": "Here is your quote: ₪2,059.32 one time and ₪76.27/month; these prices are before VAT. Shall I send the order form?",
+          "context": {
+            "chars": 1859,
+            "sha256": "49cd3d41a6481e33"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said before VAT; say so once with the amounts.",
+          "requests": [
+            "c1482cda812b11ef",
+            "1bb915eb5f0b33bb",
+            "deea7f444d062cb0"
+          ],
+          "calls": [
+            "update_deal_state",
+            "create_quote"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪2,059.32",
+                  "recurring": "₪76.27/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, the basis said once (the last part)",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "the one-time total: ₪2,059.32",
+                    "the monthly total: ₪76.27 a month",
+                    "these prices are before VAT"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪370.68",
+                  "one_time_including_vat": "₪2,430.00",
+                  "recurring_vat": "₪13.73/month",
+                  "recurring_including_vat": "₪90.00/month",
+                  "mention": "once with the amounts, as the part that states it says"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, saying so once (its last part); then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Is that with VAT?",
+          "status": "replied",
+          "reply": "No, those are before VAT. With VAT it is ₪2,430.00 one time.",
+          "context": {
+            "chars": 1530,
+            "sha256": "f8b94d9e9f542449"
+          },
+          "price_block": null,
+          "requests": [
+            "df719962bdb71994"
+          ],
+          "calls": [],
+          "results": []
         }
       ]
     }

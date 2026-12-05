@@ -6,6 +6,7 @@
  * Today the voice test call's lean prompt (lib/voice-guarded/lean.ts) uses these; chat (lib/agent) adopts them later.
  * README.md lists each rule's key, its text and which channel layers use it; tests/unit/sales-core.test.ts pins them.
  */
+import { unitPricesVatClause, type VatSettings } from "./vat-words";
 
 /** One shared sales rule: a stable key (README, tests, logs), a short title, and its text as a prompt line says it. */
 export type SalesRule = { readonly key: string; readonly title: string; readonly text: string };
@@ -26,11 +27,19 @@ export const PRICE_BEFORE_QUOTE: SalesRule = {
  * norm, with no VAT words: owner, 4 Dec 2026), only from a tool result; no refusing or stalling a buyer who wants to
  * move ahead.
  */
-export const PRICE_ASKED_AGAIN: SalesRule = {
-  key: "price_asked_again",
-  title: "Price asked again",
-  text: "Asked again without that information: you may give the unit prices (each item and any monthly fee; they are before VAT, and VAT is not mentioned unless the buyer asks) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.",
-};
+export const PRICE_ASKED_AGAIN: SalesRule = priceAskedAgainRule();
+
+/**
+ * `price_asked_again` with its VAT clause generated from the VAT settings (vat-words.ts unitPricesVatClause; the money
+ * rule's one fallback line). No settings or the defaults: PRICE_ASKED_AGAIN, byte for byte.
+ */
+export function priceAskedAgainRule(s?: VatSettings): SalesRule {
+  return {
+    key: "price_asked_again",
+    title: "Price asked again",
+    text: `Asked again without that information: you may give the unit prices (each item and any monthly fee; ${unitPricesVatClause(s)}) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.`,
+  };
+}
 
 /**
  * callback_when_stuck: the conversation hit a wall; a person calling back may save the sale. Booked only with the

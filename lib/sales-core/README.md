@@ -75,14 +75,35 @@ helper and keeps a generated fallback line).
   price list and are never copied into settings.
 - Voice resolves them when a call loads (`lib/voice/engine.ts`, `Loaded.sales`, the log line `sales settings:
   defaults` or the keys that differ). Chat: not yet.
-- Tests: `tests/unit/sales-core-settings.test.ts` (the list, the resolver, the validator, this README) and
-  `tests/integration/voice-sales-settings.test.ts` (a call with no settings and one with only defaults: the same
-  instructions and tool answers).
+- **The VAT wording** of `amounts_said` and `mention_vat` (`vat-words.ts`): the money rules' one generated line, never
+  free text. `vatLine(settings)` is the prompt's VAT sentence (voice: the end of the call's prices line,
+  `lib/voice-guarded/lean.ts` leanPricesLine); `unitPricesVatClause(settings)` is the VAT clause of `price_asked_again`,
+  and `priceAskedAgainRule(settings)` the rule with it (`PRICE_ASKED_AGAIN` is the rule at the defaults). With the
+  defaults each is today's text, byte for byte. On a call the resolved settings reach every place that says an amount
+  or a VAT fact: the lean prompt, `quoteWords` (`sales`), the short quote and offer (`quote-spoken.ts`,
+  `offer-spoken.ts`) and the unit prices (`unit-prices.ts`).
+- **What the VAT settings do** (step 3; voice, lean calls, i.e. the short quote and offer and the unit prices):
+  - `amounts_said: including_vat`: every amount said includes VAT, from the same source figures (`amountSaid`,
+    `includingVat`): unit prices get the VAT added when the price list excludes it and stay as they are when it includes
+    it (never applied twice); a quote's totals are the quote's own totals (which include the VAT in each). The `vat`
+    facts then say `amounts_said: "including VAT"` and give each total before VAT (`one_time_total_before_vat`,
+    `monthly_total_before_vat`); `lines_basis` says the item prices and totals include VAT.
+  - `mention_vat: always`: the answer carries ONE short part that states the basis (`vatBasisPart`: "these prices are
+    before VAT" / "these prices include VAT"; Hebrew "המחירים לפני מע״מ" / "המחירים כוללים מע״מ"), once per quote or
+    price answer: the last of a quote's `say.parts`, `say_basis` on the unit prices (and `next` says to say it once).
+    None with nothing to pay or in a market with no VAT.
+  - The prompt line for each of the four combinations is `vatLine` (see `vat-words.ts`; tests pin each).
+- Tests: `tests/unit/sales-core-settings.test.ts` (the list, the resolver, the validator, this README),
+  `tests/unit/sales-core-vat.test.ts` (the generated lines, the four combinations in English and Hebrew, `quoteWords`
+  and the unit prices with the settings, `volumeRelevant`), `tests/integration/voice-sales-settings.test.ts` (a call
+  with no settings and one with only defaults: the same instructions and tool answers) and
+  `tests/integration/voice-vat-settings.test.ts` (a Polar call with each VAT setting: the unit prices, the quote's
+  parts and the after-quote check).
 
 | Setting | Options (default first in bold) | Acts in | Money | Status |
 | --- | --- | --- | --- | --- |
-| `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | defined, no effect yet |
-| `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | defined, no effect yet |
+| `amounts_said` | **`before_vat`**, `including_vat` | create_quote (the quote said), check_offer (the offer said), unit prices (price asked again) | yes | voice: on (lean calls); chat: not yet |
+| `mention_vat` | **`only_if_asked`**, `always` | create_quote, check_offer, unit prices | yes | voice: on (lean calls); chat: not yet |
 | `unit_prices_when` | `up_front`, **`second_ask`**, `with_quote_only` | update_deal_state (price question), unit prices | yes | defined, no effect yet |
 | `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
 | `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | defined, no effect yet (known gap: voice still attaches volume tiers whenever unit prices are given, until plan step 5 wires this setting) |
@@ -97,6 +118,12 @@ The one exception is `volume_prices`: its default `when_relevant` is the owner's
 chat adopts it), not today's behaviour. **Known gap:** voice still attaches every item's volume tiers whenever unit
 prices are given (`unitPricesBeforeVat`), whatever the buyer's quantity, which is what `always` describes, until plan
 step 5 wires this setting. Nothing reads the setting yet, so no output changes.
+
+**`volumeRelevant`** (`volume.ts`; for `volume_prices: when_relevant`, no caller on voice yet, chat plugs it in):
+
+| Helper | Input | True when |
+| --- | --- | --- |
+| `volumeRelevant({ qty, tierMinQty, askedForBetterPrice })` | the buyer's known quantity (or none), the tier's minimum quantity, whether the buyer asked for a better price or a discount | the buyer asked for a better price or a discount; or a known `qty` is at least 80% of `tierMinQty` (`VOLUME_NEAR_SHARE`: within about 20% below it, or above). An unknown quantity with no ask: false |
 
 ## Who uses what
 

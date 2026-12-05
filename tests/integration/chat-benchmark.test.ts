@@ -1,6 +1,7 @@
 /**
  * Chat benchmark conversations: a fixed regression set that runs FREE on every `npm test` (docs/BENCHMARKS.md, "Chat
- * set"). Six scripted test-lab chats, each a list of buyer messages with the scripted model rounds of each turn
+ * set"). Nine scripted test-lab chats (six at the default settings, a near-tier volume case, and two with VAT sales
+ * settings on their own accounts: amounts said including VAT, VAT always mentioned), each a list of buyer messages with the scripted model rounds of each turn
  * (ScriptedLlm), through the real V2 chat turn and the real tools (tests/helpers/chat-benchmark.ts). No paid call.
  *
  * Each scenario's record is compared with tests/fixtures/chat-benchmark/baseline.json: the stable prompt's and the
@@ -21,7 +22,7 @@ import { users } from "@/db/schema";
 import type { LlmRequest } from "@/lib/agent/llm";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { BENCH_RECORD, baselineFor } from "../helpers/benchmark";
-import { deal, quoteRef, say, use } from "../helpers/agent-lean";
+import { allResults, deal, quoteRef, say, use } from "../helpers/agent-lean";
 import { runChatBenchmark, seedChatBenchAccount, type ChatBenchRecord, type ChatBenchRun, type ChatBenchScenario, type ChatBenchTurn } from "../helpers/chat-benchmark";
 
 const BASELINE = "tests/fixtures/chat-benchmark/baseline.json";
@@ -66,6 +67,43 @@ const unitPrice = (req: LlmRequest) => {
   }
   return "(none)";
 };
+
+/** The newest unit prices the model read (price_question.unit_prices), or null. */
+const unitPricesIn = (req: LlmRequest) =>
+  (allResults(req).reverse().find((r) => (r.price_question as { unit_prices?: unknown } | undefined)?.unit_prices)?.price_question as { unit_prices: { say_basis?: string } } | undefined)?.unit_prices ?? null;
+/** The newest ready quote the model read (create_quote), as the V2 view gives it. */
+const quoteIn = (req: LlmRequest) =>
+  allResults(req).reverse().find((r) => r.price_logic) as { totals: Record<string, string>; vat: Record<string, string>; price_logic: { parts: string[] } } | undefined;
+
+/** Price asked twice, then the details and the quote, then the buyer asks about VAT (the VAT settings scenarios). */
+const vatSettingsTurns = (p: string, unitReply: (req: LlmRequest) => string, quoteReply: (req: LlmRequest) => string, vatReply: (req: LlmRequest) => string): ChatBenchTurn[] => [
+  {
+    buyer: "Hi, how much does it cost?",
+    rounds: [
+      () => ({ content: [use(`${p}-1a`, "update_deal_state", deal(true, { price_asked: true, asked: ["business_type", "sites"] }))] }),
+      () => ({ content: [say("Happy to give you the price. What kind of business is it, and how many sites?")] }),
+    ],
+  },
+  {
+    buyer: "Just tell me the price please.",
+    rounds: [
+      () => ({ content: [use(`${p}-2a`, "update_deal_state", deal(true, { price_asked: true }))] }),
+      (req) => ({ content: [say(unitReply(req))] }),
+    ],
+  },
+  {
+    buyer: "A restaurant, one site, three fridges.",
+    rounds: [
+      () => ({ content: [use(`${p}-3a`, "update_deal_state", deal(true, { updates: [field("business_type", "Restaurant"), field("sites", "1")] }))] }),
+      () => ({ content: [use(`${p}-3b`, "create_quote", quoteArgs([{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }], 1))] }),
+      (req) => ({ content: [say(quoteReply(req))] }),
+    ],
+  },
+  {
+    buyer: "Is that with VAT?",
+    rounds: [(req) => ({ content: [say(vatReply(req))] })],
+  },
+];
 
 const SCENARIOS: ChatBenchScenario[] = [
   {
@@ -194,6 +232,48 @@ const SCENARIOS: ChatBenchScenario[] = [
       },
     ],
   },
+  {
+    id: "volume_near_tier_80",
+    title: "A quantity just under a volume price (9 sensors, a price from 10: within 20%), price asked twice: the unit prices and the catalog show that tier only",
+    turns: [
+      {
+        buyer: "We have 9 fridges. How much would that cost?",
+        rounds: [
+          () => ({ content: [use("vn-1a", "update_deal_state", deal(true, { price_asked: true, asked: ["business_type", "sites"] }))] }),
+          () => ({ content: [say("Happy to give you the price. What kind of business is it, and how many sites?")] }),
+        ],
+      },
+      {
+        buyer: "Please just give me the price first.",
+        rounds: [
+          () => ({ content: [use("vn-2a", "update_deal_state", deal(true, { price_asked: true })), use("vn-2b", "search_catalog", { query: "sensor" })] }),
+          (req) => ({ content: [say(`A fridge sensor is ${unitPrice(req)} each, less from 10 sensors. What kind of business is it, and how many sites?`)] }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "including_vat",
+    title: "Sales setting amounts_said including_vat: the unit prices and the quote's totals said including VAT, the before-VAT figures under vat",
+    settings: { amounts_said: "including_vat" },
+    turns: vatSettingsTurns(
+      "iv",
+      (req) => `Sure: a fridge sensor is ${unitPrice(req)} each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?`,
+      (req) => `Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}. Shall I send the order form?`,
+      (req) => `Yes, those amounts include VAT. Before VAT it is ${quoteIn(req)!.vat.one_time_before_vat} one time.`,
+    ),
+  },
+  {
+    id: "vat_always",
+    title: "Sales setting mention_vat always: amounts before VAT, the basis said once with the unit prices and the quote",
+    settings: { mention_vat: "always" },
+    turns: vatSettingsTurns(
+      "va",
+      (req) => `Sure: a fridge sensor is ${unitPrice(req)} each; ${unitPricesIn(req)!.say_basis}. What kind of business is it, and how many sites?`,
+      (req) => `Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}; ${quoteIn(req)!.price_logic.parts.at(-1)}. Shall I send the order form?`,
+      (req) => `No, those are before VAT. With VAT it is ${quoteIn(req)!.vat.one_time_including_vat} one time.`,
+    ),
+  },
 ];
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -208,7 +288,11 @@ beforeAll(async () => {
   const [admin] = await db.insert(users).values({ clerkId: "c_chat_bench", email: "chat-bench@platform.test", role: "super_admin" }).returning();
   userId = admin.id;
   acc = await seedChatBenchAccount(db, userId, "Chatbench");
-  for (const s of SCENARIOS) runs[s.id] = await runChatBenchmark(db, acc, userId, s);
+  for (const s of SCENARIOS) {
+    // A scenario with sales settings runs on its own account (the same seed, those settings stored on its draft).
+    const on = s.settings ? await seedChatBenchAccount(db, userId, `Chatbench${s.id.replace(/[^a-z]/gi, "")}`, { settings: s.settings }) : acc;
+    runs[s.id] = await runChatBenchmark(db, on, userId, s);
+  }
 }, 300_000);
 afterAll(async () => t?.close());
 
@@ -234,8 +318,10 @@ describe("chat benchmark conversations: each scenario does what it is named for"
       expect(r.prompt.chars, s.id).toBeGreaterThan(2_000);
       for (const [i, turn] of s.turns.entries()) expect(runs[s.id].requests[i].length, `${s.id} turn ${i + 1}`).toBe(turn.rounds.length);
     }
-    // One stable prompt for the whole set (same account, same version).
-    expect(new Set(SCENARIOS.map((s) => runs[s.id].record.prompt.sha256)).size).toBe(1);
+    // One stable prompt for the default set (same account, same version); a VAT setting changes the prompt's VAT line.
+    const defaults = SCENARIOS.filter((s) => !s.settings);
+    expect(new Set(defaults.map((s) => runs[s.id].record.prompt.sha256)).size).toBe(1);
+    for (const s of SCENARIOS.filter((x) => x.settings)) expect(runs[s.id].record.prompt.sha256, s.id).not.toBe(runs[defaults[0].id].record.prompt.sha256);
   });
 
   it("1 normal path: a ready quote, then the order form sent", () => {
@@ -269,6 +355,43 @@ describe("chat benchmark conversations: each scenario does what it is named for"
     const q = resultsOf("volume_near_tier", "update_deal_state")[1].price_question as { unit_prices: { items: { item: string; volume?: string[] }[] } };
     const sensor = q.unit_prices.items.find((x) => x.item === "fridge sensor")!;
     expect(sensor.volume).toEqual(["from 10: ₪450.00"]);
+  });
+
+  it("5b volume just under a tier (9 of 10): the unit prices and the catalog give that tier, not the one from 50", () => {
+    const q = resultsOf("volume_near_tier_80", "update_deal_state")[1].price_question as { unit_prices: { items: { item: string; volume?: string[] }[] } };
+    expect(q.unit_prices.items.find((x) => x.item === "fridge sensor")!.volume).toEqual(["from 10: ₪450.00"]);
+    const items = resultsOf("volume_near_tier_80", "search_catalog")[0].items as { sku: string; volume_prices?: string[] }[];
+    expect(items.find((i) => i.sku === "SNS-200")!.volume_prices).toEqual(["one-time from 10: ₪450.00"]);
+    // The VAT scenario's buyer named 6 fridges (under 80% of 10): the catalog gives no volume price.
+    const vat = resultsOf("vat_question", "search_catalog").at(-1)!.items as { sku: string; volume_prices?: string[] }[];
+    expect(vat.find((i) => i.sku === "SNS-200")!.volume_prices).toEqual([]);
+  });
+
+  it("7 including VAT: unit prices and totals including VAT (never twice), the before-VAT figures under vat, no figure refused", () => {
+    const [, second] = resultsOf("including_vat", "update_deal_state");
+    const u = (second.price_question as { unit_prices: { items: { item: string; price?: string }[]; vat: Record<string, unknown> } }).unit_prices;
+    expect(u.items.find((x) => x.item === "fridge sensor")!.price).toBe("₪590.00");
+    expect(u.vat).toMatchObject({ amounts: "including VAT", rate: "18%", mention: "only if the buyer asks about VAT" });
+    const q = resultsOf("including_vat", "create_quote")[0];
+    expect(q.totals).toEqual({ one_time: "₪2,430.00", recurring: "₪90.00/month" });
+    expect(q.vat).toMatchObject({ amounts_in_totals: "including VAT", one_time_before_vat: "₪2,059.32", recurring_before_vat: "₪76.27/month" });
+    expect((q.price_logic as { parts: string[] }).parts[0]).toBe("each fridge sensor: ₪590.00");
+    expect(runs.including_vat.record.turns.map((x) => x.reply)).toEqual([
+      expect.any(String),
+      expect.stringContaining("₪590.00"),
+      "Here is your quote: ₪2,430.00 one time and ₪90.00/month. Shall I send the order form?",
+      "Yes, those amounts include VAT. Before VAT it is ₪2,059.32 one time.",
+    ]);
+    expect(runs.including_vat.record.turns.flatMap((x) => x.calls)).not.toContain("reply_figures");
+  });
+
+  it("8 VAT always: before VAT, with the basis part once (unit prices say_basis, the quote's last part)", () => {
+    const [, second] = resultsOf("vat_always", "update_deal_state");
+    expect((second.price_question as { unit_prices: { say_basis?: string } }).unit_prices.say_basis).toBe("these prices are before VAT");
+    const q = resultsOf("vat_always", "create_quote")[0];
+    expect((q.price_logic as { parts: string[] }).parts.at(-1)).toBe("these prices are before VAT");
+    expect(q.vat).toMatchObject({ mention: "once with the amounts, as the part that states it says" });
+    expect(runs.vat_always.record.turns[2].reply).toBe("Here is your quote: ₪2,059.32 one time and ₪76.27/month; these prices are before VAT. Shall I send the order form?");
   });
 
   it("6 callback when stuck: the objection recorded, then the callback request answered", () => {

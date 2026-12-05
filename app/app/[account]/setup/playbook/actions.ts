@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { writeAudit } from "@/lib/accounts/audit";
 import type { PlaybookErrors, PlaybookRowsInput } from "@/lib/agent/playbook";
-import { ENTRY_PARTS, readPlaybookChange, savePlaybookChange, type EntryPart } from "@/lib/agent/playbook-save";
+import { ENTRY_PARTS, readPlaybookChange, saveDraftSalesSettings, savePlaybookChange, type EntryPart } from "@/lib/agent/playbook-save";
+import { ensureDraftVersion } from "@/lib/agent/service";
+import { mergePricesQuoteSettings } from "@/lib/agent/sales-settings";
 import { autoNameModel } from "@/lib/agent/names-auto";
 import { cookies } from "next/headers";
 import { HANDOFF_NOTICE_COOKIE, HANDOFF_NOTICE_MAX_AGE, withDismissed } from "@/lib/agent/handoff-notice";
@@ -72,4 +74,24 @@ export async function savePlaybookPartAction(_prev: PlaybookFormState, form: For
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
   revalidatePath(playbookPath(a.account.slug), "layout");
   redirect(`${playbookPath(a.account.slug)}/${PART_VIEW[part as EntryPart]}?saved=1`);
+}
+
+/** The "Prices and quote" save: done (with the draft's version number), or refused with errors keyed `settings.<key>`. */
+export type SalesSettingsSaveResult = { ok: true; version: number } | { ok: false; errors: PlaybookErrors };
+
+/**
+ * Saves the "Prices and quote" section (amounts_said, mention_vat, volume_prices) into the draft through
+ * saveDraftSalesSettings: only keys that differ from the default are stored; the settings the section does not show
+ * and the rest of the playbook are left as stored. Same access check and audit as the row save.
+ */
+export async function saveSalesSettingsAction(slug: string, raw: unknown): Promise<SalesSettingsSaveResult> {
+  const a = await requireAccount(String(slug ?? ""));
+  const current = await ensureDraftVersion(appDb, a.account.id);
+  const merged = mergePricesQuoteSettings((current.playbook as { settings?: unknown }).settings, raw);
+  if (!merged.ok) return { ok: false, errors: merged.errors };
+  const r = await saveDraftSalesSettings(appDb, a.account.id, merged.value);
+  if (!r.ok) return { ok: false, errors: r.errors };
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
+  revalidatePath(playbookPath(a.account.slug), "layout");
+  return { ok: true, version: current.version };
 }

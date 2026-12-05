@@ -59,7 +59,8 @@ describe("the list", () => {
       expect(row, s.key).toBeDefined();
       expect(row, s.key).toContain(`**\`${s.default}\`**`);
       for (const o of s.options) expect(row, `${s.key}.${o.value}`).toContain(`\`${o.value}\``);
-      expect(row, s.key).toContain("defined, no effect yet");
+      // Step 3: the VAT settings act on voice calls (lean calls); the others have no effect yet.
+      expect(row, s.key).toContain(s.key === "amounts_said" || s.key === "mention_vat" ? "voice: on (lean calls); chat: not yet" : "defined, no effect yet");
     }
   });
 });

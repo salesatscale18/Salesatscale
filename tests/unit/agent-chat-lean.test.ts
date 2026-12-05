@@ -151,11 +151,12 @@ describe("chat lean: the price question, counted by the app", () => {
     expect(unitPricesOf(catalog, entries, { ...list, taxRateBp: 0 })!.vat).toEqual({ applies: "no VAT", mention: "only if the buyer asks about VAT" });
   });
 
-  it("volume prices only when relevant: the buyer's quantity reaches a tier, or the buyer asked", () => {
+  it("volume prices only when relevant: the buyer's quantity is near a tier (80% of it, or above), or the buyer asked", () => {
     const sensor = (q: number | null, asked = false) => unitPricesOf(catalog, entries, list, { quantity: q, asked })!.items[0];
     expect(sensor(null)).not.toHaveProperty("volume");
     expect(sensor(3)).not.toHaveProperty("volume");
-    expect(sensor(9)).not.toHaveProperty("volume");
+    expect(sensor(7)).not.toHaveProperty("volume");
+    expect(sensor(9).volume).toEqual(["from 10: ₪450.00"]);
     expect(sensor(12).volume).toEqual(["from 10: ₪450.00"]);
     expect(sensor(60).volume).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);
     expect(sensor(2, true).volume).toEqual(["from 10: ₪450.00", "from 50: ₪400.00"]);

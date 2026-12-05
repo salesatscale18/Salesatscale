@@ -16,6 +16,7 @@ import type { Db } from "@/db/types";
 import { leads } from "@/db/schema";
 import type { OfferRecord } from "@/lib/agent/offer-records";
 import type { QuoteOrder } from "@/lib/agent/quote-presentation";
+import type { VatSettings } from "@/lib/sales-core/vat-words";
 import { priceWithList, type EngineResult } from "@/lib/pricing/engine";
 import { catalogAutoAdd, engineItems, enginePriceList, pricingContext } from "@/lib/quotes/pricing";
 import type { WordsLanguage } from "./money-words";
@@ -28,7 +29,8 @@ type Priced = Extract<EngineResult, { ok: true }>;
  * are not all priced or the totals differ from the offer's own (`after`): then nothing is said from here.
  */
 export function offerSpokenText(
-  priced: Priced, o: { record: Pick<OfferRecord, "percentBp" | "after">; plainNames: ReadonlyMap<string, string>; language: WordsLanguage; order?: QuoteOrder; short?: boolean },
+  priced: Priced,
+  o: { record: Pick<OfferRecord, "percentBp" | "after">; plainNames: ReadonlyMap<string, string>; language: WordsLanguage; order?: QuoteOrder; short?: boolean; sales?: VatSettings },
 ): QuoteSpoken | null {
   if (!priced.complete) return null;
   if (priced.oneTime.totalMinor !== o.record.after.todayMinor || priced.recurring.totalMinor !== o.record.after.recurringMinor) return null;
@@ -41,6 +43,7 @@ export function offerSpokenText(
     oneTimeTotalMinor: priced.oneTime.totalMinor, recurringTotalMinor: priced.recurring.totalMinor,
     period: priced.recurringPeriod === "year" ? "year" : "month", deliveryBy: null, language: o.language, ...(o.order ? { order: o.order } : {}),
     ...(o.short ? { short: true, oneTimeTaxMinor: priced.oneTime.taxMinor, recurringTaxMinor: priced.recurring.taxMinor } : {}),
+    ...(o.sales ? { sales: o.sales } : {}),
   });
 }
 
@@ -50,7 +53,7 @@ export function offerSpokenText(
  * the offer was made with, or the pricing does not match the offer.
  */
 export async function loadOfferSpoken(
-  db: Db, a: { accountId: string; leadId: string; record: OfferRecord; language: WordsLanguage; order?: QuoteOrder; short?: boolean },
+  db: Db, a: { accountId: string; leadId: string; record: OfferRecord; language: WordsLanguage; order?: QuoteOrder; short?: boolean; sales?: VatSettings },
 ): Promise<QuoteSpoken | null> {
   const [lead] = await db.select({ marketId: leads.marketId }).from(leads).where(and(eq(leads.id, a.leadId), eq(leads.accountId, a.accountId)));
   if (!lead) return null;
@@ -62,5 +65,7 @@ export async function loadOfferSpoken(
   });
   if (!priced.ok) return null;
   const plainNames = new Map(p.catalog.items.map((i) => [i.sku, i.plainName?.trim() || i.name]));
-  return offerSpokenText(priced, { record: a.record, plainNames, language: a.language, ...(a.order ? { order: a.order } : {}), ...(a.short ? { short: true } : {}) });
+  return offerSpokenText(priced, {
+    record: a.record, plainNames, language: a.language, ...(a.order ? { order: a.order } : {}), ...(a.short ? { short: true } : {}), ...(a.sales ? { sales: a.sales } : {}),
+  });
 }

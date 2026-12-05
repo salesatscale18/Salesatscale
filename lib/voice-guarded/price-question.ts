@@ -24,7 +24,9 @@ export const PRICE_NEXT = {
   /** A create_quote refused for before-quote fields this buyer turn, and the save that just gave them (no check question first). */
   quoteAgain: "the buyer gave what the quote needed: call create_quote again now with the same items, then give the price",
   ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, so you can give the price`,
-  unitPrices: (missing: readonly string[]) => `give the unit prices as written (price_question.unit_prices) and briefly how the total is built, then ask for ${list(missing)}`,
+  /** `basis`: the unit prices carry say_basis (mention_vat always), said once with them. */
+  unitPrices: (missing: readonly string[], basis = false) =>
+    `give the unit prices as written (price_question.unit_prices)${basis ? ", their say_basis once," : ""} and briefly how the total is built, then ask for ${list(missing)}`,
 } as const;
 
 /**
@@ -37,7 +39,7 @@ export function priceQuestionResult(asks: number, missing: readonly string[], un
   if (step.kind === "quote") return { facts: { asks }, next: PRICE_NEXT.quote };
   if (step.kind === "unit_prices") {
     const prices = unitPrices();
-    if (prices) return { facts: { asks, missing: step.missing, unit_prices: prices }, next: PRICE_NEXT.unitPrices(step.missing) };
+    if (prices) return { facts: { asks, missing: step.missing, unit_prices: prices }, next: PRICE_NEXT.unitPrices(step.missing, !!prices.say_basis) };
   }
   return { facts: { asks, missing: step.missing }, next: PRICE_NEXT.ask(step.missing) };
 }

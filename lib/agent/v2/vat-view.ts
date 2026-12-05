@@ -14,10 +14,25 @@
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
 import { formatMoney } from "@/lib/domain/money";
-import { beforeVat } from "@/lib/sales-core";
+import { beforeVat, includingVat } from "@/lib/sales-core";
 
 /** Where a V2 turn stores the before-VAT amounts with the result. */
 export const BEFORE_VAT_KEY = "before_vat_figures";
+
+/**
+ * Where a V2 turn stores the amounts including VAT with the result (sales setting `amounts_said: including_vat`, Dec
+ * 2026), on a price list that excludes VAT: the same three results as BEFORE_VAT_KEY, worked out the same way
+ * (includingVatFigures; lib/sales-core includingVat, never added twice). The figure check accepts them and the replay
+ * shows them; the stored amounts before VAT stay as they are and go under the `vat` fact in the V2 view.
+ */
+export const INCLUDING_VAT_KEY = "including_vat_figures";
+
+/**
+ * Where a V2 turn stores which volume prices search_catalog's view shows (the `volume_prices` setting, lib/agent/v2/
+ * price-ask.ts volumeTierFilter): per SKU, the indexes of `volume_prices` kept. Absent (or a SKU not in it): every
+ * volume price shown, as an older row did. Stored only when the filter leaves one out.
+ */
+export const VOLUME_SHOWN_KEY = "volume_prices_shown";
 
 type List = Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">;
 
@@ -36,11 +51,18 @@ export function minorOf(text: string, currency: string): { minor: number; period
   return { minor, ...(period ? { period } : {}) };
 }
 
-/** One amount as before VAT, in the same format; null when it does not read back. */
-export function amountBeforeVat(text: string, l: List): string | null {
+type Convert = (minor: number, l: List) => number;
+
+/** One amount converted (before or including VAT), in the same format; null when it does not read back. */
+function amountAs(text: string, l: List, to: Convert): string | null {
   const m = minorOf(text, l.currency);
-  return m ? formatMoney(beforeVat(m.minor, l), l.currency, m.period ? { period: m.period } : {}) : null;
+  return m ? formatMoney(to(m.minor, l), l.currency, m.period ? { period: m.period } : {}) : null;
 }
+
+/** One amount as before VAT, in the same format; null when it does not read back. */
+export const amountBeforeVat = (text: string, l: List): string | null => amountAs(text, l, beforeVat);
+/** One amount as including VAT (a list that excludes VAT: the VAT added), in the same format; null when it does not read back. */
+export const amountIncludingVat = (text: string, l: List): string | null => amountAs(text, l, includingVat);
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -51,16 +73,20 @@ export function moneyIn(text: string, currency: string): string[] {
   return text.match(new RegExp(`${escape(symbol)}\\d[\\d,]*(?:\\.\\d+)?(?:/(?:month|year))?`, "g")) ?? [];
 }
 
-/** A text with every amount as before VAT; null when an amount does not read back. */
-export function textBeforeVat(text: string, l: List): string | null {
+function textAs(text: string, l: List, to: Convert): string | null {
   let out = text;
   for (const a of new Set(moneyIn(text, l.currency))) {
-    const b = amountBeforeVat(a, l);
+    const b = amountAs(a, l, to);
     if (b === null) return null;
     out = out.split(a).join(b);
   }
   return out;
 }
+
+/** A text with every amount as before VAT; null when an amount does not read back. */
+export const textBeforeVat = (text: string, l: List): string | null => textAs(text, l, beforeVat);
+/** A text with every amount as including VAT; null when an amount does not read back. */
+export const textIncludingVat = (text: string, l: List): string | null => textAs(text, l, includingVat);
 
 export type CatalogBeforeVat = { one_time_price?: string | null; recurring_price?: string | null; volume_prices?: string[] };
 export type BeforeVatFigures = {
@@ -77,7 +103,22 @@ export type BeforeVatFigures = {
  */
 export function beforeVatFigures(name: string, result: Record<string, unknown>, l: List, entries: readonly PriceListEntry[] = []): BeforeVatFigures | null {
   if (!l.pricesIncludeTax || l.taxRateBp <= 0) return null;
-  const money = (minor: number, period?: "month" | "year") => formatMoney(beforeVat(minor, l), l.currency, period ? { period } : {});
+  return figuresAs(name, result, l, entries, beforeVat, "total_including_vat");
+}
+
+/**
+ * The amounts including VAT of a result on a list that excludes VAT (live, V2 turns, `amounts_said: including_vat`);
+ * null when there is nothing to add (a list that includes VAT or has no VAT, a refusal, prices withheld). Same shape
+ * as beforeVatFigures.
+ */
+export function includingVatFigures(name: string, result: Record<string, unknown>, l: List, entries: readonly PriceListEntry[] = []): BeforeVatFigures | null {
+  if (l.pricesIncludeTax || l.taxRateBp <= 0) return null;
+  return figuresAs(name, result, l, entries, includingVat, "total_before_vat");
+}
+
+/** A result's list amounts converted (`to`); `lineKey`: the key of a line amount on this list. */
+function figuresAs(name: string, result: Record<string, unknown>, l: List, entries: readonly PriceListEntry[], to: Convert, lineKey: string): BeforeVatFigures | null {
+  const money = (minor: number, period?: "month" | "year") => formatMoney(to(minor, l), l.currency, period ? { period } : {});
   if (name === "search_catalog" && Array.isArray(result.items)) {
     const bySku = new Map(entries.map((e) => [e.sku, e]));
     const items: Record<string, CatalogBeforeVat> = {};
@@ -98,14 +139,34 @@ export function beforeVatFigures(name: string, result: Record<string, unknown>, 
     return Object.keys(items).length ? { items } : null;
   }
   if ((name === "check_fit" || name === "create_quote") && Array.isArray(result.lines)) {
-    const lines = (result.lines as Record<string, unknown>[]).map((x) => (typeof x.total_including_vat === "string" ? amountBeforeVat(x.total_including_vat, l) : null));
+    const lines = (result.lines as Record<string, unknown>[]).map((x) => (typeof x[lineKey] === "string" ? amountAs(x[lineKey] as string, l, to) : null));
     return lines.some((x) => x !== null) ? { lines } : null;
   }
   if (name === "check_offer" && result.offer && typeof result.offer === "object") {
     const terms = (result.offer as { terms?: unknown }).terms;
     if (typeof terms !== "string" || !moneyIn(terms, l.currency).length) return null;
-    const b = textBeforeVat(terms, l);
+    const b = textAs(terms, l, to);
     return b === null ? null : { terms: b };
   }
   return null;
+}
+
+/**
+ * Which of search_catalog's volume prices to show (VOLUME_SHOWN_KEY), by `keep` (lib/agent/v2/price-ask.ts
+ * volumeTierFilter): per SKU, the indexes kept, in the order the tool lists them (one-time tiers, then recurring
+ * tiers, each in the entry's order). Null when every volume price stays.
+ */
+export function volumeShownOf(result: Record<string, unknown>, entries: readonly PriceListEntry[], keep: (t: { minQty: number }) => boolean): Record<string, number[]> | null {
+  if (!Array.isArray(result.items)) return null;
+  const bySku = new Map(entries.map((e) => [e.sku, e]));
+  const shown: Record<string, number[]> = {};
+  for (const i of result.items as Record<string, unknown>[]) {
+    const e = typeof i.sku === "string" ? bySku.get(i.sku) : undefined;
+    if (!e || !Array.isArray(i.volume_prices) || !i.volume_prices.length) continue;
+    const tiers = [...(e.oneTimeCharged ? e.oneTimeTiers : []), ...(e.recurringCharged ? e.recurringTiers : [])];
+    if (tiers.length !== i.volume_prices.length) continue;
+    const kept = tiers.flatMap((t, n) => (keep(t) ? [n] : []));
+    if (kept.length < tiers.length) shown[i.sku as string] = kept;
+  }
+  return Object.keys(shown).length ? shown : null;
 }

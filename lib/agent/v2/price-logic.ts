@@ -4,11 +4,13 @@
  * product's unit price, then the quantities, then each total (one-time, monthly), in the seller's order, every amount
  * BEFORE VAT and no VAT word. An approach, not a template: short labelled parts (data) the model says in its own
  * words. The VAT stays a fact apart (the result's `vat`, lib/agent/v2/tools.ts totalsBeforeVat), for a buyer who asks.
+ * Those are the defaults of the VAT sales settings (`sales`, passed to quoteWords): including VAT, and/or the basis
+ * said once as the last part.
  * Pure.
  */
 import { formatMoney } from "@/lib/domain/money";
 import type { QuoteOrder } from "@/lib/agent/quote-presentation";
-import { quoteWords } from "@/lib/sales-core";
+import { amountsIncludeVat, quoteWords, vatAlwaysMentioned, type VatSettings } from "@/lib/sales-core";
 
 /** One stored quote line (quote_lines): its charge, unit price and line total (null: not priced). */
 export type QuoteLogicLine = {
@@ -29,16 +31,28 @@ export type QuoteLogicInput = {
   recurringTotalMinor: number; recurringTaxMinor: number;
   /** The seller's order ("how we present a quote"); absent: items then totals. */
   order?: QuoteOrder;
+  /** The VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts). Absent: the defaults. */
+  sales?: VatSettings;
 };
 
 export type QuotePriceLogic = {
   /** The order of `parts` (lib/sales-core QUOTE_WORDS_ORDER_LABEL). */
   order: string;
-  amounts: "before VAT, said with no VAT words";
+  /** How the amounts are said (quotePriceLogicAmounts). */
+  amounts: string;
   parts: string[];
 };
 
-/** A ready quote's price logic for chat (pure): figures before VAT, no VAT words. */
+/**
+ * How a quote's amounts are said, by the VAT settings (the defaults: "before VAT, said with no VAT words"). A quote
+ * with no VAT says its amounts as they are; the label then stays the default one.
+ */
+export function quotePriceLogicAmounts(s?: VatSettings): string {
+  const basis = amountsIncludeVat(s) ? "including VAT" : "before VAT";
+  return vatAlwaysMentioned(s) ? `${basis}, the basis said once (the last part)` : `${basis}, said with no VAT words`;
+}
+
+/** A ready quote's price logic for chat (pure): figures before VAT, no VAT words (the defaults; else by `sales`). */
 export function quotePriceLogic(q: QuoteLogicInput): QuotePriceLogic {
   const w = quoteWords({
     lines: q.lines.map((l) => ({
@@ -51,6 +65,7 @@ export function quotePriceLogic(q: QuoteLogicInput): QuotePriceLogic {
     period: q.period, language: "en", ...(q.order ? { order: q.order } : {}),
     money: (m) => formatMoney(m, q.currency),
     count: (qty, name) => `${qty} × ${name}`,
+    ...(q.sales ? { sales: q.sales } : {}),
   });
-  return { order: w.orderLabel, amounts: "before VAT, said with no VAT words", parts: w.parts };
+  return { order: w.orderLabel, amounts: quotePriceLogicAmounts(q.taxRateBp > 0 ? q.sales : undefined), parts: w.parts };
 }
