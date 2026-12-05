@@ -58,7 +58,9 @@ export type CallPriceSettings = VatSettings & { readonly unit_prices_when?: Unit
 /** The prices line of "Before you act" on a call: where a price may come from (the shared price rules follow it). */
 export function leanPricesLine(s?: CallPriceSettings): string {
   // The VAT sentence is generated from the call's VAT settings (lib/sales-core vatLine): the money rule's one line.
-  return `- Prices: say a price, total or discount only from a tool result (create_quote, check_offer, or the unit prices update_deal_state gives), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. ${vatLine(s)}`;
+  // unit_prices_when with_quote_only: update_deal_state never gives unit prices, so the line does not name them.
+  const from = s?.unit_prices_when === "with_quote_only" ? "create_quote or check_offer" : "create_quote, check_offer, or the unit prices update_deal_state gives";
+  return `- Prices: say a price, total or discount only from a tool result (${from}), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. ${vatLine(s)}`;
 }
 
 /** The prices line with the default VAT settings (today's line). */

@@ -23,13 +23,19 @@ export const PRICE_BEFORE_QUOTE: SalesRule = priceBeforeQuoteRule();
  * `price_before_quote` generated from the settings: `when` is `unit_prices_when` (settings.ts; absent: `second_ask`),
  * `s` the VAT settings. The defaults: PRICE_BEFORE_QUOTE, byte for byte. `when` is passed on its own (never read from
  * `s`), so a channel that does not act on `unit_prices_when` yet keeps today's text whatever is stored.
+ * - `up_front`: something missing: the unit prices first (unit prices only, never a typical or example total; owner,
+ *   Dec 2026), then the ask for what is missing;
+ * - `with_quote_only`: something missing: the exact price comes with the quote; no unit prices or totals before it.
  */
-export function priceBeforeQuoteRule(_s?: VatSettings, _when?: UnitPricesWhen): SalesRule {
-  return {
-    key: "price_before_quote",
-    title: "Price before the quote",
-    text: "When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away. If something it needs is missing (a field still missing for a quote, or how many of an item), ask for exactly that, in your own words, saying it is so you can give them the price.",
-  };
+export function priceBeforeQuoteRule(s?: VatSettings, when?: UnitPricesWhen): SalesRule {
+  const quoteNow = "When the buyer asks the price and there is no quote yet: if you have what the quote needs, say you will give the exact price in a moment and make the quote right away.";
+  const missing = "If something it needs is missing (a field still missing for a quote, or how many of an item),";
+  const then = when === "up_front"
+    ? `give the unit prices (each item and any monthly fee; ${unitPricesVatClause(s)}) and briefly how the total is built, never a typical or example total; then ask for exactly that, in your own words, saying it is so you can give them the exact price. Unit prices only from a tool result, never from memory or these instructions.`
+    : when === "with_quote_only"
+      ? "say the exact price comes with the quote and ask for exactly that, in your own words. No unit prices or totals before the quote."
+      : "ask for exactly that, in your own words, saying it is so you can give them the price.";
+  return { key: "price_before_quote", title: "Price before the quote", text: `${quoteNow} ${missing} ${then}` };
 }
 
 /**
@@ -43,13 +49,17 @@ export const PRICE_ASKED_AGAIN: SalesRule = priceAskedAgainRule();
  * `price_asked_again` with its VAT clause generated from the VAT settings (vat-words.ts unitPricesVatClause; the money
  * rule's one fallback line) and its timing from `when` (`unit_prices_when`, passed on its own; absent: `second_ask`).
  * No settings or the defaults: PRICE_ASKED_AGAIN, byte for byte.
+ * - `up_front`: the unit prices again if the buyer wants them (never a typical or example total), then what is missing;
+ * - `with_quote_only`: still no unit prices; the price comes with the quote; ask again kindly, or offer a call back or
+ *   to carry on (never stall).
  */
-export function priceAskedAgainRule(s?: VatSettings, _when?: UnitPricesWhen): SalesRule {
-  return {
-    key: "price_asked_again",
-    title: "Price asked again",
-    text: `Asked again without that information: you may give the unit prices (each item and any monthly fee; ${unitPricesVatClause(s)}) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.`,
-  };
+export function priceAskedAgainRule(s?: VatSettings, when?: UnitPricesWhen): SalesRule {
+  const text = when === "up_front"
+    ? `Asked again without that information: give the unit prices again if they want them (each item and any monthly fee; ${unitPricesVatClause(s)}), never a typical or example total, then ask again for what the quote needs; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.`
+    : when === "with_quote_only"
+      ? "Asked again without that information: still no unit prices or totals before the quote. Say kindly that the exact price comes with the quote and ask again for what it needs; if they would rather not say now, offer a call back from the team or carry on with what they want to know. Never refuse or stall a buyer who wants to move ahead."
+      : `Asked again without that information: you may give the unit prices (each item and any monthly fee; ${unitPricesVatClause(s)}) and briefly how the total is built; never refuse or stall a buyer who wants to move ahead. Unit prices only from a tool result, never from memory or these instructions.`;
+  return { key: "price_asked_again", title: "Price asked again", text };
 }
 
 /**

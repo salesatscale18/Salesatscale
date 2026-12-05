@@ -27,9 +27,23 @@ export const LEAN_STAGE_SWAPS: readonly LeanSwap[] = [
  * LEAN_STAGE_SWAPS for the call's `unit_prices_when` (lib/sales-core settings; absent: `second_ask`, LEAN_STAGE_SWAPS):
  * the stage lines that say when unit prices come are generated from it.
  */
-export function leanStageSwaps(_when?: UnitPricesWhen): readonly LeanSwap[] {
-  return LEAN_STAGE_SWAPS;
+export function leanStageSwaps(when?: UnitPricesWhen): readonly LeanSwap[] {
+  const to = STAGE_BY_WHEN[when ?? "second_ask"];
+  if (!to) return LEAN_STAGE_SWAPS;
+  return LEAN_STAGE_SWAPS.map((s) => (to[s.label] !== undefined ? { ...s, to: to[s.label]! } : s));
 }
+
+/** The stage lines `unit_prices_when` words differently from the default (by swap label). */
+const STAGE_BY_WHEN: Partial<Record<UnitPricesWhen, Readonly<Record<string, string>>>> = {
+  up_front: {
+    "prices from the quote": "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives for a price question.",
+    "price asked do": "Do: as \"Price before the quote\" says: the unit prices update_deal_state gives, then ask only what the quote still needs; or call create_quote.",
+  },
+  // No unit prices before the quote: the stage's own line stands as it is.
+  with_quote_only: {
+    "prices from the quote": "Prices: only from create_quote. State no price and no total before the quote is made.",
+  },
+};
 
 /**
  * A stage block (or any text holding one) worded for a lean call (pure; a swap that finds nothing changes nothing).

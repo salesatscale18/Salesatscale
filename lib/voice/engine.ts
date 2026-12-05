@@ -4121,7 +4121,8 @@ export class VoiceEngine {
         const held = knowledgeWithoutPrices(forModel);
         if (held && !(await this.hasQuote().catch(() => false))) {
           forModel = held;
-          this.log.info(voiceLine(this.sessionId, "tool lookup_knowledge: price figures held back (a price question before the second ask)"));
+          const until = this.loaded!.sales.unit_prices_when === "with_quote_only" ? "before the quote: unit_prices_when with_quote_only" : "before the second ask";
+          this.log.info(voiceLine(this.sessionId, `tool lookup_knowledge: price figures held back (a price question ${until})`));
         }
       }
       // A lean test call: a save (not a price question, not an objection) that leaves nothing missing for a quote the
