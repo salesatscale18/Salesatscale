@@ -45,7 +45,9 @@ export async function loadQuoteCards(
   const numbers = [...new Set(inputs.filter((i) => !i.link.quoteId).map((i) => i.link.number))];
   const [byId, byNumber, [account], [settings]] = await Promise.all([
     ids.length ? db.select().from(quotes).where(and(eq(quotes.accountId, accountId), inArray(quotes.id, ids))) : Promise.resolve([]),
-    numbers.length ? db.select().from(quotes).where(and(eq(quotes.accountId, accountId), inArray(quotes.number, numbers))) : Promise.resolve([]),
+    // Only links stored before create_quote returned the quote's id come here: all of them real-sequence quotes (a test
+    // quote, numbered in its own sequence since Dec 2026, always carries its id).
+    numbers.length ? db.select().from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.isTest, false), inArray(quotes.number, numbers))) : Promise.resolve([]),
     db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accountId)),
     db.select({ brandColor: orderFormSettings.brandColor }).from(orderFormSettings).where(eq(orderFormSettings.accountId, accountId)),
   ]);

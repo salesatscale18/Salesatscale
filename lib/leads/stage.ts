@@ -23,7 +23,7 @@ import {
   agentVersions, conversations, dealStates, messages, orderForms, orders, quoteVersions, quotes,
   type DealFieldValue, type Playbook, type StoredObjection,
 } from "@/db/schema";
-import { deriveStage, questionBudgetOf, type Stage, type StageFacts } from "@/lib/agent/core/stage";
+import { deriveStage, questionBudgetOf, type Stage, type StageFacts, type StageResult } from "@/lib/agent/core/stage";
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { objectionTitle, openObjections } from "@/lib/agent/core/objections";
 import { priceAsked, recommendationConfirmed } from "@/lib/agent/core/facts";
@@ -82,6 +82,8 @@ export type LeadStageView = {
   steps: LeadStep[];
   /** The kind of the agent's own step (StageResult.step.kind). */
   agentKind: StepKind;
+  /** The agent's own step as the engine reports it (StageResult.step: id, kind, number, label, variant). */
+  agentStep: StageResult["step"];
   /** Deprecated (StageResult.stage): one of the six stage ids. Read `step` / `agentKind`. */
   stage: Stage;
   /** An open objection pauses the stage; its text. */
@@ -125,7 +127,7 @@ export function stageView(i: StageInputs): LeadStageView {
   const past = !!recommend && step.number > recommend.number;
   const open = openObjections(i.deal?.objections);
   return {
-    step, steps, agentKind: r.step.kind, stage: r.stage,
+    step, steps, agentKind: r.step.kind, agentStep: r.step, stage: r.stage,
     // The buyer's own words (O1); a play with no words recorded shows the play's title.
     objection: r.paused ? open.map((o) => o.words || objectionTitle(o)).join("; ") : null,
     human: i.conversationStatus === "human",
