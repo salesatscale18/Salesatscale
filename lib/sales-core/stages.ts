@@ -86,6 +86,12 @@ export type ResolvedStage = {
   readonly overridden: { readonly title: boolean; readonly goal: boolean; readonly questions: boolean };
 };
 
+/**
+ * What the block's lines read of a stage: a `ResolvedStage`, or a flow's `ResolvedStep` (lib/sales-core/flow.ts
+ * `resolveSteps`, numbered by its place among the steps that are on).
+ */
+export type StageTexts = Pick<ResolvedStage, "number" | "title" | "label" | "defaultLabel" | "goal" | "questions" | "overridden">;
+
 /** Limits of what a company may store (characters, after trimming; questions per stage). */
 export const STAGE_LIMITS = { title: 40, goal: 240, question: 160, questions: 5 } as const;
 
@@ -194,12 +200,12 @@ export function stageOf(id: SalesStageId, stages: readonly ResolvedStage[] = DEF
 }
 
 /** Whether anything differs from the platform default (a title, a goal or questions). */
-export function stagesOverridden(stages: readonly ResolvedStage[]): boolean {
+export function stagesOverridden(stages: readonly Pick<ResolvedStage, "overridden">[]): boolean {
   return stages.some((s) => s.overridden.title || s.overridden.goal || s.overridden.questions);
 }
 
 /** One short line for a log: "defaults", or per stage what differs ("understand:title,questions recommend:goal"). */
-export function stagesSummary(stages: readonly ResolvedStage[]): string {
+export function stagesSummary(stages: readonly (Pick<ResolvedStage, "overridden"> & { readonly id: string })[]): string {
   const parts = stages.map((s) => {
     const what = [s.overridden.title && "title", s.overridden.goal && "goal", s.overridden.questions && "questions"].filter(Boolean);
     return what.length ? `${s.id}:${what.join(",")}` : "";
@@ -208,7 +214,7 @@ export function stagesSummary(stages: readonly ResolvedStage[]): string {
 }
 
 /** The goal line of a stage block: only for a goal the company changed (the default goal is in the channel's own "Do:"). */
-export function stageGoalLine(s: ResolvedStage): string | null {
+export function stageGoalLine(s: Pick<ResolvedStage, "overridden" | "goal">): string | null {
   return s.overridden.goal ? `Goal of this stage: ${s.goal}` : null;
 }
 
@@ -216,29 +222,46 @@ export function stageGoalLine(s: ResolvedStage): string | null {
  * The extra questions line of a stage block (none: null). They are discovery questions: never needed for the quote,
  * never recorded as asked, and never a reason to hold the quote back.
  */
-export function stageQuestionsLine(s: ResolvedStage): string | null {
+export function stageQuestionsLine(s: Pick<ResolvedStage, "questions">): string | null {
   if (!s.questions.length) return null;
   return `Also ask, when it fits (each at most once, without insisting; never needed for the quote, so never hold the quote back for them): ${s.questions.map((q) => `"${q}"`).join("; ")}`;
 }
 
-const HEADER = /^## Stage now: (\d) (.+)$/;
+const HEADER = /^## Stage now: (\d+) (.+)$/;
+
+/** A stage's default title: its default label without the number ("Quote and close"). */
+const defaultTitleOf = (s: StageTexts) => s.defaultLabel.replace(/^\d+ /, "");
+
+/**
+ * The stage a "## Stage now: <n> <title>" header is for: the one whose default label it shows ("<n> <default title>"),
+ * else (a flow numbers its steps by position, while resolveStages' six keep their fixed numbers) the one whose default
+ * TITLE it shows, unless that title is a company's title already shown there (applied before: nothing to do).
+ */
+function stageOfHeader(stages: readonly StageTexts[], n: string, title: string): StageTexts | undefined {
+  const exact = stages.find((x) => x.defaultLabel === `${n} ${title}`);
+  if (exact) return exact;
+  if (stages.some((x) => x.overridden.title && x.title === title)) return undefined;
+  return stages.find((x) => defaultTitleOf(x) === title);
+}
 
 /**
  * A text holding stage blocks ("## Stage now: <n> <title>" and the lines after it) with the company's definitions:
- * the header shows the stage's label, an overridden goal goes right under the header, and the extra questions go before
- * the block's "Moves on when:" line (no such line: under the header and goal). A block runs to the next "## " heading
- * or blank line. Only a header with a default label is rewritten (the text as lib/agent/core/stage.ts writes it), and a
- * block that already has its lines is left as it is, so applying it twice changes nothing more. With no overrides it
- * returns `text` itself, byte for byte. Pure.
+ * the header shows the stage's title after the number found in the text (the step's place among the flow's steps that
+ * are on, any number of digits: a flow with a step off numbers the later ones down), an overridden goal goes right
+ * under the header, and the extra questions go before the block's "Moves on when:" line (no such line: under the header
+ * and goal). A block runs to the next "## " heading or blank line. Only a header with a default title is rewritten (the
+ * text as lib/agent/core/stage.ts writes it), matched on the default title; `stages` may be resolveStages' six or a
+ * flow's steps (resolveSteps). A block that already has its lines is left as it is, so applying it twice changes nothing
+ * more. With no overrides it returns `text` itself, byte for byte. Pure.
  */
-export function withStageDefinitions(text: string, stages: readonly ResolvedStage[]): string {
+export function withStageDefinitions(text: string, stages: readonly StageTexts[]): string {
   if (!stagesOverridden(stages) || !text.includes("## Stage now: ")) return text;
   const lines = text.split("\n");
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const m = HEADER.exec(lines[i]!);
-    const s = m ? stages.find((x) => x.defaultLabel === `${m[1]} ${m[2]}`) : undefined;
-    if (!s) {
+    const s = m ? stageOfHeader(stages, m[1]!, m[2]!) : undefined;
+    if (!m || !s) {
       out.push(lines[i]!);
       continue;
     }
@@ -251,7 +274,8 @@ export function withStageDefinitions(text: string, stages: readonly ResolvedStag
       out.push(lines[i]!);
       continue;
     }
-    out.push(`## Stage now: ${s.label}`);
+    // The number found in the text (the step's place), the title from the stage: its label for the default flow.
+    out.push(`## Stage now: ${m[1]} ${s.title}`);
     if (goal) out.push(goal);
     if (!questions) continue;
     const moves = block.findIndex((l) => l.startsWith("Moves on when:"));

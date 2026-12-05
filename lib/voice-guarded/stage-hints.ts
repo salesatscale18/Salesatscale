@@ -10,11 +10,15 @@
  *   the buyer asks (a test call offered to take the installation off).
  */
 import type { QuoteNeeds } from "@/lib/voice/call-stage";
-import { quoteFlowStage } from "./quote-flow";
+import { blockKind, type StepAt } from "@/lib/voice/call-steps";
+import { BEFORE_QUOTE_KINDS, quoteFlowStage } from "./quote-flow";
 
-/** The stages before a quote, where what it needs is said. */
-const QUOTE_STAGES = /^## Stage now: (2 Understand|3 Recommend|4 Quote and close)\b/m;
-/** Stage 4 while a quote waits for the team: nothing to quote. */
+/** A stage block of a step before the quote (by its kind: the default flow's stages 2-4), where what it needs is said. */
+const beforeQuote = (block: string, at: StepAt) => {
+  const kind = blockKind(block, at);
+  return kind !== null && BEFORE_QUOTE_KINDS.includes(kind) && /^## Stage now: /m.test(block);
+};
+/** Quote and close while a quote waits for the team: nothing to quote. */
 const HELD = /waits for the seller's approval/;
 
 export const QUOTE_NEEDS_LINE = "Before create_quote: every quantity must be a number the buyer said or agreed to.";
@@ -29,19 +33,24 @@ export function quoteNeedsLines(n: QuoteNeeds): string[] {
   return lines;
 }
 
-/** The lines after a stage block of stages 2-4; none otherwise (and no database read). */
-export async function guardedStageHints(block: string, needs: () => Promise<QuoteNeeds>): Promise<string[]> {
-  if (!QUOTE_STAGES.test(block) || HELD.test(block)) return [];
+/**
+ * The lines after a stage block of a step before the quote (Understand, Recommend, Quote and close: by the step's kind,
+ * `at.kind`, else the header's number through `at.steps`); none otherwise (and no database read). A kind with no call
+ * wording (lib/voice/call-steps.ts CALL_WORDED_KINDS) gets none.
+ */
+export async function guardedStageHints(block: string, needs: () => Promise<QuoteNeeds>, at: StepAt = {}): Promise<string[]> {
+  if (!beforeQuote(block, at) || HELD.test(block)) return [];
   return quoteNeedsLines(await needs());
 }
 
 /**
  * The guarded profile's hook (VoiceProfile.stageForCall): the block with the quote flow's swaps
- * (lib/voice-guarded/quote-flow.ts), then its lines, then what a quote needs.
+ * (lib/voice-guarded/quote-flow.ts), then its lines, then what a quote needs. `at`: the step's kind and the call's
+ * steps (lib/voice/call-steps.ts StepAt); absent, the header read against the default flow.
  */
-export async function guardedCallStage(block: string, needs: () => Promise<QuoteNeeds>): Promise<string> {
-  const flow = quoteFlowStage(block);
-  const lines = [...flow.lines, ...(await guardedStageHints(flow.block, needs))];
+export async function guardedCallStage(block: string, needs: () => Promise<QuoteNeeds>, at: StepAt = {}): Promise<string> {
+  const flow = quoteFlowStage(block, at);
+  const lines = [...flow.lines, ...(await guardedStageHints(flow.block, needs, at))];
   return lines.length ? `${flow.block}\n${lines.join("\n")}` : flow.block;
 }
 

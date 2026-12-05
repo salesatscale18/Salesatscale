@@ -11,6 +11,8 @@
  * to the golden inputs. Buyer calls get none of it while the constant is off.
  */
 import { RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
+import { blockKind, type CallSteps, type StepAt } from "@/lib/voice/call-steps";
+import type { StepKind } from "@/lib/sales-core/flow";
 import { plainPausedLine } from "./objection-card";
 import { describedStage } from "./wording";
 
@@ -52,11 +54,18 @@ export const PRICES_AFTER_QUOTE_LINE_CONTRACT = "Prices: state a price only from
 /** The prices line once a quote exists, by the result contract pilot (RESULT_CONTRACT_PILOT; test calls only reach here). */
 export const pricesAfterQuoteLine = (pilot: boolean = RESULT_CONTRACT_PILOT) => (pilot ? PRICES_AFTER_QUOTE_LINE_CONTRACT : PRICES_AFTER_QUOTE_LINE);
 
-/** The 5 Order form block's prices line, swapped (pure; any other block as it is). */
-export function orderFormPrices(block: string): string {
-  if (!/^## Stage now: 5 Order form\b/m.test(block)) return block;
-  // Only inside the 5 Order form block (the instructions hold other text around it).
-  const at = block.search(/^## Stage now: 5 Order form\b/m);
+/**
+ * The Order form block's prices line, swapped (pure; any other block as it is). Which block it is comes from the step's
+ * kind (`at.kind`, or the header's number through `at.steps`: the default flow's "5 Order form"), never its title.
+ */
+export function orderFormPrices(block: string, at: StepAt = {}): string {
+  if (blockKind(block, at) !== "order_form") return block;
+  // Only inside the Order form block (the instructions hold other text around it).
+  const start = block.search(/^## Stage now: /m);
+  return start < 0 ? block : orderFormPricesAt(block, start);
+}
+
+function orderFormPricesAt(block: string, at: number): string {
   const end = block.indexOf("\n## ", at + 1);
   const stage = block.slice(at, end < 0 ? undefined : end);
   const swapped = stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? pricesAfterQuoteLine() : l)).join("\n");
@@ -114,27 +123,42 @@ export function applySwaps(text: string, swaps: readonly Swap[]): string {
 /** The swaps that would apply to this text (tests: every one on the golden inputs). */
 export const swapsFound = (text: string, swaps: readonly Swap[]) => swaps.filter((s) => text.includes(s.from));
 
-/** The up-front instructions of a test call (call wiring v2): the instruction and stage swaps. */
-export function quoteFlowInstructions(instructions: string): string {
-  return plainPausedLine(orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS)));
+/**
+ * The up-front instructions of a test call (call wiring v2): the instruction and stage swaps. `steps`: the call's steps
+ * (lib/voice/call-steps.ts), to read which step the instructions' stage block is for (absent: the default flow).
+ */
+export function quoteFlowInstructions(instructions: string, steps?: CallSteps): string {
+  return plainPausedLine(orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS), { steps }));
 }
 
-const STAGE = /^## Stage now: ([^\n]+)/;
 const HELD = /waits for the seller's approval/;
 
 /**
- * A call-worded stage block on a tool result (call wiring v2): the stage swaps; before a quote exists (stages 2-4,
- * not while one waits for approval) prices only from the quote; Recommend: present one set, no prices; Quote and
- * close: straight to create_quote. Returns the block and the lines to add after it.
+ * The step kinds before a quote exists whose blocks take prices only from the quote and what a quote needs (the default
+ * flow's stages 2-4). Keyed on the step's kind, never its title.
  */
-export function quoteFlowStage(block: string): { block: string; lines: string[] } {
-  const title = STAGE.exec(block)?.[1] ?? "";
+export const BEFORE_QUOTE_KINDS: readonly StepKind[] = ["understand", "recommend", "quote_close"];
+
+/**
+ * A call-worded stage block on a tool result (call wiring v2): the stage swaps; before a quote exists (the Understand,
+ * Recommend and Quote and close steps, not while one waits for approval) prices only from the quote; Recommend: present
+ * one set, no prices; Quote and close: straight to create_quote. Returns the block and the lines to add after it.
+ *
+ * Which step the block is for comes from its KIND (`at.kind`: StageResult.step.kind, given by the engine; else the
+ * header's number, which must start the block, through `at.steps`, the call's steps; neither: the default flow), never
+ * from its title, so a renumbered or renamed step keeps its swaps. A kind with no call wording here (explore_needs,
+ * size_solution, qualify, present, book_meeting, next_step, custom; lib/voice/call-steps.ts CALL_WORDED_KINDS) gets no
+ * step-specific swap and no line: its block passes through with only the generic call swaps (the sentence swaps, the
+ * plain "Paused" line, the described example), which change only sentences that are there.
+ */
+export function quoteFlowStage(block: string, at: StepAt = {}): { block: string; lines: string[] } {
+  const kind = blockKind(block, at, true);
   // W2: the stage block's example as a description (lib/voice-guarded/wording.ts).
-  let out = describedStage(plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS))));
-  const beforeQuote = /^(2 Understand|3 Recommend|4 Quote and close)\b/.test(title) && !HELD.test(block);
+  let out = describedStage(plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS), { kind, steps: at.steps })));
+  const beforeQuote = kind !== null && BEFORE_QUOTE_KINDS.includes(kind) && !HELD.test(block);
   if (beforeQuote) out = out.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_FROM_QUOTE_LINE : l)).join("\n");
   const lines: string[] = [];
-  if (title.startsWith("3 Recommend")) lines.push(RECOMMEND_LINE);
-  if (title.startsWith("4 Quote and close") && beforeQuote && !out.includes("Do not call check_fit first")) lines.push(QUOTE_STRAIGHT_LINE);
+  if (kind === "recommend") lines.push(RECOMMEND_LINE);
+  if (kind === "quote_close" && beforeQuote && !out.includes("Do not call check_fit first")) lines.push(QUOTE_STRAIGHT_LINE);
   return { block: out, lines };
 }

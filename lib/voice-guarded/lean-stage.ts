@@ -12,6 +12,12 @@ export type LeanSwap = { readonly label: string; readonly find: string | RegExp;
  * worded for the shared price rules: a price question goes through update_deal_state's result (no "no number before
  * the quote" against price_asked_again), no quote on an assumption (audit C3: the unit prices take its place), and the
  * pitch-question rule said once (the deal-state fields line has it).
+ *
+ * Flow engine (phase 2): these are generic call swaps, keyed on SENTENCES, never on a step's title or number. Each
+ * sentence is written by one step kind's wording (lib/agent/core/stage.ts stageLines, then the quote flow's swaps), so
+ * a swap applies wherever its sentence is, whatever the step's place or name; a step kind with no call wording
+ * (explore_needs, size_solution, qualify, present, book_meeting, next_step, custom) writes none of them, and its block
+ * passes through unchanged. The step-specific swaps are keyed on the step's kind (quote-flow.ts, stage-hints.ts).
  */
 export const LEAN_STAGE_SWAPS: readonly LeanSwap[] = [
   { label: "prices not yet", find: /^Prices: not yet\. [^\n]*$/m, to: "Prices: not yet. A price question: update_deal_state with price_asked true, then as its result says." },

@@ -46,9 +46,10 @@ import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
 import {
-  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, resolveStages, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, volumeAskOf, withoutPriceFigures,
-  type ResolvedStage, type SalesSettings,
+  looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, volumeAskOf, withoutPriceFigures,
+  type ResolvedStep, type SalesSettings, type StepKind,
 } from "@/lib/sales-core";
+import { callStepsOf, DEFAULT_CALL_STEPS, defaultNumbering, stepLabelOf, stepsSummary, type CallSteps, type StepAt } from "./call-steps";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { unitPricesBeforeVat, type VolumeContext } from "@/lib/voice-guarded/unit-prices";
@@ -84,7 +85,7 @@ import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteForModel, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
-import { callStageResult, callStageText, STAGE_SKIP_TOOLS, stageLabel, type QuoteNeeds } from "./call-stage";
+import { callStageResult, callStageText, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 import {
   callbackForCall, FORM_NOT_AGREED_DATA, formNotSentForCall, guardedQuoteForCall, handoffForCall, HELD_FORM_DATA, HELD_QUOTE_DATA, KEPT_DATA,
@@ -236,8 +237,11 @@ export type VoiceProfile = {
   /** Stored on the session (settings.engine) and logged (`engine=<name>`). */
   engine: string;
   loadInstructions(
-    /** `sales`: the call's resolved sales settings (Loaded.sales; absent: the loader reads the version's playbook). */
-    db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date; sales?: SalesSettings },
+    /**
+     * `sales`: the call's resolved sales settings (Loaded.sales; absent: the loader reads the version's playbook).
+     * `steps`: the call's steps (Loaded.steps, lib/voice/call-steps.ts; absent: the loader reads the version's playbook).
+     */
+    db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date; sales?: SalesSettings; steps?: CallSteps },
     /** `modelId`: the realtime model the call runs on (a scripted call: the version's model it stands in for); `isTest`: a test-lab call. */
     /** `language`: the language the call speaks now (a reconnect or wake after the buyer switched language), as Current's loader takes it. */
     opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean },
@@ -266,9 +270,11 @@ export type VoiceProfile = {
    * Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the stage block a call's tool result carries, as the
    * profile words it for a call (guarded: the quote flow's sentence swaps and lines, lib/voice-guarded/quote-flow.ts,
    * then what a quote needs, lib/voice-guarded/stage-hints.ts). `needs` reads the call's quantities as the
-   * quote-quantities guard checks them; called only when the profile wants it. Absent: the block as it is.
+   * quote-quantities guard checks them; called only when the profile wants it. `at`: which step the block is for, by
+   * its kind (StageResult.step.kind when the engine derived it; null: read from the block's header through the call's
+   * steps, lib/voice/call-steps.ts). Absent: the block as it is.
    */
-  stageForCall?(block: string, needs: () => Promise<QuoteNeeds>): Promise<string>;
+  stageForCall?(block: string, needs: () => Promise<QuoteNeeds>, at?: StepAt): Promise<string>;
   /**
    * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
    * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
@@ -856,8 +862,12 @@ export { cutLine };
  */
 type Loaded = {
   session: VoiceSession; conv: Conversation; lead: Lead; version: AgentVersion; account: SellerAccount; sales: SalesSettings;
-  /** The six stage definitions of this call (lib/sales-core/stages.ts), resolved once when the call loads. */
-  stages: readonly ResolvedStage[];
+  /**
+   * The steps of this call's conversation flow (lib/voice/call-steps.ts callStepsOf: the flow's steps that are on,
+   * numbered by position, with the stage definitions of lib/sales-core/stages.ts), resolved once when the call loads.
+   * The default flow: the six stages, item for item, plus each step's kind.
+   */
+  steps: readonly ResolvedStep[];
 };
 
 /** The engine's closing system note, "Voice call ended · m:ss" (exported for the demo seeds). */
@@ -1025,19 +1035,19 @@ export class VoiceEngine {
     return this.loaded?.sales ?? null;
   }
 
-  /** The call's stage definitions once loaded (lib/sales-core/stages.ts), for tests. */
-  get stageDefinitions(): readonly ResolvedStage[] | null {
-    return this.loaded?.stages ?? null;
+  /** The call's steps once loaded (lib/voice/call-steps.ts; their texts: lib/sales-core/stages.ts), for tests. */
+  get stageDefinitions(): readonly ResolvedStep[] | null {
+    return this.loaded?.steps ?? null;
   }
 
-  /** The call's stage definitions (none loaded yet: the defaults). */
-  private get stages(): readonly ResolvedStage[] {
-    return this.loaded?.stages ?? DEFAULT_STAGES;
+  /** The call's steps (none loaded yet: the default flow's). */
+  private get steps(): CallSteps {
+    return this.loaded?.steps ?? DEFAULT_CALL_STEPS;
   }
 
-  /** A text holding a stage block, with the call's stage definitions (lib/voice/call-stage.ts callStageText). */
+  /** A text holding a stage block, with the call's steps and stage definitions (lib/voice/call-stage.ts callStageText). */
   private stageText(text: string): string {
-    return callStageText(text, this.stages);
+    return callStageText(text, this.steps);
   }
 
   /** The call's instructions with the call's stage definitions (their "## Stage now" block). */
@@ -1718,13 +1728,14 @@ export class VoiceEngine {
     // Once per call: the version's sales settings (lib/sales-core), read defensively from the playbook (the playbook
     // type does not declare `settings` yet); the log says "defaults" or the keys that differ.
     const sales = resolveSalesSettings((version.playbook as { settings?: unknown } | null)?.settings);
-    // Once per call: the version's stage definitions (lib/sales-core/stages.ts), read defensively from the playbook (the
-    // playbook type does not declare `stages`); a company's title, goal and questions show in the stage block. Logged
-    // only when not the defaults.
-    const stages = resolveStages((version.playbook as { stages?: unknown } | null)?.stages);
-    this.loaded = { session, conv, lead, version, account, sales, stages };
+    // Once per call: the version's steps (lib/voice/call-steps.ts: its flow through resolveFlow and its stage definitions,
+    // lib/sales-core, read defensively from the playbook: the playbook type does not declare `stages`); a company's
+    // title, goal and questions show in the stage block. Logged only when not the defaults.
+    const steps = callStepsOf(version.playbook);
+    this.loaded = { session, conv, lead, version, account, sales, steps };
     this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
-    if (stagesOverridden(stages)) this.log.info(voiceLine(this.sessionId, `stages: ${stagesSummary(stages)}`));
+    if (!defaultNumbering(steps)) this.log.info(voiceLine(this.sessionId, `flow: ${stepsSummary(steps)}`));
+    if (stagesOverridden(steps)) this.log.info(voiceLine(this.sessionId, `stages: ${stagesSummary(steps)}`));
     if (this.limits.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) {
       this.outQ = new OutputQueue({ clock: this.clock, log: (line) => this.log.info(voiceLine(this.sessionId, `${line} t=${this.offsetMs()}`)), gate: () => this.outGate() });
       this.log.info(voiceLine(this.sessionId, "output queue: on (one numbered queue; notes wait for the browser's played)"));
@@ -1752,7 +1763,7 @@ export class VoiceEngine {
     const recording = await this.startRecording(account);
     this.recorded = recording.on;
     const ctx = this.withStageDefinitions(this.profile
-      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()), sales }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
+      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()), sales, steps }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
       : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded }));
     this.continuingCall = ctx.continuing;
     this.leanFrom(ctx);
@@ -3369,7 +3380,7 @@ export class VoiceEngine {
    * or timeout (a late connection is closed at once).
    */
   private async openModel(opts: { resumed: boolean; woke?: boolean }, ms: number, what: string): Promise<{ conn: RealtimeConnection; openerPrompt: string } | null> {
-    const { account, version, conv, lead, sales } = this.loaded!;
+    const { account, version, conv, lead, sales, steps } = this.loaded!;
     const gen = this.gen;
     const t0 = this.clock.now();
     let openerPrompt = "";
@@ -3381,7 +3392,7 @@ export class VoiceEngine {
     const attempt = (async () => {
       const deal = await readDealState(this.db, account.id, conv.leadId);
       const ctx = this.withStageDefinitions(this.profile
-        ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()), sales }, {
+        ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()), sales, steps }, {
           // The language the call speaks now, as Current (Gemini takes no mid-call language note: it reads it here).
           // (Call wiring v2, B2: the whole call; the profile reads the whole conversation from the database.)
           ...(opts.resumed ? { recap: this.wiringV2() ? [...this.lines] : this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
@@ -3969,7 +3980,8 @@ export class VoiceEngine {
     const { account, conv, version } = this.loaded!;
     const [facts, deal] = await Promise.all([loadStageFacts(this.db, account.id, conv.leadId), readDealState(this.db, account.id, conv.leadId)]);
     const st = deriveStage({ ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages() });
-    return stageLabel(this.stages, st.stage);
+    // The step it is in (StageResult.step), labelled from the call's steps.
+    return stepLabelOf(this.steps, st.step);
   }
 
   private async handleTool(callId: string, name: string, args: unknown) {
@@ -4377,17 +4389,19 @@ export class VoiceEngine {
     const { account, conv, version } = this.loaded!;
     // The block as the profile words it for a call (guarded: the quote flow, what a quote needs); on a test call, the
     // latest ready quote's lines after it (where the agent decides its next step).
-    const hinted = async (block: string) => {
-      const called = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds()) : block;
+    // Which step the block is for: its kind (StageResult.step.kind) when derived here; update_deal_state's own block
+    // carries only text, so its header's number is read through the call's steps (lib/voice/call-steps.ts).
+    const hinted = async (block: string, kind: StepKind | null) => {
+      const called = profile.stageForCall ? await profile.stageForCall(block, () => this.quoteNeeds(), { kind, steps: this.steps }) : block;
       // A lean test call: the stage worded for the shared price rules, as its instructions' stage is.
       const worded = this.leanCall ? leanStage(called, this.loaded!.sales.unit_prices_when) : called;
       const quote = this.testCallFixes() ? latestQuoteLine(await this.latestQuoteLines().catch(() => null)) : null;
-      // Last: the call's stage definitions (the label, a goal and questions the company set), after every swap that
-      // reads the default title.
+      // Last: the call's steps and stage definitions (the label, a goal and questions the company set, the stage
+      // numbers named in sentences), after every swap that reads the block's step.
       return this.stageText(quote ? `${worded}\n${quote}` : worded);
     };
     if (name === "update_deal_state" && typeof forModel.stage === "string") {
-      const block = await hinted(forModel.stage);
+      const block = await hinted(forModel.stage, null);
       // Test calls: the short "unchanged" line when the model already has this block (buyer calls: the whole block).
       return callStageResult({ forModel: { ...forModel, stage: block }, block, title: null, own: true, ownShort: this.testCallFixes(), last: this.stageSentConn });
     }
@@ -4395,7 +4409,7 @@ export class VoiceEngine {
     const st = deriveStage({
       ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages(),
     });
-    return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction)), title: stageLabel(this.stages, st.stage), own: false, last: this.stageSentConn });
+    return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction), st.step.kind), title: stepLabelOf(this.steps, st.step), own: false, last: this.stageSentConn });
   }
 
   /**
