@@ -97,7 +97,8 @@ export function stepLabelOf(steps: CallSteps, step: { readonly id: string; reado
  * The sentences on a call that name a stage NUMBER of the default flow (each found in the code, Dec 2026). Their
  * rewrite for another flow is `withStepNumbers`.
  * - lib/agent/core/stage.ts stageLines, the Understand block: "If you already do, recommend now (stage 3) and ask
- *   nothing more." (every call: the instructions' stage block and the tool results' `stage`).
+ *   nothing more." (every call with Recommend on: the instructions' stage block and the tool results' `stage`; with
+ *   Recommend off the block has its own "Moves on when", which names no stage).
  * - lib/agent/core/design.ts core design, via lib/voice-classic/voice-block.ts (CORE_DESIGN_VOICE) and
  *   lib/agent/core/voice.ts: "…only the recommendation (stage 3) has 4, one per part." and "…if something is unclear,
  *   ask it in stage 2 first." (the guarded, not lean, instructions only: a non-default flow runs lean,
@@ -113,8 +114,8 @@ const NAMES_A_STAGE = /\bstage \d/;
 
 /**
  * A text on a call (instructions, a tool result's stage) with each sentence that names a stage number pointing at the
- * call's steps: Recommend's and Understand's current numbers; a step that is off is not named (Recommend off: "go on to
- * the next step now", naming the step after the block's own, by number and title). The default flow (defaultNumbering):
+ * call's steps: Recommend's and Understand's current numbers; a step that is off is not named (Recommend off: the
+ * recommendation's number dropped; "recommend now (stage 3)" is not written then). The default flow (defaultNumbering):
  * `text` itself, byte for byte. Pure.
  */
 export function withStepNumbers(text: string, steps: CallSteps): string {
@@ -124,16 +125,9 @@ export function withStepNumbers(text: string, steps: CallSteps): string {
   const recommend = of("recommend");
   const understand = of("understand");
   let out = text;
-  if (out.includes(S.recommendNow)) {
-    let to = recommend ? `recommend now (stage ${recommend.number})` : "go on to the next step now";
-    if (!recommend) {
-      // The step after the block's own (the Understand block's: the step its "Moves on when" leads to).
-      const here = stepOfHeader(out, steps) ?? understand ?? null;
-      const next = here ? steps[steps.indexOf(here) + 1] : undefined;
-      if (next) to = `go on to the next step now (stage ${next.number}, ${next.title})`;
-    }
-    out = out.split(S.recommendNow).join(to);
-  }
+  // Recommend off: the core never writes "recommend now (stage 3)" (its Understand block has the recommend_off
+  // variant's own "Moves on when", lib/agent/core/stage.ts), so there is nothing to rewrite.
+  if (recommend && out.includes(S.recommendNow)) out = out.split(S.recommendNow).join(`recommend now (stage ${recommend.number})`);
   if (out.includes(S.recommendationHasFour)) out = out.split(S.recommendationHasFour).join(recommend ? `the recommendation (stage ${recommend.number}) has 4` : "the recommendation has 4");
   if (out.includes(S.askInUnderstand)) out = out.split(S.askInUnderstand).join(understand ? `ask it in stage ${understand.number} first.` : "ask it first.");
   return out;
