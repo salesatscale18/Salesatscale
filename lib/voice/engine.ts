@@ -46,7 +46,8 @@ import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
 import {
-  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, unitPricesFromAsk, withoutPriceFigures, type ResolvedStage, type SalesSettings,
+  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, resolveStages, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, withoutPriceFigures,
+  type ResolvedStage, type SalesSettings,
 } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
@@ -1718,10 +1719,13 @@ export class VoiceEngine {
     // Once per call: the version's sales settings (lib/sales-core), read defensively from the playbook (the playbook
     // type does not declare `settings` yet); the log says "defaults" or the keys that differ.
     const sales = resolveSalesSettings((version.playbook as { settings?: unknown } | null)?.settings);
-    // The stage definitions (lib/sales-core/stages.ts): the platform's six default stages.
-    const stages = DEFAULT_STAGES;
+    // Once per call: the version's stage definitions (lib/sales-core/stages.ts), read defensively from the playbook (the
+    // playbook type does not declare `stages`); a company's title, goal and questions show in the stage block. Logged
+    // only when not the defaults (`skip` is resolved but not acted on: the stage is derived by lib/agent).
+    const stages = resolveStages((version.playbook as { stages?: unknown } | null)?.stages);
     this.loaded = { session, conv, lead, version, account, sales, stages };
     this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
+    if (stagesOverridden(stages)) this.log.info(voiceLine(this.sessionId, `stages: ${stagesSummary(stages)}`));
     if (this.limits.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) {
       this.outQ = new OutputQueue({ clock: this.clock, log: (line) => this.log.info(voiceLine(this.sessionId, `${line} t=${this.offsetMs()}`)), gate: () => this.outGate() });
       this.log.info(voiceLine(this.sessionId, "output queue: on (one numbered queue; notes wait for the browser's played)"));

@@ -218,8 +218,9 @@ Adding or reordering stages is not in scope.
   overrides it returns the text itself, byte for byte, and applying it twice changes nothing more.
 - **Extra questions** are discovery questions: never a playbook field (the quote's needed facts stay the playbook's
   `fields`), never recorded as asked, never counted in the question budget, never needed for the quote.
-- **Skip** is resolved (`skipped`) but no channel acts on it yet: skipping needs `deriveStage` to move past a skipped
-  stage, which is lib/agent's (see "Skip: what deriveStage needs" in the step 6 notes of the voice session).
+- **Skip** is validated and resolved (`skipped`) but no channel acts on it yet: skipping must happen where the stage is
+  derived (`deriveStage`, lib/agent), once for both channels, so that the stage block, the tools' price gate
+  (`pricesAllowed`) and the lead page agree. A channel cannot fake it by re-deriving a later stage.
 - Voice: resolved when a call loads (`lib/voice/engine.ts`, `Loaded.stages`, log line `stages: …` only when not the
   defaults), applied LAST to the call's instructions and to every tool result's `stage` (`lib/voice/call-stage.ts`
   `callStageText`, after the quote-flow, stage-hint and lean swaps that read the default title), and the stage's label
