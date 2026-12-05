@@ -25,7 +25,7 @@ import { localDateIso } from "@/lib/format";
 import { createOrderForm } from "@/lib/orders/service";
 import { pricesAllowed } from "./core/facts";
 import type { ToolDef } from "./llm";
-import type { SalesSettings } from "@/lib/sales-core";
+import { amountSaid, beforeVat, DEFAULT_SALES_SETTINGS, nextTierFor, nextTierRelevant, type NextTier, type SalesSettings } from "@/lib/sales-core";
 import { missingFields } from "./playbook";
 import { deliveryByPhrase, percentText, quoteMessageText } from "./quote-message";
 import { validHeadline } from "./quote-card";
@@ -653,6 +653,56 @@ export function offerTermsOf(o: OfferOption, money: (m: number, period?: "month"
   }
 }
 
+/**
+ * The price list's next cheaper volume tier for each product of a quote version (lib/sales-core nextTierFor), when it
+ * may be surfaced (nextTierRelevant, by the `volume_prices` setting; an explicit ask for a better price or more units
+ * shows it under every setting). `next_tier`: the helper's data, minor units before VAT. `next_tier_facts`: one line per
+ * product in the owner's wording (Dec 2026), its amount as amounts are said (`amounts_said`); the product is named only
+ * when several have a next tier. Never a saving on the total: reaching a tier can raise it. One tier per product (its
+ * first quote line with one). Null when there is none to surface, so the result stays as it was.
+ */
+async function nextTiersOf(ctx: ToolContext, v: QuoteVersion, askedForBetterPrice: boolean): Promise<{ next_tier: NextTier[]; next_tier_facts: string[] } | null> {
+  const p = await pricingOf(ctx);
+  if (!p.priceList) return null;
+  const list = p.priceList.list;
+  // The quote's amounts and the live list's tiers on the same basis only (a list changed since the quote: none).
+  if (list.currency !== v.currency || list.pricesIncludeTax !== v.pricesIncludeTax || list.taxRateBp !== v.taxRateBp) return null;
+  const sales = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
+  const rows = await ctx.db.select().from(quoteLines)
+    .where(and(eq(quoteLines.accountId, ctx.accountId), eq(quoteLines.quoteVersionId, v.id))).orderBy(quoteLines.sortOrder);
+  const entryBySku = new Map(p.priceList.entries.map((e) => [e.sku, e]));
+  const found: { next: NextTier; listMinor: number; period?: "month" | "year"; name: string }[] = [];
+  for (const l of rows) {
+    if (l.unitPriceMinor === null || found.some((f) => f.next.sku === l.sku)) continue;
+    const e = entryBySku.get(l.sku);
+    if (!e) continue;
+    const oneTime = l.chargeType === "one_time";
+    const tiers = oneTime ? (e.oneTimeCharged ? e.oneTimeTiers : []) : (e.recurringCharged ? e.recurringTiers : []);
+    const next = nextTierFor(
+      { sku: l.sku, qty: l.qty, unitMinor: beforeVat(l.unitPriceMinor, list) },
+      tiers.map((t) => ({ minQty: t.minQty, unitMinor: beforeVat(t.priceMinor, list) })),
+    );
+    if (!next || !nextTierRelevant(next, { askedForBetterPrice, volumePrices: sales.volume_prices })) continue;
+    const tier = tiers.find((t) => t.minQty === next.fromQty && beforeVat(t.priceMinor, list) === next.unitMinor);
+    if (!tier) continue;
+    const item = p.catalog?.items.find((i) => i.sku === l.sku);
+    found.push({
+      next, listMinor: tier.priceMinor, ...(oneTime ? {} : { period: (e.recurringPeriod ?? "month") === "year" ? "year" as const : "month" as const }),
+      name: item?.plainName?.trim() || item?.name || l.name,
+    });
+  }
+  if (!found.length) return null;
+  const several = found.length > 1;
+  return {
+    next_tier: found.map((f) => f.next),
+    next_tier_facts: found.map((f) => {
+      const amount = formatMoney(amountSaid(f.listMinor, list, sales), list.currency, f.period ? { period: f.period } : {});
+      const n = f.next.unitsToReach;
+      return `Price list${several ? ` for ${f.name}` : ""}: from ${f.next.fromQty} units, ${amount} each; ${n === 1 ? "1 more unit reaches it" : `${n} more units reach it`}.`;
+    }),
+  };
+}
+
 /** Totals as a tool result states them, from engine totals (complete quotes only). */
 function figuresBreakdown(f: OfferOption["after"], taxRateBp: number, money: (m: number, period?: "month" | "year") => string) {
   return totalsBreakdown({ oneTime: f.oneTime, recurring: f.recurring, period: f.recurringPeriod === "year" ? "year" : "month", taxRateBp, complete: true }, money);
@@ -829,6 +879,12 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     const money = moneyIn(p.priceList.list.currency);
     const tried: OfferRecord["tried"] = r.before.map((e) => ({ type: e.type, n: e.place.n, state: e.made ?? "skipped", ...(e.skip ? { reason: offerSkipText(e.skip) } : {}) }));
     const now = { total_today_including_vat: money(v.oneTimeTotalMinor), recurring_total_including_vat: v.recurringTotalMinor > 0 ? money(v.recurringTotalMinor, v.recurringPeriod === "year" ? "year" : "month") : null };
+    // The price list's next volume tier for the quoted products: check_offer answers the buyer's ask for a better price
+    // or more units, so it shows under every volume_prices setting (nextTierRelevant). For now only on an ask for more
+    // units or when nothing more can be offered, not next to an offer of reason "next" (coordinator, Dec 2026).
+    // None: nothing is added.
+    const showTier = named === "more_units" || !r.next;
+    const tierNext = showTier ? ((await nextTiersOf(ctx, v, true)) ?? {}) : {};
     if (!r.next) {
       // Data only (owner decision 4, 27 Nov): an earlier offer still standing on a live quote, so "nothing more" is not "no offer".
       const standing = await standingOfferOnLiveQuote(ctx.db, ctx.accountId, ctx.leadId, history);
@@ -840,6 +896,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
         ok: true, quote: `Q-${q.number} v${v.version}`, ...fallback, now, offer: null, ...(standing ? { standing_offer: offerRef(standing) } : {}),
         tried: reason, fits: false, why, ...(s && typeof s === "object" && s.detail ? { why_detail: s.detail } : {}), next_available: r.nextAvailable,
         beyond_this: OFFER_BEYOND_THIS,
+        ...tierNext,
         // The seller's card "nothing more" (no record for a named trade that does not fit: the order was not walked).
         ...(r.none === "exhausted" ? { record: { exhausted: true, quoteId: q.id, quoteNumber: q.number, tried } satisfies NoOfferRecord } : {}),
       };
@@ -874,6 +931,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       if_declined: OFFER_IF_DECLINED,
       beyond_this: OFFER_BEYOND_THIS,
       ...(o.terms.spokenOnly ? { yearly_term: OFFER_YEARLY_TERM } : {}),
+      ...tierNext,
       record,
     };
     rememberOfferCall(ctx, name, args, result);
@@ -1147,6 +1205,9 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
           return { sku: l.sku, name: l.name, qty: l.qty, charge, [lineKey(v.pricesIncludeTax, v.taxRateBp)]: total };
         })
       : null;
+    // A ready quote: the price list's next volume tier of a quoted product within reach by the volume_prices setting
+    // (no explicit ask here: nextTierRelevant). None: nothing is added.
+    const tierNext = awaiting ? null : await nextTiersOf(ctx, v, false);
     const quoteResult: Record<string, unknown> = {
         ok: true,
         quote: `Q-${r.quote.number} v${v.version}`,
@@ -1179,6 +1240,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
         ...(bound && offer ? { offer_bound: { offer_id: offer.id, lines: bound.lines, sites: offer.sites ?? null, restored_lines: bound.restored } } : {}),
         ...(headline ? { headline } : {}),
         ...(assumedNow.length ? { quoted_on_assumption: assumedNow } : {}),
+        ...(tierNext ?? {}),
         message: (awaiting
           ? exception
             ? HELD_EXCEPTION_MESSAGE
