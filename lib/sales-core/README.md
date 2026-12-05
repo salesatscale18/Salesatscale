@@ -246,8 +246,8 @@ Adding or reordering stages is not in scope.
 The conversation flow as data (`flow.ts`; flow engine, phase 1, Dec 2026). WHICH step a conversation is in is picked
 by data: `lib/agent/core/flow-engine.ts` `currentStep(flow, facts)` walks the steps that are on from back to front and
 returns the first step whose `enterWhen` holds or whose previous step's `doneWhen` holds (the latest step the facts
-prove was reached); `deriveStage` runs it over `DEFAULT_FLOW`. Nothing is stored about the step; it is derived on every
-read, as before.
+prove was reached); `deriveStage` runs it over the version's flow (`resolveFlow(playbook.flow)`: `DEFAULT_FLOW` unless
+a company stored another). Nothing is stored about the step; it is derived on every read, as before.
 
 - **Types**: `StepKind` (today's six ids, plus kinds reserved for later), `StepId`, `Cond` (the conditions:
   `agent_spoke`, `exchanges`, `facts_known`, `questions_asked`, `confirmed`, `price_asked`, `quote`, `order_form`,
@@ -262,14 +262,47 @@ read, as before.
   (a number or `"budget"`), `ceiling` (6, `QUESTION_CEILING`), `questionsWhenNothingMissing` (1),
   `exchangesWhenNothingMissing` (2); `recommend`: `buyerConfirmed` (only `true` until a "recommendation given" fact
   exists in both channels); `quote_close`: `enterOnPriceAsked`; the other kinds have none (they end on the artifacts).
-  `doneWhenOf(kind, params)` and `enterWhenOf(kind, params)` build the conditions; the defaults give today's cascade
-  exactly. `stepParamsOf` (total) and `validateFlowParams` (errors by param) are for the editor; `FlowStep.params` and
-  the stored steps' `params` hold only what differs. Phase 1 reads no stored params.
+  `doneWhenOf(kind, params, ctx)` and `enterWhenOf(kind, params)` build the conditions; the defaults give today's
+  cascade exactly. `stepParamsOf` (total) and `validateFlowParams` (errors by param) are for the editor;
+  `FlowStep.params` and the stored steps' `params` hold only what differs. Phase 2 (push 2b): three act, the ones the
+  owner exposed first: Understand's number of questions (`afterQuestions`; it IS the playbook's `questionBudget`, one
+  value: the flow never stores it, `saveDraftFlow` writes a number given there into `questionBudget`, 2 to 6,
+  `FLOW_QUESTION_BUDGET`), Understand's "ask at least N even when nothing is missing" (`questionsWhenNothingMissing`)
+  and Quote's `enterOnPriceAsked`. The flow check refuses the others (`ceiling`, `exchangesWhenNothingMissing`,
+  `factsKnown`, Recommend's `buyerConfirmed`) unless they hold their default.
+- **Understand's price hold** (`doneWhenOf("understand", params, ctx)`, `DoneWhenContext`): a price question with
+  something missing holds Understand (its price-step wording). With Quote entered on a price question (the default)
+  the condition is today's, byte for byte; with `enterOnPriceAsked` off the hold applies only while something is
+  missing, so a price question with nothing missing does not leave the buyer in Understand until the ceiling; with no
+  Quote step there is no hold.
 - **`FlowOutcome`**: `paid_on_call` (the default flow), `quote_given`, `meeting_booked`, `handed_over`,
   `next_meeting_other_person` (the decision moves up the chain on the buyer's side; reporting phase "meeting"). Only
   type values beyond the default: no mechanism yet.
-- **`resolveFlow(stored)`**: total, never throws. Phase 1 does NOT read `playbook.flow`: it returns `DEFAULT_FLOW` for
-  anything. No templates, no step library, no editor yet.
+- **`resolveFlow(stored)`** (push 2b): total, never throws. A stored flow that passes `validateFlow` (read on its own)
+  is built from its steps (on/off, order) and params (`doneWhenOf`, `enterWhenOf`, with the flow around it); anything
+  else is `DEFAULT_FLOW` as a whole, never half applied: absent, junk, a flow the check refuses, and a flow equal to
+  the standard one (then `DEFAULT_FLOW` itself, so storing the standard flow explicitly equals storing nothing; the
+  equivalence test proves it over the full grid). Cached per stored value. `stepOn(flow, kind)`. No templates, no step
+  library, no editor yet: nothing in the product stores a flow until the editor ships.
+- **`StepVariant`** (push 2b): `StageResult.step.variant` names the text variant of the step's block, so a channel
+  keys its wording on kind + variant instead of matching sentences: `recommend_off` (Understand in a flow with
+  Recommend off: "Questions left before the quote", "Moves on when: nothing is missing for a quote, or the questions
+  are used up."), `questions_done` (Quote and close with no quote, reached with neither a confirmation nor a price
+  question: "The questions are done."). Absent for every other text, so always absent in the default flow.
+- **The price gate** (push 2b; `lib/agent/core/flow-engine.ts` `pricesOpenFor`, `priceGateStep`): prices open with a
+  quote, on a price question, or once the step before the closing step is done. With Recommend as that step (the
+  default) it is today's `pricesAllowed` exactly; with Recommend off, when Understand is done ("Prices: not yet
+  (lookups withhold them until the quote step or a price question)."; tools: "withheld until the quote step or until
+  the buyer asks for the price"); with both off, once the agent spoke. Read by `deriveStage` (`pricesAllowed`) and by
+  the tools' `pricesOpen` (`lib/agent/tools.ts`: today's two reads while Recommend gates, else the derived stage).
+  "Only with a quote" (`unit_prices_when: with_quote_only`) applies on top, unchanged; it needs a Quote step (rule 12,
+  checked by the flow save and the sales settings save; a flow without Quote is refused anyway while the only ending
+  is "paid on the call").
+- **`flowMapSentence(steps)`** (push 2b, W5): "A sale usually goes: <title 1>, <title 2>, …." with the company's step
+  titles as written (`resolveSteps`; no case change, so proper nouns and acronyms stay as the company typed them and
+  match the step header). Null for the standard six in the standard order, renamed or not (the names already show in
+  each step's header), so the default prompt stays byte-identical. Chat adds it to "How a sale runs" of the stable V2
+  prompt (`lib/agent/v2/prompt.ts` chatStablePromptV2) when it is not null; voice wires its own side.
 - **`resolveSteps(flow, stages)`** (phase 2): the steps of a flow that are on, in order, numbered 1.. by position, each
   a `ResolvedStep` (`ResolvedStage` plus `kind`): texts from `resolveStages(stages)` by id for a built-in step,
   `label` "<number> <the company's title>", `defaultLabel` "<number> <the kind's default title>" (`STEP_DEFAULTS`). For
@@ -290,17 +323,19 @@ read, as before.
   stop the save; notes do not. What it returns to store holds only what differs (`on: false`, params that differ);
   the standard flow is stored as absent. Today it accepts only the six built-in steps and the ending "paid on the
   call": Open first and on; Understand and Recommend may be off, in their own order; Quote, Order form and After last,
-  in order and on; the params `questionsWhenNothingMissing`, `exchangesWhenNothingMissing` and `enterOnPriceAsked`. It
-  refuses the kinds and endings not built yet, texts on a step (a built-in step's texts stay in `stages`),
-  reordering, and the params that need wording first. `quoteOnlyProblem(flow, settings)`: "Only with a quote" needs a
-  Quote step (also checked by the sales settings save). The playbook side: `lib/agent/flow-definitions.ts`
+  in order and on; the params `afterQuestions` (returned as `questionBudget`, never stored), `questionsWhenNothingMissing`
+  and `enterOnPriceAsked`. It refuses the kinds and endings not built yet, texts on a step (a built-in step's texts
+  stay in `stages`), reordering, and the params not exposed yet. `quoteOnlyProblem(flow, settings)`: "Only with a
+  quote" needs a Quote step (also checked by the sales settings save). The playbook side: `lib/agent/flow-definitions.ts`
   (`parsePlaybookFlow`, errors keyed `flow…`; `storedFlowSteps` for Compare) and `saveDraftFlow`
-  (`lib/agent/playbook-save.ts`); every other save keeps `flow`. `resolveFlow` still ignores it.
+  (`lib/agent/playbook-save.ts`); every other save keeps `flow`. Conversations read it through `resolveFlow`.
 - Tests: `tests/unit/sales-core-flow-check.test.ts`, `tests/integration/flow-save.test.ts`,
   `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts`,
   `tests/unit/derive-stage-equivalence.test.ts` (today's cascade, kept as a private copy, against `deriveStage` over the
-  full input grid: the whole result, text included, and `step`) and `tests/integration/flow-passing.test.ts` (a test
-  flow passed through every chat and Leads caller of `deriveStage`: the playbook reaches it whole).
+  full input grid: the whole result, text included, and `step`; the standard flow stored explicitly equals nothing),
+  `tests/integration/flow-passing.test.ts` (a test flow passed through every chat and Leads caller of `deriveStage`:
+  the playbook reaches it whole), `tests/unit/flow-stage-wording.test.ts` (W1 to W5 and the variants, both channels)
+  and `tests/integration/flow-resolve.test.ts` (flows saved through `saveDraftFlow`, run as scripted V2 chats).
 
 ## Who uses what
 

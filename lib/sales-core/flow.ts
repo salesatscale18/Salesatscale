@@ -2,12 +2,13 @@
  * The conversation flow as data (flow engine, phase 1, Dec 2026): the steps of a sales conversation, when each one is
  * done and which facts put the conversation straight into a step. WHICH step a conversation is in is picked by the
  * interpreter (lib/agent/core/flow-engine.ts `currentStep`, back to front: the latest step the facts prove was
- * reached); lib/agent/core/stage.ts `deriveStage` runs it over `DEFAULT_FLOW`. The wording of each step stays in the
+ * reached); lib/agent/core/stage.ts `deriveStage` runs it over the version's flow (`resolveFlow`). The wording of each step stays in the
  * channels, keyed by the step's kind (README.md, "Shared definition vs channel wording").
  *
  * Phase 1: one flow, `DEFAULT_FLOW`, equal to today's six stages and today's stage cascade, byte for byte. There are no
- * templates and no step library beyond the `StepKind` union. `resolveFlow` does NOT read `playbook.flow` yet: it
- * returns `DEFAULT_FLOW` whatever it is given.
+ * templates and no step library beyond the `StepKind` union. Phase 2 (push 2b): `resolveFlow` reads `playbook.flow`:
+ * a stored flow that passes the flow check (`validateFlow`) is built from its steps and params; anything else, and a
+ * flow equal to the standard one, is `DEFAULT_FLOW` as a whole.
  *
  * When a built-in step is done is platform-owned: a company never writes a condition. Later it may set the step's
  * params (toggles and numbers only, `StepParamsByKind`, checked by `validateFlowParams`), from which `doneWhenOf` and
@@ -142,7 +143,7 @@ export type FlowOutcome = "paid_on_call" | "quote_given" | "meeting_booked" | "h
 
 export type Flow = { v: 1; outcome: FlowOutcome; steps: readonly FlowStep[] };
 
-/** What a playbook would store (`playbook.flow`): only the company's part. Conditions are never stored. Not read in phase 1. */
+/** What a playbook stores (`playbook.flow`): only the company's part. Conditions are never stored. Read through `resolveFlow`. */
 export type StoredFlow = {
   v: 1;
   outcome?: FlowOutcome;
@@ -193,7 +194,7 @@ export function stepParamsOf<K extends SalesStageId>(kind: K, given?: unknown): 
 
 /**
  * Errors of a step's stored params, keyed by param name (empty: valid). Absent is fine; unknown params, and any param
- * on a kind without params, are errors. Phase 1 stores none; this is for the editor (phase 2).
+ * on a kind without params, are errors. Used by the flow check (validateFlow), which also refuses the params not exposed yet.
  */
 export function validateFlowParams(kind: StepKind, given: unknown): Record<string, string> {
   if (given === undefined) return {};
@@ -220,10 +221,22 @@ const B: Cond = { is: "facts_known", of: "before_quote" };
 const NEVER: Cond = { any: [] };
 
 /**
- * When a step is done, built from its params (the defaults where not given or not valid). Kinds with no definition yet
- * (the later ones) are never done in phase 1. Pure and total.
+ * What a step's done-when depends on outside its own params: the flow's Quote step. `hasQuote` (default true): the
+ * flow has a Quote step that is on; `quoteOnPriceAsked` (default true): that step is entered on a price question with
+ * nothing missing (its `enterOnPriceAsked`).
  */
-export function doneWhenOf(kind: StepKind, params?: StepParamsPatch): Cond {
+export type DoneWhenContext = { hasQuote?: boolean; quoteOnPriceAsked?: boolean };
+
+/**
+ * When a step is done, built from its params (the defaults where not given or not valid) and the flow around it
+ * (`ctx`). Kinds with no definition yet (the later ones) are never done. Pure and total.
+ *
+ * Understand's price hold: a price question with something missing holds the step (its price-step wording) until
+ * nothing is missing; a price question with nothing missing is Quote's to take (its enterWhen). When Quote does not
+ * take it (`quoteOnPriceAsked` false), the hold applies only while something is missing, so the step still ends;
+ * with no Quote step there is no hold. The default (both true) keeps today's condition, byte for byte.
+ */
+export function doneWhenOf(kind: StepKind, params?: StepParamsPatch, ctx: DoneWhenContext = {}): Cond {
   if (!isBuiltIn(kind)) return NEVER;
   switch (kind) {
     case "open":
@@ -244,7 +257,7 @@ export function doneWhenOf(kind: StepKind, params?: StepParamsPatch): Cond {
               {
                 all: [
                   // A price question with something missing holds the step (its price-step wording).
-                  { not: { is: "price_asked" } },
+                  ...priceHold(ctx),
                   // Nothing missing: early. Else once the question count is spent.
                   p.factsKnown ? { any: [early, { all: [{ not: B }, spent] }] } : spent,
                 ],
@@ -264,6 +277,13 @@ export function doneWhenOf(kind: StepKind, params?: StepParamsPatch): Cond {
     case "after":
       return NEVER; // the last step
   }
+}
+
+/** Understand's price hold for the flow around it (see doneWhenOf). */
+function priceHold(ctx: DoneWhenContext): Cond[] {
+  if (ctx.hasQuote === false) return [];
+  if (ctx.quoteOnPriceAsked === false) return [{ not: { all: [{ is: "price_asked" }, { not: B }] } }];
+  return [{ not: { is: "price_asked" } }];
 }
 
 /** Facts that put the conversation in a step whatever came before, built from its params; none for most kinds. */
@@ -297,13 +317,82 @@ export const DEFAULT_FLOW: Flow = deepFreeze({
   }),
 });
 
+/** Resolved flows by stored value: a playbook's flow is resolved on every derivation (the Leads list: once per lead). */
+const RESOLVED = new WeakMap<object, Flow>();
+
 /**
- * The flow a conversation runs. Total: never throws. Phase 1 does not read `playbook.flow` (nor any stored params): it
- * returns `DEFAULT_FLOW` for anything, `undefined` and junk included.
+ * The flow a conversation runs (`playbook.flow`, as stored). Total: never throws. A stored flow that passes the flow
+ * check (`validateFlow`, read on its own: the sales settings and stage texts are checked when it is saved) is built
+ * from its steps: which are on, their order, and each step's conditions from its params (`doneWhenOf`, `enterWhenOf`,
+ * with the flow around it). Anything else is `DEFAULT_FLOW` as a whole, never half applied: absent, junk, a flow the
+ * check refuses, and a flow equal to the standard one (`resolveFlow` then returns `DEFAULT_FLOW` itself). Understand's
+ * `afterQuestions` is never read from a stored flow: it is the playbook's question budget (`questionBudget`), one
+ * value; the save writes a number given there into `questionBudget` (lib/agent/playbook-save.ts saveDraftFlow).
  */
 export function resolveFlow(stored: unknown): Flow {
-  void stored;
-  return DEFAULT_FLOW;
+  if (typeof stored !== "object" || stored === null) return DEFAULT_FLOW;
+  try {
+    const hit = RESOLVED.get(stored);
+    if (hit) return hit;
+  } catch {
+    return DEFAULT_FLOW;
+  }
+  let flow = DEFAULT_FLOW;
+  try {
+    const r = validateFlow(stored);
+    if (r.ok && r.value) flow = buildFlow(r.value);
+  } catch {
+    flow = DEFAULT_FLOW;
+  }
+  try {
+    RESOLVED.set(stored, flow);
+  } catch {
+    // Not cacheable: resolved again next time.
+  }
+  return flow;
+}
+
+/** A checked stored flow (validateFlow's value: built-in steps only) as a Flow. Frozen. */
+function buildFlow(value: StoredFlow): Flow {
+  const quote = value.steps.find((s) => s.kind === "quote_close");
+  const hasQuote = !!quote && quote.on !== false;
+  const ctx: DoneWhenContext = { hasQuote, quoteOnPriceAsked: hasQuote && stepParamsOf("quote_close", quote?.params).enterOnPriceAsked };
+  return deepFreeze({
+    v: 1,
+    outcome: value.outcome ?? "paid_on_call",
+    steps: value.steps.map((s): FlowStep => {
+      const enterWhen = enterWhenOf(s.kind, s.params);
+      return {
+        id: s.id, kind: s.kind, on: s.on !== false, doneWhen: doneWhenOf(s.kind, s.params, ctx), ...(enterWhen ? { enterWhen } : {}),
+        ...(s.params ? { params: s.params } : {}), allow: ACTION_IDS,
+      };
+    }),
+  });
+}
+
+/** Whether a step of this kind is on in the flow. */
+export const stepOn = (flow: Flow, kind: StepKind): boolean => flow.steps.some((s) => s.kind === kind && s.on);
+
+/**
+ * A named variant of a step's text (StageResult.step.variant), so a channel can key its wording on kind + variant
+ * instead of matching sentences. Absent: the step's usual texts (every text of the default flow).
+ * - `recommend_off`: Understand in a flow with Recommend off (its questions lead to the quote, not to a recommendation).
+ * - `questions_done`: Quote and close with no quote yet, reached with neither a confirmed recommendation nor a price
+ *   question (the step before it ended: the questions are done).
+ */
+export type StepVariant = "recommend_off" | "questions_done";
+
+/**
+ * The flow map sentence (flow engine phase 2, W5) for a prompt's "How a sale runs": "A sale usually goes: <title 1>,
+ * <title 2>, …." with the company's step titles as written (resolveSteps' titles; no case change: a name keeps its
+ * capitals, proper nouns and acronyms included, as the step header shows it). Null when the steps are the standard
+ * six in the standard order, renamed or not (the names already show in each step's header), so the default prompt
+ * stays byte-identical. Pure.
+ */
+export function flowMapSentence(steps: readonly Pick<ResolvedStep, "id" | "title">[]): string | null {
+  if (!steps.length) return null;
+  if (steps.length === SALES_STAGE_IDS.length && steps.every((s, i) => s.id === SALES_STAGE_IDS[i])) return null;
+  return `A sale usually goes: ${steps.map((s) => s.title).join(", ")}.`;
 }
 
 // ---- The flow check (flow engine, phase 2): what a company may store as `playbook.flow` ----
@@ -346,18 +435,30 @@ export type FlowCheckContext = { settings?: unknown; stages?: unknown };
  * The result of the flow check. Errors stop the save; notes are shown and do not. Errors are keyed `_` (the whole
  * value), `outcome`, `steps.<id>` or `steps.<id>.<param or field>`. `value` is what to store: the steps with only what
  * differs from the default (`on: false`, the params that differ), or undefined when the flow equals the standard flow
- * (stored as absent).
+ * (stored as absent). `questionBudget`: Understand's number of questions when one was given (`afterQuestions` as a
+ * number): never kept in the flow, it is the playbook's question budget, which the save writes.
  */
 export type FlowCheck =
-  | { ok: true; value: StoredFlow | undefined; notes: string[] }
+  | { ok: true; value: StoredFlow | undefined; notes: string[]; questionBudget?: number }
   | { ok: false; errors: Record<string, string>; notes: string[] };
 
 const FLOW_KEYS = new Set(["v", "outcome", "steps"]);
 const STORED_STEP_KEYS = new Set(["id", "kind", "on", "params"]);
 /** Texts a stored step may hold later (new kinds); a built-in step's texts live in `stages` (stages.ts). */
 const STEP_TEXT_KEYS = new Set(["title", "goal", "guidance", "questions", "finds"]);
-/** Params refused until they have wording of their own (they would change what the stage block says). */
-const PARAMS_NOT_YET: { readonly [K in SalesStageId]?: readonly string[] } = { understand: ["afterQuestions", "factsKnown", "ceiling"] };
+/**
+ * Params refused for now (the owner exposes three first: Understand's number of questions and "ask at least N even
+ * when nothing is missing", and Quote's entry on a price question). The others would change what the stage block says
+ * or need wording first.
+ */
+const PARAMS_NOT_YET: { readonly [K in SalesStageId]?: readonly string[] } = { understand: ["factsKnown", "ceiling", "exchangesWhenNothingMissing"] };
+
+/**
+ * Understand's number of questions (`afterQuestions`) is the playbook's question budget (`questionBudget`, 2 to 6;
+ * lib/agent/core/stage.ts QUESTION_BUDGET, a test pins it): one value. The flow never stores it; the check returns it
+ * as `questionBudget` for the save to write.
+ */
+export const FLOW_QUESTION_BUDGET = { min: 2, max: 6 } as const;
 
 /**
  * Whether `unit_prices_when: with_quote_only` (sales settings) can work with a stored flow: it needs a Quote step that
@@ -382,10 +483,12 @@ export function quoteOnlyProblem(storedFlow: unknown, settings: unknown): string
  * total (never throws). The value is `{ v: 1, outcome?, steps }`, the full ordered list of the steps, each
  * `{ id, kind, on?, params? }`.
  *
- * Phase 2a: only today's six steps and the ending "paid on the call" are built. Open first; Understand and Recommend
- * may be off (in their own order); Quote, Order form and After last, in order and on. Params: the whole numbers and
- * toggles that will act (`validateFlowParams`), except those that need wording first. The kinds and endings not built
- * yet, texts on a step (a built-in step's texts live in `stages`) and reordering are refused.
+ * Phase 2: only today's six steps and the ending "paid on the call" are built. Open first; Understand and Recommend
+ * may be off (in their own order); Quote, Order form and After last, in order and on. Params: the three the owner
+ * exposed first (Understand's `afterQuestions`, the question budget, 2 to 6, and `questionsWhenNothingMissing`;
+ * Quote's `enterOnPriceAsked`); the others (`ceiling`, `exchangesWhenNothingMissing`, `factsKnown`, Recommend's
+ * `buyerConfirmed`) may only hold their default. The kinds and endings not built yet, texts on a step (a built-in
+ * step's texts live in `stages`) and reordering are refused.
  */
 export function validateFlow(stored: unknown, ctx: FlowCheckContext = {}): FlowCheck {
   const M = FLOW_CHECK_MESSAGES;
@@ -414,6 +517,7 @@ function checkFlow(stored: unknown, ctx: FlowCheckContext): FlowCheck {
   // Each step: its shape, its kind, its params.
   type Step = { id: SalesStageId; on: boolean; params?: Record<string, unknown> };
   const steps: Step[] = [];
+  let questionBudget: number | undefined;
   const seen = new Set<string>();
   let readable = true;
   for (const raw of stored.steps as unknown[]) {
@@ -459,11 +563,20 @@ function checkFlow(stored: unknown, ctx: FlowCheckContext): FlowCheck {
       else {
         for (const [p, msg] of Object.entries(perr)) {
           const check = (PARAM_CHECKS[kind] as Record<string, ParamCheck>)[p];
-          add(`${key}.${p}`, check && "int" in check && msg.startsWith("must be a whole number") ? M.wholeNumber(check.int.min, check.int.max) : msg === "must be true or false" ? M.unreadable : M.settingNotYet);
+          const range = kind === "understand" && p === "afterQuestions" ? FLOW_QUESTION_BUDGET : check && "int" in check ? check.int : null;
+          add(`${key}.${p}`, range && msg.startsWith("must be a whole number") ? M.wholeNumber(range.min, range.max) : msg === "must be true or false" ? M.unreadable : M.settingNotYet);
         }
-        // Only what differs from the default is kept; a param that needs wording first may not differ.
+        // Understand's number of questions is the question budget (one value): a whole number from 2 to 6, returned
+        // for the save to write, never kept in the flow.
+        const given = raw.params as Record<string, unknown>;
+        if (kind === "understand" && Object.hasOwn(given, "afterQuestions") && !Object.hasOwn(perr, "afterQuestions") && typeof given.afterQuestions === "number") {
+          const n = given.afterQuestions;
+          if (n < FLOW_QUESTION_BUDGET.min || n > FLOW_QUESTION_BUDGET.max) add(`${key}.afterQuestions`, M.wholeNumber(FLOW_QUESTION_BUDGET.min, FLOW_QUESTION_BUDGET.max));
+          else questionBudget = n;
+        }
+        // Only what differs from the default is kept; a param refused for now may not differ.
         const defaults = DEFAULT_STEP_PARAMS[kind] as Record<string, unknown>;
-        const differ = Object.entries(raw.params as Record<string, unknown>).filter(([p, v]) => !Object.hasOwn(perr, p) && v !== defaults[p]);
+        const differ = Object.entries(given).filter(([p, v]) => !Object.hasOwn(perr, p) && v !== defaults[p] && !(kind === "understand" && p === "afterQuestions"));
         for (const [p] of differ) if (PARAMS_NOT_YET[kind]?.includes(p)) add(`${key}.${p}`, M.settingNotYet);
         if (differ.length) params = Object.fromEntries(differ);
       }
@@ -503,12 +616,14 @@ function checkFlow(stored: unknown, ctx: FlowCheckContext): FlowCheck {
     else if (off("recommend")) notes.push(FLOW_CHECK_MESSAGES.noteNoRecommend);
   }
   if (Object.keys(errors).length) return { ok: false, errors, notes };
+  const budget = questionBudget !== undefined ? { questionBudget } : {};
   // Equal to the standard flow: stored as absent.
-  if (steps.every((s) => s.on && !s.params)) return { ok: true, value: undefined, notes };
+  if (steps.every((s) => s.on && !s.params)) return { ok: true, value: undefined, notes, ...budget };
   return {
     ok: true,
     value: { v: 1, steps: steps.map((s) => ({ id: s.id, kind: s.id, ...(s.on ? {} : { on: false as const }), ...(s.params ? { params: s.params as StepParamsPatch } : {}) })) },
     notes,
+    ...budget,
   };
 }
 

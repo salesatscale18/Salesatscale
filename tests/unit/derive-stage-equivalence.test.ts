@@ -10,6 +10,7 @@
  *
  * Phase 2, push 1: the result also carries `step` (id, kind, number, label). Over the same grid it is the stage itself:
  * kind and id equal the stage, number 1..6, label STAGE_TITLE; a renamed stage changes only the label.
+ * Push 2b: resolveFlow reads `playbook.flow`; the standard flow stored explicitly gives the same result as nothing.
  * Pure; no model, no database.
  */
 import { describe, expect, it } from "vitest";
@@ -20,6 +21,7 @@ import {
   agentQuestionsAsked, askedNotAnswered, deriveStage, HELPS_THE_PITCH_RULE, missingForQuote, QUESTION_CEILING, questionBudgetOf, STAGE_TITLE,
   type StageInput, type StageResult as StageResultNow,
 } from "@/lib/agent/core/stage";
+import { SALES_STAGE_IDS } from "@/lib/sales-core";
 
 /** The result as it was before `step` (phase 2, push 1): what the reference below returns. */
 type StageResult = Omit<StageResultNow, "step">;
@@ -281,5 +283,36 @@ describe("deriveStage through the flow engine equals today's cascade (C14a)", ()
     });
     expect(atRecommend.step).toEqual({ id: "recommend", kind: "recommend", number: 3, label: "3 Suggest" });
     expect(atRecommend.instruction.startsWith("## Stage now: 3 Recommend\n")).toBe(true);
+  });
+});
+
+describe("a stored flow equal to the standard one (push 2b: resolveFlow reads playbook.flow)", () => {
+  /** The standard flow stored explicitly, three ways: the bare list, every default spelled out, and with the question budget as Understand's number. */
+  const EXPLICIT: unknown[] = [
+    { v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id })) },
+    {
+      v: 1, outcome: "paid_on_call",
+      steps: SALES_STAGE_IDS.map((id) => ({
+        id, kind: id, on: true,
+        ...(id === "understand" ? { params: { questionsWhenNothingMissing: 1, exchangesWhenNothingMissing: 2, afterQuestions: "budget", factsKnown: true, ceiling: 6 } } : {}),
+        ...(id === "recommend" ? { params: { buyerConfirmed: true } } : {}),
+        ...(id === "quote_close" ? { params: { enterOnPriceAsked: true } } : {}),
+      })),
+    },
+    { v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(id === "understand" ? { params: { afterQuestions: 4 } } : {}) })) },
+  ];
+
+  it("storing the default flow explicitly equals storing nothing: the whole StageResult over the full grid", () => {
+    let n = 0;
+    let firstDiff: { input: StageInput; flow: unknown } | null = null;
+    for (const input of grid()) {
+      const none = JSON.stringify(deriveStage(input));
+      for (const flow of EXPLICIT) {
+        n++;
+        if (JSON.stringify(deriveStage({ ...input, playbook: { ...input.playbook, flow } })) !== none && !firstDiff) firstDiff = { input, flow };
+      }
+    }
+    expect(firstDiff).toBeNull();
+    expect(n).toBe(2 * 2 * 3 * 3 * 2 * 2 * 3 * 4 * 8 * 5 * 2 * EXPLICIT.length);
   });
 });
