@@ -256,9 +256,34 @@ read, as before.
   type values beyond the default: no mechanism yet.
 - **`resolveFlow(stored)`**: total, never throws. Phase 1 does NOT read `playbook.flow`: it returns `DEFAULT_FLOW` for
   anything. No templates, no step library, no editor yet.
-- Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts` and
+- **`resolveSteps(flow, stages)`** (phase 2): the steps of a flow that are on, in order, numbered 1.. by position, each
+  a `ResolvedStep` (`ResolvedStage` plus `kind`): texts from `resolveStages(stages)` by id for a built-in step,
+  `label` "<number> <the company's title>", `defaultLabel` "<number> <the kind's default title>" (`STEP_DEFAULTS`). For
+  `DEFAULT_FLOW` it equals `resolveStages(stages)` item for item. Total. Every reader reads the steps through it, so
+  the home of a step's texts can move later without touching readers.
+- **`StageResult.step`** (`lib/agent/core/stage.ts`, phase 2): `deriveStage` returns `{ id, kind, number, label }` of
+  the step the conversation is in: the truth for every reader, so nobody has to parse the block's header. The header
+  is written from the step (`"<number> <the kind's default title>"`, the same bytes as before for the default flow)
+  and the "Do:" lines are keyed on `step.kind` in both channels (`stageLines`, `stepLines`). `StageResult.stage` stays
+  one of the six ids for old readers (a later kind: the nearest of the six); new code reads `step`. For voice: swaps
+  can key on `step.kind`, a renamed step's header on `step.label`.
+- **`validateFlow(stored, { settings, stages })`** (phase 2, the flow check): whether a value may be saved as
+  `playbook.flow`: `{ v: 1, outcome?, steps }`, the full ordered list of the steps, each `{ id, kind, on?, params? }`.
+  Pure and total. Errors (keyed `_`, `outcome`, `steps.<id>[.<param>]`, the plain messages in `FLOW_CHECK_MESSAGES`)
+  stop the save; notes do not. What it returns to store holds only what differs (`on: false`, params that differ);
+  the standard flow is stored as absent. Today it accepts only the six built-in steps and the ending "paid on the
+  call": Open first and on; Understand and Recommend may be off, in their own order; Quote, Order form and After last,
+  in order and on; the params `questionsWhenNothingMissing`, `exchangesWhenNothingMissing` and `enterOnPriceAsked`. It
+  refuses the kinds and endings not built yet, texts on a step (a built-in step's texts stay in `stages`),
+  reordering, and the params that need wording first. `quoteOnlyProblem(flow, settings)`: "Only with a quote" needs a
+  Quote step (also checked by the sales settings save). The playbook side: `lib/agent/flow-definitions.ts`
+  (`parsePlaybookFlow`, errors keyed `flow…`; `storedFlowSteps` for Compare) and `saveDraftFlow`
+  (`lib/agent/playbook-save.ts`); every other save keeps `flow`. `resolveFlow` still ignores it.
+- Tests: `tests/unit/sales-core-flow-check.test.ts`, `tests/integration/flow-save.test.ts`,
+  `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts`,
   `tests/unit/derive-stage-equivalence.test.ts` (today's cascade, kept as a private copy, against `deriveStage` over the
-  full input grid: the whole result, text included).
+  full input grid: the whole result, text included, and `step`) and `tests/integration/flow-passing.test.ts` (a test
+  flow passed through every chat and Leads caller of `deriveStage`: the playbook reaches it whole).
 
 ## Who uses what
 
