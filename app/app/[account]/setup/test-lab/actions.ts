@@ -11,6 +11,8 @@ import { scenarioById } from "@/lib/agent/scenarios";
 import { isUuid } from "@/lib/security/ids";
 import { spendCapped } from "@/lib/ai/usage";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { flowTestEnabled } from "@/lib/flow-test/config";
+import { currentDraftId, versionTestState } from "@/lib/flow-test/service";
 
 const path = (slug: string) => `/app/${slug}/setup/test-lab`;
 const access = (form: FormData) => requireAccount(String(form.get("slug") ?? ""));
@@ -21,6 +23,19 @@ const access = (form: FormData) => requireAccount(String(form.get("slug") ?? "")
  * account on the server (requireAccount), as Publish and Rollback did; the
  * service functions check the version belongs to the account.
  */
+
+/**
+ * "Test this agent" (flow test, while FLOW_TEST_ENABLED is on): before Make live, a version that was not tested in
+ * its current state, or whose test has open Blockers, gets a warning with "Make live anyway" (posted with
+ * anyway=1). It never blocks. `versionId` "draft": the draft (Save and make live). Null: no warning.
+ */
+async function testWarning(accountId: string, versionId: string): Promise<{ state: "untested" | "blockers"; versionId: string } | null> {
+  if (!flowTestEnabled()) return null;
+  const id = versionId === "draft" ? (await currentDraftId(appDb, accountId)) : versionId;
+  if (!id) return null;
+  const state = await versionTestState(appDb, accountId, id);
+  return state === "clean" ? null : { state, versionId: id };
+}
 
 /** After Make live: "v7 is live" with Undo when another version was live before. */
 const liveHref = (slug: string, version: number, previousId: string | null) =>
@@ -40,6 +55,11 @@ export async function saveVersionAction(form: FormData) {
  */
 export async function publishAction(form: FormData) {
   const a = await access(form);
+  const draft = form.get("anyway") === "1" ? null : await testWarning(a.account.id, "draft");
+  if (draft) {
+    const name = form.has("name") ? `&ln=${encodeURIComponent(String(form.get("name") ?? "").slice(0, 40))}` : "";
+    redirect(`${path(a.account.slug)}?live_warn=${draft.state}&lv=${draft.versionId}&via=publish${name}`);
+  }
   const r = await saveAndMakeLive(appDb, actorOf(a), a.account.id, { name: form.has("name") ? String(form.get("name") ?? "") : undefined });
   revalidatePath(path(a.account.slug));
   if (!r.ok && r.reason === "checks") redirect(`${path(a.account.slug)}?live_error=${r.problems.join(",")}`);
@@ -50,6 +70,8 @@ export async function publishAction(form: FormData) {
 export async function makeLiveAction(form: FormData) {
   const a = await access(form);
   const versionId = String(form.get("versionId") ?? "");
+  const warn = isUuid(versionId) && form.get("anyway") !== "1" ? await testWarning(a.account.id, versionId) : null;
+  if (warn) redirect(`${path(a.account.slug)}?live_warn=${warn.state}&lv=${versionId}`);
   const r = isUuid(versionId) ? await makeLive(appDb, actorOf(a), a.account.id, versionId) : null;
   revalidatePath(path(a.account.slug));
   if (r && !r.ok && r.reason === "checks") redirect(`${path(a.account.slug)}?live_error=${r.problems.join(",")}&lv=${versionId}`);

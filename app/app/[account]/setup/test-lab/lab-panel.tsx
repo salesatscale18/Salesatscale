@@ -11,13 +11,15 @@ type Section = { summary: ReactNode; body: ReactNode };
  * and Deal state show only while a conversation or call is on screen ("during"); each section opens by its phase's
  * default (panel-facts.ts defaultOpen) and then by the viewer's remembered choice for that phase (lab-fold.tsx).
  */
-export function LabPanel({ phase, version, call, deal, recent, versions }: {
+export function LabPanel({ phase, version, call, deal, recent, versions, test }: {
   phase: LabPhase;
   version: (Section & { pill: string }) | null;
   call: Section | null;
   deal: (Section & { className?: string; data?: Record<`data-${string}`, string> }) | null;
   recent: Section & { title: string };
   versions: Section;
+  /** "Test this agent" (lib/flow-test; FLOW_TEST_ENABLED): its own section after This version, closed by default. */
+  test?: Section | null;
 }) {
   const open = defaultOpen(phase);
   const shown = sectionsFor(phase, { call: !!call, deal: !!deal }).filter((s) => s !== "version" || version);
@@ -37,7 +39,10 @@ export function LabPanel({ phase, version, call, deal, recent, versions }: {
         return <LabFold {...common} title={t("lab.versions")} summary={versions.summary}>{versions.body}</LabFold>;
     }
   };
-  return <>{shown.map(fold)}</>;
+  const testFold = test ? (
+    <LabFold key={`${phase}:test`} id={"test" as LabSectionId} phase={phase} defaultOpen={false} title={t("flowtest.title")} summary={test.summary}>{test.body}</LabFold>
+  ) : null;
+  return <>{shown.flatMap((id) => (id === "version" ? [fold(id), testFold] : [fold(id)]))}{shown.includes("version") ? null : testFold}</>;
 }
 
 /**
