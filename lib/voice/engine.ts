@@ -232,7 +232,8 @@ export type VoiceProfile = {
   /** Stored on the session (settings.engine) and logged (`engine=<name>`). */
   engine: string;
   loadInstructions(
-    db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date },
+    /** `sales`: the call's resolved sales settings (Loaded.sales; absent: the loader reads the version's playbook). */
+    db: Db, a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: Awaited<ReturnType<typeof readDealState>>; now: Date; sales?: SalesSettings },
     /** `modelId`: the realtime model the call runs on (a scripted call: the version's model it stands in for); `isTest`: a test-lab call. */
     /** `language`: the language the call speaks now (a reconnect or wake after the buyer switched language), as Current's loader takes it. */
     opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean },
@@ -268,7 +269,9 @@ export type VoiceProfile = {
    * Call wiring v2 (test calls): the spoken quote of a quote made on the call, item by item with unit prices and the
    * totals last (lib/voice-guarded/quote-spoken.ts); null when there is none. Absent: quoteSummary on every call.
    */
-  quoteSpoken?(db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"]; short?: boolean }): Promise<QuoteSpoken | null>;
+  quoteSpoken?(
+    db: Db, a: { account: SellerAccount; quoteId: string; version: number; language: "en" | "he"; order?: QuotePresentation["order"]; short?: boolean; sales?: SalesSettings },
+  ): Promise<QuoteSpoken | null>;
   /**
    * Call wiring v2 (test calls), B1: update_deal_state's result with the card of the objection it saved (the profile's
    * shaping: lib/voice-guarded/objection-card.ts); the result as it is when there is none.
@@ -1715,7 +1718,7 @@ export class VoiceEngine {
     const recording = await this.startRecording(account);
     this.recorded = recording.on;
     const ctx = this.profile
-      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
+      ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()), sales }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
       : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded });
     this.continuingCall = ctx.continuing;
     this.leanFrom(ctx);
@@ -3332,7 +3335,7 @@ export class VoiceEngine {
    * or timeout (a late connection is closed at once).
    */
   private async openModel(opts: { resumed: boolean; woke?: boolean }, ms: number, what: string): Promise<{ conn: RealtimeConnection; openerPrompt: string } | null> {
-    const { account, version, conv, lead } = this.loaded!;
+    const { account, version, conv, lead, sales } = this.loaded!;
     const gen = this.gen;
     const t0 = this.clock.now();
     let openerPrompt = "";
@@ -3344,7 +3347,7 @@ export class VoiceEngine {
     const attempt = (async () => {
       const deal = await readDealState(this.db, account.id, conv.leadId);
       const ctx = this.profile
-        ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()) }, {
+        ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()), sales }, {
           // The language the call speaks now, as Current (Gemini takes no mid-call language note: it reads it here).
           // (Call wiring v2, B2: the whole call; the profile reads the whole conversation from the database.)
           ...(opts.resumed ? { recap: this.wiringV2() ? [...this.lines] : this.lines.slice(-RECAP_LINES) } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded, ...this.callModel(),
@@ -3794,13 +3797,13 @@ export class VoiceEngine {
    * given yet; on a second question with something missing, the unit prices before VAT from the market's price list.
    */
   private async priceQuestion(line: number, from: { result: Record<string, unknown> } | "words") {
-    const { account, lead } = this.loaded!;
+    const { account, lead, sales } = this.loaded!;
     if (await this.hasQuote()) return null;
     const asks = this.priceAsks.ask(line);
     const missing = await this.quoteMissing(from === "words" ? null : from.result);
     const pricing = asks >= 2 && missing.length ? await pricingContext(this.db, account.id, lead.marketId) : null;
     const language = this.spokenLanguage === "he" ? "he" : "en";
-    const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language) : null));
+    const q = priceQuestionResult(asks, missing, () => (pricing?.catalog && pricing.priceList ? unitPricesBeforeVat(pricing.catalog.items, pricing.priceList.entries, pricing.priceList.list, language, sales) : null));
     const what = q.facts.unit_prices ? "unit prices" : q.facts.missing ? `ask for ${q.facts.missing.length} missing` : "quote now";
     this.log.info(voiceLine(this.sessionId, from === "words" ? `price question by the buyer's words (#${asks}): ${what}` : `price question #${asks}: ${what}`));
     return q;
@@ -4205,10 +4208,10 @@ export class VoiceEngine {
 
   /** check_offer's offer, item by item in the seller's order and the call's language (null: not said from here). */
   private async offerSpoken(record: NonNullable<ReturnType<typeof offerRecordOf>>) {
-    const { account, conv, version } = this.loaded!;
+    const { account, conv, version, sales } = this.loaded!;
     const language = this.spokenLanguage === "he" ? "he" : "en";
     return loadOfferSpoken(this.db, {
-      accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order, ...(this.shortSpokenPrices() ? { short: true } : {}),
+      accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order, ...(this.shortSpokenPrices() ? { short: true } : {}), sales,
     });
   }
 
@@ -4505,7 +4508,8 @@ export class VoiceEngine {
         // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below).
         const presentation = quotePresentationForCall(this.loaded.version.playbook);
         const spoken = this.wiringV2() && profile.quoteSpoken
-          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order, ...(this.shortSpokenPrices() ? { short: true } : {}) }).catch(() => null)
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order, ...(this.shortSpokenPrices() ? { short: true } : {}), sales: this.loaded.sales })
+            .catch(() => null)
           : null;
         const summary = spoken
           ? spoken.sayThis

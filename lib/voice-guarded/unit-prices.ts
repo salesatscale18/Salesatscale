@@ -7,9 +7,13 @@
  * Owner, 4 Dec 2026: amounts said aloud are before VAT (the norm) and the agent never says "VAT" unless the buyer asks.
  * So what is said (each item's `price`, `fee`, `volume` and `total_built_from`) carries no VAT words; the VAT basis
  * and rate stay as a fact (`vat`), for a buyer who asks.
+ * That is the default of the sales settings (Dec 2026; lib/sales-core/vat-words.ts): `amounts_said: including_vat`
+ * says every amount including VAT (the VAT added when the list excludes it; as it is when it includes it, never
+ * twice); `mention_vat: always` adds `say_basis`, the one short part that states the basis, said once with the prices.
  */
 import type { PriceList, PriceListEntry } from "@/db/schema";
-import { beforeVat } from "@/lib/sales-core/quote-words";
+import { amountSaid, beforeVat } from "@/lib/sales-core/quote-words";
+import { amountsIncludeVat, vatBasisPart, type VatSettings } from "@/lib/sales-core/vat-words";
 import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
 
 /** A catalog item as this needs it. */
@@ -24,8 +28,11 @@ export type UnitPriceLine = {
   volume?: string[];
 };
 
-/** `vat`: a fact for a buyer who asks about VAT (never said otherwise). */
-export type UnitPrices = { items: UnitPriceLine[]; total_built_from: string; vat: string };
+/**
+ * `vat`: a fact for a buyer who asks about VAT (never said otherwise); `say_basis` (mention_vat always): the one part
+ * that states the basis, said once with the prices.
+ */
+export type UnitPrices = { items: UnitPriceLine[]; say_basis?: string; total_built_from: string; vat: string };
 
 /** An amount of the list as before VAT (lib/sales-core/quote-words.ts, the one source). */
 export { beforeVat };
@@ -45,9 +52,12 @@ const percent = (bp: number) => `${bp / 100}%`;
  */
 export function unitPricesBeforeVat(
   items: readonly UnitPriceItem[], entries: readonly PriceListEntry[], list: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">, language: WordsLanguage,
+  /** The call's VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts). Absent: the defaults. */
+  sales?: VatSettings,
 ): UnitPrices | null {
   const bySku = new Map(entries.map((e) => [e.sku, e]));
-  const money = (minor: number) => moneyWords(beforeVat(minor, list), list.currency, language);
+  // amounts_said: before VAT (the default) or including VAT (lib/sales-core amountSaid: never applied twice).
+  const money = (minor: number) => moneyWords(amountSaid(minor, list, sales), list.currency, language);
   const lines: UnitPriceLine[] = [];
   for (const i of items) {
     const e = bySku.get(i.sku);
@@ -64,10 +74,14 @@ export function unitPricesBeforeVat(
     lines.push(line);
   }
   if (!lines.length) return null;
+  const basis = list.taxRateBp > 0 ? vatBasisPart(sales, language) : null;
+  const mention = basis ? "State it once with the prices (say_basis)" : "Mention VAT only if the buyer asks about it";
   const vat = list.taxRateBp > 0
-    ? `the prices above are before VAT; VAT ${percent(list.taxRateBp)} is added on the quote. Mention VAT only if the buyer asks about it`
+    ? amountsIncludeVat(sales)
+      ? `the prices above include VAT ${percent(list.taxRateBp)}. ${mention}`
+      : `the prices above are before VAT; VAT ${percent(list.taxRateBp)} is added on the quote. ${mention}`
     : "no VAT applies. Mention VAT only if the buyer asks about it";
   const per = lines.map((l) => `${l.item}: per ${l.per}`).join("; ");
   const fees = lines.some((l) => l.fee) ? ", plus the fees for each period" : "";
-  return { items: lines, total_built_from: `each item's unit price times how many (${per})${fees}`, vat };
+  return { items: lines, ...(basis ? { say_basis: basis } : {}), total_built_from: `each item's unit price times how many (${per})${fees}`, vat };
 }

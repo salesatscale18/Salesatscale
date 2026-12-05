@@ -29,7 +29,8 @@ import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { hasPromptV2Marker } from "@/lib/agent/v2/switch";
 import { stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
 import { leadContactSettings } from "@/lib/markets/lead-settings";
-import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, ruleLine } from "@/lib/sales-core";
+import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, priceAskedAgainRule, ruleLine, vatLine, type SalesSettings, type VatSettings } from "@/lib/sales-core";
+import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { callWiringV2For, leanSalesFor, VOICE_LEAN_FOR_TEST_CALLS, VOICE_LEAN_PROMPT_FOR_BUYER_CALLS, voiceLeanFor } from "@/lib/voice/settings";
 import type { VoiceCallContext } from "@/lib/voice/instructions";
 import type { ToolOverride } from "@/lib/voice/tool-schema";
@@ -47,7 +48,16 @@ import { leanStage, type LeanSwap } from "./lean-stage";
 export { LEAN_STAGE_SWAPS, leanStage, type LeanSwap } from "./lean-stage";
 
 /** The prices line of "Before you act" on a call: where a price may come from (the shared price rules follow it). */
-export const LEAN_PRICES_LINE = "- Prices: say a price, total or discount only from a tool result (create_quote, check_offer, or the unit prices update_deal_state gives), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. Amounts are before VAT; mention VAT only if the buyer asks (from the result's facts).";
+export function leanPricesLine(s?: VatSettings): string {
+  // The VAT sentence is generated from the call's VAT settings (lib/sales-core vatLine): the money rule's one line.
+  return `- Prices: say a price, total or discount only from a tool result (create_quote, check_offer, or the unit prices update_deal_state gives), never from memory. A price question: record price_asked with update_deal_state first; its result says what is open. ${vatLine(s)}`;
+}
+
+/** The prices line with the default VAT settings (today's line). */
+export const LEAN_PRICES_LINE = leanPricesLine();
+
+/** The "price asked" swap's text: the prices line, then the shared price rules, the VAT wording from the settings. */
+const leanPriceRules = (s?: VatSettings) => [leanPricesLine(s), ruleLine(PRICE_BEFORE_QUOTE), ruleLine(priceAskedAgainRule(s))].join("\n");
 
 /** The "A question with no approved answer" card on a call (the shared callback_when_stuck rule; no words before the tool). */
 export const LEAN_NO_ANSWER_CARD = "Look it up with lookup_knowledge before you say anything. Nothing found: as \"Callback when stuck\" says (ask_team first, then say you will check); never guess. Whether it is a must-have: ask once, in its own turn, then ask_team again with must_have.";
@@ -103,7 +113,7 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
   {
     label: "price asked",
     find: "- Prices reach you only once the buyer confirmed the recommendation, asked the price, or has a quote. When the buyer asks the price first, record price_asked with update_deal_state before you look prices up.",
-    to: [LEAN_PRICES_LINE, ruleLine(PRICE_BEFORE_QUOTE), ruleLine(PRICE_ASKED_AGAIN)].join("\n"),
+    to: leanPriceRules(),
   },
   // check_offer's own description says it is refused until a price objection is saved.
   { label: "check_offer", find: " check_offer works only once a price objection is saved.", to: "" },
@@ -139,6 +149,11 @@ export const LEAN_V2_SWAPS: readonly LeanSwap[] = [
   // The card for a question with no approved answer, by the shared callback rule (audit C4): the tool before words.
   { label: "no approved answer", find: /^Look it up with lookup_knowledge first\. Nothing found: [^\n]*$/m, to: LEAN_NO_ANSWER_CARD },
 ];
+
+/** LEAN_V2_SWAPS for a call's VAT settings: the "price asked" swap's VAT wording generated from them (defaults: LEAN_V2_SWAPS). */
+export function leanV2Swaps(s?: VatSettings): readonly LeanSwap[] {
+  return s ? LEAN_V2_SWAPS.map((w) => (w.label === "price asked" ? { ...w, to: leanPriceRules(s) } : w)) : LEAN_V2_SWAPS;
+}
 
 /** The sale plays the index keeps (the objection plays are named by update_deal_state's objection.play enum). */
 const SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "price_early", "right_size"];
@@ -365,11 +380,14 @@ function lineOf(text: string, start: string): string | null {
   return text.slice(i, end < 0 ? undefined : end);
 }
 
-/** The V2 stable prompt in call words (pure); the swaps that found nothing are named in `missing`. */
-export function leanStable(v2Stable: string): { text: string; missing: string[] } {
+/**
+ * The V2 stable prompt in call words (pure); the swaps that found nothing are named in `missing`. `sales`: the call's
+ * VAT settings (the prices line and price_asked_again's VAT wording; absent: the defaults).
+ */
+export function leanStable(v2Stable: string, sales?: VatSettings): { text: string; missing: string[] } {
   let out = v2Stable;
   const missing: string[] = [];
-  for (const s of LEAN_V2_SWAPS) {
+  for (const s of leanV2Swaps(sales)) {
     const hit = typeof s.find === "string" ? out.includes(s.find) : s.find.test(out);
     if (!hit) {
       missing.push(s.label);
@@ -395,10 +413,10 @@ function namesFromText(upFront: string): { now: string; all: string[] } | null {
  * The lean instructions (pure) from the V2 stable prompt of the call's version and today's test-call instructions of
  * the same call (`current`: what loadGuardedInstructions builds for it). `call`: the call's language and languages
  * (codes); absent, the names in today's language line. `missing`: swaps and lines not found (the call still starts;
- * logged).
+ * logged). `sales`: the call's VAT settings (absent: the defaults).
  */
-export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall): { text: string; missing: string[] } {
-  const stable = leanStable(v2Stable);
+export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: VatSettings): { text: string; missing: string[] } {
+  const stable = leanStable(v2Stable, sales);
   const missing = [...stable.missing];
   // 1. The GPT tool rules, as today's call has them (its first block).
   const head = current.startsWith("## Tool rules") ? current.slice(0, current.indexOf("\n\n") < 0 ? current.length : current.indexOf("\n\n")) : "";
@@ -453,7 +471,7 @@ export const LEAN_DROPPED_OPENER = OPENER_LINE_TO;
  */
 export async function loadCallInstructions(
   db: Db,
-  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
+  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date; sales?: SalesSettings },
   opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const ctx = await loadGuardedInstructions(db, a, opts);
@@ -473,6 +491,8 @@ export async function loadCallInstructions(
   const contact = await leadContactSettings(db, a.account, a.lead.marketId).catch(() => null);
   const v2 = stableSystemPromptV2(a.version.playbook, { tradeName: a.account.tradeName, currency: a.account.currency, languages: contact?.languages ?? a.account.languages ?? [] });
   const call = ctx.callLanguages?.length ? { language: ctx.language || "en", languages: ctx.callLanguages } : undefined;
-  const lean = leanCallInstructions(v2, ctx.instructions, call);
+  // The call's sales settings (the engine's, resolved once when the call loads; else the version's playbook).
+  const sales = a.sales ?? salesSettingsOf(a.version.playbook);
+  const lean = leanCallInstructions(v2, ctx.instructions, call, sales);
   return profiled({ ...ctx, instructions: lean.text, lean: { chars: lean.text.length, missing: lean.missing }, toolOverrides: LEAN_TOOL_OVERRIDES });
 }

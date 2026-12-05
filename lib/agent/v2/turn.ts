@@ -27,6 +27,7 @@ import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPric
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures } from "./vat-view";
+import { DEFAULT_SALES_SETTINGS } from "@/lib/sales-core";
 
 /** The results that can carry list amounts including VAT (lib/agent/v2/vat-view.ts). */
 const VAT_FIGURE_TOOLS = new Set(["search_catalog", "check_fit", "check_offer", "create_quote"]);
@@ -82,11 +83,14 @@ export async function afterReplyV2(
 /** The lead's facts reader, passed in by the turn (lib/agent/conversation-facts.ts leadFacts). */
 type FactsOf = (db: Db, accountId: string, leadId: string) => Promise<ConversationFacts>;
 
-/** The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. */
+/**
+ * The lead's unit prices before VAT (its market's live price list, through the turn's memo); null when none. Volume
+ * prices follow the turn's `volume_prices` setting (ctx.salesSettings; absent = the default, when_relevant).
+ */
 async function chatUnitPrices(ctx: ToolContext, volume: VolumeAsk): Promise<ChatUnitPrices | null> {
   const p = await pricingOf(ctx);
   if (!p.catalog || !p.priceList) return null;
-  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume);
+  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume, (ctx.salesSettings ?? DEFAULT_SALES_SETTINGS).volume_prices);
 }
 
 /** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */

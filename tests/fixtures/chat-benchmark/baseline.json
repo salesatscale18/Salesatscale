@@ -1,0 +1,1978 @@
+{
+  "note": "Chat benchmark conversations (tests/integration/chat-benchmark.test.ts). Re-record only on purpose: BENCH_RECORD=1, with the reason in the commit.",
+  "scenarios": {
+    "normal_path": {
+      "title": "Details, recommendation confirmed, check_fit, create_quote, order form sent",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+          "status": "replied",
+          "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. Does that sound like what you need?",
+          "context": {
+            "chars": 1264,
+            "sha256": "ada1e69cf16efcaf"
+          },
+          "price_block": null,
+          "requests": [
+            "99694ff0e02ff102",
+            "7a84301dfbe343fa",
+            "f99d912b20362d30"
+          ],
+          "calls": [
+            "update_deal_state",
+            "search_catalog",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nFind what decides which products and how many. Questions left before you recommend: 3 (answering the buyer's own questions uses none). Fields needed for the quote come first.\nMoves on when: you know enough to recommend one set; if you already do, recommend now.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils."
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "kind": "product",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "kind": "service",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  }
+                ],
+                "prices": "withheld until the buyer confirms the recommendation or asks for the price"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nYour recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.\nMoves on when: the buyer confirms it, or nothing is missing for a quote.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, sounds right.",
+          "status": "replied",
+          "reply": "If this looks right, I'll send the order form now. Shall I?",
+          "context": {
+            "chars": 1365,
+            "sha256": "d12bf102cc90f058"
+          },
+          "price_block": null,
+          "requests": [
+            "d2379ac0def0f720",
+            "1bd944542dcb8820",
+            "bb89527271c3cc74",
+            "5323d26c61d9b3d9"
+          ],
+          "calls": [
+            "update_deal_state",
+            "check_fit",
+            "create_quote",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "recommendation_confirmed"
+                ],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "check_fit",
+              "result": {
+                "ok": true,
+                "problems": [],
+                "advice": [],
+                "lines": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "qty": 6,
+                    "charge": "one-time",
+                    "total": "₪3,000.00"
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "total": "₪1,118.64"
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "qty": 2,
+                    "charge": "monthly",
+                    "total": "₪152.54/month"
+                  },
+                  {
+                    "sku": "SVC-INST",
+                    "name": "Installation",
+                    "plain_name": "Installation",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "added_automatically": true,
+                    "buyer_can_remove": true
+                  }
+                ],
+                "added_automatically": [
+                  "SVC-INST"
+                ],
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "delivery": "not set",
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "lines_including_vat": [
+                    {
+                      "sku": "SNS-200",
+                      "total": "₪3,540.00"
+                    },
+                    {
+                      "sku": "GW-10",
+                      "total": "₪1,320.00"
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "total": "₪180.00/month"
+                    },
+                    {
+                      "sku": "SVC-INST",
+                      "total": "included"
+                    }
+                  ],
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "the one-time total: ₪4,118.64",
+                    "the monthly total: ₪152.54 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, send the order form.",
+          "status": "replied",
+          "reply": "Here it is: fill in your company details, sign and pay.\n<url>",
+          "context": {
+            "chars": 1499,
+            "sha256": "88a1f93bce656553"
+          },
+          "price_block": null,
+          "requests": [
+            "01ed5b0cc72745be",
+            "7cb9a8430174b0be"
+          ],
+          "calls": [
+            "send_order_form"
+          ],
+          "results": [
+            {
+              "tool": "send_order_form",
+              "result": {
+                "ok": true,
+                "link": "<url>",
+                "valid_until": "<date>",
+                "link_in_reply": "the app puts it on its own line",
+                "buyer_does_there": "company details, signature and payment"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "price_twice": {
+      "title": "Price asked twice before the details: first what is missing, then the unit prices; then the details and the quote",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "Hi, how much does it cost?",
+          "status": "replied",
+          "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1550,
+            "sha256": "7566bd20a06b1f4a"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "69b9ede8730e0916",
+            "7d0941fdda6cfd85"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "recorded_as_asked": [
+                  "business_type",
+                  "sites"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 1,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ]
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Just tell me the price please.",
+          "status": "replied",
+          "reply": "Sure: a fridge sensor is ₪500.00 each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1940,
+            "sha256": "666b90bb225bd880"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "2ae375dbe8170633",
+            "e6f840e2ac8bb369"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 2,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ],
+                  "unit_prices": {
+                    "items": [
+                      {
+                        "item": "fridge sensor",
+                        "per": "device",
+                        "price": "₪500.00"
+                      },
+                      {
+                        "item": "gateway",
+                        "per": "site",
+                        "price": "₪559.32"
+                      },
+                      {
+                        "item": "monitoring plan",
+                        "per": "site",
+                        "fee": "₪76.27/month"
+                      }
+                    ],
+                    "total_built_from": "each item's unit price times how many, plus the fees for each period",
+                    "vat": {
+                      "amounts": "before VAT",
+                      "rate": "18%",
+                      "mention": "only if the buyer asks about VAT"
+                    }
+                  }
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "A restaurant, one site, three fridges.",
+          "status": "replied",
+          "reply": "Here is your quote. Shall I send the order form?",
+          "context": {
+            "chars": 1888,
+            "sha256": "3571d1f5551fcfc5"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "abe51b06174b2324",
+            "a86ca006eeb729ea",
+            "7a193ba039abe7ab"
+          ],
+          "calls": [
+            "update_deal_state",
+            "create_quote"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪2,059.32",
+                  "recurring": "₪76.27/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "the one-time total: ₪2,059.32",
+                    "the monthly total: ₪76.27 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪370.68",
+                  "one_time_including_vat": "₪2,430.00",
+                  "recurring_vat": "₪13.73/month",
+                  "recurring_including_vat": "₪90.00/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "too_expensive_twice": {
+      "title": "\"Too expensive\" twice after the quote: the objection saved, its card, then check_offer on the second",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+          "status": "replied",
+          "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. Does that sound like what you need?",
+          "context": {
+            "chars": 1264,
+            "sha256": "ada1e69cf16efcaf"
+          },
+          "price_block": null,
+          "requests": [
+            "99694ff0e02ff102",
+            "a92bbf5d9b1ba5da",
+            "f2a5cc8087c66526"
+          ],
+          "calls": [
+            "update_deal_state",
+            "search_catalog",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nFind what decides which products and how many. Questions left before you recommend: 3 (answering the buyer's own questions uses none). Fields needed for the quote come first.\nMoves on when: you know enough to recommend one set; if you already do, recommend now.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils."
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "kind": "product",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "kind": "service",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  }
+                ],
+                "prices": "withheld until the buyer confirms the recommendation or asks for the price"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nYour recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.\nMoves on when: the buyer confirms it, or nothing is missing for a quote.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, sounds right.",
+          "status": "replied",
+          "reply": "If this looks right, I'll send the order form now. Shall I?",
+          "context": {
+            "chars": 1365,
+            "sha256": "d12bf102cc90f058"
+          },
+          "price_block": null,
+          "requests": [
+            "d2379ac0def0f720",
+            "2fbdd967536257e5",
+            "88cd34bfd287fb2f",
+            "29e2866632eaabe0"
+          ],
+          "calls": [
+            "update_deal_state",
+            "check_fit",
+            "create_quote",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "recommendation_confirmed"
+                ],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "check_fit",
+              "result": {
+                "ok": true,
+                "problems": [],
+                "advice": [],
+                "lines": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "qty": 6,
+                    "charge": "one-time",
+                    "total": "₪3,000.00"
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "total": "₪1,118.64"
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "qty": 2,
+                    "charge": "monthly",
+                    "total": "₪152.54/month"
+                  },
+                  {
+                    "sku": "SVC-INST",
+                    "name": "Installation",
+                    "plain_name": "Installation",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "added_automatically": true,
+                    "buyer_can_remove": true
+                  }
+                ],
+                "added_automatically": [
+                  "SVC-INST"
+                ],
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "delivery": "not set",
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "lines_including_vat": [
+                    {
+                      "sku": "SNS-200",
+                      "total": "₪3,540.00"
+                    },
+                    {
+                      "sku": "GW-10",
+                      "total": "₪1,320.00"
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "total": "₪180.00/month"
+                    },
+                    {
+                      "sku": "SVC-INST",
+                      "total": "included"
+                    }
+                  ],
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "the one-time total: ₪4,118.64",
+                    "the monthly total: ₪152.54 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Hmm, that is too expensive for us.",
+          "status": "replied",
+          "reply": "I understand. Is it the total, or more than you planned to spend on this?",
+          "context": {
+            "chars": 1499,
+            "sha256": "88a1f93bce656553"
+          },
+          "price_block": null,
+          "requests": [
+            "749fa2e6f1a3b003",
+            "c5eb40417758ea2e"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "objection_recorded": {
+                  "play": "too_expensive",
+                  "status": "open",
+                  "steps_used": [
+                    1
+                  ],
+                  "attempts": 0
+                },
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive for us\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "objection_card": {
+                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
+                  "concern": "\"Too expensive\"",
+                  "buyer_words": "too expensive for us",
+                  "steps": [
+                    {
+                      "step": 2,
+                      "move": "Answer that kind with the value case. Value not clear, or just too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information. Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                      "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive."
+                    },
+                    {
+                      "step": 3,
+                      "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                      "when": "After an answer, to see whether the price is the only thing in the way."
+                    },
+                    {
+                      "step": 4,
+                      "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                      "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote."
+                    },
+                    {
+                      "step": 5,
+                      "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the chat going.",
+                      "when": "The buyer needs more than check_offer returned."
+                    },
+                    {
+                      "step": 6,
+                      "move": "Last rungs: agree a time to come back, then a call.",
+                      "when": "Nothing above settled it, or no answers are left."
+                    }
+                  ],
+                  "taken": [
+                    {
+                      "step": 1,
+                      "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it."
+                    }
+                  ],
+                  "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                  "avoid": "Offering a discount on your own.",
+                  "seller_facts": null,
+                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "answers_left": 2,
+                  "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "It's still too expensive. Can you do better?",
+          "status": "replied",
+          "reply": "I can take a little off the one-time charges. Shall I update the quote?",
+          "context": {
+            "chars": 4818,
+            "sha256": "b0262f5c0c2966ca"
+          },
+          "price_block": null,
+          "requests": [
+            "394b4087bc7941ce",
+            "1c642edddc1ed492",
+            "1cc241b0733458be"
+          ],
+          "calls": [
+            "update_deal_state",
+            "check_offer"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "objection_recorded": {
+                  "play": "too_expensive",
+                  "status": "open",
+                  "steps_used": [
+                    1,
+                    4
+                  ],
+                  "attempts": 1
+                },
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"still too expensive, can you do better\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "objection_card": {
+                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
+                  "concern": "\"Too expensive\"",
+                  "buyer_words": "still too expensive, can you do better",
+                  "steps": [
+                    {
+                      "step": 2,
+                      "move": "Answer that kind with the value case. Value not clear, or just too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information. Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                      "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive."
+                    },
+                    {
+                      "step": 3,
+                      "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                      "when": "After an answer, to see whether the price is the only thing in the way."
+                    },
+                    {
+                      "step": 5,
+                      "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the chat going.",
+                      "when": "The buyer needs more than check_offer returned."
+                    },
+                    {
+                      "step": 6,
+                      "move": "Last rungs: agree a time to come back, then a call.",
+                      "when": "Nothing above settled it, or no answers are left."
+                    }
+                  ],
+                  "taken": [
+                    {
+                      "step": 1,
+                      "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it."
+                    },
+                    {
+                      "step": 4,
+                      "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id."
+                    }
+                  ],
+                  "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                  "avoid": "Offering a discount on your own.",
+                  "seller_facts": null,
+                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "answers_left": 1,
+                  "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
+                }
+              }
+            },
+            {
+              "tool": "check_offer",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "offer": {
+                  "offer_id": "OF-<id>",
+                  "trade": "general",
+                  "place": "offer 2 of 2 in the seller's order",
+                  "terms": "7% off the one-time charges. Recurring charges are not discounted.",
+                  "lines": [
+                    {
+                      "sku": "SNS-200",
+                      "qty": 6
+                    },
+                    {
+                      "sku": "GW-10",
+                      "qty": 2
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "qty": 2
+                    }
+                  ],
+                  "sites": 2,
+                  "discount_percent": 7,
+                  "totals": {
+                    "one_time": "₪3,830.34",
+                    "discount_already_taken_off": "₪340.20",
+                    "recurring": "₪152.54/month"
+                  }
+                },
+                "tried": "next",
+                "fits": true,
+                "accept_with": {
+                  "offer": "OF-<id>",
+                  "lines": [
+                    {
+                      "sku": "SNS-200",
+                      "qty": 6
+                    },
+                    {
+                      "sku": "GW-10",
+                      "qty": 2
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "qty": 2
+                    }
+                  ],
+                  "sites": 2,
+                  "discount_percent": 7
+                },
+                "if_declined": "check_offer next",
+                "beyond_this": "create_quote offer null goes to the seller for approval",
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪689.46",
+                  "one_time_including_vat": "₪4,519.80",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "offer_saving_today_including_vat": "₪340.20",
+                  "current_quote": {
+                    "total_today_including_vat": "₪4,860.00",
+                    "recurring_total_including_vat": "₪180.00/month"
+                  },
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "vat_question": {
+      "title": "The buyer asks whether the quote includes VAT: the catalog's figures with the VAT apart",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+          "status": "replied",
+          "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. Does that sound like what you need?",
+          "context": {
+            "chars": 1264,
+            "sha256": "ada1e69cf16efcaf"
+          },
+          "price_block": null,
+          "requests": [
+            "99694ff0e02ff102",
+            "472d7789ca609315",
+            "242b2080774ebfa7"
+          ],
+          "calls": [
+            "update_deal_state",
+            "search_catalog",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nFind what decides which products and how many. Questions left before you recommend: 3 (answering the buyer's own questions uses none). Fields needed for the quote come first.\nMoves on when: you know enough to recommend one set; if you already do, recommend now.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils."
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "kind": "product",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "kind": "service",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  }
+                ],
+                "prices": "withheld until the buyer confirms the recommendation or asks for the price"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nYour recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.\nMoves on when: the buyer confirms it, or nothing is missing for a quote.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, sounds right.",
+          "status": "replied",
+          "reply": "If this looks right, I'll send the order form now. Shall I?",
+          "context": {
+            "chars": 1365,
+            "sha256": "d12bf102cc90f058"
+          },
+          "price_block": null,
+          "requests": [
+            "d2379ac0def0f720",
+            "2f5ddba219fb9438",
+            "dff37310bba12b57",
+            "900c4315f406ba51"
+          ],
+          "calls": [
+            "update_deal_state",
+            "check_fit",
+            "create_quote",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "recommendation_confirmed"
+                ],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "check_fit",
+              "result": {
+                "ok": true,
+                "problems": [],
+                "advice": [],
+                "lines": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "qty": 6,
+                    "charge": "one-time",
+                    "total": "₪3,000.00"
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "total": "₪1,118.64"
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "qty": 2,
+                    "charge": "monthly",
+                    "total": "₪152.54/month"
+                  },
+                  {
+                    "sku": "SVC-INST",
+                    "name": "Installation",
+                    "plain_name": "Installation",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "added_automatically": true,
+                    "buyer_can_remove": true
+                  }
+                ],
+                "added_automatically": [
+                  "SVC-INST"
+                ],
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "delivery": "not set",
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "lines_including_vat": [
+                    {
+                      "sku": "SNS-200",
+                      "total": "₪3,540.00"
+                    },
+                    {
+                      "sku": "GW-10",
+                      "total": "₪1,320.00"
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "total": "₪180.00/month"
+                    },
+                    {
+                      "sku": "SVC-INST",
+                      "total": "included"
+                    }
+                  ],
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "the one-time total: ₪4,118.64",
+                    "the monthly total: ₪152.54 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Does that include VAT?",
+          "status": "replied",
+          "reply": "The totals on the quote include VAT at 18%. Shall I send the order form?",
+          "context": {
+            "chars": 1499,
+            "sha256": "88a1f93bce656553"
+          },
+          "price_block": null,
+          "requests": [
+            "8d0c75526adf6f6b",
+            "3e12b4e232afeccc"
+          ],
+          "calls": [
+            "search_catalog"
+          ],
+          "results": [
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils.",
+                    "one_time_price": "₪500.00",
+                    "recurring_price": null,
+                    "volume_prices": [
+                      "one-time from 10: ₪450.00",
+                      "one-time from 50: ₪400.00"
+                    ]
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "kind": "product",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null,
+                    "one_time_price": "₪559.32",
+                    "recurring_price": null,
+                    "volume_prices": []
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "kind": "service",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null,
+                    "one_time_price": null,
+                    "recurring_price": "₪76.27/month",
+                    "volume_prices": []
+                  }
+                ],
+                "currency": "ILS",
+                "vat": {
+                  "listed_prices": "Prices include VAT 18%.",
+                  "list_prices_including_vat": {
+                    "SNS-200": {
+                      "one_time_price": "₪590.00",
+                      "recurring_price": null,
+                      "volume_prices": [
+                        "one-time from 10: ₪531.00",
+                        "one-time from 50: ₪472.00"
+                      ]
+                    },
+                    "GW-10": {
+                      "one_time_price": "₪660.00",
+                      "recurring_price": null,
+                      "volume_prices": []
+                    },
+                    "PLAN-M": {
+                      "one_time_price": null,
+                      "recurring_price": "₪90.00/month",
+                      "volume_prices": []
+                    }
+                  },
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "volume_near_tier": {
+      "title": "A quantity that reaches a volume price (12 sensors, a price from 10), price asked twice: the unit prices with that tier",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We have 12 fridges. How much would that cost?",
+          "status": "replied",
+          "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1550,
+            "sha256": "7566bd20a06b1f4a"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "da118eab524561c8",
+            "ba8b09de50fb333c"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "recorded_as_asked": [
+                  "business_type",
+                  "sites"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 1,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ]
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Please just give me the price first.",
+          "status": "replied",
+          "reply": "A fridge sensor is ₪500.00 each, less from 10 sensors. What kind of business is it, and how many sites?",
+          "context": {
+            "chars": 1940,
+            "sha256": "666b90bb225bd880"
+          },
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "requests": [
+            "daabf220ff61adc4",
+            "10e7afc0ee589da7"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "price_asked"
+                ],
+                "still_needed_before_quote": [
+                  "Business type",
+                  "Number of sites"
+                ],
+                "price_question": {
+                  "asks": 2,
+                  "missing": [
+                    "Business type",
+                    "Number of sites"
+                  ],
+                  "unit_prices": {
+                    "items": [
+                      {
+                        "item": "fridge sensor",
+                        "per": "device",
+                        "price": "₪500.00",
+                        "volume": [
+                          "from 10: ₪450.00"
+                        ]
+                      },
+                      {
+                        "item": "gateway",
+                        "per": "site",
+                        "price": "₪559.32"
+                      },
+                      {
+                        "item": "monitoring plan",
+                        "per": "site",
+                        "fee": "₪76.27/month"
+                      }
+                    ],
+                    "total_built_from": "each item's unit price times how many, plus the fees for each period",
+                    "vat": {
+                      "amounts": "before VAT",
+                      "rate": "18%",
+                      "mention": "only if the buyer asks about VAT"
+                    }
+                  }
+                },
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "callback_when_stuck": {
+      "title": "Stuck on price after the quote: the answers run out, the buyer cannot decide, a call back is requested",
+      "prompt": {
+        "chars": 7826,
+        "sha256": "e4cf8fac1911dba0"
+      },
+      "tools": {
+        "count": 13,
+        "sha256": "902b905bd1edc702"
+      },
+      "turns": [
+        {
+          "buyer": "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
+          "status": "replied",
+          "reply": "Got it, two kitchens with six fridges. What fits is six fridge sensors with a gateway and the monitoring plan for each kitchen. Does that sound like what you need?",
+          "context": {
+            "chars": 1264,
+            "sha256": "ada1e69cf16efcaf"
+          },
+          "price_block": null,
+          "requests": [
+            "99694ff0e02ff102",
+            "660bb3755dc5a838",
+            "8e96bec9686f3f84"
+          ],
+          "calls": [
+            "update_deal_state",
+            "search_catalog",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [
+                  "business_type",
+                  "sites"
+                ],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nFind what decides which products and how many. Questions left before you recommend: 3 (answering the buyer's own questions uses none). Fields needed for the quote come first.\nMoves on when: you know enough to recommend one set; if you already do, recommend now.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "search_catalog",
+              "result": {
+                "ok": true,
+                "items": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "kind": "product",
+                    "unit": "device",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": "An alert on your phone before food spoils."
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "kind": "product",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "kind": "service",
+                    "unit": "site",
+                    "sold_here": true,
+                    "availability": null,
+                    "value": null
+                  }
+                ],
+                "prices": "withheld until the buyer confirms the recommendation or asks for the price"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 2 Understand\nYour recommendation is in the chat; the buyer has not confirmed it yet. Do not repeat it: ask only what is still missing, or answer what they raised.\nMoves on when: the buyer confirms it, or nothing is missing for a quote.\nMissing for the quote: nothing.\nPrices: not yet (lookups withhold them until the buyer confirms or asks the price).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, sounds right.",
+          "status": "replied",
+          "reply": "If this looks right, I'll send the order form now. Shall I?",
+          "context": {
+            "chars": 1365,
+            "sha256": "d12bf102cc90f058"
+          },
+          "price_block": null,
+          "requests": [
+            "d2379ac0def0f720",
+            "bc394e90482ea950",
+            "f2e077a4db1b8d47",
+            "9898d9d567e7b128"
+          ],
+          "calls": [
+            "update_deal_state",
+            "check_fit",
+            "create_quote",
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "recorded": [
+                  "recommendation_confirmed"
+                ],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+              }
+            },
+            {
+              "tool": "check_fit",
+              "result": {
+                "ok": true,
+                "problems": [],
+                "advice": [],
+                "lines": [
+                  {
+                    "sku": "SNS-200",
+                    "name": "Wireless fridge sensor",
+                    "plain_name": "fridge sensor",
+                    "qty": 6,
+                    "charge": "one-time",
+                    "total": "₪3,000.00"
+                  },
+                  {
+                    "sku": "GW-10",
+                    "name": "Site gateway",
+                    "plain_name": "gateway",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "total": "₪1,118.64"
+                  },
+                  {
+                    "sku": "PLAN-M",
+                    "name": "Monitoring plan",
+                    "plain_name": "monitoring plan",
+                    "qty": 2,
+                    "charge": "monthly",
+                    "total": "₪152.54/month"
+                  },
+                  {
+                    "sku": "SVC-INST",
+                    "name": "Installation",
+                    "plain_name": "Installation",
+                    "qty": 2,
+                    "charge": "one-time",
+                    "added_automatically": true,
+                    "buyer_can_remove": true
+                  }
+                ],
+                "added_automatically": [
+                  "SVC-INST"
+                ],
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "delivery": "not set",
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "lines_including_vat": [
+                    {
+                      "sku": "SNS-200",
+                      "total": "₪3,540.00"
+                    },
+                    {
+                      "sku": "GW-10",
+                      "total": "₪1,320.00"
+                    },
+                    {
+                      "sku": "PLAN-M",
+                      "total": "₪180.00/month"
+                    },
+                    {
+                      "sku": "SVC-INST",
+                      "total": "included"
+                    }
+                  ],
+                  "mention": "only if the buyer asks about VAT"
+                }
+              }
+            },
+            {
+              "tool": "create_quote",
+              "result": {
+                "ok": true,
+                "quote": "Q-<n> v1",
+                "status": "ready",
+                "totals": {
+                  "one_time": "₪4,118.64",
+                  "recurring": "₪152.54/month"
+                },
+                "valid_until": "<date>",
+                "approval_reasons": [],
+                "delivery": "not set",
+                "delivery_by": "not set",
+                "quote_message_id": "<id>",
+                "quote_id": "<id>",
+                "quote_version": 1,
+                "headline": "Fridge monitoring for your kitchens",
+                "price_logic": {
+                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
+                  "amounts": "before VAT, said with no VAT words",
+                  "parts": [
+                    "each fridge sensor: ₪500.00",
+                    "each gateway: ₪559.32",
+                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "the one-time total: ₪4,118.64",
+                    "the monthly total: ₪152.54 a month"
+                  ]
+                },
+                "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
+                "order_form_offered": false,
+                "vat": {
+                  "amounts_in_totals": "before VAT",
+                  "rate": "18%",
+                  "one_time_vat": "₪741.36",
+                  "one_time_including_vat": "₪4,860.00",
+                  "recurring_vat": "₪27.46/month",
+                  "recurring_including_vat": "₪180.00/month",
+                  "mention": "only if the buyer asks about VAT"
+                },
+                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+              }
+            },
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "That's too expensive.",
+          "status": "replied",
+          "reply": "I hear you. Is it the total, or more than you planned for this?",
+          "context": {
+            "chars": 1499,
+            "sha256": "88a1f93bce656553"
+          },
+          "price_block": null,
+          "requests": [
+            "b09bbb14b6947bea",
+            "a30b136e13ac6191"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "objection_recorded": {
+                  "play": "too_expensive",
+                  "status": "open",
+                  "steps_used": [
+                    1
+                  ],
+                  "attempts": 0
+                },
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "objection_card": {
+                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
+                  "concern": "\"Too expensive\"",
+                  "buyer_words": "too expensive",
+                  "steps": [
+                    {
+                      "step": 2,
+                      "move": "Answer that kind with the value case. Value not clear, or just too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information. Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                      "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive."
+                    },
+                    {
+                      "step": 3,
+                      "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                      "when": "After an answer, to see whether the price is the only thing in the way."
+                    },
+                    {
+                      "step": 4,
+                      "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                      "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote."
+                    },
+                    {
+                      "step": 5,
+                      "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the chat going.",
+                      "when": "The buyer needs more than check_offer returned."
+                    },
+                    {
+                      "step": 6,
+                      "move": "Last rungs: agree a time to come back, then a call.",
+                      "when": "Nothing above settled it, or no answers are left."
+                    }
+                  ],
+                  "taken": [
+                    {
+                      "step": 1,
+                      "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it."
+                    }
+                  ],
+                  "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                  "avoid": "Offering a discount on your own.",
+                  "seller_facts": null,
+                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "answers_left": 2,
+                  "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "We only have 4,000 for this. It's still too much and I can't decide now.",
+          "status": "replied",
+          "reply": "Would a short call with someone from our team help you decide?",
+          "context": {
+            "chars": 4804,
+            "sha256": "47faca34827a8063"
+          },
+          "price_block": null,
+          "requests": [
+            "3849636930a62100",
+            "c28a8835708d1e72"
+          ],
+          "calls": [
+            "update_deal_state"
+          ],
+          "results": [
+            {
+              "tool": "update_deal_state",
+              "result": {
+                "ok": true,
+                "saved": [],
+                "ignored_unknown": [],
+                "kept_verified": [],
+                "objection_recorded": {
+                  "play": "too_expensive",
+                  "status": "open",
+                  "steps_used": [
+                    1,
+                    5
+                  ],
+                  "attempts": 1
+                },
+                "still_needed_before_quote": [],
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"only 4,000, can't decide now\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "objection_card": {
+                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
+                  "concern": "\"Too expensive\"",
+                  "buyer_words": "only 4,000, can't decide now",
+                  "steps": [
+                    {
+                      "step": 2,
+                      "move": "Answer that kind with the value case. Value not clear, or just too expensive, or over their budget: set the price against what the problem costs them, in their own numbers or from approved information. Another offer: say what this price includes that the other may not. No smaller step or discount in this move.",
+                      "when": "Once you know which kind it is, or when the buyer only repeats that it is too expensive."
+                    },
+                    {
+                      "step": 3,
+                      "move": "Ask whether anything else would be in the way if the price worked. If something else is, handle that first.",
+                      "when": "After an answer, to see whether the price is the only thing in the way."
+                    },
+                    {
+                      "step": 4,
+                      "move": "Only if they still object after the value case: offer a smaller first step that still solves the main problem (check_offer smaller_start), or a discount only as a trade (check_offer with the trade the buyer named, or next). Offer only what check_offer returns, one offer at a time. When the buyer accepts, make a new quote with its offer id.",
+                      "when": "The buyer still objects after the value case, or asks for a discount or a smaller option, or names a trade. Needs a quote."
+                    },
+                    {
+                      "step": 6,
+                      "move": "Last rungs: agree a time to come back, then a call.",
+                      "when": "Nothing above settled it, or no answers are left."
+                    }
+                  ],
+                  "taken": [
+                    {
+                      "step": 1,
+                      "move": "Acknowledge, and find which kind it is: over their budget, more than another offer, or not clear what they get for it."
+                    },
+                    {
+                      "step": 5,
+                      "move": "If they need more than check_offer returned: send a real approval request to the team, say you have asked, and keep the chat going."
+                    }
+                  ],
+                  "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
+                  "avoid": "Offering a discount on your own.",
+                  "seller_facts": null,
+                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "answers_left": 1,
+                  "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "buyer": "Yes, have someone call me.",
+          "status": "replied",
+          "reply": "Of course. Pick a time that suits you on the card below.",
+          "context": {
+            "chars": 4777,
+            "sha256": "2c3120c921da5307"
+          },
+          "price_block": null,
+          "requests": [
+            "57267e11aed41560",
+            "2893fd30f5ecd7f0"
+          ],
+          "calls": [
+            "request_callback"
+          ],
+          "results": [
+            {
+              "tool": "request_callback",
+              "result": {
+                "ok": true,
+                "booking_card_in_chat": true,
+                "call_with": "a member of our team"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

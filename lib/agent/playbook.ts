@@ -9,6 +9,7 @@ import { MAX_OBJECTION_ATTEMPTS, MIN_OBJECTION_ATTEMPTS } from "./core/objection
 import { parseUnpaidRows, unpaidRowsFromForm, type PlaybookWithUnpaid, type UnpaidRowsInput } from "@/lib/orders/unpaid-reminders";
 import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type PlaybookWithOffers } from "./offer-settings";
 import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
+import { parsePlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 
 export function defaultPlaybook(tradeName: string, maxDiscountBp: number): Playbook {
   return {
@@ -89,6 +90,12 @@ export type PlaybookRowsInput = {
    * Undefined when the form did not show it (the stored one is kept).
    */
   quotePresentation?: QuotePresentationInput;
+  /**
+   * Sales settings (lib/sales-core/settings.ts), as an object of explicitly set keys; checked with
+   * validateSalesSettings, errors keyed `settings.<key>`. Undefined when the save did not send them (the stored ones
+   * are kept); an empty object or null removes them (every default).
+   */
+  settings?: unknown;
 };
 
 /**
@@ -329,7 +336,7 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
  * keyed by input name: `agentName`, `field.<i>.label`, `objection.<i>.answer`,
  * `maxDiscount`, `never.<i>`, …
  */
-export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation } | { ok: false; errors: PlaybookErrors } {
+export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings } | { ok: false; errors: PlaybookErrors } {
   const errors: PlaybookErrors = {};
   const agentName = input.agentName.trim();
   if (!agentName) errors.agentName = "Give the agent a name it uses to introduce itself.";
@@ -431,6 +438,8 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   const unpaidReminders = input.unpaidReminders ? parseUnpaidRows(input.unpaidReminders, errors) : undefined;
   // How a deal closes: "How we present a quote" (the default is not stored).
   const quotePresentation = input.quotePresentation ? parseQuotePresentation(input.quotePresentation, errors) : undefined;
+  // Sales settings: only the keys set explicitly are stored (absent = the default).
+  const settings = input.settings !== undefined ? parsePlaybookSettings(input.settings, errors) : undefined;
 
   let plays: Playbook["plays"];
   if (input.plays) {
@@ -472,6 +481,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       ...(plays ? { plays } : {}),
       ...(unpaidReminders ? { unpaidReminders } : {}),
       ...(quotePresentation ? { quotePresentation } : {}),
+      ...(settings ? { settings } : {}),
     },
   };
 }
