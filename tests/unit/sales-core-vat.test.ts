@@ -198,7 +198,9 @@ describe("unit prices with the VAT settings", () => {
   });
 
   it("including VAT: the VAT added on a list that excludes it, as it is on one that includes it", () => {
-    const u = unitPricesBeforeVat(items, net, list, "en", INCL_ASKED)!;
+    // A quantity of ten known: the tier at ten is relevant (volume_prices when_relevant, the default), with the VAT too.
+    const ten = { qty: () => 10, asked: false, betterPrice: false };
+    const u = unitPricesBeforeVat(items, net, list, "en", INCL_ASKED, ten)!;
     expect(u.items).toEqual([
       { item: "fridge sensor", per: "device", price: "six hundred and ninety-six shekels and twenty agorot", volume: ["from ten: six hundred and forty-nine shekels"] },
       { item: "Hub", per: "site", fee: "one hundred and six shekels and twenty agorot a month" },
@@ -206,7 +208,7 @@ describe("unit prices with the VAT settings", () => {
     expect(u.vat).toBe("the prices above include VAT 18%. Mention VAT only if the buyer asks about it");
     expect(u.say_basis).toBeUndefined();
     const grossEntries = [entry("S", { oneTimeCharged: true, oneTimeMinor: 69_620, oneTimeTiers: [{ minQty: 10, priceMinor: 64_900 }] }), entry("H", { recurringCharged: true, recurringMinor: 10_620, recurringPeriod: "month" })];
-    expect(unitPricesBeforeVat(items, grossEntries, { ...list, pricesIncludeTax: true }, "en", INCL_ASKED)!.items).toEqual(u.items);
+    expect(unitPricesBeforeVat(items, grossEntries, { ...list, pricesIncludeTax: true }, "en", INCL_ASKED, ten)!.items).toEqual(u.items);
   });
 
   it("mention_vat always: say_basis once and the next action says it; Hebrew", () => {

@@ -85,7 +85,7 @@ export function countOf(raw: string | null | undefined): number | null {
   return Number.isInteger(n) && n >= 1 && n <= MAX_QTY ? n : null;
 }
 
-function itemWords(i: EstimateItem): Set<string> {
+function itemWords(i: CountItem): Set<string> {
   const out = new Set<string>();
   for (const w of [...words(i.name), ...words(i.plainName)]) if (w.length >= 4 && !STOP.has(w)) out.add(w);
   for (const w of words(i.sku)) if (w.length >= 3 && !/^\d+$/.test(w)) out.add(w);
@@ -99,21 +99,30 @@ const mentions = (text: string, phrase: string | null | undefined) => {
   return p.length >= 2 && text.includes(p);
 };
 
-/** The estimate for one lead, or null when the deal fields say too little (pure). */
-export function estimateDeal(i: EstimateInput): DealEstimate | null {
-  if (!i.priceList) return null;
+/** A catalog item as the deal-field mapping needs it. */
+export type CountItem = Pick<EstimateItem, "sku" | "name" | "plainName" | "unit" | "unitCustom" | "kind" | "active">;
+
+/**
+ * The count of each item the deal fields give (pure; the mapping in this file's header): a field that names the item
+ * (its unit, SKU or a word of its name), else the site count for the one product charged per site (or one of interest).
+ * `sold`: the SKUs the price list sells; `autoAdd`: the catalog's "Add automatically with" rules (those items are left
+ * out: their quantity follows the rule). Also the deal's site count, when a field gives it. Used by the estimate and
+ * by voice's unit prices (`volume_prices`, lib/voice-guarded/unit-prices.ts).
+ */
+export function dealItemCounts(i: {
+  fields: EstimateInput["fields"]; values: EstimateInput["values"]; items: readonly CountItem[]; autoAdd: readonly AutoAddRule[]; sold: ReadonlySet<string>;
+}): { sites: number | undefined; counts: Map<string, number> } {
+  const counts = new Map<string, number>();
   const meta = new Map(i.fields.map((f) => [f.key, f]));
   const keys = new Set([...i.fields.map((f) => f.key), ...Object.keys(i.values)]);
   const fields = [...keys]
     .filter((k) => !isReservedFieldKey(k) && meta.get(k)?.stage !== "before_order_form")
     .map((k) => ({ key: k, words: new Set([...words(k.replace(/_/g, " ")), ...words(meta.get(k)?.label)]), value: String(i.values[k]?.value ?? "").trim() }))
     .filter((f) => f.value);
-  if (fields.length === 0) return null;
+  if (fields.length === 0) return { sites: undefined, counts };
 
-  const sold = new Set(i.priceList.entries.map((e) => e.sku));
   const autoTargets = new Set(i.autoAdd.map((r) => r.sku));
-  const usable = i.items.filter((it) => it.active && sold.has(it.sku));
-  const usableBySku = new Map(usable.map((it) => [it.sku, it]));
+  const usable = i.items.filter((it) => it.active && i.sold.has(it.sku));
 
   const siteField = fields.find((f) => [...f.words].some((w) => SITE_WORDS.has(w)) && countOf(f.value) !== null);
   const sites = siteField ? countOf(siteField.value)! : undefined;
@@ -125,19 +134,28 @@ export function estimateDeal(i: EstimateInput): DealEstimate | null {
     for (const it of usable) if (mentions(text, it.sku) || mentions(text, it.name) || mentions(text, it.plainName)) interest.add(it.sku);
   }
 
-  const lines = new Map<string, number>();
   const perSiteProducts = usable.filter((it) => it.unit === "site" && (it.kind ?? "product") === "product" && !autoTargets.has(it.sku));
   for (const it of usable) {
     if (autoTargets.has(it.sku)) continue;
     if (interest.size && !interest.has(it.sku)) continue;
     const own = itemWords(it);
     const counted = fields.find((f) => f !== siteField && [...f.words].some((w) => own.has(w)) && countOf(f.value) !== null);
-    if (counted) { lines.set(it.sku, countOf(counted.value)!); continue; }
+    if (counted) { counts.set(it.sku, countOf(counted.value)!); continue; }
     if (it.unit === "site" && sites !== undefined) {
       const clear = interest.has(it.sku) || (!interest.size && perSiteProducts.length === 1 && perSiteProducts[0].sku === it.sku);
-      if (clear) lines.set(it.sku, sites);
+      if (clear) counts.set(it.sku, sites);
     }
   }
+  return { sites, counts };
+}
+
+/** The estimate for one lead, or null when the deal fields say too little (pure). */
+export function estimateDeal(i: EstimateInput): DealEstimate | null {
+  if (!i.priceList) return null;
+  const sold = new Set(i.priceList.entries.map((e) => e.sku));
+  const autoTargets = new Set(i.autoAdd.map((r) => r.sku));
+  const usableBySku = new Map(i.items.filter((it) => it.active && sold.has(it.sku)).map((it) => [it.sku, it]));
+  const { sites, counts: lines } = dealItemCounts({ fields: i.fields, values: i.values, items: i.items, autoAdd: i.autoAdd, sold });
   if (lines.size === 0) return null;
 
   // What the quoted items require (check_fit's one-click fixes: one gateway per site, and so on).

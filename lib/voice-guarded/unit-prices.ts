@@ -3,7 +3,9 @@
  * engine.ts): released by update_deal_state's result when the buyer asks the price a second time and the quote still
  * lacks what it needs. Every amount comes from the market's live price list, by the server: each item by its plain
  * name and unit, the one-time price and any recurring fee with its period, the volume prices, all before VAT and in
- * words in the call's language, and how a total is built. Pure (the engine reads the price list and passes it in).
+ * words in the call's language, and how a total is built. The volume prices follow the `volume_prices` setting
+ * (volumeTierShown; the default when_relevant: only a tier the buyer's quantity is close to, or all on an ask for a
+ * better price; a tier that is given keeps its wording). Pure (the engine reads the price list and passes it in).
  * Owner, 4 Dec 2026: amounts said aloud are before VAT (the norm) and the agent never says "VAT" unless the buyer asks.
  * So what is said (each item's `price`, `fee`, `volume` and `total_built_from`) carries no VAT words; the VAT basis
  * and rate stay as a fact (`vat`), for a buyer who asks.
@@ -14,6 +16,8 @@
 import type { PriceList, PriceListEntry } from "@/db/schema";
 import { amountSaid, beforeVat } from "@/lib/sales-core/quote-words";
 import { amountsIncludeVat, vatBasisPart, type VatSettings } from "@/lib/sales-core/vat-words";
+import type { SalesSettingValue } from "@/lib/sales-core/settings";
+import { volumeRelevant } from "@/lib/sales-core/volume";
 import { moneyWords, quantityWords, type WordsLanguage } from "./money-words";
 
 /** A catalog item as this needs it. */
@@ -44,6 +48,33 @@ const PERIOD: Record<WordsLanguage, Record<"month" | "year", string>> = {
 const ON_REQUEST: Record<WordsLanguage, string> = { en: "priced by the seller on request", he: "במחיר שהמוכר קובע לפי בקשה" };
 const FROM: Record<WordsLanguage, (n: string) => string> = { en: (n) => `from ${n}`, he: (n) => `החל מ־${n}` };
 
+/**
+ * What the buyer said that decides which volume prices a call gives (the `volume_prices` setting; plan step 5, Dec
+ * 2026): the buyer's known quantity of each item (`qty`, by SKU: the deal state's count for the item first, else the
+ * largest quantity the buyer named, as chat reads it), whether they asked about volume / bulk prices (`asked`) and
+ * whether they asked for a better price or a discount (`betterPrice`). Chat reads the same words (lib/agent/v2/
+ * price-ask.ts volumeAskOf).
+ */
+export type VolumeContext = { qty: (sku: string) => number | null; asked: boolean; betterPrice: boolean };
+
+/** No quantity known, nothing asked. */
+export const NO_VOLUME_CONTEXT: VolumeContext = { qty: () => null, asked: false, betterPrice: false };
+
+/**
+ * Whether a unit-price answer on a call gives one item's volume tier (pure), by the `volume_prices` setting:
+ * - `always`: every tier (the call's output before plan step 5);
+ * - `never`: none, unless the buyer explicitly asked about volume or bulk prices;
+ * - `when_relevant` (the default; owner, Dec 2026): when the buyer asked about volume prices, or lib/sales-core
+ *   volumeRelevant says so for this item and tier (the buyer's quantity of the item at least 80% of the tier's
+ *   minimum, or the buyer asked for a better price or a discount). As chat does (lib/agent/v2 volumeTierFilter).
+ */
+export function volumeTierShown(mode: SalesSettingValue<"volume_prices">, v: VolumeContext, sku: string, tierMinQty: number): boolean {
+  if (mode === "always") return true;
+  if (v.asked) return true;
+  if (mode === "never") return false;
+  return volumeRelevant({ qty: v.qty(sku), tierMinQty, askedForBetterPrice: v.betterPrice });
+}
+
 const percent = (bp: number) => `${bp / 100}%`;
 
 /**
@@ -53,8 +84,12 @@ const percent = (bp: number) => `${bp / 100}%`;
 export function unitPricesBeforeVat(
   items: readonly UnitPriceItem[], entries: readonly PriceListEntry[], list: Pick<PriceList, "currency" | "pricesIncludeTax" | "taxRateBp">, language: WordsLanguage,
   /** The call's VAT settings (amounts_said, mention_vat; lib/sales-core/settings.ts). Absent: the defaults. */
-  sales?: VatSettings,
+  sales?: VatSettings & { volume_prices?: SalesSettingValue<"volume_prices"> },
+  /** What decides which volume tiers are given (volumeTierShown); absent: nothing known or asked. */
+  volume: VolumeContext = NO_VOLUME_CONTEXT,
 ): UnitPrices | null {
+  // volume_prices: absent (a caller that passes only the VAT settings) is the platform default, when_relevant.
+  const mode = sales?.volume_prices ?? "when_relevant";
   const bySku = new Map(entries.map((e) => [e.sku, e]));
   // amounts_said: before VAT (the default) or including VAT (lib/sales-core amountSaid: never applied twice).
   const money = (minor: number) => moneyWords(amountSaid(minor, list, sales), list.currency, language);
@@ -66,11 +101,12 @@ export function unitPricesBeforeVat(
     const line: UnitPriceLine = { item: i.plainName?.trim() || i.name, per: i.unit };
     if (e.oneTimeCharged) line.price = e.oneTimeMinor === null ? ON_REQUEST[language] : money(e.oneTimeMinor);
     if (e.recurringCharged) line.fee = e.recurringMinor === null ? ON_REQUEST[language] : `${money(e.recurringMinor)} ${PERIOD[language][period]}`;
-    const volume = [
-      ...(e.oneTimeCharged ? [...e.oneTimeTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)}`) : []),
-      ...(e.recurringCharged ? [...e.recurringTiers].sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)} ${PERIOD[language][period]}`) : []),
+    const shown = (t: { minQty: number }) => volumeTierShown(mode, volume, i.sku, t.minQty);
+    const tiers = [
+      ...(e.oneTimeCharged ? [...e.oneTimeTiers].filter(shown).sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)}`) : []),
+      ...(e.recurringCharged ? [...e.recurringTiers].filter(shown).sort((a, b) => a.minQty - b.minQty).map((t) => `${FROM[language](quantityWords(t.minQty, language))}: ${money(t.priceMinor)} ${PERIOD[language][period]}`) : []),
     ];
-    if (volume.length) line.volume = volume;
+    if (tiers.length) line.volume = tiers;
     lines.push(line);
   }
   if (!lines.length) return null;
