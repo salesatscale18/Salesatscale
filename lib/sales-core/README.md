@@ -267,7 +267,20 @@ read, as before.
   and the "Do:" lines are keyed on `step.kind` in both channels (`stageLines`, `stepLines`). `StageResult.stage` stays
   one of the six ids for old readers (a later kind: the nearest of the six); new code reads `step`. For voice: swaps
   can key on `step.kind`, a renamed step's header on `step.label`.
-- Tests: `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts`,
+- **`validateFlow(stored, { settings, stages })`** (phase 2, the flow check): whether a value may be saved as
+  `playbook.flow`: `{ v: 1, outcome?, steps }`, the full ordered list of the steps, each `{ id, kind, on?, params? }`.
+  Pure and total. Errors (keyed `_`, `outcome`, `steps.<id>[.<param>]`, the plain messages in `FLOW_CHECK_MESSAGES`)
+  stop the save; notes do not. What it returns to store holds only what differs (`on: false`, params that differ);
+  the standard flow is stored as absent. Today it accepts only the six built-in steps and the ending "paid on the
+  call": Open first and on; Understand and Recommend may be off, in their own order; Quote, Order form and After last,
+  in order and on; the params `questionsWhenNothingMissing`, `exchangesWhenNothingMissing` and `enterOnPriceAsked`. It
+  refuses the kinds and endings not built yet, texts on a step (a built-in step's texts stay in `stages`),
+  reordering, and the params that need wording first. `quoteOnlyProblem(flow, settings)`: "Only with a quote" needs a
+  Quote step (also checked by the sales settings save). The playbook side: `lib/agent/flow-definitions.ts`
+  (`parsePlaybookFlow`, errors keyed `flow…`; `storedFlowSteps` for Compare) and `saveDraftFlow`
+  (`lib/agent/playbook-save.ts`); every other save keeps `flow`. `resolveFlow` still ignores it.
+- Tests: `tests/unit/sales-core-flow-check.test.ts`, `tests/integration/flow-save.test.ts`,
+  `tests/unit/sales-core-flow.test.ts`, `tests/unit/flow-engine.test.ts`,
   `tests/unit/derive-stage-equivalence.test.ts` (today's cascade, kept as a private copy, against `deriveStage` over the
   full input grid: the whole result, text included, and `step`) and `tests/integration/flow-passing.test.ts` (a test
   flow passed through every chat and Leads caller of `deriveStage`: the playbook reaches it whole).
