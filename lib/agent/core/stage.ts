@@ -13,8 +13,10 @@ import { ASKED_PREFIX, askedCount, isReservedFieldKey, priceAsked, pricesAllowed
 import { objectionTitle, openObjections } from "./objections";
 import { currentStep, factsOf } from "./flow-engine";
 import { DEFAULT_FLOW } from "@/lib/sales-core/flow";
+import { SALES_STAGES, type SalesStageId } from "@/lib/sales-core/stages";
 
-export type Stage = "open" | "understand" | "recommend" | "quote_close" | "order_form" | "after";
+/** The six stage ids (lib/sales-core/stages.ts SALES_STAGE_IDS). */
+export type Stage = SalesStageId;
 
 /**
  * Questions before recommending (B2, 18 Nov): the seller's number
@@ -92,14 +94,8 @@ export type StageResult = {
   instruction: string;
 };
 
-export const STAGE_TITLE: Record<Stage, string> = {
-  open: "1 Open",
-  understand: "2 Understand",
-  recommend: "3 Recommend",
-  quote_close: "4 Quote and close",
-  order_form: "5 Order form",
-  after: "6 After",
-};
+/** "<number> <title>" of each default stage ("4 Quote and close"), from lib/sales-core/stages.ts SALES_STAGES, in their order. */
+export const STAGE_TITLE: Record<Stage, string> = Object.fromEntries(SALES_STAGES.map((s) => [s.id, `${s.number} ${s.title}`])) as Record<Stage, string>;
 
 /** Before-quote playbook fields with no value yet (reserved keys never count). */
 export function missingForQuote(playbook: Pick<Playbook, "fields">, fields: Record<string, DealFieldValue> | null | undefined) {
