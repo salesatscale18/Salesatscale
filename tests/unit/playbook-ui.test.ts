@@ -169,34 +169,34 @@ describe("stage stepper states", () => {
   const v = (patch: Partial<StageInputs>) => stageView({ facts: NO_STAGE_FACTS, playbook: pb, deal: null, agentMessages: 1, conversationStatus: "open", ...patch });
 
   it("Open, Understand, Recommend from the agent's own derivation", () => {
-    expect(v({ agentMessages: 0 }).step).toBe("open");
-    expect(v({}).step).toBe("understand");
+    expect(v({ agentMessages: 0 }).step.id).toBe("open");
+    expect(v({}).step.id).toBe("understand");
     expect(v({}).missing).toEqual(["Business type", "Number of sites"]);
-    expect(v({ agentMessages: 2, deal: { fields: known, objections: [] } }).step).toBe("recommend");
+    expect(v({ agentMessages: 2, deal: { fields: known, objections: [] } }).step.id).toBe("recommend");
   });
 
   it("Quote (awaiting approval), Order form (back after a change), After (signed, paid)", () => {
     const quote = v({ facts: { ...NO_STAGE_FACTS, quote: "awaiting_approval" } });
-    expect(quote).toMatchObject({ step: "quote", awaitingApproval: true });
+    expect(quote).toMatchObject({ step: { id: "quote_close" }, awaitingApproval: true });
     expect(stageSentence(quote, "Rina").wait).toBe("The quote is waiting for your approval.");
     const back = v({ facts: { ...NO_STAGE_FACTS, quote: "ready", orderForm: "outdated" } });
-    expect(back).toMatchObject({ step: "order_form", backAfterChange: true });
+    expect(back).toMatchObject({ step: { id: "order_form" }, backAfterChange: true });
     expect(stageLabel(back)).toBe("Order form · back after a change");
     const paid = v({ facts: { quote: "ready", orderForm: "sent", signed: true, paid: true } });
-    expect(paid).toMatchObject({ step: "after", paid: true });
+    expect(paid).toMatchObject({ step: { id: "after" }, paid: true });
     expect([stageLabel(paid), stageTone(paid)]).toEqual(["After · paid", "neutral"]);
   });
 
   it("an objection pauses the stage (warning); a person handling freezes it (human tone); skipped Recommend", () => {
     const obj = v({ agentMessages: 2, deal: { fields: known, objections: [{ text: "Too expensive", handled: false }] } });
-    expect(obj).toMatchObject({ step: "recommend", objection: "Too expensive" });
+    expect(obj).toMatchObject({ step: { id: "recommend" }, objection: "Too expensive" });
     expect([stageLabel(obj), stageTone(obj)]).toEqual(["Recommend · objection", "warning"]);
     expect(stageSentence(obj, "Rina").wait).toContain("\"Too expensive\"");
     expect(v({ deal: { fields: known, objections: [{ text: "x", handled: true }] } }).objection).toBeNull();
     const human = v({ conversationStatus: "human" });
     expect([stageLabel(human), stageTone(human)]).toEqual(["Understand · person handling", "human"]);
     const skipped = v({ agentMessages: 2, deal: { fields: { ...known, _price_asked: { value: "yes", provenance: "buyer", updatedAt: "2026-11-17T10:00:00Z" } }, objections: [] } });
-    expect(skipped).toMatchObject({ step: "quote", skippedRecommend: true });
+    expect(skipped).toMatchObject({ step: { id: "quote_close" }, skippedRecommend: true });
     expect(stageLabel(skipped)).toBe("Quote · skipped ahead");
     const ended = v({ conversationStatus: "closed" });
     expect([stageLabel(ended), stageTone(ended)]).toEqual(["Understand · ended", "neutral"]);
