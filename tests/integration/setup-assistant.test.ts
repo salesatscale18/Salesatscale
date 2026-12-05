@@ -15,7 +15,7 @@ import { createAccount } from "@/lib/accounts/service";
 import { saveCompany, parseCompany } from "@/lib/accounts/company";
 import { ScriptedLlm, type Block } from "@/lib/agent/llm";
 import { listVersions } from "@/lib/agent/service";
-import { aiUsageThisMonth, platformUsageThisMonth } from "@/lib/ai/usage";
+import { aiUsageThisMonth, platformUsageThisMonth, SETUP_MONTHLY_BUDGET_USD, setupBudget, setupUsageThisMonth } from "@/lib/ai/usage";
 import { confirmChange, confirmChanges, discardChange, proposeChange } from "@/lib/assistant/changes";
 import { conversationView, openConversation, runAssistantTurn } from "@/lib/assistant/service";
 import { ASSISTANT_TOOL_NAMES, runAssistantTool } from "@/lib/assistant/tools";
@@ -270,7 +270,7 @@ describe("setup assistant", () => {
   });
 
   describe("a turn", () => {
-    it("streams text and change events, a plain spoken reply and the language; usage is the platform's, not the account's", async () => {
+    it("streams text and change events, a plain spoken reply and the language; usage is setup spend, not the spend cap's", async () => {
       const conv = await talk();
       const llm = new ScriptedLlm([
         () => ({ content: [{ type: "text", text: "Reading your playbook." }, { type: "tool_use", id: "r1", name: "read_settings", input: { area: "playbook" } }] as Block[] }),
@@ -290,9 +290,53 @@ describe("setup assistant", () => {
       const platform = await platformUsageThisMonth(db);
       expect(platform.byModel.find((m) => m.model === "scripted")?.calls).toBeGreaterThanOrEqual(3);
       expect(before.byModel.find((m) => m.model === "scripted")).toBeUndefined();
+      // Setup spend of this account only.
+      expect((await setupUsageThisMonth(db, acc)).byModel.find((m) => m.model === "scripted")?.calls).toBeGreaterThanOrEqual(3);
+      expect((await setupUsageThisMonth(db, other)).byModel.find((m) => m.model === "scripted")).toBeUndefined();
       const view = await conversationView(db, { ...owns(), account: { id: acc, slug: "polar" } }, conv);
       expect(view?.messages.map((m) => m.role)).toEqual(["user", "assistant", "assistant"]);
       expect(view?.changes).toHaveLength(1);
+    });
+
+    it("over the setup budget: no model call, a plain reply; the spend cap does not stop it", async () => {
+      // Spend cap at 0 (seller traffic): the assistant still answers, it has its own budget.
+      await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, acc));
+      const ok = new ScriptedLlm([() => ({ content: [{ type: "text", text: "Hi." }] as Block[] })]);
+      expect(await runAssistantTurn(db, { accountId: acc, conversationId: await talk(), text: "hello", llm: ok })).toMatchObject({ ok: true, reply: "Hi." });
+      expect(ok.requests).toHaveLength(1);
+      await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc));
+
+      // $15 of Opus output this month (750k tokens at $20/M): the budget is used up.
+      expect(SETUP_MONTHLY_BUDGET_USD).toBe(15);
+      const seedConv = await talk();
+      const [seed] = await db.insert(assistantMessages).values({
+        accountId: acc, conversationId: seedConv, role: "assistant", content: "seed",
+        usage: { model: "claude-opus-5-5", inputTokens: 0, outputTokens: 750_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      }).returning();
+      expect(await setupBudget(db, acc)).toMatchObject({ exceeded: true, budgetMicros: 15_000_000 });
+      expect((await setupBudget(db, other)).exceeded).toBe(false);
+      // Setup spend never reaches the spend cap.
+      expect((await aiUsageThisMonth(db, acc)).byModel.find((m) => m.model === "claude-opus-5-5")).toBeUndefined();
+
+      const conv = await talk();
+      const llm = new ScriptedLlm([() => ({ content: [{ type: "text", text: "should not be sent" }] as Block[] })]);
+      const events: TurnEvent[] = [];
+      const r = await runAssistantTurn(db, { accountId: acc, conversationId: conv, text: "make the tone friendly", llm, onEvent: (e) => events.push(e) });
+      const text = "This month's setup AI budget of $15.00 is used up. The AI helper is back next month.";
+      expect(r).toMatchObject({ ok: true, reply: text, changeIds: [] });
+      expect(llm.requests).toHaveLength(0);
+      expect(events).toEqual([{ type: "text_delta", text }, expect.objectContaining({ type: "done", reply: text })]);
+      const stored = await db.select().from(assistantMessages).where(eq(assistantMessages.conversationId, conv));
+      expect(stored.map((m) => [m.role, m.content, m.usage])).toEqual([["user", "make the tone friendly", null], ["assistant", text, null]]);
+
+      // Another account is not affected.
+      const otherConv = (await openConversation(db, other, outsider.id, "all", { fresh: true })).id;
+      const fine = new ScriptedLlm([() => ({ content: [{ type: "text", text: "OK" }] as Block[] })]);
+      expect(await runAssistantTurn(db, { accountId: other, conversationId: otherConv, text: "hi", llm: fine })).toMatchObject({ ok: true, reply: "OK" });
+      // Next month the budget starts again.
+      const nextMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 2));
+      expect((await setupBudget(db, acc, nextMonth)).exceeded).toBe(false);
+      await db.delete(assistantMessages).where(eq(assistantMessages.id, seed.id));
     });
 
     it("a cancelled turn stops before the next round; the history stays valid for the next turn", async () => {

@@ -12,8 +12,8 @@
  *   note, and Phase B (industry starter defaults) finds it with `industryOf`.
  *
  * The paid analysis is NOT started here: its cost is counted against the new
- * company's own monthly spend cap (lib/ai/usage.ts spendState), not a
- * platform-paid allowance, so it stays a ready-to-press "Analyze" on Sources.
+ * company's own monthly setup AI budget (lib/ai/usage.ts setupBudget), so it
+ * stays a ready-to-press "Analyze" on Sources, started by the owner.
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";

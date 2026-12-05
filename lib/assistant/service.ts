@@ -1,9 +1,10 @@
 /**
  * Setup assistant conversations and turns (design note section 6). The assistant is an agent with its own prompt
- * and tools (lib/assistant/tools.ts), separate from the buyer agent. It runs on the "assistant" model role; the
- * platform pays (D2): usage is stored on assistant_messages, counted in the platform budget only (lib/ai/usage.ts),
- * and every call goes through budgetGuarded (the platform's monthly AI budget). The account's spend cap is not
- * checked or charged. Tests pass a ScriptedLlm: no paid call.
+ * and tools (lib/assistant/tools.ts), separate from the buyer agent. It runs on the "assistant" model role. Usage is
+ * stored on assistant_messages and counted as setup spend (lib/ai/usage.ts): each turn first checks the account's
+ * setup budget (SETUP_MONTHLY_BUDGET_USD a month) and refuses with a plain message when it is used up, and every
+ * call goes through budgetGuarded (the platform's monthly AI budget). The account's spend cap for seller traffic is
+ * not checked or charged. Tests pass a ScriptedLlm: no paid call.
  */
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -13,7 +14,7 @@ import {
   type AssistantChange, type AssistantMessage, type AssistantScope, type AssistantUsage,
 } from "@/db/schema";
 import type { AccountAccess } from "@/lib/accounts/service";
-import { AiBudgetError, budgetGuarded } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, setupBudget, setupBudgetText } from "@/lib/ai/usage";
 import { modelFor } from "@/lib/ai/models";
 import type { Block, LlmClient } from "@/lib/agent/llm";
 import { rateLimit } from "@/lib/security/rate-limit";
@@ -173,7 +174,8 @@ export function pageOf(raw: unknown, slug: string): string | null {
 
 /**
  * One owner message and the assistant's reply: model rounds with tool calls until it answers in text (at most
- * MAX_ROUNDS). Every model call is budget-guarded (platform budget). Stored as it goes.
+ * MAX_ROUNDS). The account's setup budget is checked once per turn, before the first call; every model call is
+ * budget-guarded (platform budget). Stored as it goes.
  */
 export async function runAssistantTurn(db: Db, args: TurnOptions): Promise<TurnResult> {
   const emit = (e: TurnEvent) => { try { args.onEvent?.(e); } catch { /* a closed stream must not stop the turn */ } };
@@ -201,6 +203,14 @@ async function turn(db: Db, args: TurnOptions, emit: (e: TurnEvent) => void): Pr
     return m;
   };
   await store({ role: "user", content: text });
+  // Setup work has its own monthly budget per account: at or over it, no model call (the reply says so).
+  if ((await setupBudget(db, args.accountId, clock())).exceeded) {
+    const refused = t("assistant.setup_budget", { budget: setupBudgetText() });
+    await store({ role: "assistant", content: refused });
+    await db.update(assistantConversations).set({ updatedAt: clock() }).where(eq(assistantConversations.id, conv.id));
+    emit({ type: "text_delta", text: refused });
+    return done(refused, []);
+  }
 
   const recent = await db.select().from(assistantMessages)
     .where(and(eq(assistantMessages.accountId, args.accountId), eq(assistantMessages.conversationId, conv.id)))

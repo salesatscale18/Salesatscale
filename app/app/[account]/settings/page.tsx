@@ -26,7 +26,7 @@ import { SimulationSection } from "./simulation";
 import { PracticeRoomSection } from "./practice";
 import { VoiceSection } from "./voice";
 import { voiceMode } from "@/lib/voice/settings";
-import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
+import { setupBudgetForRequest, spendStateForRequest, spendTexts, usdText } from "@/lib/ai/usage";
 
 async function baseUrl() {
   const configured = process.env.APP_URL?.replace(/\/+$/, "");
@@ -76,7 +76,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const sections = SECTIONS.filter((s) => s !== "voice" || voiceMode() !== "off");
   const section: Section = (sections as readonly string[]).includes(asked) ? (asked as Section) : "users";
   const href = (s: Section) => `/app/${account.slug}/settings?section=${s}`;
-  const spend = await spendStateForRequest(appDb, account.id);
+  const [spend, setup] = await Promise.all([spendStateForRequest(appDb, account.id), setupBudgetForRequest(appDb, account.id)]);
   const spendText = spend ? spendTexts(spend) : null;
   return (
     <main className="sas-shell__content">
@@ -89,6 +89,9 @@ export default async function SettingsPage({ params, searchParams }: { params: P
               : t("settings.ai_usage", { used: spendText.used, cap: spendText.cap })}
           </strong>
           <span className="sas-small">{t("settings.ai_usage.note")}</span>
+          <span className="sas-small" data-setup-spend={setup.exceeded ? "exceeded" : "ok"}>
+            {t("settings.setup_usage", { used: usdText(setup.usedMicros), budget: usdText(setup.budgetMicros) })}
+          </span>
         </section>
       ) : null}
       <div className="sas-split">

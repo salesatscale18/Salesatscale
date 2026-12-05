@@ -116,6 +116,10 @@ describe("Polish-7: setup and settings", () => {
       // Exact local time and the zone on hover.
       expect(html).toMatch(/title="\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} · Asia\/Jerusalem \(GMT\+2\)"/);
       expect(html.indexOf("data-members")).toBeLessThan(html.indexOf("Invite a user"));
+      // The setup AI spend (own $15 budget) sits small under the spend-cap line.
+      expect(html).toContain("Setup AI this month (AI helper and source analysis): ~$0.00 of $15.00");
+      expect(html).toContain('data-setup-spend="ok"');
+      expect(html.indexOf("AI usage this month")).toBeLessThan(html.indexOf("Setup AI this month"));
     });
   });
 

@@ -9,7 +9,7 @@ import type { PipelineRun } from "@/db/schema";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass, StatusPill } from "@/components/sas/primitives";
 import { usdRate } from "@/lib/ai/models";
-import { usdText } from "@/lib/ai/usage";
+import { setupBudgetText, usdText } from "@/lib/ai/usage";
 import { formatMoney } from "@/lib/domain/money";
 import { formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -72,13 +72,14 @@ export function estimateText(plan: PlanLike, currency?: string | null): string {
 }
 
 const ERRORS: Record<string, MessageKey> = {
-  no_key: "pipeline.error.no_key", capped: "pipeline.error.capped", busy: "pipeline.error.busy", changed: "pipeline.error.changed", nothing: "pipeline.error.nothing",
+  no_key: "pipeline.error.no_key", capped: "pipeline.error.capped", setup_budget: "pipeline.error.setup_budget", busy: "pipeline.error.busy", changed: "pipeline.error.changed", nothing: "pipeline.error.nothing",
 };
 
 export type AnalyzeState = {
   slug: string;
   plan: AnalysisPlan | null;
   configured: boolean;
+  /** This month's setup AI budget (lib/ai/usage.ts setupBudget) is used up: no new analysis. */
   capped: boolean;
   runs: PipelineRun[];
   /** The page shows the confirm step. */
@@ -132,10 +133,10 @@ function AnalyzeNotes({ s, active, error }: { s: AnalyzeState; active: boolean; 
   return (
     <>
       {/* A second start while one runs is not an error to the seller: the running note below says what is going on. */}
-      {error && !(s.error === "busy" && active) ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t(error)}</span></div> : null}
+      {error && !(s.error === "busy" && active) ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t(error, { budget: setupBudgetText() })}</span></div> : null}
       {s.started && !active && !error ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("pipeline.done.reused")}</span></div> : null}
       {!s.configured ? <span className="sas-hint">{t("pipeline.error.no_key")}</span> : null}
-      {s.configured && s.capped ? <span className="sas-hint">{t("pipeline.error.capped")}</span> : null}
+      {s.configured && s.capped ? <span className="sas-hint">{t("pipeline.error.setup_budget", { budget: setupBudgetText() })}</span> : null}
       {active ? <div className="sas-alert sas-alert--warning" role="status"><Icon name="clock" /><span>{t("pipeline.running")}</span></div> : null}
     </>
   );

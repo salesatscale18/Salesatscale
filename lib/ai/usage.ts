@@ -3,26 +3,38 @@
  *
  * Token usage is stored per agent message (`messages.usage`, summed over the
  * model calls of one buyer turn, with the model that answered), per
- * knowledge-pipeline run (`pipeline_runs.usage` with `pipeline_runs.model`) and
- * per live voice call (`voice_sessions.cost_micros`, already priced when the
- * call ended; scripted calls cost nothing and are left out). This module
- * rolls it up per calendar month (UTC), prices it with lib/ai/models.ts and
- * decides the account's spend state:
+ * knowledge-pipeline run (`pipeline_runs.usage` with `pipeline_runs.model`),
+ * per setup-assistant model call (`assistant_messages.usage`) and per live
+ * voice call (`voice_sessions.cost_micros`, already priced when the call
+ * ended; scripted calls cost nothing and are left out). This module rolls it
+ * up per calendar month (UTC), prices it with lib/ai/models.ts and keeps two
+ * separate per-account limits plus the platform guard.
+ *
+ * Seller traffic (the account's spend cap, `seller_accounts.monthly_spend_cap_minor`):
+ * agent messages (chat, test and practice chats), live voice calls and
+ * call-recording transcriptions. The spend state:
  * - ok: under 80% of the cap;
  * - warn: at 80% or more (banner and a "Needs you" item);
  * - capped: at 100% or more (no new WhatsApp openers and no new test chats;
  *   replies in conversations that are already open continue).
+ *
+ * Setup (owner decision, December 2026: its own budget of
+ * SETUP_MONTHLY_BUDGET_USD per account per calendar month, separate from the
+ * spend cap): the setup assistant (`assistant_messages.usage`, lib/assistant)
+ * and the source analysis (`pipeline_runs`, lib/pipeline: facts and playbook
+ * suggestions read from the seller's website and other sources). It never
+ * counts against the spend cap; at or over the setup budget the assistant and
+ * "Analyze sources" refuse (setupBudget). No new column: both tables hold
+ * setup work only, so the table tells the kind of spend.
+ *
  * The platform budget (AI_PLATFORM_MONTHLY_BUDGET_USD) is a development guard
- * on total usage across every account: at or over it, every model call refuses.
- * The setup assistant (`assistant_messages.usage`, lib/assistant) is paid by the
- * platform (design note D2): it counts in the platform's usage and budget only,
- * never in an account's usage or spend cap.
+ * on total usage across every account (both kinds above): at or over it,
+ * every model call refuses.
  * Call-recording transcriptions (lib/sources/recording-service.ts) are priced
  * per second of audio when they finish and recorded as one `source.transcribed`
  * audit entry each (details: model, audioSeconds, costMicros): they count in the
- * account's usage and spend cap, like the source analysis (pipeline runs), and
- * in the platform's. The audit row outlives the source, so deleting the call
- * does not take its cost back.
+ * account's usage and spend cap and in the platform's. The audit row outlives
+ * the source, so deleting the call does not take its cost back.
  */
 import { cache } from "react";
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
@@ -52,10 +64,18 @@ export type UsageRollup = {
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
 
-async function rollup(db: Db, accountId: string | null, now: Date): Promise<UsageRollup> {
+/** Where usage is stored: agent messages, pipeline runs, assistant calls, live voice calls, recording transcriptions. */
+type UsagePart = "messages" | "pipeline" | "assistant" | "voice" | "transcription";
+/** Seller traffic: what the account's spend cap counts. */
+const SPEND_CAP_PARTS: ReadonlySet<UsagePart> = new Set(["messages", "voice", "transcription"]);
+/** Setup work: what the setup budget counts (the assistant and the source analysis). */
+const SETUP_PARTS: ReadonlySet<UsagePart> = new Set(["pipeline", "assistant"]);
+const ALL_PARTS: ReadonlySet<UsagePart> = new Set([...SPEND_CAP_PARTS, ...SETUP_PARTS]);
+
+async function rollup(db: Db, accountId: string | null, now: Date, parts: ReadonlySet<UsagePart>): Promise<UsageRollup> {
   const from = monthStart(now);
   const u = messages.usage;
-  const rows = await db
+  const rows = !parts.has("messages") ? [] : await db
     .select({
       model: sql<string>`coalesce(${u}->>'model', '')`,
       calls: sql<string>`count(*)`,
@@ -69,7 +89,7 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
     .groupBy(sql`1`);
   // Knowledge pipeline runs: one row per stage, usage { input, output, cacheRead, cacheWrite }.
   const pu = pipelineRuns.usage;
-  const runRows = await db
+  const runRows = !parts.has("pipeline") ? [] : await db
     .select({
       model: sql<string>`coalesce(${pipelineRuns.model}, '')`,
       calls: sql<string>`count(*)`,
@@ -81,9 +101,9 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
     .from(pipelineRuns)
     .where(and(isNotNull(pu), gte(pipelineRuns.createdAt, from), accountId ? eq(pipelineRuns.accountId, accountId) : undefined))
     .groupBy(sql`1`);
-  // The setup assistant: platform-paid (D2), so only in the platform rollup (no account id).
+  // The setup assistant: setup spend (and the platform's), never the spend cap.
   const au = assistantMessages.usage;
-  const assistantRows = accountId ? [] : await db
+  const assistantRows = !parts.has("assistant") ? [] : await db
     .select({
       model: sql<string>`coalesce(${au}->>'model', '')`,
       calls: sql<string>`count(*)`,
@@ -93,7 +113,7 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
       cacheWrite: sql<string>`coalesce(sum((${au}->>'cacheWriteTokens')::bigint), 0)`,
     })
     .from(assistantMessages)
-    .where(and(isNotNull(au), gte(assistantMessages.createdAt, from)))
+    .where(and(isNotNull(au), gte(assistantMessages.createdAt, from), accountId ? eq(assistantMessages.accountId, accountId) : undefined))
     .groupBy(sql`1`);
   const merged = new Map<string, { model: string; calls: number; input: number; output: number; cacheRead: number; cacheWrite: number }>();
   for (const r of [...rows, ...runRows, ...assistantRows]) {
@@ -108,7 +128,9 @@ async function rollup(db: Db, accountId: string | null, now: Date): Promise<Usag
   });
   // Live voice calls: priced when each call ended (lib/voice/engine.ts); one "call" per session.
   // Call-recording transcriptions: priced per audio second when each one finished.
-  for (const v of [...(await voiceRollup(db, accountId, from)), ...(await transcriptionRollup(db, accountId, from))]) {
+  const voice = parts.has("voice") ? await voiceRollup(db, accountId, from) : [];
+  const transcriptions = parts.has("transcription") ? await transcriptionRollup(db, accountId, from) : [];
+  for (const v of [...voice, ...transcriptions]) {
     const same = byModel.find((m) => m.model === v.model);
     if (same) {
       same.calls += v.calls; same.inputTokens += v.inputTokens; same.outputTokens += v.outputTokens; same.cacheReadTokens += v.cacheReadTokens;
@@ -170,14 +192,22 @@ async function transcriptionRollup(db: Db, accountId: string | null, from: Date)
   }));
 }
 
-/** One account's AI usage this calendar month (UTC): tokens by type and model, and the estimated cost. */
+/**
+ * One account's seller-traffic AI usage this calendar month (UTC), what the spend cap counts: tokens by type and
+ * model, and the estimated cost. Setup work (assistant, source analysis) is in setupUsageThisMonth instead.
+ */
 export function aiUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
-  return rollup(db, accountId, now);
+  return rollup(db, accountId, now, SPEND_CAP_PARTS);
 }
 
-/** AI usage of the whole platform this calendar month (UTC). */
+/** One account's setup AI usage this calendar month (UTC): the setup assistant and the source analysis. */
+export function setupUsageThisMonth(db: Db, accountId: string, now = new Date()): Promise<UsageRollup> {
+  return rollup(db, accountId, now, SETUP_PARTS);
+}
+
+/** AI usage of the whole platform this calendar month (UTC): seller traffic and setup of every account. */
 export function platformUsageThisMonth(db: Db, now = new Date()): Promise<UsageRollup> {
-  return rollup(db, null, now);
+  return rollup(db, null, now, ALL_PARTS);
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +254,31 @@ export async function spendState(db: Db, accountId: string, now = new Date()): P
 /** True when the account may not start new conversations this month. */
 export async function spendCapped(db: Db, accountId: string, now = new Date()): Promise<boolean> {
   return (await spendState(db, accountId, now))?.state === "capped";
+}
+
+// ---------------------------------------------------------------------------
+// Setup budget (per account, separate from the spend cap)
+// ---------------------------------------------------------------------------
+
+/** What each account may spend on setup AI (assistant and source analysis) per calendar month (UTC), in USD. */
+export const SETUP_MONTHLY_BUDGET_USD = 15;
+export const SETUP_MONTHLY_BUDGET_MICROS = SETUP_MONTHLY_BUDGET_USD * 1_000_000;
+
+export type SetupBudget = { usage: UsageRollup; usedMicros: number; budgetMicros: number; exceeded: boolean };
+
+/** The account's setup spend this month against the setup budget: exceeded at or over it. */
+export async function setupBudget(db: Db, accountId: string, now = new Date()): Promise<SetupBudget> {
+  const usage = await setupUsageThisMonth(db, accountId, now);
+  const budgetMicros = SETUP_MONTHLY_BUDGET_MICROS;
+  return { usage, usedMicros: usage.costMicros, budgetMicros, exceeded: usage.costMicros >= budgetMicros };
+}
+
+/** setupBudget at the current time, cached per request (Settings, Sources and the playbook draft share it). */
+export const setupBudgetForRequest = cache((db: Db, accountId: string) => setupBudget(db, accountId, new Date()));
+
+/** The setup budget as money text, e.g. "$15.00" (the user-facing messages name it). */
+export function setupBudgetText(): string {
+  return usdText(SETUP_MONTHLY_BUDGET_MICROS);
 }
 
 // ---------------------------------------------------------------------------

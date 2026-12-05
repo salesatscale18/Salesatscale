@@ -46,9 +46,10 @@ The pieces outside this folder:
 - **Outside the settings it only reads.** It explains pages (`app_guide`) and reads the account's data (`read_account`); it changes nothing outside the settings areas.
 - **Roles are checked on the server.** Only the account's own members confirm, discard or send (`canConfirm`). Platform staff acting as the account can view only.
 - **Every confirm is audited.** The audit action is `assistant.change_confirmed`, with `source: "assistant"`, the conversation id, before, after and the evidence.
-- **The platform pays (D2).**
+- **Setup budget, not the spend cap (owner decision, December 2026).**
   - Usage is stored on `assistant_messages.usage`.
-  - `lib/ai/usage.ts` counts it in the platform rollup and budget only, never in the account's usage or spend cap.
+  - `lib/ai/usage.ts` counts it as setup spend (`setupUsageThisMonth`, with the source analysis) and in the platform rollup, never in the account's spend cap for seller traffic.
+  - Each turn first checks the account's setup budget (`SETUP_MONTHLY_BUDGET_USD`, $15 per calendar month, UTC). When it is used up, the turn makes no model call and replies with `assistant.setup_budget`.
   - Every call goes through `budgetGuarded`, which enforces the platform's monthly budget.
   - The limit is 60 owner messages per account per hour.
   - The model role is `assistant` (`ASSISTANT_MODEL`, default `claude-opus-5-5`).
