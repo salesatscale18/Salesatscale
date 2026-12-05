@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { QUESTION_BUDGET, QUESTION_CEILING } from "@/lib/agent/core/stage";
 import {
-  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, FLOW_QUESTION_BUDGET, flowMapSentence, resolveFlow, resolveStages, resolveSteps, SALES_STAGE_IDS,
+  ACTION_IDS, DEFAULT_FLOW, DEFAULT_STEP_PARAMS, doneWhenOf, enterWhenOf, exchangesForQuestions, FLOW_QUESTION_BUDGET, flowMapSentence, resolveFlow, resolveStages, resolveSteps, SALES_STAGE_IDS,
   SALES_STAGES, STEP_DEFAULTS, stepOn, stepParamsOf, validateFlowParams,
   type Flow, type FlowOutcome, type StoredFlow,
 } from "@/lib/sales-core";
@@ -40,6 +40,34 @@ describe("step params", () => {
     expect(stepParamsOf("recommend", { buyerConfirmed: false })).toEqual({ buyerConfirmed: true });
     for (const j of [undefined, null, 3, "x", [], new Proxy({}, { has() { throw new Error("boom"); }, getOwnPropertyDescriptor() { throw new Error("boom"); } })]) {
       expect(stepParamsOf("understand", j)).toEqual(DEFAULT_STEP_PARAMS.understand);
+    }
+  });
+
+  it("Understand's exchanges follow its questions: N given and exchanges not, exchanges = N + 1; the default unchanged", () => {
+    // The default pair already follows the tie; no params, or junk, give exactly today's values.
+    expect(exchangesForQuestions(DEFAULT_STEP_PARAMS.understand.questionsWhenNothingMissing)).toBe(DEFAULT_STEP_PARAMS.understand.exchangesWhenNothingMissing);
+    expect(stepParamsOf("understand")).toEqual({ factsKnown: true, afterQuestions: "budget", ceiling: 6, questionsWhenNothingMissing: 1, exchangesWhenNothingMissing: 2 });
+    expect(stepParamsOf("understand", { questionsWhenNothingMissing: 0 })).toEqual(DEFAULT_STEP_PARAMS.understand);
+    expect(stepParamsOf("understand", { questionsWhenNothingMissing: 7 })).toEqual(DEFAULT_STEP_PARAMS.understand);
+    expect(stepParamsOf("understand", { ceiling: 5 })).toEqual({ ...DEFAULT_STEP_PARAMS.understand, ceiling: 5 });
+    for (const n of [1, 3, 5, 6]) {
+      expect(stepParamsOf("understand", { questionsWhenNothingMissing: n })).toEqual({
+        ...DEFAULT_STEP_PARAMS.understand, questionsWhenNothingMissing: n, exchangesWhenNothingMissing: n + 1,
+      });
+      // Junk exchanges are not given: the tie applies.
+      expect(stepParamsOf("understand", { questionsWhenNothingMissing: n, exchangesWhenNothingMissing: "x" }).exchangesWhenNothingMissing).toBe(n + 1);
+    }
+    // An explicit valid exchanges wins.
+    expect(stepParamsOf("understand", { questionsWhenNothingMissing: 3, exchangesWhenNothingMissing: 2 }).exchangesWhenNothingMissing).toBe(2);
+    expect(stepParamsOf("understand", { questionsWhenNothingMissing: 3, exchangesWhenNothingMissing: 6 }).exchangesWhenNothingMissing).toBe(6);
+    expect(stepParamsOf("understand", { exchangesWhenNothingMissing: 5 }).exchangesWhenNothingMissing).toBe(5);
+    // The default flow's Understand is unchanged; a stored N gives N + 1 in its condition (chat and voice read it).
+    expect(resolveFlow(undefined)).toBe(DEFAULT_FLOW);
+    expect(resolveFlow(stored({ understand: { params: { questionsWhenNothingMissing: 1 } } }))).toBe(DEFAULT_FLOW);
+    for (const n of [3, 5]) {
+      const u = resolveFlow(stored({ understand: { params: { questionsWhenNothingMissing: n } } })).steps.find((s) => s.id === "understand")!;
+      expect(u.doneWhen).toEqual(doneWhenOf("understand", { questionsWhenNothingMissing: n, exchangesWhenNothingMissing: n + 1 }));
+      expect(JSON.stringify(u.doneWhen)).toContain(`{"is":"exchanges","atLeast":${n + 1}}`);
     }
   });
 

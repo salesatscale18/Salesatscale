@@ -255,8 +255,27 @@ describe("currentStep over a stored flow: each on/off combination", () => {
     expect(at(flow, { missing: 0, questionsAsked: 1, agentMessages: 1 })).toBe("understand");
     expect(at(DEFAULT_FLOW, { missing: 0, questionsAsked: 1, agentMessages: 1 })).toBe("recommend");
     expect(at(flow, { missing: 0, questionsAsked: 2, agentMessages: 1 })).toBe("recommend");
-    // Two exchanges still end it (exchangesWhenNothingMissing is not set by a company yet).
-    expect(at(flow, { missing: 0, questionsAsked: 1, agentMessages: 2 })).toBe("recommend");
+    // The exchanges follow N (N + 1: the opener plus N replies): two no longer end it, three do.
+    expect(at(flow, { missing: 0, questionsAsked: 1, agentMessages: 2 })).toBe("understand");
+    expect(at(flow, { missing: 0, questionsAsked: 1, agentMessages: 3 })).toBe("recommend");
+  });
+
+  it("understand.questionsWhenNothingMissing = 4: N decides, the tied exchanges never end it first", () => {
+    const flow = resolved({ understand: { params: { questionsWhenNothingMissing: 4 } } });
+    // The opener plus one question per reply: after 3 replies (3 questions, 4 messages) still Understand.
+    expect(at(flow, { missing: 0, questionsAsked: 3, agentMessages: 4 })).toBe("understand");
+    // After the 4th reply (4 questions, 5 messages): done.
+    expect(at(flow, { missing: 0, questionsAsked: 4, agentMessages: 5 })).toBe("recommend");
+    // 4 questions in fewer replies: done on the questions alone.
+    expect(at(flow, { missing: 0, questionsAsked: 4, agentMessages: 3 })).toBe("recommend");
+    // Each count from 0 to 3 questions, with as many messages as one question per reply allows: never done.
+    for (let q = 0; q <= 3; q++) expect(at(flow, { missing: 0, questionsAsked: q, agentMessages: q + 1 })).toBe("understand");
+    // The exchanges rule is still the fallback when the agent asks nothing: N replies (N + 1 messages) end it.
+    expect(at(flow, { missing: 0, questionsAsked: 0, agentMessages: 5 })).toBe("recommend");
+    // Before the tie (exchanges stuck at 2), the second message ended it after one question: N did not decide.
+    const untied: Flow = { ...flow, steps: flow.steps.map((s) => (s.id === "understand" ? { ...s, doneWhen: doneWhenOf("understand", { questionsWhenNothingMissing: 4, exchangesWhenNothingMissing: 2 }) } : s)) };
+    expect(at(untied, { missing: 0, questionsAsked: 1, agentMessages: 2 })).toBe("recommend");
+    expect(at(flow, { missing: 0, questionsAsked: 1, agentMessages: 2 })).toBe("understand");
   });
 });
 

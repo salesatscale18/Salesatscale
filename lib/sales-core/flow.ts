@@ -72,7 +72,10 @@ export type UnderstandParams = {
   ceiling: number;
   /** With nothing missing: the step ends after this many agent questions… */
   questionsWhenNothingMissing: number;
-  /** …or after this many agent messages. */
+  /**
+   * …or after this many agent messages (StageInput.agentMessages: the fixed opener counts). Not given: follows
+   * `questionsWhenNothingMissing` (N + 1, `exchangesForQuestions`; stepParamsOf).
+   */
   exchangesWhenNothingMissing: number;
 };
 export type RecommendParams = {
@@ -178,16 +181,35 @@ const PARAM_CHECKS: { readonly [K in SalesStageId]: { readonly [P in keyof StepP
 const passes = (c: ParamCheck, v: unknown) =>
   "bool" in c ? typeof v === "boolean" : "onlyTrue" in c ? v === true : (c.budget === true && v === "budget") || intIn(v, c.int);
 
-/** A built-in kind's full params: the defaults, with each valid given param over them. Total: junk keeps the default. */
+/**
+ * Understand's exchanges rule tied to "ask at least N questions": with nothing missing, the step also ends after
+ * N + 1 agent messages (the fixed opener plus N replies, so the agent had N replies to ask its N questions). The
+ * default pair (1 question, 2 exchanges) already follows it.
+ */
+export const exchangesForQuestions = (questions: number): number => questions + 1;
+
+/**
+ * A built-in kind's full params: the defaults, with each valid given param over them. Total: junk keeps the default.
+ * Understand: when `questionsWhenNothingMissing` is given (valid) and `exchangesWhenNothingMissing` is not, the
+ * exchanges follow the questions (`exchangesForQuestions`), so the N a company sets decides; an explicit valid
+ * `exchangesWhenNothingMissing` wins. The one place this is derived: chat and voice both read it (doneWhenOf).
+ */
 export function stepParamsOf<K extends SalesStageId>(kind: K, given?: unknown): StepParamsByKind[K] {
   const out: Record<string, unknown> = { ...DEFAULT_STEP_PARAMS[kind] };
   const checks: Record<string, ParamCheck> = PARAM_CHECKS[kind];
+  const set = new Set<string>();
   for (const k of Object.keys(checks)) {
     try {
-      if (isObj(given) && Object.hasOwn(given, k) && passes(checks[k], given[k])) out[k] = given[k];
+      if (isObj(given) && Object.hasOwn(given, k) && passes(checks[k], given[k])) {
+        out[k] = given[k];
+        set.add(k);
+      }
     } catch {
       // A throwing getter keeps the default.
     }
+  }
+  if (kind === "understand" && set.has("questionsWhenNothingMissing") && !set.has("exchangesWhenNothingMissing")) {
+    out.exchangesWhenNothingMissing = exchangesForQuestions(out.questionsWhenNothingMissing as number);
   }
   return out as StepParamsByKind[K];
 }
@@ -576,7 +598,10 @@ function checkFlow(stored: unknown, ctx: FlowCheckContext): FlowCheck {
         }
         // Only what differs from the default is kept; a param refused for now may not differ.
         const defaults = DEFAULT_STEP_PARAMS[kind] as Record<string, unknown>;
-        const differ = Object.entries(given).filter(([p, v]) => !Object.hasOwn(perr, p) && v !== defaults[p] && !(kind === "understand" && p === "afterQuestions"));
+        // Understand's exchanges follow its questions (stepParamsOf): the tied value counts as the default too.
+        const tied = kind === "understand" ? exchangesForQuestions(stepParamsOf("understand", { questionsWhenNothingMissing: given.questionsWhenNothingMissing }).questionsWhenNothingMissing) : undefined;
+        const isDefault = (p: string, v: unknown) => v === defaults[p] || (p === "exchangesWhenNothingMissing" && v === tied);
+        const differ = Object.entries(given).filter(([p, v]) => !Object.hasOwn(perr, p) && !isDefault(p, v) && !(kind === "understand" && p === "afterQuestions"));
         for (const [p] of differ) if (PARAMS_NOT_YET[kind]?.includes(p)) add(`${key}.${p}`, M.settingNotYet);
         if (differ.length) params = Object.fromEntries(differ);
       }
