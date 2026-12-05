@@ -1,7 +1,7 @@
 /**
  * Stage definitions, chat and shared side (plan step 6): the playbook's `stages` (lib/sales-core/stages.ts) is checked
  * on save and compared between versions; the V2 chat stage block applies a company's title, goal and questions last.
- * A stored skip is accepted by the validator but nothing acts on it yet. With no overrides the block is as before,
+ * A `skip` is rejected by the validator and ignored when a stored one is read. With no overrides the block is as before,
  * byte for byte. Pure; no database.
  */
 import { describe, expect, it } from "vitest";
@@ -40,7 +40,7 @@ function* matrix(): Generator<StageInput> {
 }
 
 describe("V2 chat: the stage block with no definitions is today's, byte for byte", () => {
-  it("absent, {}, null, invalid, defaults stored explicitly and skips (accepted, not acted on) change nothing", () => {
+  it("absent, {}, null, invalid, defaults stored explicitly and stored skips (ignored) change nothing", () => {
     const same = [
       withStages(undefined), withStages({}), withStages(null), withStages("recommend"),
       withStages({ open: { title: "Open" }, recommend: { goal: DEFAULT_STAGES[2]!.goal } }),
@@ -100,8 +100,8 @@ describe("playbook stages: validation and Compare", () => {
 
   it("parsePlaybookStages stores what is overridden (trimmed); absent, null and {} store nothing", () => {
     const errors: Record<string, string> = {};
-    expect(parsePlaybookStages({ recommend: { skip: true }, understand: { title: " Discover ", questions: [" Which brand? "] } }, errors))
-      .toEqual({ recommend: { skip: true }, understand: { title: "Discover", questions: ["Which brand?"] } });
+    expect(parsePlaybookStages({ recommend: { goal: " Suggest one set. " }, understand: { title: " Discover ", questions: [" Which brand? "] } }, errors))
+      .toEqual({ recommend: { goal: "Suggest one set." }, understand: { title: "Discover", questions: ["Which brand?"] } });
     expect(parsePlaybookStages(undefined, errors)).toBeUndefined();
     expect(parsePlaybookStages(null, errors)).toBeUndefined();
     expect(parsePlaybookStages({}, errors)).toBeUndefined();
@@ -110,29 +110,29 @@ describe("playbook stages: validation and Compare", () => {
 
   it("invalid input is refused, keyed stages.<id>[.<field>]", () => {
     const errors: Record<string, string> = {};
-    expect(parsePlaybookStages({ quote_close: { skip: true }, demo: {}, open: { title: "" }, understand: { movesOnWhen: "x" } }, errors)).toBeUndefined();
-    expect(Object.keys(errors).sort()).toEqual(["stages.demo", "stages.open.title", "stages.quote_close.skip", "stages.understand.movesOnWhen"]);
+    expect(parsePlaybookStages({ quote_close: { skip: true }, recommend: { skip: true }, demo: {}, open: { title: "" }, understand: { movesOnWhen: "x" } }, errors)).toBeUndefined();
+    expect(Object.keys(errors).sort()).toEqual(["stages.demo", "stages.open.title", "stages.quote_close.skip", "stages.recommend.skip", "stages.understand.movesOnWhen"]);
     const whole: Record<string, string> = {};
     parsePlaybookStages(["recommend"], whole);
     expect(Object.keys(whole)).toEqual(["stages"]);
   });
 
   it("parsePlaybookRows: stages sent are checked and stored; not sent, the key is absent; invalid refuses the save", () => {
-    const ok = parsePlaybookRows(rows({ stages: { recommend: { skip: true } } }));
-    expect(ok.ok && ok.value.stages).toEqual({ recommend: { skip: true } });
+    const ok = parsePlaybookRows(rows({ stages: { recommend: { title: "Suggest" } } }));
+    expect(ok.ok && ok.value.stages).toEqual({ recommend: { title: "Suggest" } });
     const none = parsePlaybookRows(rows());
     expect(none.ok && "stages" in none.value).toBe(false);
     const empty = parsePlaybookRows(rows({ stages: {} }));
     expect(empty.ok && "stages" in empty.value).toBe(false);
-    const bad = parsePlaybookRows(rows({ stages: { after: { skip: true } } }));
+    const bad = parsePlaybookRows(rows({ stages: { recommend: { skip: true } } }));
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(Object.keys(bad.errors)).toEqual(["stages.after.skip"]);
+    if (!bad.ok) expect(Object.keys(bad.errors)).toEqual(["stages.recommend.skip"]);
   });
 
-  it("stagesOf resolves a stored playbook (absent: the defaults)", () => {
+  it("stagesOf resolves a stored playbook (absent or only a stored skip: the defaults)", () => {
     expect(stagesOf(base)).toEqual(DEFAULT_STAGES);
     expect(stagesOf(null)).toEqual(DEFAULT_STAGES);
-    expect(stagesOf(withStages({ open: { skip: true } }))[0]!.skipped).toBe(true);
+    expect(stagesOf(withStages({ open: { skip: true } }))).toEqual(DEFAULT_STAGES);
   });
 
   const version = (playbook: Playbook) => ({ playbook, model: "m", effort: "medium", voiceSettings: null });
@@ -147,14 +147,12 @@ describe("playbook stages: validation and Compare", () => {
       ["stages", "1 Open · goal", "changed"],
       ["stages", "2 Understand · title", "changed"],
       ["stages", "2 Understand · extra question 2", "added"],
-      ["stages", "3 Recommend · skipped", "changed"],
     ]);
     expect([text(rows[1]!.before), text(rows[1]!.after)]).toEqual(["Understand", "Discover"]);
-    expect([text(rows[3]!.before), text(rows[3]!.after)]).toEqual(["No", "Yes"]);
   });
 
-  it("absent and the defaults stored explicitly compare equal; nothing shows under Other", () => {
+  it("absent, the defaults stored explicitly and a stored skip compare equal; nothing shows under Other", () => {
     expect(diff(base, withStages({ open: { title: "Open" }, recommend: { goal: DEFAULT_STAGES[2]!.goal } }))).toEqual([]);
-    expect(diff(withStages({ recommend: { skip: true } }), withStages({ recommend: { skip: true } }))).toEqual([]);
+    expect(diff(base, withStages({ recommend: { skip: true } }))).toEqual([]);
   });
 });

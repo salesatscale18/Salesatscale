@@ -1,7 +1,7 @@
 /**
  * Conversation stage DEFINITIONS (plan step 6, owner, Dec 2026): the six stages of a sales conversation are the
- * platform default, and a company may rename a stage, edit its goal, add discovery questions to it, and skip the
- * skippable ones, per agent version. Only the static definition is data here; WHICH stage a conversation is in, what is
+ * platform default, and a company may rename a stage, edit its goal and add discovery questions to it, per agent
+ * version (switching a step on or off comes with the conversation flow, lib/sales-core/flow.ts, in progress). Only the static definition is data here; WHICH stage a conversation is in, what is
  * missing for the quote, the ask counts, the question budget, the price rules and the objection pause stay where they
  * are (lib/agent/core/stage.ts deriveStage) and are not changed by anything in this file.
  *
@@ -11,11 +11,12 @@
  * they differ between chat and voice, and nothing here forces them to become the same.
  *
  * A company's overrides live in the agent version's playbook under an optional `stages` object, keyed by stage id:
- * `{ [id]: { title?, goal?, questions?, skip?: true } }`; only what is overridden is stored; absent means the default.
- * `validateStageOverrides` checks it before a save; `resolveStages` turns it into the six resolved definitions once per
- * conversation (pure and total: never throws). With no overrides every channel's text is byte for byte as before: the
- * default goal and the (empty) default questions are not printed (the channel's own "Do:" lines word the default goal);
- * an overridden goal or added questions are printed by the lines below (`stageGoalLine`, `stageQuestionsLine`).
+ * `{ [id]: { title?, goal?, questions? } }`; only what is overridden is stored; absent means the default.
+ * `validateStageOverrides` checks it before a save (a `skip` is an unknown field); `resolveStages` turns it into the six
+ * resolved definitions once per conversation (pure and total: never throws; a stored `skip` is ignored). With no
+ * overrides every channel's text is byte for byte as before: the default goal and the (empty) default questions are
+ * not printed (the channel's own "Do:" lines word the default goal); an overridden goal or added questions are printed
+ * by the lines below (`stageGoalLine`, `stageQuestionsLine`).
  *
  * Pure: no database, no I/O, no channel code.
  */
@@ -27,7 +28,7 @@ export type SalesStageId = (typeof SALES_STAGE_IDS)[number];
 /** A stage's platform default definition. */
 export type SalesStageDef = {
   readonly id: SalesStageId;
-  /** Its place in the conversation, 1..6: fixed (a renamed or skipped stage keeps its number). */
+  /** Its place in the conversation, 1..6: fixed (a renamed stage keeps its number). */
   readonly number: number;
   /** Plain words, without the number ("Quote and close"); the label the conversation shows is `${number} ${title}`. */
   readonly title: string;
@@ -35,40 +36,38 @@ export type SalesStageDef = {
   readonly goal: string;
   /** Extra discovery questions the agent may ask in this stage (never the quote's needed fields): none by default. */
   readonly questions: readonly string[];
-  /** Whether a company may skip it (only open, understand and recommend). */
-  readonly skippable: boolean;
 };
 
 /** The six default stages (titles as lib/agent/core/stage.ts STAGE_TITLE has them, a test pins it). */
 export const SALES_STAGES: readonly SalesStageDef[] = [
   {
-    id: "open", number: 1, title: "Open", skippable: true, questions: [],
+    id: "open", number: 1, title: "Open", questions: [],
     goal: "Greet the buyer, react to what they said, and ask one easy question about how they handle it today.",
   },
   {
-    id: "understand", number: 2, title: "Understand", skippable: true, questions: [],
+    id: "understand", number: 2, title: "Understand", questions: [],
     goal: "Find out what decides which products and how many, the facts the quote needs first.",
   },
   {
-    id: "recommend", number: 3, title: "Recommend", skippable: true, questions: [],
+    id: "recommend", number: 3, title: "Recommend", questions: [],
     goal: "Recommend one set that fits what the buyer told you, and check that it sounds right to them.",
   },
   {
-    id: "quote_close", number: 4, title: "Quote and close", skippable: false, questions: [],
+    id: "quote_close", number: 4, title: "Quote and close", questions: [],
     goal: "Make the quote and, with it, offer to send the order form.",
   },
   {
-    id: "order_form", number: 5, title: "Order form", skippable: false, questions: [],
+    id: "order_form", number: 5, title: "Order form", questions: [],
     goal: "When the buyer agrees, send the order form, where they fill in their details, sign and pay.",
   },
   {
-    id: "after", number: 6, title: "After", skippable: false, questions: [],
+    id: "after", number: 6, title: "After", questions: [],
     goal: "Answer the buyer's questions until the order is paid; no new selling.",
   },
 ];
 
 /** One stage's stored override; only what differs from the default. */
-export type StageOverride = { title?: string; goal?: string; questions?: string[]; skip?: true };
+export type StageOverride = { title?: string; goal?: string; questions?: string[] };
 /** The playbook's `stages` object. */
 export type StageOverrides = Partial<Record<SalesStageId, StageOverride>>;
 
@@ -83,8 +82,6 @@ export type ResolvedStage = {
   readonly defaultLabel: string;
   readonly goal: string;
   readonly questions: readonly string[];
-  readonly skipped: boolean;
-  readonly skippable: boolean;
   /** Which parts differ from the default (a goal or questions are printed only when they do). */
   readonly overridden: { readonly title: boolean; readonly goal: boolean; readonly questions: boolean };
 };
@@ -92,7 +89,7 @@ export type ResolvedStage = {
 /** Limits of what a company may store (characters, after trimming; questions per stage). */
 export const STAGE_LIMITS = { title: 40, goal: 240, question: 160, questions: 5 } as const;
 
-const OVERRIDE_KEYS = new Set(["title", "goal", "questions", "skip"]);
+const OVERRIDE_KEYS = new Set(["title", "goal", "questions"]);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStageId = (k: string): k is SalesStageId => (SALES_STAGE_IDS as readonly string[]).includes(k);
 
@@ -118,8 +115,8 @@ function textProblem(v: unknown, max: number): string | null {
 /**
  * Checks a playbook's `stages` before a save. Absent (undefined or null) is fine. Errors are keyed by stage id, or
  * `<id>.<field>` ("understand.title", "recommend.questions.2"), `_` for the whole value. Unknown stage ids, unknown
- * fields (a free-text "moves on when" among them), skip on a stage that cannot be skipped, empty or too long texts are
- * rejected. The value returned holds the texts trimmed.
+ * fields (a free-text "moves on when" and `skip` among them), empty or too long texts are rejected. The value
+ * returned holds the texts trimmed.
  */
 export function validateStageOverrides(input: unknown): { ok: true; value: StageOverrides } | { ok: false; errors: Record<string, string> } {
   if (input === undefined || input === null) return { ok: true, value: {} };
@@ -135,18 +132,17 @@ export function validateStageOverrides(input: unknown): { ok: true; value: Stage
       errors[id] = "Must be an object.";
       continue;
     }
-    const def = salesStageDef(id);
     const out: StageOverride = {};
     for (const [k, v] of Object.entries(raw)) {
       if (!OVERRIDE_KEYS.has(k)) {
-        errors[`${id}.${k}`] = "Unknown field. A stage takes title, goal, questions and skip.";
+        errors[`${id}.${k}`] = "Unknown field. A stage takes title, goal and questions.";
         continue;
       }
       if (k === "title" || k === "goal") {
         const p = textProblem(v, STAGE_LIMITS[k]);
         if (p) errors[`${id}.${k}`] = p;
         else out[k] = (v as string).trim();
-      } else if (k === "questions") {
+      } else {
         if (!Array.isArray(v)) {
           errors[`${id}.questions`] = "Must be a list of questions.";
           continue;
@@ -162,11 +158,7 @@ export function validateStageOverrides(input: unknown): { ok: true; value: Stage
           else qs.push((q as string).trim());
         });
         if (qs.length === v.length) out.questions = qs;
-      } else if (v !== true) {
-        errors[`${id}.skip`] = "Must be true (leave it out to keep the stage).";
-      } else if (!def.skippable) {
-        errors[`${id}.skip`] = "This stage cannot be skipped (only open, understand and recommend can).";
-      } else out.skip = true;
+      }
     }
     if (Object.keys(out).length) value[id] = out;
   }
@@ -175,7 +167,8 @@ export function validateStageOverrides(input: unknown): { ok: true; value: Stage
 
 /**
  * The six stages, in order, with the company's overrides applied (the playbook's `stages`, read defensively). Total:
- * never throws; a part that is not valid (see validateStageOverrides) keeps its default, the rest still applies.
+ * never throws; a part that is not valid (see validateStageOverrides) keeps its default, the rest still applies; a
+ * stored `skip` (no longer a field) is ignored.
  */
 export function resolveStages(overrides: unknown): ResolvedStage[] {
   const all = isRecord(overrides) ? overrides : {};
@@ -185,9 +178,8 @@ export function resolveStages(overrides: unknown): ResolvedStage[] {
     const goal = textProblem(o.goal, STAGE_LIMITS.goal) === null ? (o.goal as string).trim() : def.goal;
     const qsOk = Array.isArray(o.questions) && o.questions.length <= STAGE_LIMITS.questions && o.questions.every((q) => textProblem(q, STAGE_LIMITS.question) === null);
     const questions = qsOk ? (o.questions as string[]).map((q) => q.trim()) : def.questions;
-    const skipped = def.skippable && o.skip === true;
     return {
-      id: def.id, number: def.number, title, label: `${def.number} ${title}`, defaultLabel: `${def.number} ${def.title}`, goal, questions, skipped, skippable: def.skippable,
+      id: def.id, number: def.number, title, label: `${def.number} ${title}`, defaultLabel: `${def.number} ${def.title}`, goal, questions,
       overridden: { title: title !== def.title, goal: goal !== def.goal, questions: questions.join("\n") !== def.questions.join("\n") },
     };
   });
@@ -201,15 +193,15 @@ export function stageOf(id: SalesStageId, stages: readonly ResolvedStage[] = DEF
   return stages.find((s) => s.id === id) ?? DEFAULT_STAGES.find((s) => s.id === id)!;
 }
 
-/** Whether anything differs from the platform default (a title, a goal, questions or a skip). */
+/** Whether anything differs from the platform default (a title, a goal or questions). */
 export function stagesOverridden(stages: readonly ResolvedStage[]): boolean {
-  return stages.some((s) => s.skipped || s.overridden.title || s.overridden.goal || s.overridden.questions);
+  return stages.some((s) => s.overridden.title || s.overridden.goal || s.overridden.questions);
 }
 
-/** One short line for a log: "defaults", or per stage what differs ("understand:title,questions recommend:skip"). */
+/** One short line for a log: "defaults", or per stage what differs ("understand:title,questions recommend:goal"). */
 export function stagesSummary(stages: readonly ResolvedStage[]): string {
   const parts = stages.map((s) => {
-    const what = [s.overridden.title && "title", s.overridden.goal && "goal", s.overridden.questions && "questions", s.skipped && "skip"].filter(Boolean);
+    const what = [s.overridden.title && "title", s.overridden.goal && "goal", s.overridden.questions && "questions"].filter(Boolean);
     return what.length ? `${s.id}:${what.join(",")}` : "";
   }).filter(Boolean);
   return parts.length ? parts.join(" ") : "defaults";

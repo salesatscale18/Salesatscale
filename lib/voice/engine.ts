@@ -46,7 +46,7 @@ import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
 import {
-  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, resolveStages, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, withoutPriceFigures,
+  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, resolveStages, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, volumeAskOf, withoutPriceFigures,
   type ResolvedStage, type SalesSettings,
 } from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
@@ -54,7 +54,6 @@ import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, 
 import { unitPricesBeforeVat, type VolumeContext } from "@/lib/voice-guarded/unit-prices";
 import { catalogAutoAdd, pricingContext, type PricingContext } from "@/lib/quotes/pricing";
 import { dealItemCounts } from "@/lib/leads/deal-estimate";
-import { volumeAskOf } from "@/lib/agent/v2/price-ask";
 import { CALL_RULES } from "./call-rules";
 import { orderFormAgreed, smallerQuoteAgreed, smallerQuoteParts } from "./form-agreement";
 import { lineSaysNumber, quantityLogLine, quantityNotGiven, quoteQuantityGuardOn, siteTiedSkus, ungroundedQuoteLine, type BuyerLine } from "./quote-quantities";
@@ -1721,7 +1720,7 @@ export class VoiceEngine {
     const sales = resolveSalesSettings((version.playbook as { settings?: unknown } | null)?.settings);
     // Once per call: the version's stage definitions (lib/sales-core/stages.ts), read defensively from the playbook (the
     // playbook type does not declare `stages`); a company's title, goal and questions show in the stage block. Logged
-    // only when not the defaults (`skip` is resolved but not acted on: the stage is derived by lib/agent).
+    // only when not the defaults.
     const stages = resolveStages((version.playbook as { stages?: unknown } | null)?.stages);
     this.loaded = { session, conv, lead, version, account, sales, stages };
     this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
@@ -3857,7 +3856,7 @@ export class VoiceEngine {
    * the item's name or unit, or the site count for the one product charged per site; lib/leads/deal-estimate.ts
    * dealItemCounts),
    * else the largest quantity the buyer named in the conversation (the chat's and this call's buyer lines, as chat
-   * reads it: lib/agent/v2/price-ask.ts volumeAskOf); and from the same lines whether the buyer asked about volume
+   * reads it: lib/sales-core volumeAskOf); and from the same lines whether the buyer asked about volume
    * prices or for a better price or a discount.
    */
   private async volumeContext(pricing: PricingContext): Promise<VolumeContext> {

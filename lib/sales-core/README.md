@@ -173,25 +173,24 @@ the buyer said about quantity and volume (moved from `lib/agent/v2/price-ask.ts`
 
 ## Stages
 
-The six conversation stages are the platform default; a company may rename a stage, edit its goal, add discovery
-questions to it and skip a skippable one, per agent version (`stages.ts`; plan step 6, owner, Dec 2026). Only the
-static DEFINITION is here. Which stage a conversation is in, what is still missing for the quote, the ask counts, the
+The six conversation stages are the platform default; a company may rename a stage, edit its goal and add discovery
+questions to it, per agent version (`stages.ts`; plan step 6, owner, Dec 2026). Switching a step on or off comes with
+the conversation flow (`lib/sales-core/flow.ts`, in progress). Only the static DEFINITION is here. Which stage a conversation is in, what is still missing for the quote, the ask counts, the
 question budget, the price rules and the objection pause stay in `lib/agent/core/stage.ts` (`deriveStage`), unchanged.
 Adding or reordering stages is not in scope.
 
 - **The defaults** (`SALES_STAGES`; ids `SALES_STAGE_IDS`, the same as lib/agent's `Stage`, a test pins it): per stage a
-  fixed `number` (1–6; a renamed or skipped stage keeps it), a `title` (the label shown is `${number} ${title}`, equal to
-  lib/agent's `STAGE_TITLE`), a one-line channel-neutral `goal`, extra discovery `questions` (none by default) and
-  `skippable` (only `open`, `understand` and `recommend`).
+  fixed `number` (1–6; a renamed stage keeps it), a `title` (the label shown is `${number} ${title}`, equal to
+  lib/agent's `STAGE_TITLE`), a one-line channel-neutral `goal` and extra discovery `questions` (none by default).
 
-  | Id | Title | Goal (default) | Skippable |
-  | --- | --- | --- | --- |
-  | `open` | 1 Open | Greet the buyer, react to what they said, and ask one easy question about how they handle it today. | yes |
-  | `understand` | 2 Understand | Find out what decides which products and how many, the facts the quote needs first. | yes |
-  | `recommend` | 3 Recommend | Recommend one set that fits what the buyer told you, and check that it sounds right to them. | yes |
-  | `quote_close` | 4 Quote and close | Make the quote and, with it, offer to send the order form. | no |
-  | `order_form` | 5 Order form | When the buyer agrees, send the order form, where they fill in their details, sign and pay. | no |
-  | `after` | 6 After | Answer the buyer's questions until the order is paid; no new selling. | no |
+  | Id | Title | Goal (default) |
+  | --- | --- | --- |
+  | `open` | 1 Open | Greet the buyer, react to what they said, and ask one easy question about how they handle it today. |
+  | `understand` | 2 Understand | Find out what decides which products and how many, the facts the quote needs first. |
+  | `recommend` | 3 Recommend | Recommend one set that fits what the buyer told you, and check that it sounds right to them. |
+  | `quote_close` | 4 Quote and close | Make the quote and, with it, offer to send the order form. |
+  | `order_form` | 5 Order form | When the buyer agrees, send the order form, where they fill in their details, sign and pay. |
+  | `after` | 6 After | Answer the buyer's questions until the order is paid; no new selling. |
 
 - **Shared definition vs channel wording.** Shared: the title, the goal and the extra questions. Channel wording: the
   "Do:" and "Moves on when:" lines and the facts of a stage block. They differ today between chat
@@ -200,15 +199,15 @@ Adding or reordering stages is not in scope.
   "Do:" words the default goal), so the default goal is NOT printed; the goal line appears only for a goal the company
   changed.
 - **Stored** in the agent version's playbook under an optional `stages` object next to `settings`, keyed by stage id:
-  `{ [id]: { title?, goal?, questions?: string[], skip?: true } }`; only what is overridden; absent means the default.
+  `{ [id]: { title?, goal?, questions?: string[] } }`; only what is overridden; absent means the default.
 - **Validated before a save** by `validateStageOverrides(input)`: absent is fine; unknown stage ids and unknown fields
-  (a free-text "moves on when" among them) are rejected; `skip` only `true` and only on a skippable stage; texts trimmed,
+  (a free-text "moves on when" and `skip` among them) are rejected; texts trimmed,
   not empty, one line, within `STAGE_LIMITS` (title 40, goal 240, question 160 characters, 5 questions), and never a
   line the block gives a meaning of its own (a "#" header, "Do:", "Prices:", anything with "moves on when"). Errors
   keyed by `<id>`, `<id>.<field>` or `<id>.questions.<n>`.
 - **Resolved once per conversation** by `resolveStages(overrides)`: the six `ResolvedStage`s in order (`title`,
-  `label`, `defaultLabel`, `goal`, `questions`, `skipped`, `skippable`, `overridden`); total, never throws; an invalid part
-  keeps its default. `DEFAULT_STAGES` is the result with none; `stageOf(id, stages)`, `stagesOverridden`,
+  `label`, `defaultLabel`, `goal`, `questions`, `overridden`); total, never throws; an invalid part keeps its default
+  and a stored `skip` is ignored. `DEFAULT_STAGES` is the result with none; `stageOf(id, stages)`, `stagesOverridden`,
   `stagesSummary` (a log line).
 - **The block's lines** (channel-neutral, for both channels): `stageGoalLine(s)` ("Goal of this stage: …", only when
   the goal was changed), `stageQuestionsLine(s)` ("Also ask, when it fits (each at most once, without insisting; never
@@ -218,14 +217,13 @@ Adding or reordering stages is not in scope.
   overrides it returns the text itself, byte for byte, and applying it twice changes nothing more.
 - **Extra questions** are discovery questions: never a playbook field (the quote's needed facts stay the playbook's
   `fields`), never recorded as asked, never counted in the question budget, never needed for the quote.
-- **Skip** is validated and resolved (`skipped`) but no channel acts on it yet: skipping must happen where the stage is
-  derived (`deriveStage`, lib/agent), once for both channels, so that the stage block, the tools' price gate
-  (`pricesAllowed`) and the lead page agree. A channel cannot fake it by re-deriving a later stage.
 - Voice: resolved when a call loads (`lib/voice/engine.ts`, `Loaded.stages`, log line `stages: …` only when not the
   defaults), applied LAST to the call's instructions and to every tool result's `stage` (`lib/voice/call-stage.ts`
   `callStageText`, after the quote-flow, stage-hint and lean swaps that read the default title), and the stage's label
-  in "unchanged: …" lines and in the hand-off summary's "Deal stage". Chat: not yet (MVP session).
-- Tests: `tests/unit/sales-core-stages.test.ts` (the defaults, the validator, the resolver, the skip rules, the lines)
+  in "unchanged: …" lines and in the hand-off summary's "Deal stage". Chat (V2): applied last to the turn's stage
+  block and to update_deal_state's `stage` (`lib/agent/v2/stage.ts` stageBlockV2).
+- **Status**: voice: on; chat: on (V2).
+- Tests: `tests/unit/sales-core-stages.test.ts` (the defaults, the validator, the resolver, the lines)
   and `tests/integration/voice-stages.test.ts` (a Polar call with a renamed stage, an edited goal and extra questions;
   the defaults stored explicitly: byte-identical).
 

@@ -1,6 +1,6 @@
 /**
  * Conversation stage definitions (lib/sales-core/stages.ts, plan step 6): the six defaults as data, the validator of a
- * company's overrides, the resolver, the skip rules and the lines a stage block gets. Pure; no model, no database.
+ * company's overrides, the resolver (a stored skip: rejected on save, ignored when read) and the lines a stage block gets. Pure; no model, no database.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -22,8 +22,7 @@ describe("the six default stages", () => {
     expect(SALES_STAGES.map((s) => s.number)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it("only open, understand and recommend are skippable; no default questions", () => {
-    expect(SALES_STAGES.filter((s) => s.skippable).map((s) => s.id)).toEqual(["open", "understand", "recommend"]);
+  it("no default questions", () => {
     for (const s of SALES_STAGES) expect(s.questions).toEqual([]);
   });
 
@@ -44,11 +43,10 @@ describe("the six default stages", () => {
     }
   });
 
-  it("resolved with no overrides: the defaults, nothing overridden, nothing skipped", () => {
+  it("resolved with no overrides: the defaults, nothing overridden", () => {
     expect(stagesOverridden(DEFAULT_STAGES)).toBe(false);
     expect(stagesSummary(DEFAULT_STAGES)).toBe("defaults");
     for (const s of DEFAULT_STAGES) {
-      expect(s.skipped).toBe(false);
       expect(s.overridden).toEqual({ title: false, goal: false, questions: false });
       expect(s.defaultLabel).toBe(s.label);
       expect(stageGoalLine(s)).toBeNull();
@@ -70,9 +68,8 @@ describe("validateStageOverrides", () => {
     expect(validateStageOverrides({})).toEqual({ ok: true, value: {} });
     expect(validateStageOverrides({
       understand: { title: " Discovery ", goal: "Learn how the kitchen runs.", questions: [" Who checks the fridges? "] },
-      open: { skip: true },
       after: {},
-    })).toEqual({ ok: true, value: { understand: { title: "Discovery", goal: "Learn how the kitchen runs.", questions: ["Who checks the fridges?"] }, open: { skip: true } } });
+    })).toEqual({ ok: true, value: { understand: { title: "Discovery", goal: "Learn how the kitchen runs.", questions: ["Who checks the fridges?"] } } });
   });
 
   it("not an object, an unknown stage, an unknown field (a free-text moves on when among them)", () => {
@@ -84,13 +81,13 @@ describe("validateStageOverrides", () => {
     expect(Object.keys(r.errors).sort()).toEqual(["negotiate", "open", "understand.moves_on_when", "understand.order"]);
   });
 
-  it("skip only on open, understand and recommend, and only as true", () => {
-    for (const id of ["open", "understand", "recommend"] as const) expect(validateStageOverrides({ [id]: { skip: true } }).ok).toBe(true);
-    for (const id of ["quote_close", "order_form", "after"] as const) {
-      expect(validateStageOverrides({ [id]: { skip: true } })).toEqual({ ok: false, errors: { [`${id}.skip`]: expect.stringContaining("cannot be skipped") } });
+  it("skip is an unknown field on every stage, whatever its value", () => {
+    for (const id of SALES_STAGE_IDS) {
+      for (const skip of [true, false, "yes"]) {
+        expect(validateStageOverrides({ [id]: { skip } })).toEqual({ ok: false, errors: { [`${id}.skip`]: expect.stringContaining("Unknown field") } });
+      }
     }
-    expect(validateStageOverrides({ open: { skip: false } })).toEqual({ ok: false, errors: { "open.skip": expect.any(String) } });
-    expect(validateStageOverrides({ open: { skip: "yes" } })).toEqual({ ok: false, errors: { "open.skip": expect.any(String) } });
+    expect(validateStageOverrides({ open: { title: "Hello", skip: true } })).toEqual({ ok: false, errors: { "open.skip": expect.any(String) } });
   });
 
   it("texts: not empty, one line, within the limits, never a line the block gives a meaning (moves on when, a header)", () => {
@@ -122,26 +119,34 @@ describe("resolveStages", () => {
   });
 
   it("applies each override and keeps the rest; the number stays", () => {
-    const s = resolveStages({ understand: { title: "Discovery", goal: "Learn how the kitchen runs.", questions: ["Who checks the fridges?", "Any audits soon?"] }, open: { skip: true } });
+    const s = resolveStages({ understand: { title: "Discovery", goal: "Learn how the kitchen runs.", questions: ["Who checks the fridges?", "Any audits soon?"] } });
     expect(s.map((x) => x.id)).toEqual([...SALES_STAGE_IDS]);
     const u = stageOf("understand", s);
-    expect(u).toMatchObject({ title: "Discovery", label: "2 Discovery", defaultLabel: "2 Understand", goal: "Learn how the kitchen runs.", skipped: false, overridden: { title: true, goal: true, questions: true } });
+    expect(u).toMatchObject({ title: "Discovery", label: "2 Discovery", defaultLabel: "2 Understand", goal: "Learn how the kitchen runs.", overridden: { title: true, goal: true, questions: true } });
     expect(u.questions).toEqual(["Who checks the fridges?", "Any audits soon?"]);
-    expect(stageOf("open", s)).toMatchObject({ skipped: true, label: "1 Open", overridden: { title: false, goal: false, questions: false } });
+    expect(stageOf("open", s)).toEqual(stageOf("open"));
     expect(stageOf("recommend", s)).toEqual(stageOf("recommend"));
     expect(stagesOverridden(s)).toBe(true);
-    expect(stagesSummary(s)).toBe("open:skip understand:title,goal,questions");
+    expect(stagesSummary(s)).toBe("understand:title,goal,questions");
   });
 
-  it("an invalid part keeps its default, the valid parts still apply; skip is ignored where it is not allowed", () => {
+  it("an invalid part keeps its default, the valid parts still apply; a stored skip is ignored", () => {
     const s = resolveStages({
       understand: { title: "", goal: "ok goal", questions: ["fine?", 3] },
       recommend: { title: "x".repeat(STAGE_LIMITS.title + 1), skip: "yes" },
       quote_close: { skip: true, title: " Price " },
     });
     expect(stageOf("understand", s)).toMatchObject({ title: "Understand", goal: "ok goal", questions: [], overridden: { title: false, goal: true, questions: false } });
-    expect(stageOf("recommend", s)).toMatchObject({ title: "Recommend", skipped: false });
-    expect(stageOf("quote_close", s)).toMatchObject({ title: "Price", label: "4 Price", skipped: false, skippable: false });
+    expect(stageOf("recommend", s)).toEqual(stageOf("recommend"));
+    expect(stageOf("quote_close", s)).toMatchObject({ title: "Price", label: "4 Price" });
+    expect(stageOf("quote_close", s)).not.toHaveProperty("skipped");
+  });
+
+  it("stored skips alone (as an older draft might hold): the defaults, not overridden", () => {
+    const s = resolveStages({ open: { skip: true }, understand: { skip: true }, recommend: { skip: true }, after: { skip: "yes" } });
+    expect(s).toEqual(DEFAULT_STAGES);
+    expect(stagesOverridden(s)).toBe(false);
+    expect(stagesSummary(s)).toBe("defaults");
   });
 
   it("an override equal to the default is not an override", () => {
