@@ -20,7 +20,7 @@
  * credential); the seller's re-check the account role. Scoped by account id.
  */
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, notLike, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import { conversations, dealStates, leadEvents, leads, messages, quotes, sellerAccounts, toolCalls, type Lead, type SellerAccount } from "@/db/schema";
@@ -44,7 +44,7 @@ import { isWebChat } from "@/lib/simulator/rules";
 import { offerOrderFormInChat, sendChatLink, type MaybeNudge } from "@/lib/sms/outbound";
 import { nudgeBuyer, type NudgeDeps } from "@/lib/sms/service";
 import { maskSmsPhone } from "@/lib/sms/thread";
-import { hasDialablePhone } from "@/lib/leads/unverified";
+import { hasDialablePhone, PREVIEW_RUN_PHONE_PREFIX } from "@/lib/leads/unverified";
 import { isSimulatedLead } from "@/lib/simulator/rules";
 import { isFictionalDemoLead } from "@/lib/demo/phones";
 import { BOOKING_DAYS, BOOKING_MIN_AHEAD_MS, bookingSlots, isFreeSlot, validTimezone, type BookingSlot } from "./slots";
@@ -147,11 +147,25 @@ export async function latestBookingOffer(db: Db, accountId: string, leadId: stri
 
 type BuyerCtx = { lead: Lead; account: SellerAccount };
 
-/** Start times (ms) of the account's calls that are booked or confirmed and still ahead, except `exceptLeadId`'s own. */
-export async function takenSlotTimes(db: Db, accountId: string, now: Date, exceptLeadId?: string): Promise<Set<number>> {
+/** A test lead (test lab) or a lead page preview run: its bookings never take a slot from a real buyer. */
+export const isTestBooker = (lead: Pick<Lead, "isTest" | "phone">): boolean => lead.isTest || lead.phone.startsWith(PREVIEW_RUN_PHONE_PREFIX);
+
+/**
+ * Start times (ms) of the account's calls that are booked or confirmed and
+ * still ahead, as `viewer` sees them (its own call is not taken for it).
+ * A real buyer (or no viewer) sees only real buyers' calls as taken: a test
+ * lead's booking never hides a slot from a real buyer. A test lead sees every
+ * call as taken, real and test, so the test lab books as a real buyer would.
+ */
+export async function takenSlotTimes(db: Db, accountId: string, now: Date, viewer?: Pick<Lead, "id" | "isTest" | "phone">): Promise<Set<number>> {
   const rows = await db.select({ type: leadEvents.type, leadId: leadEvents.leadId, createdAt: leadEvents.createdAt, data: leadEvents.data }).from(leadEvents)
-    .where(and(eq(leadEvents.accountId, accountId), inArray(leadEvents.type, [...CALLBACK_EVENT_TYPES]), gt(leadEvents.createdAt, new Date(now.getTime() - TAKEN_LOOKBACK_MS))));
-  return new Set(currentCallbacks(rows).filter((c) => c.leadId !== exceptLeadId && callUpcoming(c, now)).map((c) => c.at.getTime()));
+    .innerJoin(leads, eq(leads.id, leadEvents.leadId))
+    .where(and(
+      eq(leadEvents.accountId, accountId), eq(leads.accountId, accountId), inArray(leadEvents.type, [...CALLBACK_EVENT_TYPES]),
+      gt(leadEvents.createdAt, new Date(now.getTime() - TAKEN_LOOKBACK_MS)),
+      viewer && isTestBooker(viewer) ? undefined : and(eq(leads.isTest, false), notLike(leads.phone, `${PREVIEW_RUN_PHONE_PREFIX}%`)),
+    ));
+  return new Set(currentCallbacks(rows).filter((c) => c.leadId !== viewer?.id && callUpcoming(c, now)).map((c) => c.at.getTime()));
 }
 
 export type BookingView = {
@@ -173,7 +187,7 @@ export async function bookingView(db: Db, ctx: BuyerCtx, now = new Date()): Prom
   if (!offer) return null;
   const [contact, taken, current] = await Promise.all([
     leadContactSettings(db, ctx.account, ctx.lead.marketId),
-    takenSlotTimes(db, ctx.account.id, now, ctx.lead.id),
+    takenSlotTimes(db, ctx.account.id, now, ctx.lead),
     leadCallback(db, ctx.account.id, ctx.lead.id, now),
   ]);
   const booked = callUpcoming(current, now) && current.booked ? current : null;
@@ -219,7 +233,7 @@ export async function bookCall(
   const buyerTimezone = validTimezone(input.timezone) ?? await storedBuyerZone(db, account.id, lead.id);
   const [contact, taken, current] = await Promise.all([
     leadContactSettings(db, account, lead.marketId),
-    takenSlotTimes(db, account.id, now, lead.id),
+    takenSlotTimes(db, account.id, now, lead),
     leadCallback(db, account.id, lead.id, now),
   ]);
   const own = callUpcoming(current, now) ? current : null;
@@ -507,7 +521,7 @@ export async function bookNamedTime(
   if (!offer.ok) return offer;
   // local: as the buyer reads it (their zone); short: the seller's trace (the market's zone).
   const base = { buyerTimezone: buyerTz, messageId: offer.messageId, replaced: offer.replaced, local: formatBuyerLocal(at, buyerTz), short: formatDueLocal(at, contact.timezone) };
-  const slots = bookingSlots(contact.contactHours, contact.timezone, now, await takenSlotTimes(db, ctx.accountId, now, ctx.leadId));
+  const slots = bookingSlots(contact.contactHours, contact.timezone, now, await takenSlotTimes(db, ctx.accountId, now, row.lead));
   if (isFreeSlot(slots, at)) {
     // A millisecond after the card, so the chat shows the card and then "Booked…", as when the buyer books on it.
     const r = await bookCall(db, row, { at: at.toISOString() }, deps, new Date(now.getTime() + 1), "agent");
@@ -515,7 +529,7 @@ export async function bookNamedTime(
     if (r.reason !== "slot_taken") return { ok: false, rule: `Not booked: ${r.reason}`, extra: { message: "Tell the buyer they can pick a time with the booking link in the chat." } };
   }
   // Re-read: a slot taken in between shows as taken.
-  const fresh = bookingSlots(contact.contactHours, contact.timezone, now, await takenSlotTimes(db, ctx.accountId, now, ctx.leadId));
+  const fresh = bookingSlots(contact.contactHours, contact.timezone, now, await takenSlotTimes(db, ctx.accountId, now, row.lead));
   const alternatives = nearestFreeSlots(fresh, at).map((d) => ({ time: isoInZone(d, buyerTz), local: formatBuyerLocal(d, buyerTz) }));
   return { ok: true, booked: false, miss: isFreeSlot(slots, at) ? "taken" : missOf(fresh, at, now), alternatives, ...base };
 }
