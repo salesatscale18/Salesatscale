@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_PRICES, configuredModels, estimateCostMicros, modelFor, parsePriceOverrides, priceTable, usdMicrosToMinor, usdRate,
 } from "@/lib/ai/models";
-import { AiBudgetError, budgetGuarded, monthStart, platformBudgetMicros, spendLevel, usdText } from "@/lib/ai/usage";
+import {
+  AiBudgetError, budgetGuarded, monthStart, platformBudgetMicros, SETUP_MONTHLY_BUDGET_MICROS, SETUP_MONTHLY_BUDGET_USD, setupBudgetText, spendLevel, usdText,
+} from "@/lib/ai/usage";
+import { BUDGET_STOP, CAP_STOP, runPillState, SETUP_STOP } from "@/lib/pipeline/service";
+import { t } from "@/lib/i18n";
 import { ScriptedLlm } from "@/lib/agent/llm";
 import { openerRefusal, type OpenerFacts } from "@/lib/channels/rules";
 import type { Db } from "@/db/types";
@@ -101,6 +105,22 @@ describe("spend levels and the platform budget", () => {
     expect(spendLevel(9_999, 10_000)).toBe("warn");
     expect(spendLevel(10_000, 10_000)).toBe("capped");
     expect(spendLevel(0, 0)).toBe("capped");
+  });
+
+  it("setup budget: $15 a month per account, one constant, named in the plain refusals", () => {
+    expect(SETUP_MONTHLY_BUDGET_USD).toBe(15);
+    expect(SETUP_MONTHLY_BUDGET_MICROS).toBe(15_000_000);
+    expect(setupBudgetText()).toBe("$15.00");
+    expect(t("assistant.setup_budget", { budget: setupBudgetText() })).toBe("This month's setup AI budget of $15.00 is used up. The AI helper is back next month.");
+    expect(t("pipeline.error.setup_budget", { budget: setupBudgetText() })).toBe("This month's setup AI budget of $15.00 is used up. You can analyze again next month.");
+    expect(t("settings.setup_usage", { used: usdText(4_200_000), budget: setupBudgetText() })).toBe("Setup AI this month (AI helper and source analysis): ~$4.20 of $15.00");
+    // A run stopped by the setup budget says so; the platform budget and old cap stops keep "Stopped at spend cap".
+    expect(runPillState({ status: "failed", error: SETUP_STOP })).toBe("stopped_setup");
+    expect(t("status.analysis_run.stopped_setup")).toBe("Stopped at setup budget");
+    for (const error of [CAP_STOP, BUDGET_STOP]) expect(runPillState({ status: "failed", error })).toBe("stopped_cap");
+    expect(t("sources.rec.setup_budget", { budget: setupBudgetText() })).toBe("This month's setup AI budget of $15.00 is used up, so the recording cannot be transcribed. Try again next month.");
+    expect(t("admin.ops.ai.role.assistant")).toBe("Setup assistant (account's setup budget)");
+    expect(runPillState({ status: "failed", error: "The AI request failed. Try again later." })).toBe("failed");
   });
 
   it("months start on the 1st, UTC", () => {

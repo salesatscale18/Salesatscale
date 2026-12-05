@@ -14,7 +14,7 @@ import { AdminShell } from "../../admin-shell";
 import { enterAccountAction, pauseAccountAction, removeDemoAccountAction, resumeAccountAction } from "../actions";
 import { demoAccountMarks } from "@/lib/demo/seed";
 import { InviteForm, RenewInviteButton } from "./invite-form";
-import { spendState, spendTexts, usdText } from "@/lib/ai/usage";
+import { setupBudget, spendState, spendTexts, usdText } from "@/lib/ai/usage";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Account — Sales at Scale", robots: { index: false, follow: false } };
@@ -41,11 +41,12 @@ export default async function AccountDetailPage({
     const v = Number(typeof sp[k] === "string" ? sp[k] : "");
     return Number.isInteger(v) && v >= 0 && v < 1000 ? v : 0;
   };
-  const [members, invites, audit, spend] = await Promise.all([
+  const [members, invites, audit, spend, setup] = await Promise.all([
     listMembers(appDb, account.id),
     listPendingInvites(appDb, account.id),
     listAccountAudit(appDb, account.id, 20),
     spendState(appDb, account.id),
+    setupBudget(appDb, account.id),
   ]);
   const spendText = spend ? spendTexts(spend) : null;
   const tokens = (n: number) => n.toLocaleString("en-US");
@@ -135,6 +136,8 @@ export default async function AccountDetailPage({
                 </dd>
                 <dt>{t("admin.accounts.ai_usage.state")}</dt>
                 <dd>{spend.costMinor === null ? t("admin.accounts.ai_usage.no_rate", { currency: spend.currency }) : t(`admin.accounts.ai_usage.state.${spend.state}`)}</dd>
+                <dt>{t("admin.accounts.ai_usage.setup")}</dt>
+                <dd className="sas-num">~{t("admin.accounts.ai_usage.setup.value", { used: usdText(setup.usedMicros), budget: usdText(setup.budgetMicros) })}</dd>
                 <dt>{t("admin.accounts.ai_usage.input")}</dt><dd className="sas-num">{tokens(spend.usage.tokens.inputTokens)}</dd>
                 <dt>{t("admin.accounts.ai_usage.output")}</dt><dd className="sas-num">{tokens(spend.usage.tokens.outputTokens)}</dd>
                 <dt>{t("admin.accounts.ai_usage.cache_read")}</dt><dd className="sas-num">{tokens(spend.usage.tokens.cacheReadTokens)}</dd>

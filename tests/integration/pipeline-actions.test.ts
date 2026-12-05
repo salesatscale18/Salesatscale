@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
-import { knowledgeFacts, pipelineRuns, playbookSuggestions, sellerAccounts, users, type User } from "@/db/schema";
+import { assistantConversations, assistantMessages, knowledgeFacts, pipelineRuns, playbookSuggestions, sellerAccounts, users, type User } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
@@ -116,11 +116,21 @@ describe("pipeline screens and actions", () => {
     const running = await html(SourcesPage(params));
     expect(running).toContain("Analyzing your sources");
     await db.delete(pipelineRuns).where(eq(pipelineRuns.accountId, acc));
-    // Capped.
+    // The spend cap (seller traffic) does not block setup work: the confirm step still offers Start.
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, acc));
-    expect(await go(pipeline.analyzeAction(form({ slug, token, back: "sources" })))).toContain("analyze_error=capped");
-    expect(await html(SourcesPage(params))).toContain("spend cap is reached");
+    expect(await html(SourcesPage({ ...params, searchParams: Promise.resolve({ analyze: "confirm" }) }))).toContain("Start analysis");
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc));
+    // Setup budget used up ($15 of AI helper calls this month): refused, with the plain message on the page.
+    const [conv] = await db.insert(assistantConversations).values({ accountId: acc }).returning();
+    await db.insert(assistantMessages).values({
+      accountId: acc, conversationId: conv.id, role: "assistant", content: "seed",
+      usage: { model: "claude-opus-5-5", inputTokens: 0, outputTokens: 750_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    expect(await go(pipeline.analyzeAction(form({ slug, token, back: "sources" })))).toBe(`/app/${slug}/setup/sources?analyze_error=setup_budget#an-h`);
+    expect(await db.select().from(pipelineRuns).where(eq(pipelineRuns.accountId, acc))).toEqual([]);
+    const refused = await html(SourcesPage({ ...params, searchParams: Promise.resolve({ analyze_error: "setup_budget" }) }));
+    expect(refused).toContain("This month&#x27;s setup AI budget of $15.00 is used up. You can analyze again next month.");
+    await db.delete(assistantConversations).where(eq(assistantConversations.id, conv.id));
   });
 
   it("after a run: About column, knowledge contradictions and gaps, draft page and call suggestions; actions work", async () => {

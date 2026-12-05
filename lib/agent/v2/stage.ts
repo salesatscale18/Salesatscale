@@ -6,7 +6,7 @@
  * per-turn context and into update_deal_state's result (the stage as it is after the save).
  */
 import type { DealFieldValue } from "@/db/schema";
-import type { UnitPricesWhen } from "@/lib/sales-core";
+import { resolveStages, withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
 import { agentQuestionsAsked, askedNotAnswered, deriveStage, questionBudgetOf, STAGE_TITLE, type StageInput } from "../core/stage";
@@ -152,7 +152,9 @@ export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show
 /**
  * The V2 stage block: the step now, its detail, what is done, what is missing, and the price state. `unitPricesWhen`:
  * the sales setting (absent: the default); with `with_quote_only` no price is shown before the quote
- * (lib/agent/tools.ts pricesOpen), and the price state says so.
+ * (lib/agent/tools.ts pricesOpen), and the price state says so. The company's stage definitions (the playbook's
+ * `stages`, lib/sales-core/stages.ts) are applied last: a renamed title, an edited goal, extra questions; with none
+ * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages).
  */
 export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen }): { block: string; missingForQuote: string[] } {
   const s = deriveStage(input);
@@ -172,5 +174,6 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   const open = openObjections(input.objections);
   if (open.length) lines.push(`Open objection: ${open.map((o) => `${objectionTitle(o)}${o.words ? ` ("${o.words}")` : ""}`).join("; ")}. The stage waits until it is settled or dropped.`);
   lines.push(doneBlock(input.done));
-  return { block: lines.join("\n"), missingForQuote: s.missingForQuote };
+  const stages = resolveStages((input.playbook as { stages?: unknown }).stages);
+  return { block: withStageDefinitions(lines.join("\n"), stages), missingForQuote: s.missingForQuote };
 }

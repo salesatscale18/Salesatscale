@@ -10,6 +10,7 @@ import { parseUnpaidRows, unpaidRowsFromForm, type PlaybookWithUnpaid, type Unpa
 import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type PlaybookWithOffers } from "./offer-settings";
 import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
 import { parsePlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
+import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
 
 export function defaultPlaybook(tradeName: string, maxDiscountBp: number): Playbook {
   return {
@@ -96,6 +97,12 @@ export type PlaybookRowsInput = {
    * are kept); an empty object or null removes them (every default).
    */
   settings?: unknown;
+  /**
+   * Stage definitions (lib/sales-core/stages.ts), as an object keyed by stage id of what is overridden; checked with
+   * validateStageOverrides, errors keyed `stages.<id>[.<field>]`. Undefined when the save did not send them (the stored
+   * ones are kept); an empty object or null removes them (every default). No editor sends them yet.
+   */
+  stages?: unknown;
 };
 
 /**
@@ -336,7 +343,7 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
  * keyed by input name: `agentName`, `field.<i>.label`, `objection.<i>.answer`,
  * `maxDiscount`, `never.<i>`, …
  */
-export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings } | { ok: false; errors: PlaybookErrors } {
+export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: PlaybookWithUnpaid & PlaybookWithOffers & PlaybookWithQuotePresentation & PlaybookWithSalesSettings & PlaybookWithStages } | { ok: false; errors: PlaybookErrors } {
   const errors: PlaybookErrors = {};
   const agentName = input.agentName.trim();
   if (!agentName) errors.agentName = "Give the agent a name it uses to introduce itself.";
@@ -440,6 +447,8 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   const quotePresentation = input.quotePresentation ? parseQuotePresentation(input.quotePresentation, errors) : undefined;
   // Sales settings: only the keys set explicitly are stored (absent = the default).
   const settings = input.settings !== undefined ? parsePlaybookSettings(input.settings, errors) : undefined;
+  // Stage definitions: only what is overridden is stored (absent = the default).
+  const stages = input.stages !== undefined ? parsePlaybookStages(input.stages, errors) : undefined;
 
   let plays: Playbook["plays"];
   if (input.plays) {
@@ -482,6 +491,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       ...(unpaidReminders ? { unpaidReminders } : {}),
       ...(quotePresentation ? { quotePresentation } : {}),
       ...(settings ? { settings } : {}),
+      ...(stages ? { stages } : {}),
     },
   };
 }

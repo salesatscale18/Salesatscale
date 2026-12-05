@@ -6,7 +6,7 @@ import { llmConfigured } from "@/lib/agent/llm";
 import { ensureDraftVersion, liveVersion } from "@/lib/agent/service";
 import { DraftBar } from "../draft-bar";
 import { draftBarOf } from "../data";
-import { spendStateForRequest } from "@/lib/ai/usage";
+import { setupBudgetForRequest } from "@/lib/ai/usage";
 import { t, type MessageKey } from "@/lib/i18n";
 import { setupProgress } from "@/lib/overview/setup";
 import {
@@ -59,9 +59,9 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
   const access = await requireAccount(slug);
   const { account } = access;
   await failStaleRuns(appDb, account.id);
-  const [{ run, items }, draft, progress, runs, plan, spend, liveV] = await Promise.all([
+  const [{ run, items }, draft, progress, runs, plan, setup, liveV] = await Promise.all([
     latestSuggestions(appDb, account.id), ensureDraftVersion(appDb, account.id), setupProgress(appDb, account),
-    listRuns(appDb, account.id), planAnalysis(appDb, account.id), spendStateForRequest(appDb, account.id), liveVersion(appDb, account.id),
+    listRuns(appDb, account.id), planAnalysis(appDb, account.id), setupBudgetForRequest(appDb, account.id), liveVersion(appDb, account.id),
   ]);
   const base = `/app/${account.slug}`;
   const here = `${base}/setup/playbook/draft`;
@@ -121,7 +121,7 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
 
       {showAnalyze ? (
         <AnalyzePanel
-          slug={account.slug} plan={plan} configured={llmConfigured()} capped={spend?.state === "capped"} runs={runs.slice(0, 4)}
+          slug={account.slug} plan={plan} configured={llmConfigured()} capped={setup.exceeded} runs={runs.slice(0, 4)}
           confirming={one(sp.analyze) === "confirm"} back="draft" here={here} error={one(sp.analyze_error) || undefined}
           started={one(sp.analyzed) === "1"} title="draft.regenerate" timezone={account.timezone} currency={account.currency} platform={seesPlatformDetails(access)}
         />

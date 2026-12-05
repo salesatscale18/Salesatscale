@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
-import { knowledgeFacts, pipelineRuns, playbookSuggestions, sellerAccounts, sourceSections, sources, users, type User } from "@/db/schema";
+import { assistantConversations, assistantMessages, knowledgeFacts, pipelineRuns, playbookSuggestions, sellerAccounts, sourceSections, sources, users, type User } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { addFact, ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
-import { aiUsageThisMonth, platformUsageThisMonth } from "@/lib/ai/usage";
+import { aiUsageThisMonth, platformUsageThisMonth, setupUsageThisMonth } from "@/lib/ai/usage";
 import { estimateCostMicros } from "@/lib/ai/models";
 import { ScriptedPipelineLlm, type PipelineRequest } from "@/lib/pipeline/llm";
 import { FACTS_TOOL, PLAYBOOK_TOOL } from "@/lib/pipeline/prompts/system";
@@ -14,7 +14,7 @@ import {
   acceptAllSuggestions, analyzeSources, approveAllSuggestedFacts, customerNotes, decideSuggestion, editSuggestion, executeAnalysis,
   latestSuggestions, listRuns, locateEvidence, openContradictions, PipelineRefused, planAnalysis, resolveContradiction, runData,
   saveSuggestionsToDraft, sourceAboutMap, sourceGaps, startAnalysis, suggestionsForSource, type FactsRunResult,
-  runningRun,
+  runningRun, runPillState, SETUP_STOP,
 } from "@/lib/pipeline/service";
 import { addCall, addNote, listSections } from "@/lib/sources/service";
 import { createTestDb, type TestDb } from "../helpers/db";
@@ -288,16 +288,19 @@ describe("knowledge -> playbook pipeline", () => {
     expect((await ensureDraftVersion(db, acc)).playbook).toEqual(p);
   });
 
-  it("counts pipeline usage in the account and platform roll-ups", async () => {
-    const u = await aiUsageThisMonth(db, acc);
+  it("counts pipeline usage as setup spend and in the platform roll-up, never against the spend cap", async () => {
+    const u = await setupUsageThisMonth(db, acc);
     const sonnet = u.byModel.find((m) => m.model === SONNET)!;
     expect(sonnet).toMatchObject({ inputTokens: 1600, outputTokens: 7000, cacheReadTokens: 6000, cacheWriteTokens: 6000, calls: 2 });
     expect(u.costMicros).toBe(estimateCostMicros(SONNET, { inputTokens: 1600, outputTokens: 7000, cacheReadTokens: 6000, cacheWriteTokens: 6000 }));
-    expect((await aiUsageThisMonth(db, other)).costMicros).toBe(0);
+    expect(u.costMicros).toBeGreaterThan(0);
+    // The spend cap (seller traffic) does not see it.
+    expect((await aiUsageThisMonth(db, acc)).byModel.find((m) => m.model === SONNET)).toBeUndefined();
+    expect((await setupUsageThisMonth(db, other)).costMicros).toBe(0);
     expect((await platformUsageThisMonth(db)).costMicros).toBeGreaterThanOrEqual(u.costMicros);
   });
 
-  it("refuses: changed since the estimate, another run active, spend cap reached", async () => {
+  it("refuses: changed since the estimate, another run active, setup budget used up; the spend cap does not stop it", async () => {
     await addNote(db, actor, acc, { title: "New", body: "Delivery takes 3 days." });
     const plan = (await planAnalysis(db, acc))!;
     expect(plan.changed).toBe(1);
@@ -308,10 +311,24 @@ describe("knowledge -> playbook pipeline", () => {
     await expect(startAnalysis(db, acc, plan, { now: new Date(Date.now() + 16 * 60 * 1000) })).resolves.toBeTruthy();
     expect((await db.select().from(pipelineRuns).where(eq(pipelineRuns.id, busy.id)))[0].status).toBe("failed");
     await db.delete(pipelineRuns).where(and(eq(pipelineRuns.accountId, acc), eq(pipelineRuns.status, "queued")));
+    // Spend cap at 0 (seller traffic): setup work is on its own budget, so the analysis still starts.
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 0 }).where(eq(sellerAccounts.id, acc));
-    await expect(startAnalysis(db, acc, plan)).rejects.toBeInstanceOf(PipelineRefused);
-    await expect(startAnalysis(db, acc, plan)).rejects.toMatchObject({ reason: "capped" });
+    await expect(startAnalysis(db, acc, plan)).resolves.toBeTruthy();
+    await db.delete(pipelineRuns).where(and(eq(pipelineRuns.accountId, acc), eq(pipelineRuns.status, "queued")));
     await db.update(sellerAccounts).set({ monthlySpendCapMinor: 10_000 }).where(eq(sellerAccounts.id, acc));
+    // Setup budget used up this month (an AI helper call of $15 on Opus: 750k output tokens): refused.
+    const [conv] = await db.insert(assistantConversations).values({ accountId: acc }).returning();
+    await db.insert(assistantMessages).values({
+      accountId: acc, conversationId: conv.id, role: "assistant", content: "seed",
+      usage: { model: "claude-opus-5-5", inputTokens: 0, outputTokens: 750_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    await expect(startAnalysis(db, acc, plan)).rejects.toBeInstanceOf(PipelineRefused);
+    await expect(startAnalysis(db, acc, plan)).rejects.toMatchObject({ reason: "setup_budget" });
+    expect(await db.select().from(pipelineRuns).where(and(eq(pipelineRuns.accountId, acc), eq(pipelineRuns.status, "queued")))).toHaveLength(0);
+    // Another account's setup budget is its own.
+    await expect(startAnalysis(db, other, (await planAnalysis(db, other))!)).resolves.toBeTruthy();
+    await db.delete(pipelineRuns).where(and(eq(pipelineRuns.accountId, other), eq(pipelineRuns.status, "queued")));
+    await db.delete(assistantConversations).where(eq(assistantConversations.id, conv.id));
   });
 
   it("two starts at once (a double click): one analysis runs, the other is refused as busy", async () => {
@@ -343,6 +360,25 @@ describe("knowledge -> playbook pipeline", () => {
     expect(fr).toMatchObject({ status: "failed", error: "The platform's monthly AI budget is used up." });
     const [pr] = await db.select().from(pipelineRuns).where(eq(pipelineRuns.id, runs.playbookRunId!));
     expect(pr.status).toBe("failed");
+  });
+
+  it("stage 1 using up the setup budget stops stage 2 before its call", async () => {
+    // Stage 1 costs well over $15 (10M output tokens): the playbook stage never calls the model.
+    const llm = new ScriptedPipelineLlm([
+      () => ({ tool: { name: FACTS_TOOL, input: { facts: [], contradictions: [], gaps: [], source_about: [], customer_specific: [] } }, usage: usage({ outputTokens: 10_000_000 }) }),
+    ]);
+    const plan = (await planAnalysis(db, acc, process.env, { full: true }))!;
+    const runs = await startAnalysis(db, acc, plan);
+    expect(runs.factsRunId && runs.playbookRunId).toBeTruthy();
+    const res = await executeAnalysis(db, llm, acc, plan, runs);
+    expect(res.failed).toBe(SETUP_STOP);
+    expect(llm.requests).toHaveLength(1);
+    const [pr] = await db.select().from(pipelineRuns).where(eq(pipelineRuns.id, runs.playbookRunId!));
+    expect(pr).toMatchObject({ status: "failed", error: SETUP_STOP });
+    expect(runPillState(pr)).toBe("stopped_setup");
+    // The spend cap for seller traffic is untouched.
+    expect((await aiUsageThisMonth(db, acc)).byModel.find((m) => m.model === SONNET)).toBeUndefined();
+    await db.delete(pipelineRuns).where(inArray(pipelineRuns.id, [runs.factsRunId!, runs.playbookRunId!]));
   });
 
   it("a reply without the tool fails the run and keeps the usage spent", async () => {

@@ -12,7 +12,7 @@ import { FILE_ACCEPT, PRICE_LIST_FIX } from "@/lib/sources/files";
 import { DISPLAY_STATUSES, sourceListView, type DisplayStatus } from "@/lib/sources/list";
 import { failStaleSources, listSources } from "@/lib/sources/service";
 import { llmConfigured } from "@/lib/agent/llm";
-import { spendStateForRequest } from "@/lib/ai/usage";
+import { setupBudgetForRequest } from "@/lib/ai/usage";
 import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts } from "@/lib/pipeline/service";
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
@@ -57,9 +57,9 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
   const access = await requireAccount(slug);
   const { account } = access;
   await Promise.all([failStaleSources(appDb, account.id), failStaleRuns(appDb, account.id)]);
-  const [rows, progress, plan, runs, about, spend, factCounts] = await Promise.all([
+  const [rows, progress, plan, runs, about, setup, factCounts] = await Promise.all([
     listSources(appDb, account.id), setupProgress(appDb, account), planAnalysis(appDb, account.id),
-    listRuns(appDb, account.id, 20), sourceAboutMap(appDb, account.id), spendStateForRequest(appDb, account.id), sourceFactCounts(appDb, account.id),
+    listRuns(appDb, account.id, 20), sourceAboutMap(appDb, account.id), setupBudgetForRequest(appDb, account.id), sourceFactCounts(appDb, account.id),
   ]);
   const one = (name: string) => firstParam(sp, name) ?? "";
   const base = `/app/${account.slug}`;
@@ -126,7 +126,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
       </section>
 
       <AnalyzeStrip
-        slug={account.slug} plan={plan} configured={llmConfigured()} capped={spend?.state === "capped"} runs={runs}
+        slug={account.slug} plan={plan} configured={llmConfigured()} capped={setup.exceeded} runs={runs}
         confirming={one("analyze") === "confirm"} back="sources" here={page} error={one("analyze_error") || undefined}
         started={one("analyzed") === "1"} title="pipeline.analyze" timezone={account.timezone} platform={platform} currency={account.currency}
         confirmHref={`${hrefWith(page, sp, { analyze: "confirm", analyze_error: null, analyzed: null })}#an-h`}
