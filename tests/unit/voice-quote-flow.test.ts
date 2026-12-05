@@ -14,6 +14,7 @@ import {
 } from "@/lib/voice-guarded/quote-flow";
 import { fitRefusedMessage, searchForCall, SEARCH_PRICES_FOR_CALL } from "@/lib/voice/engine";
 import { callWiringV2For } from "@/lib/voice/settings";
+import { PRICES_WITHHELD_FLOW } from "@/lib/agent/tools";
 
 // These tests pin today's prices line (the result contract pilot off, RESULT_CONTRACT_PILOT in lib/voice/settings.ts);
 // the pilot's line is pinned in tests/unit/voice-result-contract.test.ts.
@@ -46,6 +47,9 @@ describe("A4 (a): search_catalog on a call gives no money", () => {
     expect(SEARCH_PRICES_FOR_CALL).toBe("not shown on a call: prices come only from create_quote");
     // Prices still withheld by the tool: the same answer.
     expect(searchForCall({ ok: true, items: [], prices: "withheld until the buyer confirms the recommendation or asks for the price" })).toEqual({ ok: true, items: [], prices: SEARCH_PRICES_FOR_CALL });
+    // ...and withheld by a flow with Recommend off (W4, lib/agent/tools.ts PRICES_WITHHELD_FLOW): the same answer.
+    expect(searchForCall({ ok: true, items: [], prices: PRICES_WITHHELD_FLOW })).toEqual({ ok: true, items: [], prices: SEARCH_PRICES_FOR_CALL });
+    expect(PRICES_WITHHELD_FLOW).toBe("withheld until the quote step or until the buyer asks for the price");
   });
   it("a set that does not fit: create_quote's refusal says why and what to do", () => {
     expect(fitRefusedMessage(["Wireless fridge sensor needs one Site gateway per site."])).toBe(
