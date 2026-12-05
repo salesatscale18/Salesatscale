@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { and, eq } from "drizzle-orm";
-import { auditLog, channelConnections, consentRecords, conversations, leads, messages, sellerAccounts, users, type User } from "@/db/schema";
+import { assistantConversations, assistantMessages, auditLog, channelConnections, consentRecords, conversations, leads, messages, pipelineRuns, sellerAccounts, users, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { ScriptedLlm, type Block, type LlmResponse } from "@/lib/agent/llm";
@@ -11,7 +11,7 @@ import { runBuyerTurn } from "@/lib/agent/turn";
 import { addConnection, addTemplate, refreshTemplateStatuses, setTesterNumbers } from "@/lib/channels/connections";
 import { receiveInbound, startWhatsAppConversation } from "@/lib/channels/whatsapp";
 import type { ContentInfo, SendRequest, SendResult, TwilioTransport } from "@/lib/channels/twilio";
-import { aiUsageThisMonth, platformBudget, platformUsageThisMonth, spendState } from "@/lib/ai/usage";
+import { aiUsageThisMonth, platformBudget, platformUsageThisMonth, setupBudget, setupUsageThisMonth, spendState } from "@/lib/ai/usage";
 import { CHECK_ACTION, checkModels, lastModelsCheck, runModelsCheck, type ModelsClient } from "@/lib/ai/availability";
 import { createTestDb, type TestDb } from "../helpers/db";
 
@@ -104,6 +104,39 @@ describe("AI usage, spend cap and platform budget", () => {
     expect((await platformUsageThisMonth(db)).costMicros).toBe(27_225_000);
     await clearUsage(acc);
     await clearUsage(other);
+  });
+
+  it("setup spend (AI helper and source analysis) has its own $15 budget and never counts against the spend cap", async () => {
+    const [conv] = await db.insert(assistantConversations).values({ accountId: acc }).returning();
+    // AI helper: 250k Opus output = $5. Source analysis: a facts run of almost $10.
+    await db.insert(assistantMessages).values({
+      accountId: acc, conversationId: conv.id, role: "assistant", content: "seed",
+      usage: { model: OPUS, inputTokens: 0, outputTokens: 250_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    const runId = crypto.randomUUID();
+    await db.insert(pipelineRuns).values({ id: runId, accountId: acc, kind: "facts", status: "done", model: OPUS, usage: { input: 0, output: 499_999, cacheRead: 0, cacheWrite: 0 } });
+    // Last month's setup spend is not this month's.
+    await db.insert(pipelineRuns).values({ id: crypto.randomUUID(), accountId: acc, kind: "facts", status: "done", model: OPUS, usage: { input: 0, output: 9_000_000, cacheRead: 0, cacheWrite: 0 }, createdAt: new Date(Date.UTC(2020, 0, 15)) });
+    const platformBefore = (await platformUsageThisMonth(db)).costMicros;
+
+    const setup = await setupUsageThisMonth(db, acc);
+    expect(setup.byModel).toEqual([expect.objectContaining({ model: OPUS, calls: 2, outputTokens: 749_999 })]);
+    expect(await setupBudget(db, acc)).toMatchObject({ usedMicros: 14_999_980, budgetMicros: 15_000_000, exceeded: false });
+    // The spend cap sees none of it; the other account's setup spend is its own.
+    expect(await aiUsageThisMonth(db, acc)).toMatchObject({ costMicros: 0, byModel: [] });
+    expect(await spendState(db, acc)).toMatchObject({ state: "ok", costMinor: 0 });
+    expect((await setupUsageThisMonth(db, other)).costMicros).toBe(0);
+    // One more token: at the budget.
+    await db.update(pipelineRuns).set({ usage: { input: 0, output: 500_000, cacheRead: 0, cacheWrite: 0 } }).where(eq(pipelineRuns.id, runId));
+    expect(await setupBudget(db, acc)).toMatchObject({ usedMicros: 15_000_000, exceeded: true });
+    // The platform rollup counts setup spend too (its development budget covers everything).
+    expect((await platformUsageThisMonth(db)).costMicros).toBe(platformBefore + 20);
+    // Agent messages (seller traffic) are not setup spend.
+    await seed(acc, { outputTokens: 100_000 });
+    expect((await setupBudget(db, acc)).usedMicros).toBe(15_000_000);
+    await clearUsage(acc);
+    await db.delete(assistantConversations).where(eq(assistantConversations.id, conv.id));
+    await db.delete(pipelineRuns).where(eq(pipelineRuns.accountId, acc));
   });
 
   it("spendState: ok under 80%, warn from 80%, capped from 100%, converted to the account currency", async () => {

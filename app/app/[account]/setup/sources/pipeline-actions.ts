@@ -21,7 +21,7 @@ function back(slug: string, to: string, q: Record<string, string>): never {
 /**
  * Starts "Analyze sources" after the seller confirmed the estimate. The run
  * starts only if the sources are unchanged since that estimate (token), no
- * other run is active, the account is under its AI spend cap and an API key is
+ * other run is active, the account is under its setup AI budget and an API key is
  * set. The model calls run after the response (`after`), updating the runs'
  * status; the page refreshes while they run. Results reused from an earlier
  * run with the same input make no call at all.

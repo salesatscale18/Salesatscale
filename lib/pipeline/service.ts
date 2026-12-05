@@ -18,6 +18,10 @@
  *
  * Model calls go through a PipelineLlm wrapped in budgetGuarded. Tests pass
  * ScriptedPipelineLlm; nothing here calls the real API by itself.
+ *
+ * Spend: the runs are setup work. They count in the account's setup budget
+ * (lib/ai/usage.ts setupBudget, SETUP_MONTHLY_BUDGET_USD a month), never in
+ * its spend cap for seller traffic, and in the platform's budget.
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, like, lt, sql } from "drizzle-orm";
@@ -37,7 +41,7 @@ import { ensureDraft, entriesOf, listPriceLists, setEntry } from "@/lib/pricing/
 import { applyLimitToPlaybook, effectiveSetting, limitPreview, type LimitContext, type LimitPreview } from "./limits";
 import { itemsOf, setDraftItemTexts } from "@/lib/catalog/service";
 import { estimateCostMicros, modelFor } from "@/lib/ai/models";
-import { AiBudgetError, budgetGuarded, spendState } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, setupBudget } from "@/lib/ai/usage";
 import { isUuid } from "@/lib/security/ids";
 import {
   assembleCorpus, estimateAnalysis, inputHash, LARGE_CORPUS_TOKENS, sourceChunks, tokensOf, trimCorpus,
@@ -378,7 +382,7 @@ export async function planAnalysis(
 // ---------------------------------------------------------------------------
 
 export class PipelineRefused extends Error {
-  constructor(public reason: "busy" | "capped" | "nothing" | "changed", message: string) {
+  constructor(public reason: "busy" | "setup_budget" | "nothing" | "changed", message: string) {
     super(message);
     this.name = "PipelineRefused";
   }
@@ -417,14 +421,14 @@ export type StartedRuns = { factsRunId: string | null; playbookRunId: string | n
 
 /**
  * Checks and queues a run: refuses when another run is active, when the
- * account's AI spend is capped, or when the sources changed since the
+ * account's setup budget for the month is used up, or when the sources changed since the
  * estimate the seller confirmed (`token`). Stages whose results are reused get
  * no run row.
  */
 export async function startAnalysis(db: Db, accountId: string, plan: AnalysisPlan, opts: { token?: string; now?: Date } = {}): Promise<StartedRuns> {
   if (opts.token !== undefined && opts.token !== plan.token) throw new PipelineRefused("changed", "Your sources changed since the estimate. Check the new estimate.");
   if (await activeRun(db, accountId, opts.now)) throw new PipelineRefused("busy", "An analysis is already running.");
-  if ((await spendState(db, accountId, opts.now))?.state === "capped") throw new PipelineRefused("capped", "This month's AI spend cap is reached.");
+  if ((await setupBudget(db, accountId, opts.now)).exceeded) throw new PipelineRefused("setup_budget", "This month's setup AI budget is used up.");
   const sourceIds = plan.sources.map((s) => s.id);
   const factsRunId = plan.facts.reuse ? null : randomUUID();
   const playbookRunId = plan.playbook.reuse ? null : randomUUID();
@@ -473,15 +477,16 @@ async function finishRun(db: Db, accountId: string, id: string, model: string, u
   }).where(runWhere(accountId, id));
 }
 
-/** Errors of runs stopped by a spend limit (shown as "Stopped at spend cap"). */
+/** Errors of runs stopped by a spend limit (shown as "Stopped at spend cap"). CAP_STOP: runs stopped before the setup budget existed. */
 export const BUDGET_STOP = "The platform's monthly AI budget is used up.";
 export const CAP_STOP = "Stopped: this month's AI spend cap is reached.";
+export const SETUP_STOP = "Stopped: this month's setup AI budget is used up.";
 
 /** The status pill of a run (design system "Analysis run"). */
 export function runPillState(r: Pick<PipelineRun, "status" | "error">): "running" | "completed" | "stopped_cap" | "failed" {
   if (r.status === "queued" || r.status === "running") return "running";
   if (r.status === "done") return "completed";
-  return r.error === BUDGET_STOP || r.error === CAP_STOP ? "stopped_cap" : "failed";
+  return r.error === BUDGET_STOP || r.error === CAP_STOP || r.error === SETUP_STOP ? "stopped_cap" : "failed";
 }
 
 /** Plain words for a failed call. */
@@ -696,10 +701,10 @@ export async function executeAnalysis(
     }
   } else result.facts = { reused: true, added: 0, contradictions: 0, gaps: 0 };
 
-  // Stage 2: playbook suggestions. Stage 1 may have used up the account's cap: stop then.
-  if (runs.playbookRunId && runs.factsRunId && (await spendState(db, accountId))?.state === "capped") {
-    await finishRun(db, accountId, runs.playbookRunId, plan.model, noUsage(), 0, undefined, CAP_STOP);
-    result.failed = CAP_STOP;
+  // Stage 2: playbook suggestions. Stage 1 may have used up the account's setup budget: stop then.
+  if (runs.playbookRunId && runs.factsRunId && (await setupBudget(db, accountId)).exceeded) {
+    await finishRun(db, accountId, runs.playbookRunId, plan.model, noUsage(), 0, undefined, SETUP_STOP);
+    result.failed = SETUP_STOP;
     return result;
   }
   if (runs.playbookRunId) {

@@ -21,6 +21,23 @@
  * Pure: the engine reads the database and decides when it applies.
  */
 
+import { stageOf, withStageDefinitions, type ResolvedStage, type SalesStageId } from "@/lib/sales-core/stages";
+
+/**
+ * A text holding a stage block (instructions, a tool result's `stage`) with the call's stage definitions
+ * (lib/sales-core/stages.ts, resolved once per call): the stage's label in its "## Stage now" header, a goal the company
+ * changed under it, and the company's extra questions before "Moves on when". Applied LAST, after every swap that reads
+ * the default title (quote-flow, stage-hints, leanStage). With the default definitions: `text` itself, byte for byte.
+ */
+export function callStageText(text: string, stages: readonly ResolvedStage[]): string {
+  return withStageDefinitions(text, stages);
+}
+
+/** The stage's label as the call shows it ("4 Quote and close", or the company's title with the stage's number). */
+export function stageLabel(stages: readonly ResolvedStage[], id: SalesStageId): string {
+  return stageOf(id, stages).label;
+}
+
 /** Tools whose result asks for one fixed thing: no stage block on them. */
 export const STAGE_SKIP_TOOLS: ReadonlySet<string> = new Set(["end_call", "record_opt_out", "hand_off_to_human", "switch_language"]);
 

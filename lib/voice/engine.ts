@@ -21,7 +21,7 @@ import {
 import { readDealState } from "@/lib/agent/service";
 import { formatMoney } from "@/lib/domain/money";
 import { isLocale } from "@/lib/i18n";
-import { deriveStage, STAGE_TITLE, writtenByAgent } from "@/lib/agent/core/stage";
+import { deriveStage, writtenByAgent } from "@/lib/agent/core/stage";
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { latestBookingOffer } from "@/lib/team-calls/service";
 import { voiceCallEndedLine } from "@/lib/agent/thread-markers";
@@ -45,7 +45,10 @@ import { freeRecordingNoticeFor, GEMINI_SILENT_SAVES, languageLockFor, leanSales
 import { OutputQueue, type OutGate, type OutNoteKind } from "./output-queue";
 import { salesProfileLabel, type SalesProfileId } from "./sales-profile";
 import { realtimeTools, schemaFamilyOf, SWITCH_LANGUAGE_TOOL, toolLabel, VOICE_TOOL_NAMES, withToolOverrides, type SchemaFamily, type ToolOverride } from "./tool-schema";
-import { looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, salesSettingsSummary, unitPricesFromAsk, withoutPriceFigures, type SalesSettings } from "@/lib/sales-core";
+import {
+  DEFAULT_STAGES, looksLikePriceQuestion, PriceAskCounter, resolveSalesSettings, resolveStages, salesSettingsSummary, stagesOverridden, stagesSummary, unitPricesFromAsk, withoutPriceFigures,
+  type ResolvedStage, type SalesSettings,
+} from "@/lib/sales-core";
 import { leanStage } from "@/lib/voice-guarded/lean-stage";
 import { PRICE_NEXT, PRICE_QUESTION_KEY, type PriceQuestion, priceQuestionNote, priceQuestionResult } from "@/lib/voice-guarded/price-question";
 import { unitPricesBeforeVat, type VolumeContext } from "@/lib/voice-guarded/unit-prices";
@@ -82,7 +85,7 @@ import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteForModel, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
 import { baseLanguage, callLanguagesOf, languageDrift, namesToIgnore, replyLanguageDrift, switchDone, switchRefused } from "@/lib/voice-guarded/language";
-import { callStageResult, STAGE_SKIP_TOOLS, type QuoteNeeds } from "./call-stage";
+import { callStageResult, callStageText, STAGE_SKIP_TOOLS, stageLabel, type QuoteNeeds } from "./call-stage";
 import { callHasLines } from "@/lib/voice/call-lines";
 import {
   callbackForCall, FORM_NOT_AGREED_DATA, formNotSentForCall, guardedQuoteForCall, handoffForCall, HELD_FORM_DATA, HELD_QUOTE_DATA, KEPT_DATA,
@@ -852,7 +855,11 @@ export { cutLine };
  * resolved once per call from the playbook's optional `settings` (absent or invalid: the platform default), for the
  * tools to read. Step 1: read and logged only; no setting changes what the call does yet.
  */
-type Loaded = { session: VoiceSession; conv: Conversation; lead: Lead; version: AgentVersion; account: SellerAccount; sales: SalesSettings };
+type Loaded = {
+  session: VoiceSession; conv: Conversation; lead: Lead; version: AgentVersion; account: SellerAccount; sales: SalesSettings;
+  /** The six stage definitions of this call (lib/sales-core/stages.ts), resolved once when the call loads. */
+  stages: readonly ResolvedStage[];
+};
 
 /** The engine's closing system note, "Voice call ended · m:ss" (exported for the demo seeds). */
 export const CALL_ENDED_TEXT = voiceCallEndedLine;
@@ -1017,6 +1024,27 @@ export class VoiceEngine {
   /** This call's resolved sales settings (lib/sales-core/settings.ts), or null before the call has loaded. */
   get salesSettings(): SalesSettings | null {
     return this.loaded?.sales ?? null;
+  }
+
+  /** The call's stage definitions once loaded (lib/sales-core/stages.ts), for tests. */
+  get stageDefinitions(): readonly ResolvedStage[] | null {
+    return this.loaded?.stages ?? null;
+  }
+
+  /** The call's stage definitions (none loaded yet: the defaults). */
+  private get stages(): readonly ResolvedStage[] {
+    return this.loaded?.stages ?? DEFAULT_STAGES;
+  }
+
+  /** A text holding a stage block, with the call's stage definitions (lib/voice/call-stage.ts callStageText). */
+  private stageText(text: string): string {
+    return callStageText(text, this.stages);
+  }
+
+  /** The call's instructions with the call's stage definitions (their "## Stage now" block). */
+  private withStageDefinitions(ctx: VoiceCallContext): VoiceCallContext {
+    const instructions = this.stageText(ctx.instructions);
+    return instructions === ctx.instructions ? ctx : { ...ctx, instructions };
   }
   private conn: RealtimeConnection | null = null;
   private gen = 0;
@@ -1691,8 +1719,13 @@ export class VoiceEngine {
     // Once per call: the version's sales settings (lib/sales-core), read defensively from the playbook (the playbook
     // type does not declare `settings` yet); the log says "defaults" or the keys that differ.
     const sales = resolveSalesSettings((version.playbook as { settings?: unknown } | null)?.settings);
-    this.loaded = { session, conv, lead, version, account, sales };
+    // Once per call: the version's stage definitions (lib/sales-core/stages.ts), read defensively from the playbook (the
+    // playbook type does not declare `stages`); a company's title, goal and questions show in the stage block. Logged
+    // only when not the defaults (`skip` is resolved but not acted on: the stage is derived by lib/agent).
+    const stages = resolveStages((version.playbook as { stages?: unknown } | null)?.stages);
+    this.loaded = { session, conv, lead, version, account, sales, stages };
     this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
+    if (stagesOverridden(stages)) this.log.info(voiceLine(this.sessionId, `stages: ${stagesSummary(stages)}`));
     if (this.limits.oneVoiceQueue ?? oneVoiceQueueFor(session.isTest)) {
       this.outQ = new OutputQueue({ clock: this.clock, log: (line) => this.log.info(voiceLine(this.sessionId, `${line} t=${this.offsetMs()}`)), gate: () => this.outGate() });
       this.log.info(voiceLine(this.sessionId, "output queue: on (one numbered queue; notes wait for the browser's played)"));
@@ -1719,9 +1752,9 @@ export class VoiceEngine {
     // Recording is decided before the instructions are built: a recorded call's voice block has one rule about it.
     const recording = await this.startRecording(account);
     this.recorded = recording.on;
-    const ctx = this.profile
+    const ctx = this.withStageDefinitions(this.profile
       ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal: dealNow, now: new Date(this.clock.now()), sales }, { recorded: this.recorded, ...this.callModel(), ...(recording.notice ? { noticeInOpener: true } : {}) })
-      : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded });
+      : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal: dealNow, now: new Date(this.clock.now()) }, { recorded: this.recorded }));
     this.continuingCall = ctx.continuing;
     this.leanFrom(ctx);
     // Once per call: a lean call (a test call on the lean prompt, lib/voice-guarded/lean.ts) and its size.
@@ -3348,7 +3381,7 @@ export class VoiceEngine {
     const timeout = new Promise<null>((resolve) => this.timer("reconnect", ms, () => { timedOut = true; resolve(null); }));
     const attempt = (async () => {
       const deal = await readDealState(this.db, account.id, conv.leadId);
-      const ctx = this.profile
+      const ctx = this.withStageDefinitions(this.profile
         ? await this.profile.loadInstructions(this.db, { account, version, conv, lead, deal, now: new Date(this.clock.now()), sales }, {
           // The language the call speaks now, as Current (Gemini takes no mid-call language note: it reads it here).
           // (Call wiring v2, B2: the whole call; the profile reads the whole conversation from the database.)
@@ -3356,7 +3389,7 @@ export class VoiceEngine {
         })
         : await loadVoiceInstructions(this.db, { account, version: this.instructionVersion(version), conv, lead, deal, now: new Date(this.clock.now()) }, {
           ...(opts.resumed ? { recap: this.lines.slice(-RECAP_LINES), agentMessages: this.effectiveAgentMessages() } : {}), ...opts, language: this.spokenLanguage, recorded: this.recorded,
-        });
+        }));
       openerPrompt = ctx.openerPrompt;
       this.leanFrom(ctx);
       // A lean call reconnects lean too: the lean instructions with the conversation so far (B2), never the long prompt.
@@ -3937,7 +3970,7 @@ export class VoiceEngine {
     const { account, conv, version } = this.loaded!;
     const [facts, deal] = await Promise.all([loadStageFacts(this.db, account.id, conv.leadId), readDealState(this.db, account.id, conv.leadId)]);
     const st = deriveStage({ ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages() });
-    return STAGE_TITLE[st.stage];
+    return stageLabel(this.stages, st.stage);
   }
 
   private async handleTool(callId: string, name: string, args: unknown) {
@@ -4118,6 +4151,9 @@ export class VoiceEngine {
       })
       : null;
     if (staged) forModel = staged.forModel;
+    // Without call wiring v2 (update_deal_state's own block only): the stage with the call's stage definitions, here
+    // after the call wording (callStage applies them itself, last).
+    else if (typeof forModel.stage === "string") forModel = { ...forModel, stage: this.stageText(forModel.stage) };
     // Call wiring v2 (test calls): one next-action line from the offer data fields (standing_offer on a check_offer
     // with nothing more, matching_offer on a create_quote "Discount not from an offer"), built from the tool's own result.
     if (this.profile && this.wiringV2()) {
@@ -4347,7 +4383,9 @@ export class VoiceEngine {
       // A lean test call: the stage worded for the shared price rules, as its instructions' stage is.
       const worded = this.leanCall ? leanStage(called, this.loaded!.sales.unit_prices_when) : called;
       const quote = this.testCallFixes() ? latestQuoteLine(await this.latestQuoteLines().catch(() => null)) : null;
-      return quote ? `${worded}\n${quote}` : worded;
+      // Last: the call's stage definitions (the label, a goal and questions the company set), after every swap that
+      // reads the default title.
+      return this.stageText(quote ? `${worded}\n${quote}` : worded);
     };
     if (name === "update_deal_state" && typeof forModel.stage === "string") {
       const block = await hinted(forModel.stage);
@@ -4358,7 +4396,7 @@ export class VoiceEngine {
     const st = deriveStage({
       ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages(),
     });
-    return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction)), title: STAGE_TITLE[st.stage], own: false, last: this.stageSentConn });
+    return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction)), title: stageLabel(this.stages, st.stage), own: false, last: this.stageSentConn });
   }
 
   /**
@@ -4479,7 +4517,8 @@ export class VoiceEngine {
         forModel = { ...r.result, link: "shown in the chat", message: ORDER_FORM_IN_CHAT_MESSAGE };
       }
       if (name === "update_deal_state" && typeof r.result.stage === "string") {
-        const key = stageKey(r.result.stage);
+        // Keyed as the instructions' stage is (with the call's stage definitions: the label it shows).
+        const key = stageKey(this.stageText(r.result.stage));
         if (isBookkeepingOnly(r.result) && key === this.stageDelivered) {
           // Nothing new from the buyer and the stage as the model last saw it: no "Do: …" to act on again. With
           // BLOCKING tools the model continues after every result; a full stage block here made it speak again
