@@ -213,14 +213,17 @@ Adding or reordering stages is not in scope.
   the goal was changed), `stageQuestionsLine(s)` ("Also ask, when it fits (each at most once, without insisting; never
   needed for the quote, so never hold the quote back for them): "…"; "…"", none without questions), and
   `withStageDefinitions(text, stages)`: a text holding a "## Stage now: <n> <default title>" block gets the stage's
-  label in the header, the goal line under it and the questions line before its "Moves on when:" line; with no
-  overrides it returns the text itself, byte for byte, and applying it twice changes nothing more.
+  title after the number found in the text (the step's place in the flow, any number of digits; matched on the default
+  title, so `stages` may be resolveStages' six or a flow's steps, `resolveSteps`), the goal line under it and the
+  questions line before its "Moves on when:" line; with no overrides it returns the text itself, byte for byte, and
+  applying it twice changes nothing more. `StageTexts` is what it reads of a stage.
 - **Extra questions** are discovery questions: never a playbook field (the quote's needed facts stay the playbook's
   `fields`), never recorded as asked, never counted in the question budget, never needed for the quote.
-- Voice: resolved when a call loads (`lib/voice/engine.ts`, `Loaded.stages`, log line `stages: …` only when not the
-  defaults), applied LAST to the call's instructions and to every tool result's `stage` (`lib/voice/call-stage.ts`
-  `callStageText`, after the quote-flow, stage-hint and lean swaps that read the default title), and the stage's label
-  in "unchanged: …" lines and in the hand-off summary's "Deal stage". Chat (V2): applied last to the turn's stage
+- Voice: resolved when a call loads, as the call's steps (`lib/voice/call-steps.ts` `callStepsOf`: `resolveSteps` over
+  the flow from `resolveFlow`; `lib/voice/engine.ts` `Loaded.steps`, log lines `flow: …` and `stages: …` only when not
+  the defaults), applied LAST to the call's instructions and to every tool result's `stage` (`lib/voice/call-stage.ts`
+  `callStageText`, after the quote-flow, stage-hint and lean swaps, which are keyed on the step's kind), and the step's
+  label in "unchanged: …" lines and in the hand-off summary's "Deal stage". Chat (V2): applied last to the turn's stage
   block and to update_deal_state's `stage` (`lib/agent/v2/stage.ts` stageBlockV2).
 - **Status**: voice: on; chat: on (V2).
 - Tests: `tests/unit/sales-core-stages.test.ts` (the defaults, the validator, the resolver, the lines)
@@ -265,8 +268,11 @@ read, as before.
   the step the conversation is in: the truth for every reader, so nobody has to parse the block's header. The header
   is written from the step (`"<number> <the kind's default title>"`, the same bytes as before for the default flow)
   and the "Do:" lines are keyed on `step.kind` in both channels (`stageLines`, `stepLines`). `StageResult.stage` stays
-  one of the six ids for old readers (a later kind: the nearest of the six); new code reads `step`. For voice: swaps
-  can key on `step.kind`, a renamed step's header on `step.label`.
+  one of the six ids for old readers (a later kind: the nearest of the six); new code reads `step`. Voice (phase 2):
+  its step-specific swaps are keyed on `step.kind` (a tool result's text-only block: its header's number through the
+  call's steps; `lib/voice/call-steps.ts`); a kind voice has no wording for gets only the generic call swaps; sentences
+  naming a stage number are rewritten from the call's steps (`withStepNumbers`); `lib/voice/settings.ts`
+  `voiceRunsFlows(voiceSettings)` says whether calls can run a non-default flow (the lean call path).
 - **`validateFlow(stored, { settings, stages })`** (phase 2, the flow check): whether a value may be saved as
   `playbook.flow`: `{ v: 1, outcome?, steps }`, the full ordered list of the steps, each `{ id, kind, on?, params? }`.
   Pure and total. Errors (keyed `_`, `outcome`, `steps.<id>[.<param>]`, the plain messages in `FLOW_CHECK_MESSAGES`)

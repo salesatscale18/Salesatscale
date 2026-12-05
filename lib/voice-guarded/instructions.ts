@@ -26,6 +26,7 @@ import { loadVoiceInstructions as loadClassicInstructions, openerInstruction, ty
 import { chatOpenerText } from "./chat-opener";
 import { callWiringV2For, freeRecordingNoticeFor, languageLockFor, leanSalesFor, RESULT_CONTRACT_PILOT } from "@/lib/voice/settings";
 import { quoteFlowInstructions } from "./quote-flow";
+import { callStepsOf, type CallSteps } from "@/lib/voice/call-steps";
 import { latestQuoteOf, objectionInstructions, openObjectionPlain, withPlainOpenObjection } from "./objection-card";
 import { callFactsText, callHistoryText, withWholeConversation } from "./history";
 import { topicOf, welcomeInstructions } from "./welcome";
@@ -184,6 +185,11 @@ export function guardedInstructions(
     described?: { playbook: Pick<Playbook, "plays"> };
     /** Test calls: TOOL_RESULTS_LINE after the tools-before-words line (buyer calls: byte for byte as before). */
     toolResults?: boolean;
+    /**
+     * Call wiring v2 (with `quoteFlow`): the call's steps (lib/voice/call-steps.ts), to read which step the stage block
+     * is for by its header's number (absent: the default flow).
+     */
+    steps?: CallSteps;
   } = {},
 ): string {
   const body = guardedBody(classic, o);
@@ -192,7 +198,7 @@ export function guardedInstructions(
   // The language lock without call wiring v2 (a buyer call once LANGUAGE_LOCK_FOR_BUYER_CALLS is on): the language rule only.
   if (!o.quoteFlow) return o.languages ? languageInstructions(all, o.languages).text : all;
   // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the quote flow's sentence swaps (lib/voice-guarded/quote-flow.ts).
-  let test = quoteFlowInstructions(all);
+  let test = quoteFlowInstructions(all, o.steps);
   if (o.objections) {
     test = objectionInstructions(test, o.objections.playbook).text;
     if (o.objections.openBlock !== undefined) test = withPlainOpenObjection(test, o.objections.openBlock);
@@ -245,7 +251,7 @@ export function guardedRemovedLines(o: { fillers?: boolean } = {}): string[] {
  */
 export async function loadGuardedInstructions(
   db: Db,
-  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date },
+  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date; steps?: CallSteps },
   opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const switched = !!opts.language && opts.language !== (a.conv.language || "en");
@@ -277,6 +283,8 @@ export async function loadGuardedInstructions(
     : undefined;
   const guarded = guardedInstructions(instructions, {
     recorded: opts.recorded, gptToolRules: gptToolRulesFor(opts.modelId, opts.isTest ?? false), quoteFlow: v2, objections,
+    // The call's steps (the engine's, resolved once per call; else the version's playbook): which step the stage block is for.
+    ...(v2 ? { steps: a.steps ?? callStepsOf(a.version.playbook) } : {}),
     // Test calls (owner, 1 Dec 2026), buyer calls with LEAN_BUYER_CALLS: never read a tool result aloud.
     ...(leanSales ? { toolResults: true } : {}),
     // The calls that may get the free notice's ask (lib/voice/engine.ts: call wiring v2 and freeRecordingNoticeFor).

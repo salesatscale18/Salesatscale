@@ -368,6 +368,58 @@ describe("Reach RB: buyer-named time, booking card, team call log", () => {
       expect((await db.select().from(dealStates).where(eq(dealStates.leadId, lead.id)))[0].nextStep).toBeNull();
       expect(await cancelCallByBuyer(db, ctx)).toEqual({ ok: false });
     });
+
+    it("a test lead's booking never takes a slot from a real buyer; a real booking blocks real and test leads; a test lead sees test bookings too", async () => {
+      /** A lead whose booking card is posted; `kind` "test" is a test-lab lead, "preview" a lead page preview run. */
+      const carded = async (kind: "real" | "test" | "preview" = "real") => {
+        const { lead, conversationId } = await addLead();
+        expect((await runTool("request_callback", { brief: "Pricing" }, await toolCtx(acc, lead.id, conversationId))).outcome).toBe("ok");
+        if (kind === "test") await db.update(leads).set({ isTest: true }).where(eq(leads.id, lead.id));
+        if (kind === "preview") await db.update(leads).set({ phone: `lp:preview:${String(++n).padStart(32, "0")}` }).where(eq(leads.id, lead.id));
+        return { id: lead.id, conversationId };
+      };
+      const slotIn = async (leadId: string, at: string) => (await bookingView(db, await buyerCtx(leadId)))!.slots.find((s) => s.at === at);
+      const freeSlots = async (leadId: string) => (await bookingView(db, await buyerCtx(leadId)))!.slots.filter((s) => !s.taken);
+
+      // A test lead books a slot: no SMS, and real buyers still see it as free.
+      const tester = await carded("test");
+      const s1 = (await freeSlots(tester.id))[20].at;
+      expect(await bookCall(db, await buyerCtx(tester.id), { at: s1 })).toMatchObject({ ok: true, sms: null });
+      expect((await leadCallback(db, acc, tester.id))!.at.toISOString()).toBe(s1);
+      expect((await takenSlotTimes(db, acc, new Date())).has(Date.parse(s1))).toBe(false);
+      const real1 = await carded();
+      expect(await slotIn(real1.id, s1)).toMatchObject({ taken: false });
+
+      // A second test lead sees the test booking as taken (the test lab books as a real buyer would).
+      const tester2 = await carded("test");
+      expect(await slotIn(tester2.id, s1)).toMatchObject({ taken: true });
+      expect(await bookCall(db, await buyerCtx(tester2.id), { at: s1 })).toEqual({ ok: false, reason: "slot_taken" });
+
+      // The real buyer books the same slot.
+      expect(await bookCall(db, await buyerCtx(real1.id), { at: s1 })).toMatchObject({ ok: true, changed: false });
+      expect((await takenSlotTimes(db, acc, new Date())).has(Date.parse(s1))).toBe(true);
+
+      // A real booking blocks other real buyers, and test leads too.
+      const real2 = await carded();
+      expect(await slotIn(real2.id, s1)).toMatchObject({ taken: true });
+      expect(await bookCall(db, await buyerCtx(real2.id), { at: s1 })).toEqual({ ok: false, reason: "slot_taken" });
+      const tester3 = await carded("test");
+      expect(await slotIn(tester3.id, s1)).toMatchObject({ taken: true });
+      expect(await bookCall(db, await buyerCtx(tester3.id), { at: s1 })).toEqual({ ok: false, reason: "slot_taken" });
+
+      // A lead page preview run is a test lead too: its booking takes no slot from real buyers.
+      const preview = await carded("preview");
+      const s2 = (await freeSlots(preview.id))[21].at;
+      expect(await bookCall(db, await buyerCtx(preview.id), { at: s2 })).toMatchObject({ ok: true, sms: null });
+      expect(await slotIn(real2.id, s2)).toMatchObject({ taken: false });
+      expect(await slotIn(tester3.id, s2)).toMatchObject({ taken: true });
+
+      // The agent books a real buyer's named time at a slot only a test lead holds.
+      const { lead: named, conversationId: namedConv } = await addLead();
+      const r = await runTool("request_callback", { brief: "Pricing", time: s2 }, await toolCtx(acc, named.id, namedConv));
+      expect(r.outcome).toBe("ok");
+      expect((await leadCallback(db, acc, named.id))!.at.toISOString()).toBe(s2);
+    });
   });
 
   describe("logging the call", () => {

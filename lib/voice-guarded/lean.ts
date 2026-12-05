@@ -46,6 +46,7 @@ import { baseLanguage, thisCallLanguageLine } from "./language";
 import { OPENER_LINE_TO } from "./welcome";
 import { salesProfileFor, withSalesProfile } from "@/lib/voice/sales-profile";
 import { leanStage, type LeanSwap } from "./lean-stage";
+import type { CallSteps } from "@/lib/voice/call-steps";
 
 export { LEAN_STAGE_SWAPS, leanStage, type LeanSwap } from "./lean-stage";
 
@@ -417,6 +418,24 @@ export function leanStable(v2Stable: string, sales?: CallPriceSettings): { text:
   return { text: plays.text, missing };
 }
 
+/** The lean "Stage now" sentence (LEAN_V2_SWAPS "stage now"): a flow's map sentence goes right after it. */
+const STAGE_NOW_SENTENCE = LEAN_V2_SWAPS.find((s) => s.label === "stage now")!.to;
+
+/**
+ * Flow engine, phase 2 (the hook only, inert): the stable lean instructions with a non-default flow's map sentence
+ * (lib/sales-core `flowMapSentence(flow)`, the per-kind phrases, still to come) right after the "Stage now" sentence, on
+ * its line. No sentence (absent, null or blank: the default flow, and every call today, since nothing passes one yet):
+ * `stable` itself, byte for byte. `placed` is false when a sentence was given and the "Stage now" sentence is not there.
+ */
+export function withFlowMap(stable: string, sentence?: string | null): { text: string; placed: boolean } {
+  const s = typeof sentence === "string" ? sentence.trim() : "";
+  if (!s) return { text: stable, placed: true };
+  const at = stable.indexOf(STAGE_NOW_SENTENCE);
+  if (at < 0) return { text: stable, placed: false };
+  const end = at + STAGE_NOW_SENTENCE.length;
+  return { text: `${stable.slice(0, end)} ${s}${stable.slice(end)}`, placed: true };
+}
+
 /** The call a lean build is for: its language now and the languages it may speak (codes). */
 export type LeanCall = { language: string; languages: readonly string[] };
 
@@ -430,11 +449,14 @@ function namesFromText(upFront: string): { now: string; all: string[] } | null {
  * The lean instructions (pure) from the V2 stable prompt of the call's version and today's test-call instructions of
  * the same call (`current`: what loadGuardedInstructions builds for it). `call`: the call's language and languages
  * (codes); absent, the names in today's language line. `missing`: swaps and lines not found (the call still starts;
- * logged). `sales`: the call's sales settings (VAT and unit_prices_when; absent: the defaults).
+ * logged). `sales`: the call's sales settings (VAT and unit_prices_when; absent: the defaults). `flowMap`: a non-default
+ * flow's map sentence (withFlowMap; nothing passes one yet: absent, the text is as before, byte for byte).
  */
-export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: CallPriceSettings): { text: string; missing: string[] } {
-  const stable = leanStable(v2Stable, sales);
-  const missing = [...stable.missing];
+export function leanCallInstructions(v2Stable: string, current: string, call?: LeanCall, sales?: CallPriceSettings, flowMap?: string | null): { text: string; missing: string[] } {
+  const leanText = leanStable(v2Stable, sales);
+  const mapped = withFlowMap(leanText.text, flowMap);
+  const stable = { ...leanText, text: mapped.text };
+  const missing = [...stable.missing, ...(mapped.placed ? [] : ["flow map"])];
   // 1. The GPT tool rules, as today's call has them (its first block).
   const head = current.startsWith("## Tool rules") ? current.slice(0, current.indexOf("\n\n") < 0 ? current.length : current.indexOf("\n\n")) : "";
   // 2. The voice block. The up-front part of today's call (its voice block): never the tail, where a buyer's words
@@ -488,7 +510,7 @@ export const LEAN_DROPPED_OPENER = OPENER_LINE_TO;
  */
 export async function loadCallInstructions(
   db: Db,
-  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date; sales?: SalesSettings },
+  a: { account: SellerAccount; version: AgentVersion; conv: Conversation; lead: Lead; deal: DealState | null; now: Date; sales?: SalesSettings; steps?: CallSteps },
   opts: { recap?: TranscriptLine[]; resumed?: boolean; woke?: boolean; recorded?: boolean; modelId?: string | null; isTest?: boolean; language?: string; naturalVoice?: boolean; noticeInOpener?: boolean } = {},
 ): Promise<VoiceCallContext> {
   const ctx = await loadGuardedInstructions(db, a, opts);

@@ -22,18 +22,25 @@
  */
 
 import { stageOf, withStageDefinitions, type ResolvedStage, type SalesStageId } from "@/lib/sales-core/stages";
+import { withStepNumbers, type CallSteps } from "./call-steps";
 
 /**
- * A text holding a stage block (instructions, a tool result's `stage`) with the call's stage definitions
- * (lib/sales-core/stages.ts, resolved once per call): the stage's label in its "## Stage now" header, a goal the company
- * changed under it, and the company's extra questions before "Moves on when". Applied LAST, after every swap that reads
- * the default title (quote-flow, stage-hints, leanStage). With the default definitions: `text` itself, byte for byte.
+ * A text holding a stage block (instructions, a tool result's `stage`) with the call's steps (lib/voice/call-steps.ts:
+ * the flow's steps that are on, with the stage definitions of lib/sales-core/stages.ts, resolved once per call): the
+ * step's title after its number in the "## Stage now" header, a goal the company changed under it, the company's extra
+ * questions before "Moves on when", and each sentence that names a stage number pointing at the call's steps
+ * (withStepNumbers). Applied LAST, after every swap that reads the block's step (quote-flow, stage-hints, leanStage).
+ * With the default flow and definitions: `text` itself, byte for byte.
  */
-export function callStageText(text: string, stages: readonly ResolvedStage[]): string {
-  return withStageDefinitions(text, stages);
+export function callStageText(text: string, steps: CallSteps): string {
+  return withStepNumbers(withStageDefinitions(text, steps), steps);
 }
 
-/** The stage's label as the call shows it ("4 Quote and close", or the company's title with the stage's number). */
+/**
+ * The six stages' label by stage id ("4 Quote and close", or the company's title with the stage's number): the default
+ * flow's numbers only. A call reads the label of the step it is in from its steps (lib/voice/call-steps.ts
+ * stepLabelOf, by StageResult.step).
+ */
 export function stageLabel(stages: readonly ResolvedStage[], id: SalesStageId): string {
   return stageOf(id, stages).label;
 }
