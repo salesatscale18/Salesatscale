@@ -1,11 +1,12 @@
 /**
  * A price question on a lean test call (lib/sales-core: price_before_quote, price_asked_again), as update_deal_state's
  * result carries it (lib/voice/engine.ts): the server's count of the buyer's price questions, what the quote still
- * needs, and on a second question with something still missing the unit prices (before VAT, said with no VAT words:
+ * needs, and with something still missing, on the question the setting `unit_prices_when` opens them on (the default:
+ * the second; `up_front`: the first; `with_quote_only`: never), the unit prices (before VAT, said with no VAT words:
  * owner, 4 Dec 2026; lib/voice-guarded/unit-prices.ts). `next` says the one action open, in the result contract's short
  * form. Pure.
  */
-import { priceAskStep } from "@/lib/sales-core";
+import { priceAskStep, type UnitPricesWhen } from "@/lib/sales-core";
 import type { UnitPrices } from "./unit-prices";
 
 export type PriceQuestion = {
@@ -27,20 +28,29 @@ export const PRICE_NEXT = {
   /** `basis`: the unit prices carry say_basis (mention_vat always), said once with them. */
   unitPrices: (missing: readonly string[], basis = false) =>
     `give the unit prices as written (price_question.unit_prices)${basis ? ", their say_basis once," : ""} and briefly how the total is built, then ask for ${list(missing)}`,
+  /**
+   * unit_prices_when with_quote_only: no unit prices before the quote, on any ask. `again`: from the second ask, the
+   * buyer may also be offered a call back or to carry on (never a stall).
+   */
+  withQuote: (missing: readonly string[], again = false) =>
+    `say the exact price comes with the quote, and ask for ${list(missing)} in your own words, so you can make it${again ? "; if they would rather not say now, offer a call back from the team or carry on with what they want to know" : ""}`,
 } as const;
 
 /**
  * The price question's facts and next action. `asks`: the buyer's price questions so far (this one included);
- * `missing`: what the quote still needs; `unitPrices`: read only for a second question (null: none in the price list,
- * then the ask for what is missing stands).
+ * `missing`: what the quote still needs; `unitPrices`: read only when the step gives them (null: none in the price
+ * list, then the ask for what is missing stands); `when`: the call's `unit_prices_when` (absent: `second_ask`).
  */
-export function priceQuestionResult(asks: number, missing: readonly string[], unitPrices: () => UnitPrices | null): { facts: PriceQuestion; next: string } {
-  const step = priceAskStep(asks, missing);
+export function priceQuestionResult(
+  asks: number, missing: readonly string[], unitPrices: () => UnitPrices | null, when?: UnitPricesWhen,
+): { facts: PriceQuestion; next: string } {
+  const step = priceAskStep(asks, missing, when);
   if (step.kind === "quote") return { facts: { asks }, next: PRICE_NEXT.quote };
   if (step.kind === "unit_prices") {
     const prices = unitPrices();
     if (prices) return { facts: { asks, missing: step.missing, unit_prices: prices }, next: PRICE_NEXT.unitPrices(step.missing, !!prices.say_basis) };
   }
+  if (when === "with_quote_only") return { facts: { asks, missing: step.missing }, next: PRICE_NEXT.withQuote(step.missing, asks >= 2) };
   return { facts: { asks, missing: step.missing }, next: PRICE_NEXT.ask(step.missing) };
 }
 

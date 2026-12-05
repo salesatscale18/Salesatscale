@@ -59,8 +59,9 @@ describe("the list", () => {
       expect(row, s.key).toBeDefined();
       expect(row, s.key).toContain(`**\`${s.default}\`**`);
       for (const o of s.options) expect(row, `${s.key}.${o.value}`).toContain(`\`${o.value}\``);
-      // Step 3: the VAT settings act on voice calls (lean calls); the others have no effect yet.
-      expect(row, s.key).toContain(s.key === "amounts_said" || s.key === "mention_vat" ? "voice: on (lean calls); chat: not yet" : "defined, no effect yet");
+      // Step 3: the VAT settings act on voice calls (lean calls); step 4: unit_prices_when too; the others have no effect yet.
+      const on = ["amounts_said", "mention_vat", "unit_prices_when"].includes(s.key);
+      expect(row, s.key).toContain(on ? "voice: on (lean calls); chat: not yet" : "defined, no effect yet");
     }
   });
 });

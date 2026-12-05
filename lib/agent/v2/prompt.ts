@@ -28,7 +28,8 @@ import { callRoleOf, withCallRole } from "../core/call-role";
 import { PLAY_KEYS } from "@/db/schema";
 import { chatObjectionCard, type LatestQuote } from "@/lib/voice-guarded/objection-card";
 import type { TurnExtra } from "../prompt";
-import { CALLBACK_WHEN_STUCK, PRICE_ASKED_AGAIN, PRICE_BEFORE_QUOTE, ruleLine } from "@/lib/sales-core";
+import { CALLBACK_WHEN_STUCK, PRICE_BEFORE_QUOTE, priceAskedAgainRule, ruleLine, vatLine, type VatSettings } from "@/lib/sales-core";
+import { salesSettingsOf } from "../sales-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "./stage";
@@ -124,6 +125,15 @@ function chatPlays(p: Playbook): string {
 /** The prices line of a V2 chat's "Before you act": where a price may come from (the shared price rules follow it). */
 export const CHAT_PRICES_LINE = "- Prices: a price, total or discount only from a tool result, never from memory. A price question: record price_asked with update_deal_state first; its result (price_question, next) says what is open. Amounts are said before VAT, with no VAT words (not even \"before VAT\") unless the buyer asks about VAT; then answer from the result's vat facts.";
 
+/**
+ * The prices line with the VAT settings (sales settings, Dec 2026): the defaults keep chat's own sentence
+ * (CHAT_PRICES_LINE, byte for byte); any other combination takes the generated VAT sentence (lib/sales-core vatLine).
+ */
+export function chatPricesLine(s?: VatSettings): string {
+  if (s?.amounts_said !== "including_vat" && s?.mention_vat !== "always") return CHAT_PRICES_LINE;
+  return `- Prices: a price, total or discount only from a tool result, never from memory. A price question: record price_asked with update_deal_state first; its result (price_question, next) says what is open. ${vatLine(s)}`;
+}
+
 type Seller = { tradeName: string; currency: string; languages: string[] };
 
 /** The seller playbook part of both stable texts: goal, how to sell, fields, approved answers. `chat`: a V2 chat's wording. */
@@ -170,6 +180,8 @@ ${objections}`;
  */
 export function chatStablePromptV2(p: Playbook, seller: Seller): string {
   const plays = chatPlays(p);
+  // The VAT settings of the version (absent: the defaults, today's text): the prices line and price_asked_again's clause.
+  const sales = salesSettingsOf(p);
   return `You are ${p.agentName}, the automated sales assistant for ${seller.tradeName}, talking with a business buyer on a messaging channel. You are an automated assistant; say so if asked, and never pretend to be a person.
 
 ## How a sale runs
@@ -187,9 +199,9 @@ The buyer asked to hear from ${seller.tradeName}. The buyer leads: answer what t
 ## Before you act
 - Opt-out: when the buyer asks not to be contacted, in any wording or language, call record_opt_out at once and stop selling.
 - Never ask for or accept payment card details in chat; payment happens on a secure page.
-${CHAT_PRICES_LINE}
+${chatPricesLine(sales)}
 ${ruleLine(PRICE_BEFORE_QUOTE)}
-${ruleLine(PRICE_ASKED_AGAIN)}
+${ruleLine(priceAskedAgainRule(sales))}
 - Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result ("Too expensive": with its order, the value case first).
 - Questions: when your reply asks for a deal-state field, record it in update_deal_state asked in the same turn.
 - What your reply does: record it in update_deal_state done (a recommendation given, the order form offered), so it is not repeated.
@@ -277,7 +289,7 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
   const role = callRoleOf(p);
   // The price step: only while there is no quote (a quote answers every price question).
   const asks = extra.priceAsks && (extra.stage ?? NO_STAGE_FACTS).quote === "none"
-    ? priceQuestionBlock(extra.priceAsks.counter.count, extra.priceAsks.thisLine, missingFieldsOf(p, fields))
+    ? priceQuestionBlock(extra.priceAsks.counter.count, extra.priceAsks.thisLine, missingFieldsOf(p, fields), salesSettingsOf(p))
     : "";
   return [
     block,

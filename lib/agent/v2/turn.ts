@@ -23,11 +23,11 @@ import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
-import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
+import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
-import { BEFORE_VAT_KEY, beforeVatFigures } from "./vat-view";
-import { DEFAULT_SALES_SETTINGS } from "@/lib/sales-core";
+import { BEFORE_VAT_KEY, beforeVatFigures, INCLUDING_VAT_KEY, includingVatFigures, VOLUME_SHOWN_KEY, volumeShownOf } from "./vat-view";
+import { amountsIncludeVat, DEFAULT_SALES_SETTINGS, vatAlwaysMentioned, type VatSettings } from "@/lib/sales-core";
 
 /** The results that can carry list amounts including VAT (lib/agent/v2/vat-view.ts). */
 const VAT_FIGURE_TOOLS = new Set(["search_catalog", "check_fit", "check_offer", "create_quote"]);
@@ -90,11 +90,12 @@ type FactsOf = (db: Db, accountId: string, leadId: string) => Promise<Conversati
 async function chatUnitPrices(ctx: ToolContext, volume: VolumeAsk): Promise<ChatUnitPrices | null> {
   const p = await pricingOf(ctx);
   if (!p.catalog || !p.priceList) return null;
-  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume, (ctx.salesSettings ?? DEFAULT_SALES_SETTINGS).volume_prices);
+  const s = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
+  return unitPricesOf(p.catalog.items, p.priceList.entries, p.priceList.list, volume, s.volume_prices, s);
 }
 
 /** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */
-export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number, order?: QuoteOrder): Promise<QuotePriceLogic | null> {
+export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number, order?: QuoteOrder, sales?: VatSettings): Promise<QuotePriceLogic | null> {
   const [v] = await db.select().from(quoteVersions)
     .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, quoteId), eq(quoteVersions.version, version)));
   if (!v) return null;
@@ -118,6 +119,7 @@ export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: st
     oneTimeTotalMinor: v.oneTimeTotalMinor, oneTimeTaxMinor: v.oneTimeTaxMinor,
     recurringTotalMinor: v.recurringTotalMinor, recurringTaxMinor: v.recurringTaxMinor,
     ...(order ? { order } : {}),
+    ...(sales ? { sales } : {}),
   });
 }
 
@@ -138,14 +140,23 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
   const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
-  return chatPriceNext(step, !!unit);
+  return chatPriceNext(step, !!unit, ctx.salesSettings);
 }
 
 const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
 const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
+/**
+ * How a ready quote's price logic is said about VAT, by the VAT settings (the defaults: today's words): every amount
+ * before (or including) VAT, with no VAT words unless asked, or (mention_vat always) its last part saying the basis.
+ */
+export function quoteLogicVatWords(s?: VatSettings): string {
+  const basis = amountsIncludeVat(s) ? "including VAT" : "before VAT";
+  return vatAlwaysMentioned(s) ? `every amount ${basis}, saying so once (its last part)` : `every amount ${basis}, with no VAT words unless the buyer asked about VAT`;
+}
+
 /** create_quote's next action, from its result (pure): the ask a refusal leaves open, or the close of a ready quote. */
-export function quoteNext(result: Record<string, unknown>): string | null {
+export function quoteNext(result: Record<string, unknown>, s?: VatSettings): string | null {
   if (result.rule === "Before-quote fields missing") {
     const first = listed(result.not_asked_yet);
     const again = listed(result.asked_once);
@@ -156,7 +167,7 @@ export function quoteNext(result: Record<string, unknown>): string | null {
   if (result.status === "ready") {
     const assumed = Array.isArray(result.quoted_on_assumption) && result.quoted_on_assumption.length > 0;
     const logic = !!result.price_logic;
-    return `${logic ? "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then " : ""}your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card gives every line`;
+    return `${logic ? `lead with the price logic (price_logic, in its order and in your own words), ${quoteLogicVatWords(s)}; then ` : ""}your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card gives every line`;
   }
   return null;
 }
@@ -164,15 +175,16 @@ export function quoteNext(result: Record<string, unknown>): string | null {
 /** A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step). */
 export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null): Promise<Record<string, unknown>> {
   const extras: Record<string, unknown> = {};
+  const sales = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
   if (name === "create_quote") {
     // A ready quote's price logic, on the stored result too (the figure check reads its unit prices there).
     const id = r.result.quote_id;
     const version = r.result.quote_version;
     if (r.outcome === "ok" && r.result.status === "ready" && typeof id === "string" && typeof version === "number" && !r.result.price_logic) {
-      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, quotePresentationOf(ctx.playbook).order).catch(() => null);
+      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, quotePresentationOf(ctx.playbook).order, sales).catch(() => null);
       if (logic) r.result.price_logic = logic;
     }
-    const next = quoteNext(r.result);
+    const next = quoteNext(r.result, sales);
     if (next) extras.next = next;
   }
   if (name === "request_callback" && r.outcome === "ok") extras.call_with = callRoleOf(ctx.playbook);
@@ -190,16 +202,28 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
     const next = await priceQuestionV2(db, ctx, input, r, asks);
     if (next) extras.next = next;
   }
-  // List amounts including VAT: their before-VAT amounts, stored with the result (lib/agent/v2/vat-view.ts).
-  if (r.outcome === "ok" && VAT_FIGURE_TOOLS.has(name) && !(BEFORE_VAT_KEY in r.result)) {
-    const p = await pricingOf(ctx).catch(() => null);
-    const figures = p?.priceList ? beforeVatFigures(name, r.result, p.priceList.list, p.priceList.entries) : null;
-    if (figures) r.result[BEFORE_VAT_KEY] = figures;
+  // List amounts including VAT: their before-VAT amounts, stored with the result (lib/agent/v2/vat-view.ts); amounts
+  // said including VAT (amounts_said) on a list before VAT: their amounts including VAT too. search_catalog: which
+  // volume prices its view shows (the volume_prices setting, from what the buyer said).
+  if (r.outcome === "ok" && VAT_FIGURE_TOOLS.has(name)) {
+    const wanted = !(BEFORE_VAT_KEY in r.result) || (amountsIncludeVat(sales) && !(INCLUDING_VAT_KEY in r.result)) || (name === "search_catalog" && !(VOLUME_SHOWN_KEY in r.result));
+    const p = wanted ? await pricingOf(ctx).catch(() => null) : null;
+    if (p?.priceList) {
+      const { list, entries } = p.priceList;
+      const figures = !(BEFORE_VAT_KEY in r.result) ? beforeVatFigures(name, r.result, list, entries) : null;
+      if (figures) r.result[BEFORE_VAT_KEY] = figures;
+      const said = amountsIncludeVat(sales) && !(INCLUDING_VAT_KEY in r.result) ? includingVatFigures(name, r.result, list, entries) : null;
+      if (said) r.result[INCLUDING_VAT_KEY] = said;
+      if (name === "search_catalog" && !(VOLUME_SHOWN_KEY in r.result)) {
+        const shown = volumeShownOf(r.result, entries, volumeTierFilter(sales.volume_prices, asks?.volume ?? { quantity: null, asked: false }));
+        if (shown) r.result[VOLUME_SHOWN_KEY] = shown;
+      }
+    }
   }
   if (r.outcome === "failed" && typeof r.result.error === "string" && r.result.error.startsWith("The tool failed.")) {
     return { ...r.result, error: "The tool failed." };
   }
-  return v2ResultForModel(name, resultForModel(r.result), extras);
+  return v2ResultForModel(name, resultForModel(r.result), extras, sales);
 }
 
 function cardOf(result: Record<string, unknown>, input: unknown, playbook: Playbook, quote: LatestQuote) {
@@ -212,14 +236,14 @@ function cardOf(result: Record<string, unknown>, input: unknown, playbook: Playb
  * The history with every replayed tool result in its V2 view (pure; the tool_use ids are the stored rows' ids, as
  * lib/agent/history.ts makes them). Today's replay (replayedResult) first, then the V2 view of it.
  */
-export function replayHistory(history: Anthropic.Beta.BetaMessageParam[], replayed: readonly StoredCall[]): void {
+export function replayHistory(history: Anthropic.Beta.BetaMessageParam[], replayed: readonly StoredCall[], sales?: VatSettings): void {
   const byId = new Map(replayed.map((c) => [historyToolUseId(c.id), c] as const));
   for (const m of history) {
     if (m.role !== "user" || !Array.isArray(m.content)) continue;
     m.content = m.content.map((b) => {
       if (b.type !== "tool_result") return b;
       const c = byId.get(b.tool_use_id);
-      return c ? { ...b, content: JSON.stringify(v2ResultForModel(c.name, replayedResult(c))) } : b;
+      return c ? { ...b, content: JSON.stringify(v2ResultForModel(c.name, replayedResult(c), {}, sales)) } : b;
     });
   }
 }

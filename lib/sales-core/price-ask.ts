@@ -1,14 +1,20 @@
 /**
  * The server's side of price_before_quote and price_asked_again (lib/sales-core/rules.ts): what a price question
- * opens, decided from the count of the buyer's price questions (counted by the server, never by the model's memory)
- * and what the quote still needs. Pure.
+ * opens, decided from the count of the buyer's price questions (counted by the server, never by the model's memory),
+ * what the quote still needs and the setting `unit_prices_when` (settings.ts; absent: its default, `second_ask`). Pure.
  */
+import type { SalesSettingValue } from "./settings";
+
+/** The setting `unit_prices_when`: when unit prices are given before a quote. */
+export type UnitPricesWhen = SalesSettingValue<"unit_prices_when">;
 
 /**
  * What a price question opens:
- * - "quote": nothing the quote needs is missing: make the quote now;
- * - "ask_missing": the first ask with something missing: ask for exactly that, to give the price;
- * - "unit_prices": asked again (2 or more) with something still missing: the unit prices before VAT are released.
+ * - "quote": nothing the quote needs is missing: make the quote now (every option of `unit_prices_when`);
+ * - "ask_missing": something is missing and the unit prices are not open yet (the default: the first ask; with
+ *   `with_quote_only`: every ask): ask for exactly that, to give the price;
+ * - "unit_prices": something is still missing and the unit prices are open (the default: from the second ask; with
+ *   `up_front`: from the first): the unit prices before VAT are released.
  */
 export type PriceAskStep =
   | { kind: "quote" }
@@ -18,11 +24,25 @@ export type PriceAskStep =
 /** The price questions after which unit prices before VAT may be given (price_asked_again). */
 export const UNIT_PRICES_FROM_ASK = 2;
 
-/** The step a price question opens. `asks`: the buyer's price questions so far, this one included. */
-export function priceAskStep(asks: number, missing: readonly string[]): PriceAskStep {
+/**
+ * The price question from which unit prices are given while the quote still lacks something, by `unit_prices_when`:
+ * `up_front` the first, `second_ask` (absent: the default) UNIT_PRICES_FROM_ASK, `with_quote_only` never (Infinity: the
+ * prices come only with the quote).
+ */
+export function unitPricesFromAsk(when?: UnitPricesWhen): number {
+  if (when === "up_front") return 1;
+  if (when === "with_quote_only") return Number.POSITIVE_INFINITY;
+  return UNIT_PRICES_FROM_ASK;
+}
+
+/**
+ * The step a price question opens. `asks`: the buyer's price questions so far, this one included; `when`: the setting
+ * `unit_prices_when` (absent: `second_ask`, today's steps).
+ */
+export function priceAskStep(asks: number, missing: readonly string[], when?: UnitPricesWhen): PriceAskStep {
   const need = [...new Set(missing.map((m) => m.trim()).filter(Boolean))];
   if (!need.length) return { kind: "quote" };
-  return asks >= UNIT_PRICES_FROM_ASK ? { kind: "unit_prices", missing: need } : { kind: "ask_missing", missing: need };
+  return asks >= unitPricesFromAsk(when) ? { kind: "unit_prices", missing: need } : { kind: "ask_missing", missing: need };
 }
 
 /**

@@ -438,3 +438,24 @@
   .pb-offers .pb-row__form--under { padding-inline-start: 34px; }
   .pb-offers .pb-row--item:not([data-open]) > .pb-row__actions > .pb-offer__read-nums { flex: 1 1 auto; }
 }
+
+/* How a deal closes › Prices and quote (sales settings in effect today): radio groups with a line per option. */
+.pb-prices { border-top: 1px solid var(--line); padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
+.pb-prices__head { display: flex; flex-direction: column; gap: 2px; }
+.pb-prices__title { margin: 0; font-size: 15px; font-weight: 600; line-height: 22px; }
+.pb-prices__form { display: flex; flex-direction: column; gap: 14px; }
+.pb-prices__setting { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pb-prices__legend { padding: 0; margin-bottom: 6px; color: var(--ink-muted); font-size: 14px; line-height: 22px; }
+.pb-prices__options { display: flex; flex-direction: column; gap: 6px; }
+.pb-prices__option { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); cursor: pointer; }
+.pb-prices__option[data-on] { border-color: var(--primary); background: var(--primary-soft); }
+.pb-prices__option:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pb-prices__option input { margin: 4px 0 0; flex: none; accent-color: var(--primary); }
+.pb-prices__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pb-prices__label { font-size: 14px; font-weight: 600; line-height: 20px; }
+.pb-prices__label .pb-muted { font-weight: 400; }
+.pb-prices__status { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--ink); }
+.pb-prices__status .sas-ico { margin-top: 2px; }
+.sas-app .pb-prices__status .pb-link { white-space: normal; }
+.pb-prices__status .sas-ico { color: var(--success); }
+@media (max-width: 767px) { .pb-prices { padding-inline: 16px; } }
