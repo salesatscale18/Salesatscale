@@ -15,7 +15,9 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { t } from "@/lib/i18n";
-import type { RecordingLimits } from "@/lib/sources/recording";
+import { amrInfo } from "@/lib/sources/amr";
+import { isAmrContentType, recordingContentType, RECORDING_CONTENT_TYPES, type RecordingLimits } from "@/lib/sources/recording-types";
+import { batchFileProblem, batchMeta, BATCH_MAX_FILES, capBatch, runRecordingBatch, type BatchRowState } from "@/lib/sources/recording-batch";
 import {
   addCallAction, addNoteAction, addWebsiteAction, finishCallRecordingAction, renameSourceAction, startCallRecordingAction, updateCallAction, updateFileAction, updateNoteAction,
   updateWebsiteAction, uploadFilesAction, type FormState,
@@ -26,13 +28,13 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 4.4 * 1024 * 1024;
 const idle: FormState = { error: null };
 
-type StateDetail = { pending: boolean; blocked: boolean };
+type StateDetail = { pending: boolean; blocked: boolean; label?: string };
 
-/** Tells the panel's submit button whether the form is pending or blocked. */
-function useReportState(ref: React.RefObject<HTMLFormElement | null>, pending: boolean, blocked = false) {
+/** Tells the panel's submit button whether the form is pending or blocked (and, when given, its label). */
+function useReportState(ref: React.RefObject<HTMLFormElement | null>, pending: boolean, blocked = false, label?: string) {
   useEffect(() => {
-    ref.current?.dispatchEvent(new CustomEvent<StateDetail>("sas:state", { detail: { pending, blocked } }));
-  }, [ref, pending, blocked]);
+    ref.current?.dispatchEvent(new CustomEvent<StateDetail>("sas:state", { detail: { pending, blocked, ...(label ? { label } : {}) } }));
+  }, [ref, pending, blocked, label]);
 }
 
 /**
@@ -50,7 +52,7 @@ export function PanelSubmit({ form, label, pendingLabel }: { form: string; label
   }, [form]);
   return (
     <button type="submit" form={form} className={buttonClass("primary")} disabled={state.pending || state.blocked} aria-busy={state.pending || undefined}>
-      {state.pending && pendingLabel ? pendingLabel : label}
+      {state.pending && pendingLabel ? pendingLabel : state.label ?? label}
     </button>
   );
 }
@@ -290,7 +292,16 @@ export function NoteForm({ slug, id, note }: { slug: string; id: string; note?: 
 /* Call transcript                                                           */
 /* ------------------------------------------------------------------------- */
 
-function CallMeta({ p, title, rep, callDate }: { p: string; title?: string; rep?: string; callDate?: string }) {
+/** A call's name, rep and date. `batch`: several recordings, each with its own name and date on its row, so only the rep (for all of them). */
+function CallMeta({ p, title, rep, callDate, batch }: { p: string; title?: string; rep?: string; callDate?: string; batch?: boolean }) {
+  if (batch) {
+    return (
+      <div className="sas-input-group">
+        <label className="sas-input-label" htmlFor={`${p}-rep`}>{t("sources.call.rep")}</label>
+        <input className="sas-input" id={`${p}-rep`} name="rep" maxLength={100} defaultValue={rep} dir="auto" />
+      </div>
+    );
+  }
   return (
     <>
       <div className="sas-input-group">
@@ -329,6 +340,99 @@ function mediaSeconds(file: File): Promise<number | null> {
   });
 }
 
+/**
+ * The recording's length: an AMR file's frames (browsers cannot decode AMR),
+ * else the media metadata. `unreadable`: named .amr/.awb but not AMR inside.
+ */
+async function recordingSeconds(file: File): Promise<{ seconds: number | null; unreadable: boolean }> {
+  if (!isAmrContentType(recordingContentType(file.name))) return { seconds: await mediaSeconds(file), unreadable: false };
+  try {
+    const info = amrInfo(new Uint8Array(await file.arrayBuffer()));
+    return info && info.frames ? { seconds: info.seconds, unreadable: false } : { seconds: null, unreadable: true };
+  } catch {
+    return { seconds: null, unreadable: true };
+  }
+}
+
+/** The content type the upload declares: the browser's when the token allows it, else the stored one from the extension (an .amr often has none). */
+function uploadContentType(file: File): string | undefined {
+  return file.type && RECORDING_CONTENT_TYPES.includes(file.type) ? file.type : recordingContentType(file.name) ?? (file.type || undefined);
+}
+
+/** Uploads a recording straight to private Vercel Blob (the token route checks the path, type and size). */
+async function uploadRecording(slug: string, started: { sourceId: string; pathname: string }, file: File, onProgress: (percent: number) => void) {
+  const { upload } = await import("@vercel/blob/client");
+  await upload(started.pathname, file, {
+    access: "private",
+    handleUploadUrl: `/app/${slug}/setup/sources/upload`,
+    clientPayload: JSON.stringify({ sourceId: started.sourceId }),
+    multipart: file.size > 20 * 1024 * 1024,
+    contentType: uploadContentType(file),
+    onUploadProgress: (p) => onProgress(p.percentage),
+  });
+}
+
+/** One recording of several: the file, its length, why it cannot go (if so), its upload state and the call made for it. */
+type BatchRow = {
+  key: string; file: File; seconds: number | null; problem: string | null; name: string; date: string; dateFrom: "name" | "file";
+  status: BatchRowState; started?: { sourceId: string; pathname: string };
+};
+
+async function batchRows(files: File[], limits: RecordingLimits): Promise<BatchRow[]> {
+  return Promise.all(files.map(async (file, i) => {
+    const { seconds, unreadable } = recordingContentType(file.name) ? await recordingSeconds(file) : { seconds: null, unreadable: false };
+    return {
+      key: `${i}-${file.name}-${file.size}-${file.lastModified}`, file, seconds,
+      problem: batchFileProblem(file, seconds, limits, unreadable), ...batchMeta(file), status: { state: "waiting" } as BatchRowState,
+    };
+  }));
+}
+
+/** A row of the several-recordings list: name and date (editable), size · length, state, remove or Try again. */
+function BatchRowView({ row, busy, onRemove, onRetry }: { row: BatchRow; busy: boolean; onRemove: () => void; onRetry: () => void }) {
+  const [dateTouched, setDateTouched] = useState(false);
+  const s = row.status;
+  const locked = busy || s.state === "done" || s.state === "uploading" || !!row.started;
+  const error = row.problem ?? (s.state === "failed" ? s.error : null);
+  const line = [
+    sizeText(row.file.size), row.seconds ? formatClockShort(row.seconds) : null,
+    s.state === "uploading" ? t("sources.rec.uploading", { percent: String(s.percent) }) : s.state === "done" ? t("sources.rec.row_done") : !row.problem && s.state === "waiting" && busy ? t("sources.rec.row_waiting") : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <li
+      data-batch-row={s.state} data-batch-invalid={row.problem ? "" : undefined}
+      style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", border: `1px solid ${error ? "var(--danger)" : "var(--line)"}`, borderRadius: "var(--radius-md)" }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input
+          className="sas-input" name={`batch-title-${row.key}`} defaultValue={row.name} required={!row.problem} maxLength={200} dir="auto" style={{ flex: 1, minWidth: 0 }}
+          aria-label={t("sources.rec.row_name", { file: row.file.name })} readOnly={locked} disabled={!!row.problem}
+        />
+        <div style={{ width: 130, flex: "none" }} onInput={() => setDateTouched(true)}>
+          <DateField
+            name={`batch-date-${row.key}`} defaultValue={row.date} required={!row.problem} aria-label={t("sources.rec.row_date", { file: row.file.name })}
+            readOnly={locked} disabled={!!row.problem}
+          />
+        </div>
+        {s.state === "failed" && !row.problem ? (
+          <button type="button" className={buttonClass("secondary", "sm")} onClick={onRetry} disabled={busy} data-batch-retry="">{t("sources.rec.try_again")}</button>
+        ) : null}
+        {s.state === "done" ? <Icon name="check-circle" /> : (
+          <button type="button" className={buttonClass("ghost", "sm")} aria-label={t("sources.upload.remove", { name: row.file.name })} onClick={onRemove} disabled={busy || s.state === "uploading"}>
+            <Icon name="x" />
+          </button>
+        )}
+      </div>
+      <span className="sas-small sas-num" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <span>{line}</span>
+        {row.dateFrom === "file" && !dateTouched && !row.problem ? <span style={{ color: "var(--ink-muted)" }} data-date-from-file="">{t("sources.rec.date_from_file")}</span> : null}
+      </span>
+      {s.state === "uploading" ? <progress max={100} value={s.percent} style={{ width: "100%" }} /> : null}
+      {error ? <span className="sas-small" role="alert" style={{ color: "var(--danger)", overflowWrap: "anywhere" }}>{error}</span> : null}
+    </li>
+  );
+}
+
 
 /** "about $0.05 for 12 minutes". */
 function estimateLine(usdPerSecond: number | null, seconds: number | null): string | null {
@@ -349,19 +453,76 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
   const [rec, setRec] = useState<{ file: File; seconds: number | null } | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
+  /** Several recordings at once: one row each (null: none or one file, the single flow). */
+  const [rows, setRows] = useState<BatchRow[] | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchNote, setBatchNote] = useState<string | null>(null);
   const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
-  const recBlocked = mode === "recording" && (!!recording?.blockedReason || !!recError);
-  useReportState(ref, pending || uploading !== null, recBlocked);
+  const batch = mode === "recording" && rows !== null;
+  const toSend = rows?.filter((r) => !r.problem && r.status.state !== "done") ?? [];
+  const recBlocked = mode === "recording" && (!!recording?.blockedReason || (batch ? !toSend.length : !!recError));
+  useReportState(ref, pending || uploading !== null || batchBusy, recBlocked, batch && toSend.length > 1 ? t("sources.rec.add_n", { n: toSend.length }) : undefined);
 
   const chooseRecording = async (file: File | undefined) => {
     setRecError(null);
     setRec(null);
     if (!file || !recording) return;
     if (file.size > recording.maxBytes) { setRecError(t("sources.rec.too_big", { name: file.name })); return; }
-    const seconds = await mediaSeconds(file);
+    const { seconds, unreadable } = await recordingSeconds(file);
+    if (unreadable) { setRecError(t("sources.rec.not_amr", { name: file.name })); return; }
     if (seconds && seconds > recording.maxSeconds) { setRecError(t("sources.rec.too_long", { name: file.name })); return; }
     setRec({ file, seconds });
+  };
+
+  const chooseRecordings = async (list: File[]) => {
+    setBatchNote(null);
+    if (list.length <= 1 || !recording) { setRows(null); await chooseRecording(list[0]); return; }
+    setRec(null);
+    setRecError(null);
+    const { files, dropped } = capBatch(list);
+    setRows(await batchRows(files, recording));
+    if (dropped) setRecError(t("sources.rec.too_many", { n: BATCH_MAX_FILES }));
+  };
+
+  const patchRow = (key: string, patch: Partial<BatchRow>) => setRows((rs) => rs?.map((r) => (r.key === key ? { ...r, ...patch } : r)) ?? null);
+
+  /** Uploads the given rows one after another; the names and dates come from their inputs, the rep and consent from the form. */
+  const submitBatch = async (form: HTMLFormElement, only?: string) => {
+    if (!rows || !recording) return;
+    const fd = new FormData(form);
+    const consent = fd.get("consent") === "on";
+    const rep = String(fd.get("rep") ?? "");
+    const send = toSend.filter((r) => !only || r.key === only);
+    if (!send.length) return;
+    const files = new Map(send.map((r) => [r.key, r.file]));
+    setRecError(null);
+    setBatchNote(null);
+    setBatchBusy(true);
+    const result = await runRecordingBatch(
+      send.map((r) => ({
+        key: r.key, title: String(fd.get(`batch-title-${r.key}`) ?? r.name), callDate: String(fd.get(`batch-date-${r.key}`) ?? r.date),
+        seconds: r.seconds, fileName: r.file.name, size: r.file.size, started: r.started,
+      })),
+      {
+        start: (item) => startCallRecordingAction({
+          slug, title: item.title, rep, callDate: item.callDate, consent, fileName: item.fileName, size: item.size, durationSec: item.seconds ?? 0,
+        }),
+        upload: (item, started, onProgress) => uploadRecording(slug, started, files.get(item.key)!, onProgress),
+        finish: (sourceId) => finishCallRecordingAction({ slug, sourceId }),
+      },
+      { update: (key, status) => patchRow(key, { status }), started: (key, started) => patchRow(key, { started }) },
+    );
+    setBatchBusy(false);
+    const total = (rows.filter((r) => r.status.state === "done").length) + result.added;
+    const all = rows.filter((r) => !r.problem).length;
+    if (!result.failed && !result.stopped && total === all) {
+      router.push(`/app/${slug}/setup/sources?done=recordings&n=${total}`);
+      return;
+    }
+    if (result.added) router.refresh();
+    if (result.stopped) setRecError(result.stopped);
+    setBatchNote(t("sources.rec.batch_result", { added: total, total: all }));
   };
 
   const submitRecording = async (form: HTMLFormElement) => {
@@ -375,15 +536,7 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
         consent: fd.get("consent") === "on", fileName: rec.file.name, size: rec.file.size, durationSec: rec.seconds ?? 0,
       });
       if (started.error || !started.sourceId || !started.pathname) { setRecError(started.error ?? t("sources.rec.upload_failed")); setUploading(null); return; }
-      const { upload } = await import("@vercel/blob/client");
-      await upload(started.pathname, rec.file, {
-        access: "private",
-        handleUploadUrl: `/app/${slug}/setup/sources/upload`,
-        clientPayload: JSON.stringify({ sourceId: started.sourceId }),
-        multipart: rec.file.size > 20 * 1024 * 1024,
-        contentType: rec.file.type || undefined,
-        onUploadProgress: (p) => setUploading(Math.round(p.percentage)),
-      });
+      await uploadRecording(slug, { sourceId: started.sourceId, pathname: started.pathname }, rec.file, (p) => setUploading(Math.round(p)));
       const finished = await finishCallRecordingAction({ slug, sourceId: started.sourceId });
       if (finished.error || !finished.href) { setRecError(finished.error ?? t("sources.rec.upload_failed")); setUploading(null); return; }
       router.push(finished.href);
@@ -402,20 +555,23 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
       {label}
     </button>
   );
-  const estimate = rec ? estimateLine(recording?.usdPerSecond ?? null, rec.seconds) : null;
+  const batchSeconds = toSend.reduce((n, r) => n + (r.seconds ?? 0), 0);
+  const estimate = batch ? estimateLine(recording?.usdPerSecond ?? null, batchSeconds) : rec ? estimateLine(recording?.usdPerSecond ?? null, rec.seconds) : null;
   return (
     <form
       ref={ref} id={id} action={action} className="sas-stack-4"
       onSubmit={(e) => {
         if (mode !== "recording") return;
         e.preventDefault();
-        if (uploading === null && e.currentTarget.reportValidity()) void submitRecording(e.currentTarget);
+        if (uploading !== null || batchBusy || !e.currentTarget.reportValidity()) return;
+        if (batch) void submitBatch(e.currentTarget);
+        else void submitRecording(e.currentTarget);
       }}
     >
       {hiddenSlug(slug)}
       <span className="sas-small">{t("sources.call.hint")}</span>
       <FormError state={mode === "recording" ? { error: recError } : state} id="src-call-err" />
-      <CallMeta p="src-call" />
+      <CallMeta p="src-call" batch={batch} />
       <div role="group" aria-label={t("sources.call.how")} style={{ display: "inline-flex", gap: 4, alignSelf: "flex-start", flexWrap: "wrap" }}>
         {tab("paste", t("sources.call.mode_paste"))}
         {tab("file", t("sources.call.mode_file"))}
@@ -428,12 +584,24 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
             <div className="sas-alert sas-alert--warning" role="status"><Icon name="alert-triangle" /><span>{recording.blockedReason}</span></div>
           ) : (
             <input
-              className="sas-input" id="src-call-rec" type="file" accept={recording.accept} style={{ height: "auto", padding: 6 }} disabled={mode !== "recording" || uploading !== null}
-              aria-describedby="src-call-rec-hint" onChange={(e) => void chooseRecording(e.currentTarget.files?.[0])}
+              className="sas-input" id="src-call-rec" type="file" accept={recording.accept} multiple style={{ height: "auto", padding: 6 }} disabled={mode !== "recording" || uploading !== null || batchBusy}
+              aria-describedby="src-call-rec-hint" onChange={(e) => void chooseRecordings([...(e.currentTarget.files ?? [])])}
             />
           )}
-          <span className="sas-hint" id="src-call-rec-hint">{t("sources.rec.types")} {t("sources.rec.limits")}</span>
-          {rec ? (
+          <span className="sas-hint" id="src-call-rec-hint">{t("sources.rec.types")} {t("sources.rec.limits")} {t("sources.rec.batch_cap", { n: BATCH_MAX_FILES })}</span>
+          {batch && rows ? (
+            <ul className="sas-stack-2" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label={t("sources.upload.chosen")} data-recording-batch="">
+              {rows.map((r) => (
+                <BatchRowView
+                  key={r.key} row={r} busy={batchBusy}
+                  onRemove={() => setRows((rs) => { const next = rs?.filter((x) => x.key !== r.key) ?? []; return next.length ? next : null; })}
+                  onRetry={() => { const form = ref.current; if (form && form.reportValidity()) void submitBatch(form, r.key); }}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {batchNote ? <span className="sas-small" role="status" data-batch-result="">{batchNote}</span> : null}
+          {!batch && rec ? (
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", border: "1px solid var(--line)", borderRadius: "var(--radius-md)" }} data-recording-chosen="">
               <Icon name="mic" />
               <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>

@@ -30,6 +30,7 @@ export const maxDuration = 300;
 
 const DONE: Record<string, MessageKey> = {
   website: "sources.done.website", files: "sources.done.files", note: "sources.done.note", reread: "sources.done.reread", deleted: "sources.done.deleted",
+  recordings: "sources.done.recordings",
 };
 
 /** The add panels (?panel=…) and the run history. */
