@@ -22,6 +22,7 @@ import { historySources, renderHistoryText, replayedResult, resultContent } from
 import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { conversationFacts, renderConversationFacts } from "@/lib/agent/conversation-facts";
 import { createQuote } from "@/lib/quotes/service";
+import { parseQuoteRef, quoteNumberLabel } from "@/lib/quotes/numbers";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
@@ -216,14 +217,14 @@ describe("agent memory", () => {
     const held = await createQuote(db, acc, { kind: "agent" }, c.leadId, { lines: [{ sku: "SNS-200", qty: 3 }], discountBp: 0, exception: { id: "exc1", text: "Free installation from 3 sites" } });
     if (!held.ok) throw new Error(held.reason);
     expect(held.quote.status).toBe("awaiting_approval");
-    const [first] = await db.select().from(quotes).where(eq(quotes.number, Number(quote.slice(2))));
+    const [first] = await db.select().from(quotes).where(eq(quotes.number, parseQuoteRef(quote)!.number));
     await db.insert(orderForms).values({
       id: randomUUID(), accountId: acc, leadId: c.leadId, quoteId: first.id, quoteVersionId: (await db.query.quoteVersions.findFirst({ where: (v, { eq: e }) => e(v.quoteId, first.id) }))!.id,
       tokenHash: `h-${c.id}`, language: "en", status: "opened", snapshot: {} as never, expiresAt: new Date(Date.now() + 86_400_000), createdBy: "agent",
     });
 
     const facts = await conversationFacts(db, acc, c.id);
-    expect(facts.quotes.map((q) => [q.number, q.status, q.held])).toEqual([[`Q-${held.quote.number}`, "awaiting_approval", true], [quote, "sent", false]]);
+    expect(facts.quotes.map((q) => [q.number, q.status, q.held])).toEqual([[quoteNumberLabel(held.quote.number, held.quote.isTest), "awaiting_approval", true], [quote, "sent", false]]);
     expect(facts.quotes[1]).toMatchObject({ version: 1, currency: "ILS", lines: [{ code: "SNS-200", name: "Wireless fridge sensor", qty: 2, charge: "one-time", price: "₪1,180.00" }], totals: { todayIncludingVat: "₪1,392.40", recurringIncludingVat: null, discountPercent: 0 } });
     expect(facts.quotes[1].validUntil).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(facts.offers).toEqual([{ id: expect.stringMatching(/^OF-/), terms: "5% off the one-time charges.", quote: `${quote} v1`, outcome: "offered" }]);
@@ -235,7 +236,7 @@ describe("agent memory", () => {
     expect(text).toBe([
       "## Facts of this conversation",
       "Quotes (newest first):",
-      `- Q-${held.quote.number} v1. Status: waiting for the seller's approval.`,
+      `- ${quoteNumberLabel(held.quote.number, held.quote.isTest)} v1. Status: waiting for the seller's approval.`,
       "  Lines: 3 × SNS-200 (Wireless fridge sensor), one-time.",
       "  Totals: not final until the seller approves.",
       `- ${quote} v1. Status: sent to the buyer. Valid until: ${facts.quotes[1].validUntil}.`,

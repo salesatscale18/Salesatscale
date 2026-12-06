@@ -17,6 +17,7 @@ import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import { conversations, leads, messages, orderForms, orders, quotes, quoteVersions, sellerAccounts, toolCalls } from "@/db/schema";
 import { APP_MESSAGE_CALL } from "@/lib/agent/app-message";
+import { quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 import { quoteMessageBody } from "@/lib/agent/tools";
 import { formatDayMonthIn } from "@/lib/format";
 import { t, type Locale } from "@/lib/i18n";
@@ -27,15 +28,15 @@ import { WEB_CHAT_CHANNELS } from "@/lib/simulator/rules";
 
 /** What the continuation line says and which card follows it. */
 export type ContinuationState =
-  | { kind: "quote"; ref: string; at: Date; quoteId: string; number: number; version: number }
+  | { kind: "quote"; ref: string; at: Date; quoteId: string; number: number; isTest?: boolean; version: number }
   | { kind: "form"; ref: string; formId: string }
   | { kind: "pay"; formId: string }
   | { kind: "other" };
 
 export type ContinuationNames = { name: string; agent: string; seller: string };
 
-/** "Q-2041", or "Q-2041 v2" from the second version on (as the buyer's cards show it). */
-export const quoteRef = (number: number, version: number) => (version > 1 ? `Q-${number} v${version}` : `Q-${number}`);
+/** "Q-2041", or "Q-2041 v2" from the second version on (as the buyer's cards show it); a test quote "T-3". */
+export const quoteRef = (number: number, version: number, isTest = false) => (version > 1 ? quoteRefLabel(number, version, isTest) : quoteNumberLabel(number, isTest));
 
 /** The line in the lead's language (pure). `date`: the quote's day, short ("15 Nov"), in the lead's zone. */
 export function continuationText(state: ContinuationState, names: ContinuationNames, lang: Locale, date = ""): string {
@@ -71,9 +72,9 @@ export async function continuationState(db: Db, accountId: string, leadId: strin
       gt(orderForms.expiresAt, now), isNull(orderForms.supersededById), ne(quotes.status, "cancelled"),
     ))
     .orderBy(desc(orderForms.createdAt)).limit(1);
-  if (form) return { kind: "form", formId: form.id, ref: quoteRef(form.snapshot.quote.number, form.snapshot.quote.version) };
+  if (form) return { kind: "form", formId: form.id, ref: quoteRef(form.snapshot.quote.number, form.snapshot.quote.version, form.snapshot.quote.isTest === true) };
 
-  const sent = await db.select({ id: quotes.id, number: quotes.number, version: quotes.currentVersion }).from(quotes)
+  const sent = await db.select({ id: quotes.id, number: quotes.number, isTest: quotes.isTest, version: quotes.currentVersion }).from(quotes)
     .where(and(eq(quotes.accountId, accountId), eq(quotes.leadId, leadId), eq(quotes.status, "sent")))
     .orderBy(desc(quotes.createdAt));
   if (sent.length) {
@@ -83,7 +84,7 @@ export async function continuationState(db: Db, accountId: string, leadId: strin
     if (q) {
       const [v] = await db.select({ createdAt: quoteVersions.createdAt }).from(quoteVersions)
         .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, q.id), eq(quoteVersions.version, q.version)));
-      if (v) return { kind: "quote", quoteId: q.id, number: q.number, version: q.version, ref: quoteRef(q.number, q.version), at: v.createdAt };
+      if (v) return { kind: "quote", quoteId: q.id, number: q.number, ...(q.isTest ? { isTest: true } : {}), version: q.version, ref: quoteRef(q.number, q.version, q.isTest), at: v.createdAt };
     }
   }
   return { kind: "other" };
@@ -129,12 +130,12 @@ export async function postContinuationCard(
     ]);
     if (!version || !row) return null;
     const zone = (await leadContactSettings(db, row.account, row.lead.marketId)).timezone;
-    const body = await quoteMessageBody(db, accountId, state.number, version, zone, language);
+    const body = await quoteMessageBody(db, accountId, state.number, version, zone, language, state.isTest === true);
     await atomic(db, (q) => [
       q.insert(messages).values({ id, accountId, conversationId, actor: "agent", body, language, deliveryStatus: "delivered", createdAt: at }),
       q.insert(toolCalls).values({
         accountId, conversationId, messageId: id, sequence: 0, name: APP_MESSAGE_CALL, input: {},
-        result: { message_id: id, kind: "quote", quote: `Q-${state.number} v${state.version}`, quote_id: state.quoteId, quote_version: state.version, continued: true },
+        result: { message_id: id, kind: "quote", quote: quoteRefLabel(state.number, state.version, state.isTest === true), quote_id: state.quoteId, quote_version: state.version, continued: true },
         outcome: "ok", createdAt: at,
       }),
     ]);

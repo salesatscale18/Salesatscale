@@ -35,6 +35,8 @@ export function maskText(s: string): string {
   return s
     .replace(UUID, "<uuid>")
     .replace(/\bQ-\d+\b/g, "Q-<n>")
+    // A test lead's quote is "T-<n>" (lib/quotes/numbers.ts): masked as its own form, so Q- output is unchanged.
+    .replace(/\bT-\d+\b/g, "T-<n>")
     .replace(/\bOF-[0-9a-zA-Z]+\b/g, "OF-<id>")
     .replace(/(https?:\/\/[^\s"]*?\/)[A-Za-z0-9_-]{16,}/g, "$1<token>")
     .replace(/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/g, "<date>")

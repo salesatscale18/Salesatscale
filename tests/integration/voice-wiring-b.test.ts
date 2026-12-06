@@ -4,6 +4,7 @@
  * B1: objection cards arrive with the save (test calls); the safety cards stay up front; buyer calls unchanged.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { parseQuoteRef } from "@/lib/quotes/numbers";
 import { writeFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { agentVersions, conversations, messages, quotes, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type User } from "@/db/schema";
@@ -139,9 +140,11 @@ async function fixedSentence(q: Record<string, unknown>, order?: QuoteOrder): Pr
 /** The quote's spoken data as the engine builds it (lib/voice-guarded/quote-spoken.ts). */
 async function spokenOf(q: Record<string, unknown>, order?: QuoteOrder) {
   const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc));
-  // The model's result names the quote as "Q-<n> v<version>" (no ids).
-  const [, n, version] = /^Q-(\d+) v(\d+)/.exec(String(q.quote))!;
-  const [row] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, acc), eq(quotes.number, Number(n))));
+  // The model's result names the quote as "T-<n> v<version>" on a test call (lib/quotes/numbers.ts; no ids).
+  const ref = parseQuoteRef(String(q.quote))!;
+  const version = ref.version;
+  // Test calls: the quote is in the test sequence (quotes.is_test), numbered apart from real quotes.
+  const [row] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, acc), eq(quotes.isTest, true), eq(quotes.number, ref.number)));
   const s = await loadQuoteSpoken(db, { account, quoteId: row.id, version: Number(version), language: "en", ...(order ? { order } : {}) });
   return s!;
 }
@@ -231,9 +234,13 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     // W3: the card's step question as a description (no quoted sentence to read out).
     expect(card.steps.map((s) => s.move), JSON.stringify(card.steps)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
     expect(JSON.stringify(card)).not.toContain("If the price worked, is anything else in the way?");
-    expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${number} with the trade the buyer named \\(or next\\)\\.`));
-    const offer = await k.tool("check_offer", { quote: number, reason: "next", lines: null, sites: null });
-    expect(offer, JSON.stringify(offer)).toMatchObject({ ok: true });
+    // Interim (Part A, "T-n everywhere"): lib/voice-guarded/objection-card.ts (voice-owned) still names the quote
+    // "Q-<stored number>" until Voice adopts quoteNumberLabel; check_offer resolves either form to this test quote.
+    const cardRef = `Q-${parseQuoteRef(number)!.number}`;
+    expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${cardRef} with the trade the buyer named \\(or next\\)\\.`));
+    // The model copies the card's form: "Q-<stored number>" resolves to this test lead's T- quote (leadQuoteByRef).
+    const offer = await k.tool("check_offer", { quote: cardRef, reason: "next", lines: null, sites: null });
+    expect(offer, JSON.stringify(offer)).toMatchObject({ ok: true, quote: `${number} v1` });
     const id = (offer.offer as { offer_id?: string } | null)?.offer_id;
     expect(id).toMatch(/^OF-/);
     await k.respond("I can do that if you sign this week. Shall I update the quote?");
@@ -337,7 +344,7 @@ describe("B2: the whole conversation and its facts at call start (test calls)", 
     expect(part).toMatch(new RegExp(`^## Facts of this conversation\\nQuotes \\(newest first\\):\\n- ${number} v1\\. Status: [^.]+\\. Valid until: \\d{4}-\\d{2}-\\d{2}\\.\\n  Lines: 12 × SNS-200`));
     expect(part).toContain("  Totals: today ₪");
     expect(part).toContain(`Offers made (oldest first):\n- ${id} on ${number}`);
-    expect(part).toMatch(/\nOrder form: for Q-\d+/);
+    expect(part).toContain(`\nOrder form: for ${number}`);
     // The whole conversation: the opener, the long line unclipped, the tool calls as lines, the call's lines.
     expect(part).toContain("\n## Conversation so far (oldest first;");
     expect(part).toContain("\nAgent: Hi Test, this is Maya, the automated assistant of Polar Demo. How do you check your fridges today?");

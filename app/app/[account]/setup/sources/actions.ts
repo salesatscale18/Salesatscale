@@ -13,7 +13,7 @@ import {
   addCall, addFile, addNote, addWebsite, deleteSource, markWebsiteForReread, readWebsite, renameSource, SourceInputError, updateCall, updateFile, updateNote, updateWebsite,
   type UploadedFile,
 } from "@/lib/sources/service";
-import { finishCallRecording, retryRecording, setRepSpeaker, SetupBudgetExceeded, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
+import { finishCallRecording, retryRecording, setRepSpeaker, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
 import { gatewayTranscriber } from "@/lib/sources/transcriber";
 
 export type FormState = { error: string | null };
@@ -180,8 +180,7 @@ export async function addCallAction(_prev: FormState, form: FormData): Promise<F
 // create the call before the upload and start the transcription after it.
 // ---------------------------------------------------------------------------
 
-/** `stop`: the setup AI budget is used up, so a batch of recordings stops instead of trying the next one. */
-export type StartRecordingState = { error: string | null; sourceId?: string; pathname?: string; stop?: boolean };
+export type StartRecordingState = { error: string | null; sourceId?: string; pathname?: string };
 
 /** Step 1: checks and creates the call; returns where the browser uploads the file. */
 export async function startCallRecordingAction(input: {
@@ -198,7 +197,7 @@ export async function startCallRecordingAction(input: {
     });
     return { error: null, sourceId: source.id, pathname };
   } catch (e) {
-    return { error: inputError(e), ...(e instanceof SetupBudgetExceeded ? { stop: true } : {}) };
+    return { error: inputError(e) };
   }
 }
 

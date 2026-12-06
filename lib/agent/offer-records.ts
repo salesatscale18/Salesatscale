@@ -15,6 +15,7 @@ import type { Db } from "@/db/types";
 import { conversations, quotes, toolCalls } from "@/db/schema";
 import type { OfferOutcome } from "./offers";
 import { isOfferType, type OfferType } from "./offer-settings";
+import { quoteRefLabel } from "@/lib/quotes/numbers";
 
 /** A stored or in-turn tool call, as the offer history reads it. */
 export type OfferCall = { name: string; input: Record<string, unknown>; result: Record<string, unknown>; outcome: string; at: number };
@@ -44,6 +45,8 @@ export type OfferRecord = {
   recurringPeriod: string | null;
   quoteId: string;
   quoteNumber: number;
+  /** Set (true) only for a test lead's quote: its label is "T-<n>". */
+  quoteTest?: boolean;
   quoteVersion: number;
   priceListId: string;
   catalogVersionId: string;
@@ -54,7 +57,7 @@ export type OfferRecord = {
 };
 
 /** A check_offer call that found nothing more to offer. */
-export type NoOfferRecord = { exhausted: true; quoteId: string; quoteNumber: number; tried: OfferRecord["tried"] };
+export type NoOfferRecord = { exhausted: true; quoteId: string; quoteNumber: number; quoteTest?: boolean; tried: OfferRecord["tried"] };
 
 export function offerRecordOf(result: Record<string, unknown> | null | undefined): OfferRecord | null {
   const r = result?.record as Partial<OfferRecord> | undefined;
@@ -185,4 +188,4 @@ export async function standingOfferOnLiveQuote(
 }
 
 /** An offer as data in a tool result (`standing_offer`, `matching_offer`): its id, plain terms and quote ("Q-1012 v1"). */
-export const offerRef = (r: Pick<OfferRecord, "id" | "terms" | "quoteNumber" | "quoteVersion">) => ({ id: r.id, terms: r.terms, quote: `Q-${r.quoteNumber} v${r.quoteVersion}` });
+export const offerRef = (r: Pick<OfferRecord, "id" | "terms" | "quoteNumber" | "quoteVersion" | "quoteTest">) => ({ id: r.id, terms: r.terms, quote: quoteRefLabel(r.quoteNumber, r.quoteVersion, r.quoteTest === true) });

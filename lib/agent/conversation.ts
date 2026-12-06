@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
-import { conversations, leadEvents, leads, messages, users, voiceSessions, type Conversation, type LeadStatus } from "@/db/schema";
+import { conversations, leadEvents, leads, messages, quotes, users, voiceSessions, type Conversation, type LeadStatus } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { conversationMessages } from "./service";
 import { loadQuoteCards } from "./quote-card-data";
@@ -184,6 +184,11 @@ export type ConversationView = {
    * with the form id so the private "Order form sent by you" note can follow its card.
    */
   formCards?: Record<string, SellerFormCard[]>;
+  /**
+   * The test quotes of a test conversation's lead (seller UI only: the offer card names them T-n and links to Test
+   * quotes). Empty for a real conversation.
+   */
+  testQuoteIds?: string[];
 };
 
 /**
@@ -249,7 +254,12 @@ export async function conversationView(db: Db, accountId: string, conv: Conversa
         .then(([l]) => (l ? loadSmsEntries(db, accountId, conv.leadId, l.phone, conv.createdAt) : []))
       : Promise.resolve([]),
   ]);
-  const formCards = await sellerFormCards(db, accountId, thread, conv.language);
+  const [formCards, testQuoteIds] = await Promise.all([
+    sellerFormCards(db, accountId, thread, conv.language),
+    conv.isTest
+      ? db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.leadId, conv.leadId), eq(quotes.isTest, true))).then((r) => r.map((x) => x.id))
+      : Promise.resolve([] as string[]),
+  ]);
   const ids = [...new Set([conv.takenOverByUserId, ...thread.map((m) => m.message.actorUserId), ...events.map((e) => e.actorUserId)].filter((x): x is string => !!x))];
   const people = ids.length
     ? await db.select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email }).from(users).where(inArray(users.id, ids))
@@ -289,5 +299,6 @@ export async function conversationView(db: Db, accountId: string, conv: Conversa
     quoteCards,
     markers,
     formCards,
+    testQuoteIds,
   };
 }

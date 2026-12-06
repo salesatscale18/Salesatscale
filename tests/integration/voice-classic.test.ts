@@ -120,7 +120,7 @@ describe("Classic (20 Nov) voice engine (scripted realtime model, fake clock)", 
     const rows = await thread(c.conversationId);
     expect(rows.map((m) => m.actor)).toEqual(["agent", "buyer", "agent", "agent", "buyer", "agent", "agent", "system"]);
     expect(rows[0].body).toMatch(/automated assistant/);
-    expect(rows[2].body).toMatch(/Quote Q-\d+/); // the app's quote card
+    expect(rows[2].body).toMatch(/Quote T-\d+/); // the app's quote card (a test call: T-n, lib/quotes/numbers.ts)
     expect(rows[5].body).toMatch(/^Your order form: .*\/f\//);
     expect(rows[7].body).toMatch(/^Voice call ended · \d+:\d\d$/);
     const spoken = rows.filter((m) => m.voiceSessionId);

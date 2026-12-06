@@ -110,8 +110,8 @@
           "requests": [
             "d2379ac0def0f720",
             "1bd944542dcb8820",
-            "bb89527271c3cc74",
-            "5323d26c61d9b3d9"
+            "5f4e1870b4564122",
+            "de981acca2ab4627"
           ],
           "calls": [
             "update_deal_state",
@@ -216,7 +216,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪4,118.64",
@@ -263,7 +263,7 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
               }
             }
           ]
@@ -274,12 +274,12 @@
           "reply": "Here it is: fill in your company details, sign and pay.\n<url>",
           "context": {
             "chars": 1499,
-            "sha256": "88a1f93bce656553"
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "01ed5b0cc72745be",
-            "7cb9a8430174b0be"
+            "feb516589557ff60",
+            "47c316155da2faa1"
           ],
           "calls": [
             "send_order_form"
@@ -439,7 +439,7 @@
           "requests": [
             "abe51b06174b2324",
             "a86ca006eeb729ea",
-            "7a193ba039abe7ab"
+            "534fbc5fe3d8505f"
           ],
           "calls": [
             "update_deal_state",
@@ -465,7 +465,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪2,059.32",
@@ -617,8 +617,8 @@
           "requests": [
             "d2379ac0def0f720",
             "2fbdd967536257e5",
-            "88cd34bfd287fb2f",
-            "29e2866632eaabe0"
+            "234839d553561c0b",
+            "487062255e3dd890"
           ],
           "calls": [
             "update_deal_state",
@@ -723,7 +723,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪4,118.64",
@@ -770,7 +770,7 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
               }
             }
           ]
@@ -781,12 +781,12 @@
           "reply": "I understand. Is it the total, or more than you planned to spend on this?",
           "context": {
             "chars": 1499,
-            "sha256": "88a1f93bce656553"
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "749fa2e6f1a3b003",
-            "c5eb40417758ea2e"
+            "8f1bf7df1adce012",
+            "30284f8132eaf0fa"
           ],
           "calls": [
             "update_deal_state"
@@ -808,7 +808,7 @@
                   "attempts": 0
                 },
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive for us\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive for us\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
                   "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
@@ -864,13 +864,13 @@
           "reply": "I can take a little off the one-time charges. Shall I update the quote?",
           "context": {
             "chars": 4818,
-            "sha256": "b0262f5c0c2966ca"
+            "sha256": "69c30cbe9d0b1d27"
           },
           "price_block": null,
           "requests": [
-            "394b4087bc7941ce",
-            "1c642edddc1ed492",
-            "1cc241b0733458be"
+            "0a8fda6ef8c87b9d",
+            "938a11e77b77b581",
+            "60ef51a810d76d04"
           ],
           "calls": [
             "update_deal_state",
@@ -894,7 +894,7 @@
                   "attempts": 1
                 },
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"still too expensive, can you do better\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"still too expensive, can you do better\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
                   "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
@@ -945,7 +945,7 @@
               "tool": "check_offer",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "offer": {
                   "offer_id": "OF-<id>",
                   "trade": "general",
@@ -1125,8 +1125,8 @@
           "requests": [
             "d2379ac0def0f720",
             "2f5ddba219fb9438",
-            "dff37310bba12b57",
-            "900c4315f406ba51"
+            "3e8ea545ecf21f6f",
+            "8e34903044f90ef1"
           ],
           "calls": [
             "update_deal_state",
@@ -1231,7 +1231,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪4,118.64",
@@ -1278,7 +1278,7 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
               }
             }
           ]
@@ -1289,12 +1289,12 @@
           "reply": "The totals on the quote include VAT at 18%. Shall I send the order form?",
           "context": {
             "chars": 1499,
-            "sha256": "88a1f93bce656553"
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "8d0c75526adf6f6b",
-            "41d449f9d1c15dca"
+            "e4698a7c8a4dd282",
+            "10af2b58cd4bb612"
           ],
           "calls": [
             "search_catalog"
@@ -1615,8 +1615,8 @@
           "requests": [
             "d2379ac0def0f720",
             "bc394e90482ea950",
-            "f2e077a4db1b8d47",
-            "9898d9d567e7b128"
+            "fdd25e63c921ce6e",
+            "7443f86594807478"
           ],
           "calls": [
             "update_deal_state",
@@ -1721,7 +1721,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪4,118.64",
@@ -1768,7 +1768,7 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no"
               }
             }
           ]
@@ -1779,12 +1779,12 @@
           "reply": "I hear you. Is it the total, or more than you planned for this?",
           "context": {
             "chars": 1499,
-            "sha256": "88a1f93bce656553"
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "b09bbb14b6947bea",
-            "a30b136e13ac6191"
+            "0211e4f0dfd5fdfb",
+            "d6b0fe08ec2fab57"
           ],
           "calls": [
             "update_deal_state"
@@ -1806,7 +1806,7 @@
                   "attempts": 0
                 },
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
                   "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
@@ -1862,12 +1862,12 @@
           "reply": "Would a short call with someone from our team help you decide?",
           "context": {
             "chars": 4804,
-            "sha256": "47faca34827a8063"
+            "sha256": "8c0818863deca7bf"
           },
           "price_block": null,
           "requests": [
-            "3849636930a62100",
-            "c28a8835708d1e72"
+            "bb9bde76e7dd052b",
+            "07f93e553031b497"
           ],
           "calls": [
             "update_deal_state"
@@ -1890,7 +1890,7 @@
                   "attempts": 1
                 },
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"only 4,000, can't decide now\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (Q-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"only 4,000, can't decide now\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
                   "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
@@ -1945,12 +1945,12 @@
           "reply": "Of course. Pick a time that suits you on the card below.",
           "context": {
             "chars": 4777,
-            "sha256": "2c3120c921da5307"
+            "sha256": "9da35c4e024cd718"
           },
           "price_block": null,
           "requests": [
-            "57267e11aed41560",
-            "2893fd30f5ecd7f0"
+            "26b981fd08f6d633",
+            "e23e48aa7b9570b7"
           ],
           "calls": [
             "request_callback"
@@ -2293,7 +2293,7 @@
           "requests": [
             "595a22820ed13bd0",
             "59dfce29534e5dfa",
-            "5b4a0c6391a78d23"
+            "e4b7ef7d8586d383"
           ],
           "calls": [
             "update_deal_state",
@@ -2319,7 +2319,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪2,430.00",
@@ -2366,11 +2366,11 @@
           "reply": "Yes, those amounts include VAT. Before VAT it is ₪2,059.32 one time.",
           "context": {
             "chars": 1542,
-            "sha256": "5614ab9de6899c5e"
+            "sha256": "8b165e963dbb0555"
           },
           "price_block": null,
           "requests": [
-            "8da94128e7062db8"
+            "3537e0350bd35b2f"
           ],
           "calls": [],
           "results": []
@@ -2518,7 +2518,7 @@
           "requests": [
             "c1482cda812b11ef",
             "1bb915eb5f0b33bb",
-            "deea7f444d062cb0"
+            "c4aca81eff5cf5a6"
           ],
           "calls": [
             "update_deal_state",
@@ -2544,7 +2544,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪2,059.32",
@@ -2592,11 +2592,11 @@
           "reply": "No, those are before VAT. With VAT it is ₪2,430.00 one time.",
           "context": {
             "chars": 1530,
-            "sha256": "f8b94d9e9f542449"
+            "sha256": "613309f09829145a"
           },
           "price_block": null,
           "requests": [
-            "df719962bdb71994"
+            "598bc2860ac87803"
           ],
           "calls": [],
           "results": []
@@ -2699,7 +2699,7 @@
           "requests": [
             "148fe627c4c116b1",
             "d6af7e814d01307f",
-            "2d06359d945c94c0"
+            "1d6ec640f10fb0e5"
           ],
           "calls": [
             "update_deal_state",
@@ -2725,7 +2725,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪2,059.32",
@@ -2923,7 +2923,7 @@
           "requests": [
             "053f4d7b551d69bd",
             "9b165143e914533a",
-            "a158aed7a1945867"
+            "b4237af33b896d4f"
           ],
           "calls": [
             "update_deal_state",
@@ -2995,7 +2995,7 @@
               "tool": "create_quote",
               "result": {
                 "ok": true,
-                "quote": "Q-<n> v1",
+                "quote": "T-<n> v1",
                 "status": "ready",
                 "totals": {
                   "one_time": "₪2,059.32",

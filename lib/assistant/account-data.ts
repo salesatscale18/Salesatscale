@@ -19,6 +19,7 @@ import { listOrders, orderLabel } from "@/lib/orders/service";
 import { listInbox } from "@/lib/conversations/inbox";
 import { openTeamQuestions } from "@/lib/team-questions/service";
 import { formatMoney } from "@/lib/domain/money";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 export const ACCOUNT_READS = ["summary", "leads", "quotes", "orders", "conversations", "team_questions"] as const;
 export type AccountRead = (typeof ACCOUNT_READS)[number];
@@ -63,7 +64,7 @@ export async function readAccountData(db: Db, account: Pick<SellerAccount, "id" 
       const rows = (await listQuotes(db, accountId)).slice(0, RECENT);
       return {
         recent: rows.map(({ quote, version, lead }) => ({
-          quote: `Q-${quote.number}`, lead: lead.company ?? lead.fullName, status: displayQuoteStatus(quote.status, version.validUntil, now),
+          quote: quoteNumberLabel(quote.number, quote.isTest), lead: lead.company ?? lead.fullName, status: displayQuoteStatus(quote.status, version.validUntil, now),
           oneTime: formatMoney(version.oneTimeTotalMinor, version.currency), recurring: version.recurringTotalMinor ? formatMoney(version.recurringTotalMinor, version.currency) : null,
           created: day(quote.createdAt), link: `${base}/orders?quote=${quote.id}`,
         })),

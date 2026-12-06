@@ -233,6 +233,7 @@
   "buyer.signing_as": "חותמים בתור {name}, עבור {company}",
   "buyer.change": "שינוי",
   "buyer.test_mode": "מצב בדיקה.",
+  "buyer.test_label": "בדיקה",
   "buyer.test_mode_body": "העמוד הבא הוא תשלום לדוגמה. לא נגבה כסף.",
   "buyer.sign_pay_amount": "חתימה ותשלום {amount}",
   "buyer.then_amount": "לאחר מכן {amount}.",

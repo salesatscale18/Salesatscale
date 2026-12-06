@@ -96,6 +96,7 @@ import {
 } from "@/lib/voice-guarded/result-contract";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
 import { loadOfferSpoken } from "@/lib/voice-guarded/offer-spoken";
+import { loadNextTierSpoken, withSpokenTier } from "@/lib/voice-guarded/next-tier-spoken";
 import { offerRecordOf } from "@/lib/agent/offer-records";
 import { latestQuoteLine, type LatestQuoteLines } from "@/lib/voice-guarded/stage-hints";
 import { HISTORY_HEAD } from "@/lib/voice-guarded/history";
@@ -3438,6 +3439,9 @@ export class VoiceEngine {
       db: this.db, accountId: account.id, conversationId: conv.id, leadId: conv.leadId, playbook: version.playbook, currency: account.currency,
       // The model's call id, scoped to this call: the idempotency key for writes.
       callId: `voice:${this.sessionId}:${callId}`, language: this.toolLanguage(), memo, agentMessages: this.effectiveAgentMessages(),
+      // A lean call: the call's resolved sales settings, as a chat turn passes them (the next volume tier of create_quote
+      // follows `volume_prices`). Other calls: the tools' defaults, as before.
+      ...(this.asData() && this.leanSales() ? { salesSettings: this.loaded!.sales } : {}),
     };
   }
 
@@ -4154,8 +4158,15 @@ export class VoiceEngine {
         ...(data ? { ...HELD_FORM_DATA, ...this.replyLanguageField(name) } : { message: sayIn ? `${HELD_FORM_MESSAGE} ${sayIn}` : HELD_FORM_MESSAGE }),
       };
     }
+    // A lean call: the price list's next volume tier (create_quote, check_offer: next_tier / next_tier_facts in figures)
+    // in words instead (volume_price; lib/voice-guarded/next-tier-spoken.ts), by amounts_said; the after-quote checks
+    // accept its amount. Held quotes carry no tier; other calls: as the tool gives it.
+    if ((name === "create_quote" || name === "check_offer") && r.outcome === "ok" && !heldNow && this.asData() && this.leanSales()
+      && ("next_tier" in forModel || "next_tier_facts" in forModel)) {
+      forModel = await this.spokenNextTier(name, r.result, forModel);
+    }
     // Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS): the current step on every result (lib/voice/call-stage.ts).
-    const staged = this.profile && this.wiringV2() && (r.outcome === "ok" || r.outcome === "refused") && !STAGE_SKIP_TOOLS.has(name) && !contractBlock
+    const staged =this.profile && this.wiringV2() && (r.outcome === "ok" || r.outcome === "refused") && !STAGE_SKIP_TOOLS.has(name) && !contractBlock
       ? await this.callStage(name, forModel).catch((e) => {
         this.log.warn(voiceLine(this.sessionId, `tool ${clip(name, 40)} stage not attached: ${errorSummary(e)}`));
         return null;
@@ -4288,6 +4299,26 @@ export class VoiceEngine {
     turn.awaitingContinuation = true;
     this.afterQResult(!plain);
     this.send({ t: "tool", id: callId, name, label, status: r.outcome });
+  }
+
+  /**
+   * A lean call's create_quote / check_offer result with the next volume tier in words (`volume_price`), from the tool's
+   * structured `next_tier`; the figures line never goes on. A ready quote's after-quote checks (text: the amount
+   * phrases; audio: the values) accept the tier's amount, so saying it is not a wrong figure.
+   */
+  private async spokenNextTier(name: string, result: Record<string, unknown>, forModel: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { account, conv, sales } = this.loaded!;
+    const language = this.spokenLanguage === "he" ? "he" : "en";
+    const spoken = await loadNextTierSpoken(this.db, { accountId: account.id, leadId: conv.leadId, nextTier: result.next_tier, language, sales }).catch((e) => {
+      this.log.warn(voiceLine(this.sessionId, `tool ${name} volume price not attached: ${errorSummary(e)}`));
+      return null;
+    });
+    if (spoken && name === "create_quote") {
+      if (this.quoteFraming) this.quoteFraming = { ...this.quoteFraming, allowed: [...new Set([...this.quoteFraming.allowed, ...spoken.phrases])] };
+      if (this.audioFraming) this.audioFraming = { ...this.audioFraming, allowedValues: [...new Set([...this.audioFraming.allowedValues, ...spoken.values])] };
+    }
+    this.log.info(voiceLine(this.sessionId, `tool ${name}: volume price ${spoken ? `in words (${spoken.facts.length})` : "dropped (figures only)"}`));
+    return withSpokenTier(forModel, spoken);
   }
 
   /** check_offer's offer, item by item in the seller's order and the call's language (null: not said from here). */

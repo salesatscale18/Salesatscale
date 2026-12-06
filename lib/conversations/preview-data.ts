@@ -30,7 +30,7 @@ export async function previewFacts(db: Db, accountId: string, rows: readonly Row
     // The list is in English; the language only picks the seller's display name, which the preview does not show.
     withLinks.length ? linkPreviews(db, accountId, withLinks.map((r) => r.lastBody), "en", now) : Promise.resolve(new Map()),
   ]);
-  const quoteOf = new Map(quoteCardLinks(calls).map((l) => [l.messageId, { number: l.number, version: l.version }]));
+  const quoteOf = new Map(quoteCardLinks(calls).map((l) => [l.messageId, { number: l.number, version: l.version, ...(l.isTest ? { isTest: true } : {}) }]));
   for (const r of seller) {
     const quote = quoteOf.get(r.lastMessageId) ?? null;
     if (quote || forms.size) out.set(r.lastMessageId, { quote, forms });

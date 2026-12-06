@@ -152,7 +152,7 @@ export async function createOrderForm(
   const snapshot: FormSnapshot = {
     seller: { tradeName: account.tradeName, legalName: account.legalName, brandColor: settings.brandColor },
     ...(sellerNames ? { sellerNames } : {}),
-    quote: { number: q.quote.number, version: v.version, catalogVersion: catalogVersion?.version ?? 0 },
+    quote: { number: q.quote.number, version: v.version, catalogVersion: catalogVersion?.version ?? 0, ...(q.quote.isTest ? { isTest: true } : {}) },
     currency: v.currency,
     pricesIncludeTax: v.pricesIncludeTax,
     taxRateBp: v.taxRateBp,

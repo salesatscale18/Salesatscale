@@ -41,6 +41,7 @@ import { loadQuoteCards } from "./quote-card-data";
 import { quoteMessageBody } from "./tools";
 import { approveQuote, createQuoteVersion, getQuote, markQuoteSent, type QuoteResult } from "@/lib/quotes/service";
 import { customPricesOf, requestLinesOf } from "@/lib/quotes/pricing";
+import { quoteRefLabel } from "@/lib/quotes/numbers";
 
 type Access = Pick<AccountAccess, "account" | "user" | "actingAs" | "role">;
 type Refused = { ok: false; reason: "forbidden" | "quote_not_found" | "quote_closed" | "not_discount_only" };
@@ -142,12 +143,12 @@ export async function followUpApprovedQuote(
   let cardId = placeholderId;
   if (opts.offerBp !== undefined || !placeholderId) {
     const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
-    const body = await quoteMessageBody(db, accountId, quote.number, version, account ? marketTimezone(account, await resolveMarket(db, accountId, quote.marketId)) : "UTC", language);
+    const body = await quoteMessageBody(db, accountId, quote.number, version, account ? marketTimezone(account, await resolveMarket(db, accountId, quote.marketId)) : "UTC", language, quote.isTest);
     const offer = opts.offerBp !== undefined ? t("buyer.app.offer", { n: percentText(opts.offerBp) }, language) : null;
     await atomic(db, (q) => [
       ...(offer ? write(q, "quote_offer", offer) : []),
       ...write(q, "quote", body, {
-        quote: `Q-${quote.number} v${version.version}`, quote_id: quote.id, quote_version: version.version,
+        quote: quoteRefLabel(quote.number, version.version, quote.isTest), quote_id: quote.id, quote_version: version.version,
         ...(typeof result.headline === "string" ? { headline: result.headline } : {}),
       }),
     ]);
@@ -250,7 +251,7 @@ export async function declineHeldQuote(db: Db, a: Access, quoteId: string, trans
     tx.insert(leadEvents).values({
       accountId, leadId: q.quote.leadId, type: "quote.declined", actor: "human", actorUserId: a.user.id, createdAt: now,
       data: {
-        quoteId, number: q.quote.number, version: current.version.version, discountBp: current.version.discountBp,
+        quoteId, number: q.quote.number, ...(q.quote.isTest ? { isTest: true } : {}), version: current.version.version, discountBp: current.version.discountBp,
         reasons: reasons.map(approvalReasonText), toldBuyer: found.ok ? body : null,
       },
     }),

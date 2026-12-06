@@ -11,15 +11,51 @@
  *   reads it once and sends it to the AI Gateway as base64 JSON (about 133 MB),
  *   so it must fit in a function's memory.
  * - RECORDING_MAX_SECONDS: 90 minutes. Checked in the browser from the file's
- *   own length (media metadata; for AMR, its frames: lib/sources/amr.ts)
- *   before the upload, and on the server against the length the browser
- *   reported (an AMR file's frames are counted again before transcribing). One model call per recording: no chunking
+ *   own length (media metadata) before the upload, and on the server against
+ *   the length the browser reported. One model call per recording: no chunking
  *   (cutting compressed audio needs decoding, which the app cannot do); the
  *   model's own limits are far above these.
  */
 import { formatClock } from "./text";
 
-export * from "./recording-types";
+export const RECORDING_MAX_BYTES = 100 * 1024 * 1024;
+export const RECORDING_MAX_SECONDS = 90 * 60;
+
+/** Accepted extensions and the content type each is stored with. */
+export const RECORDING_TYPES: Record<string, string> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  mp4: "video/mp4",
+  aac: "audio/aac",
+  flac: "audio/flac",
+  mov: "video/quicktime",
+};
+
+/** Content types the upload token allows (browsers name the same file differently). */
+export const RECORDING_CONTENT_TYPES = [
+  ...new Set([
+    ...Object.values(RECORDING_TYPES),
+    "audio/mp3", "audio/x-m4a", "audio/m4a", "audio/x-wav", "audio/wave", "audio/vnd.wave", "video/webm",
+    "audio/opus", "audio/x-aac", "audio/x-flac", "application/ogg", "video/ogg",
+  ]),
+];
+
+/** The file input's accept list. */
+export const RECORDING_ACCEPT = Object.keys(RECORDING_TYPES).map((e) => `.${e}`).join(",");
+
+/** The content type a recording is stored with, from its name; null when the type is not accepted. */
+export function recordingContentType(name: string): string | null {
+  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  return RECORDING_TYPES[ext] ?? null;
+}
+
+/** Recording limits shown and checked in the browser (the server checks them again). `blockedReason`: uploads are off here (Preview, no store). */
+export type RecordingLimits = { accept: string; maxBytes: number; maxSeconds: number; usdPerSecond: number | null; blockedReason: string | null };
 
 /** Where a recording is in its life: shown on the source page. */
 export type RecordingState = "uploading" | "transcribing" | "ready" | "failed";
