@@ -10,6 +10,7 @@ import { DeliveryRow } from "../delivery";
 import { PreferenceRow } from "../steps";
 import { PrintButton } from "./print-button";
 import { legalInOrder } from "@/lib/orders/display";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 import { brandVars } from "@/lib/simulator/rules";
 import { buyerDateTime, buyerZone, utcStamp } from "../time";
 import "../buyer.css";
@@ -50,7 +51,8 @@ export default async function SignedDocumentPage({ params, searchParams }: { par
   const order = [...s.fields, ...Object.keys(sig.buyerFields).filter((k) => !(s.fields as string[]).includes(k))];
   // One way to name a version per language: "v1" in English, "גרסה 1" in Hebrew (buyer.version).
   const ver = (version: number) => tr("buyer.version", { version });
-  const quoteVersion = `Q-${s.quote.number} ${ver(s.quote.version)}`;
+  const quoteNo = quoteNumberLabel(s.quote.number, s.quote.isTest === true);
+  const quoteVersion = `${quoteNo} ${ver(s.quote.version)}`;
   // Sales terms first, then the other sections in the account's order (as on step 3).
   const legal = legalInOrder(s.legal);
   const details = order.map((k) => [k, (sig.buyerFields as Record<string, string | undefined>)[k]] as const).filter(([, v]) => v);
@@ -63,7 +65,7 @@ export default async function SignedDocumentPage({ params, searchParams }: { par
         </header>
         <section className="b-sec">
           <h1 className="b-h1">{tr("buyer.document_title")}</h1>
-          <span data-doc-ids=""><bdi className="b-id">Q-{s.quote.number}</bdi> {ver(s.quote.version)} · <bdi className="b-id">{orderLabel(s.seller.tradeName, view.order.number)}</bdi>{formLead?.isTest ? <> · <span className="b-mut" data-test-label="">{tr("buyer.test_label")}</span></> : null}</span>
+          <span data-doc-ids=""><bdi className="b-id">{quoteNo}</bdi> {ver(s.quote.version)} · <bdi className="b-id">{orderLabel(s.seller.tradeName, view.order.number)}</bdi>{formLead?.isTest ? <> · <span className="b-mut" data-test-label="">{tr("buyer.test_label")}</span></> : null}</span>
         </section>
         <section className="b-sec">
           <OrderLines s={s} tr={tr} lang={lang} />

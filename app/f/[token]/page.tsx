@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { dir, isLocale, translator, type Locale } from "@/lib/i18n";
 import { attemptCount, displaySeller, lastAttempt, loadForm, markOpened, orderLabel, priceCheck, signatureFor, snapshotOf, type FormSnapshot } from "@/lib/orders/service";
 import { marketLegal } from "@/lib/markets/legal";
+import { quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 import { fakePaymentsEnabled } from "@/lib/payments/mode";
 import { acceptPriceAction, payBankAction, payCardAction, stepAction } from "./actions";
 import { chargeLabel, itemName, legalTitle, moneyFor, OrderLines } from "./lines";
@@ -47,8 +48,12 @@ function Alert({ color }: { color: string }) {
 /** The three-step form's id: the language switch in the header submits it. */
 const STEP_FORM = "b-step-form";
 
-/** "Q-1003" for version 1, "Q-1003 v2" from version 2 on (the buyer sees a version only once there is more than one). */
-export const quoteRefText = (q: { number: number; version: number }) => (q.version > 1 ? `Q-${q.number} v${q.version}` : `Q-${q.number}`);
+/**
+ * "Q-1003" for version 1, "Q-1003 v2" from version 2 on (the buyer sees a version only once there is more than one); a
+ * test lead's quote "T-3" (lib/quotes/numbers.ts).
+ */
+export const quoteRefText = (q: { number: number; version: number; isTest?: boolean }) =>
+  (q.version > 1 ? quoteRefLabel(q.number, q.version, q.isTest === true) : quoteNumberLabel(q.number, q.isTest === true));
 
 /** The voice bubble on this page: the tab link's key, and the page's step (an id for the call, a name in the page's language). */
 type FormVoice = { tabKey: string; agentName: string; step: string; label: string };

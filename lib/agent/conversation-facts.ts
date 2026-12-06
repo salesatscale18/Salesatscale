@@ -20,6 +20,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { localDateIso } from "@/lib/format";
 import { marketTimezone } from "@/lib/markets/settings";
 import { sentDraftQuoteIds } from "@/lib/quotes/service";
+import { quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 import { leadOfferCalls, offerHistory } from "./offer-records";
 import type { OfferOutcome } from "./offers";
 
@@ -105,7 +106,7 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
       .where(and(eq(quotes.accountId, accountId), eq(quotes.leadId, leadId), notInArray(quotes.status, ["cancelled", "replaced"])))
       .orderBy(desc(quotes.number)).limit(MAX_FACT_QUOTES),
     leadOfferCalls(db, accountId, leadId),
-    db.select({ status: orderForms.status, quoteId: orderForms.quoteId, number: quotes.number, version: quoteVersions.version })
+    db.select({ status: orderForms.status, quoteId: orderForms.quoteId, number: quotes.number, isTest: quotes.isTest, version: quoteVersions.version })
       .from(orderForms)
       .innerJoin(quotes, and(eq(quotes.id, orderForms.quoteId), eq(quotes.accountId, accountId)))
       .innerJoin(quoteVersions, and(eq(quoteVersions.id, orderForms.quoteVersionId), eq(quoteVersions.accountId, accountId)))
@@ -141,7 +142,7 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
     : []).map((i) => [i.id, i.plainName?.trim() || null]));
   // Drafts the app already sent show as sent (lib/quotes/service.ts sentDraftQuoteIds), matched in this lead's own
   // conversations: a test quote and a real one can share a number (separate sequences, lib/quotes/numbers.ts).
-  const sent = await sentDraftQuoteIds(db, accountId, live.map((r) => ({ id: r.q.id, number: r.q.number, status: r.q.status as QuoteStatus, currentVersion: r.q.currentVersion, leadId: r.q.leadId })));
+  const sent = await sentDraftQuoteIds(db, accountId, live.map((r) => ({ id: r.q.id, number: r.q.number, status: r.q.status as QuoteStatus, currentVersion: r.q.currentVersion, leadId: r.q.leadId, isTest: r.q.isTest })));
 
   const quoteFacts: FactQuote[] = [];
   for (const { q, v } of live) {
@@ -156,7 +157,7 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
     const held = q.status === "awaiting_approval";
     const complete = lines.every((l) => l.price !== null);
     quoteFacts.push({
-      number: `Q-${q.number}`, version: v.version,
+      number: quoteNumberLabel(q.number, q.isTest), version: v.version,
       status: held ? "awaiting_approval" : q.status === "sent" || sent.has(q.id) ? "sent" : "ready",
       held, currency: v.currency, lines,
       totals: {
@@ -169,13 +170,13 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
   }
 
   const offers: FactOffer[] = offerHistory(calls, new Date()).map((h) => ({
-    id: h.record.id, terms: h.record.terms, quote: `Q-${h.record.quoteNumber} v${h.record.quoteVersion}`, outcome: h.outcome,
+    id: h.record.id, terms: h.record.terms, quote: quoteRefLabel(h.record.quoteNumber, h.record.quoteVersion, h.record.quoteTest === true), outcome: h.outcome,
   }));
 
   const latest = live[0];
   const orderForm: FactOrderForm | null = form
     ? {
-        quote: `Q-${form.number} v${form.version}`,
+        quote: quoteRefLabel(form.number, form.version, form.isTest),
         status: form.status,
         outdated: !latest || latest.q.id !== form.quoteId || latest.q.currentVersion !== form.version,
         signed: !!order,

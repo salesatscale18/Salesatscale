@@ -1,13 +1,14 @@
 /**
  * Test quotes (owner decision, Dec 2026): a test lead's quote is numbered in its own sequence and shown to
  * people as T-<n> (lib/quotes/numbers.ts quoteNumberLabel), in a list of its own ("Test quotes" on Quotes and
- * orders), never mixed into Quotes. Inside a chat it stays "Q-<number>" (not covered here: model input is unchanged).
+ * orders), never mixed into Quotes. Since the owner's follow-up decision it is T-<n> inside the chat too (tool results,
+ * facts, the buyer's side), and every reference read back keeps its sequence (parseQuoteRef).
  * Scripted data only, never the API.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { eq } from "drizzle-orm";
-import { toolCalls, users, type SellerAccount, type User } from "@/db/schema";
+import { quotes, toolCalls, users, type SellerAccount, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import { parseLead } from "@/lib/leads/rules";
@@ -32,7 +33,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { default: OrdersPage } = await import("@/app/app/[account]/orders/page");
-const { countTestQuotes, createQuote, listQuotes, listTestQuotes, sentDraftQuoteIds } = await import("@/lib/quotes/service");
+const { countTestQuotes, createQuote, listQuotes, listTestQuotes, QUOTE_NUMBER_ATTEMPTS, sentDraftQuoteIds } = await import("@/lib/quotes/service");
+const { leadQuoteByRef } = await import("@/lib/agent/tools");
 const { startTestConversation } = await import("@/lib/agent/service");
 const { offerOrderFormInChat } = await import("@/lib/sms/outbound");
 const { leadFacts } = await import("@/lib/agent/conversation-facts");
@@ -111,17 +113,18 @@ describe("Test quotes list", () => {
     expect(real[0].quote.number).toBe(1001);
   });
 
-  it("a test chat's sent Q-1001 marks only the test quote sent, never the real Q-1001", async () => {
+  it("a test chat's sent T-1 marks only the test quote sent, never the real Q-1001", async () => {
     await db.insert(toolCalls).values({
       accountId: accA.id, conversationId: testConv, sequence: 1, name: "create_quote", input: {},
-      result: { quote: "Q-1001 v1", quote_message_id: "m1" }, outcome: "ok",
+      result: { quote: "T-1 v1", quote_message_id: "m1" }, outcome: "ok",
     });
     const [real] = await listQuotes(db, accA.id);
     expect(real.quote.status).toBe("draft");
     const t1 = (await listTestQuotes(db, accA.id)).find((r) => r.quote.id === testQuote1)!;
     expect(t1.quote.status).toBe("sent");
-    // Without lead ids (the agent's own facts), matching stays by label as before.
-    expect((await sentDraftQuoteIds(db, accA.id, [{ id: realQuote, number: 1001, status: "draft", currentVersion: 1 }])).has(realQuote)).toBe(true);
+    // Without lead ids, matching is by label alone: "T-1 v1" is not the real Q-1001.
+    expect((await sentDraftQuoteIds(db, accA.id, [{ id: realQuote, number: 1001, status: "draft", currentVersion: 1 }])).has(realQuote)).toBe(false);
+    expect((await sentDraftQuoteIds(db, accA.id, [{ id: testQuote1, number: 1001, status: "draft", currentVersion: 1, isTest: true }])).has(testQuote1)).toBe(true);
     await db.delete(toolCalls).where(eq(toolCalls.conversationId, testConv));
   });
 
@@ -167,16 +170,17 @@ describe("Test quotes list", () => {
     expect(await offerOrderFormInChat(db, { userId: me.id, actingAs: false }, accA.id, testLead, "https://x.test/f/1")).toMatchObject({ posted: false, reason: "test_lead" });
   });
 
-  it("the agent's facts: a test chat's sent Q-1001 never makes the real lead's draft Q-1001 \"sent\"", async () => {
+  it("the agent's facts: a test chat's sent T-1 never makes the real lead's draft Q-1001 \"sent\"", async () => {
     await db.insert(toolCalls).values({
       accountId: accA.id, conversationId: testConv, sequence: 1, name: "create_quote", input: {},
-      result: { quote: "Q-1001 v1", quote_message_id: "m1" }, outcome: "ok",
+      result: { quote: "T-1 v1", quote_message_id: "m1" }, outcome: "ok",
     });
     const real = await leadFacts(db, accA.id, realLead);
     expect(real.quotes.map((q) => [q.number, q.status])).toEqual([["Q-1001", "ready"]]);
-    // Inside the chat a test quote is still Q-<number>; the test lead's own sent quote stays sent.
+    // The agent reads a test quote as T-<n>; the test lead's own sent quote is sent.
     const test = await leadFacts(db, accA.id, testLead);
-    expect(test.quotes.find((q) => q.number === "Q-1001")?.status).toBe("sent");
+    expect(test.quotes.map((q) => q.number)).toEqual(["T-2", "T-1"]);
+    expect(test.quotes.find((q) => q.number === "T-1")?.status).toBe("sent");
     await db.delete(toolCalls).where(eq(toolCalls.conversationId, testConv));
   });
 
@@ -200,5 +204,59 @@ describe("Test quotes list", () => {
     };
     expect(renderToStaticMarkup(<OfferCard card={card} testQuoteIds={new Set([testQuote1])} />)).toContain("T-1");
     expect(renderToStaticMarkup(<OfferCard card={card} />)).toContain("Q-1001");
+    // The card's own isTest (read from create_quote's "T-1 v1") is enough.
+    expect(renderToStaticMarkup(<OfferCard card={{ ...card, acceptedQuote: { id: "x", number: 1001, isTest: true } }} />)).toContain("T-1");
+  });
+
+  it("a quote reference resolves within the lead and keeps its sequence (T-1 vs Q-1001)", async () => {
+    // An older test lead: its T-1 (test 1001) and a quote from before the test sequence, Q-1001 (is_test false).
+    const lab = (await startTestConversation(db, accC.id, me.id, { language: "en" }))!;
+    const mk = async () => {
+      const r = await createQuote(db, accC.id, human(), lab.leadId, { lines: [{ sku: "GW-10", qty: 1 }], discountBp: 0 });
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.quote;
+    };
+    const t1 = await mk();
+    const old = await mk();
+    await db.update(quotes).set({ number: 1001, isTest: false }).where(eq(quotes.id, old.id));
+    const ctx = { db, accountId: accC.id, leadId: lab.leadId };
+    expect((await leadQuoteByRef(ctx, "T-1"))?.id).toBe(t1.id);
+    expect((await leadQuoteByRef(ctx, "T-1 v1"))?.id).toBe(t1.id);
+    expect((await leadQuoteByRef(ctx, "Q-1001"))?.id).toBe(old.id);
+    expect((await leadQuoteByRef(ctx, "Q-1001 v1"))?.id).toBe(old.id);
+    // A bare number it holds twice names neither; an unknown label nothing.
+    expect(await leadQuoteByRef(ctx, "1001")).toBeNull();
+    expect(await leadQuoteByRef(ctx, "T-9")).toBeNull();
+    expect((await leadQuoteByRef(ctx, t1.id))?.id).toBe(t1.id);
+    // Another lead's quote never resolves.
+    expect(await leadQuoteByRef({ ...ctx, leadId: testLead }, "T-1")).toBeNull();
+  });
+
+  it("voice interim: \"Q-<number>\" still finds a test lead's T- quote when the lead has no real Q-<number>", async () => {
+    // lib/voice/engine.ts (send_order_form fix-up) rewrites a quote it cannot parse ("T-1 v1") to "Q-<stored number>",
+    // and its quote facts say "Q-<number>", until Voice adopts quoteNumberLabel.
+    const ctx = { db, accountId: accA.id, leadId: testLead };
+    expect((await leadQuoteByRef(ctx, "Q-1001"))?.id).toBe(testQuote1);
+    expect((await leadQuoteByRef(ctx, "Q-1002 v1"))?.id).toBe(testQuote2);
+    // Never the other way: "T-1" is no real lead's Q-1001.
+    expect(await leadQuoteByRef({ ...ctx, leadId: realLead }, "T-1")).toBeNull();
+    expect((await leadQuoteByRef({ ...ctx, leadId: realLead }, "Q-1001"))?.id).toBe(realQuote);
+  });
+
+  it("an older test lead's next quote is numbered above every number it holds", async () => {
+    const lab = (await startTestConversation(db, accB.id, me.id, { language: "en" }))!;
+    const mk = async () => {
+      const r = await createQuote(db, accB.id, human(), lab.leadId, { lines: [{ sku: "GW-10", qty: 1 }], discountBp: 0 });
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.quote;
+    };
+    // Before the test sequence a test lead took real numbers: Q-1005 (is_test false).
+    const first = await mk();
+    await db.update(quotes).set({ number: 1005, isTest: false }).where(eq(quotes.id, first.id));
+    // The test sequence's top in this account is 1001 (otherTest); this lead holds 1005: next is 1006 (T-6), not 1002.
+    const next = await mk();
+    expect([next.number, next.isTest]).toEqual([1006, true]);
+    // Six tries to take a number under concurrent creates (was three).
+    expect(QUOTE_NUMBER_ATTEMPTS).toBe(6);
   });
 });

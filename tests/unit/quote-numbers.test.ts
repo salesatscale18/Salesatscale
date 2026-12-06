@@ -10,6 +10,12 @@ import {
   quoteNumberLabel,
   quoteRefLabel,
 } from "@/lib/quotes/numbers";
+import { isQuoteMessageText } from "@/lib/agent/quote-message";
+import { quoteCardLinks } from "@/lib/agent/quote-card";
+import { offerRef } from "@/lib/agent/offer-records";
+import { priceApprovalText } from "@/lib/agent/price-approval";
+import { previewText } from "@/lib/conversations/preview";
+import { quoteRef } from "@/lib/chat/continuation";
 
 describe("quote labels", () => {
   it("builds Q- for real quotes and T- for test quotes", () => {
@@ -60,5 +66,35 @@ describe("quote labels", () => {
     expect(refs[0]).toMatchObject({ number: 1001, isTest: true, version: 1 });
     expect(refs[1]).toMatchObject({ number: 1002, isTest: false, version: 3 });
     expect(refs[2]).toMatchObject({ number: 1012, isTest: true, version: null });
+  });
+});
+
+describe("T-n on the chat and buyer side; real quotes unchanged", () => {
+  it("the quote message headline counts as a quote message in both forms", () => {
+    expect(isQuoteMessageText("*Quote T-1*\n1 × Hub: ₪660")).toBe(true);
+    expect(isQuoteMessageText("*Quote Q-1001*\n1 × Hub: ₪660")).toBe(true);
+    expect(isQuoteMessageText("*Quote X-1*\n")).toBe(false);
+  });
+
+  it("card links read T- results back as the test quote's stored number", () => {
+    const links = quoteCardLinks([
+      { name: "create_quote", outcome: "ok", conversationId: "c", result: { quote: "T-1 v2", quote_id: "q", quote_version: 2, quote_message_id: "m1" } },
+      { name: "create_quote", outcome: "ok", conversationId: "c", result: { quote: "Q-1001 v1", quote_message_id: "m2" } },
+    ]);
+    expect(links).toEqual([
+      { messageId: "m1", conversationId: "c", quoteId: "q", number: 1001, isTest: true, version: 2, held: false, headline: null },
+      { messageId: "m2", conversationId: "c", quoteId: null, number: 1001, version: 1, held: false, headline: null },
+    ]);
+  });
+
+  it("offer refs, price approval, inbox preview and the continuation ref", () => {
+    expect(offerRef({ id: "OF-1", terms: "3%", quoteNumber: 1001, quoteVersion: 1, quoteTest: true }).quote).toBe("T-1 v1");
+    expect(offerRef({ id: "OF-1", terms: "3%", quoteNumber: 1001, quoteVersion: 1 }).quote).toBe("Q-1001 v1");
+    expect(priceApprovalText({ number: 1002, isTest: true })).toContain("T-2");
+    expect(priceApprovalText({ number: 1002 })).toContain("Q-1002");
+    expect(previewText("", { quote: { number: 1003, version: 2, isTest: true } })).toContain("T-3 v2");
+    expect(previewText("", { quote: { number: 1003, version: 1 } })).toContain("Q-1003");
+    expect(quoteRef(1001, 1, true)).toBe("T-1");
+    expect(quoteRef(1001, 2)).toBe("Q-1001 v2");
   });
 });

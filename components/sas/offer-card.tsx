@@ -13,11 +13,11 @@ import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 /**
  * `testQuoteIds`: the thread's test quotes (a test conversation): the accepted quote reads T-n here, as everywhere a
- * person sees it. Inside the chat itself it stays Q-n.
+ * person sees it (the create_quote result already names it T-n since Dec 2026; older test quotes stay Q-n).
  */
 export function OfferCard({ card, quoteHref, testQuoteIds }: { card: OfferCardView; quoteHref?: (id: string) => string | null; testQuoteIds?: ReadonlySet<string> }) {
   const link = card.acceptedQuote && quoteHref ? quoteHref(card.acceptedQuote.id) : null;
-  const accepted = card.acceptedQuote?.number ? quoteNumberLabel(card.acceptedQuote.number, !!testQuoteIds?.has(card.acceptedQuote.id)) : null;
+  const accepted = card.acceptedQuote?.number ? quoteNumberLabel(card.acceptedQuote.number, card.acceptedQuote.isTest === true || !!testQuoteIds?.has(card.acceptedQuote.id)) : null;
   return (
     <div className="sas-offer" data-offer-card={card.state ?? "none"}>
       <div className="sas-offer__head">

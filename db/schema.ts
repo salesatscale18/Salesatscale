@@ -501,14 +501,15 @@ export const quotes = pgTable(
       .notNull()
       .references(() => leads.id, { onDelete: "cascade" }),
     /**
-     * Shown as Q-<number>; unique per account within its sequence (is_test). Real quotes and test quotes (a test
+     * Shown as Q-<number> (a test quote T-<number - 1000>); unique per account within its sequence (is_test). Real quotes and test quotes (a test
      * lead's: the test lab, "Test this agent") number in sequences of their own, so real numbers stay continuous
      * (lib/quotes/numbers.ts).
      */
     number: integer("number").notNull(),
     /**
-     * A test lead's quote, numbered in the test sequence (Dec 2026). Quotes made before keep false and their numbers.
-     * A lead's quotes are all test or all real, so a lead-scoped lookup by number stays unambiguous.
+     * A test lead's quote, numbered in the test sequence (Dec 2026). Quotes made before keep false and their numbers,
+     * so a test lead from before can hold both kinds; a test lead's next number is above every number it already holds,
+     * and lookups by label keep is_test ("T-1" vs "Q-1001", lib/quotes/numbers.ts parseQuoteRef).
      */
     isTest: boolean("is_test").notNull().default(false),
     status: quoteStatus("status").notNull().default("draft"),
@@ -1347,7 +1348,8 @@ export const orderFormStatus = pgEnum("order_form_status", ["sent", "opened", "s
 
 export type OrderSnapshot = {
   seller: { tradeName: string; legalName: string | null; brandColor: string };
-  quote: { number: number; version: number; catalogVersion: number };
+  /** `isTest`: a test lead's quote (set only then): its label is "T-<n>" (lib/quotes/numbers.ts). */
+  quote: { number: number; version: number; catalogVersion: number; isTest?: boolean };
   currency: string;
   pricesIncludeTax: boolean;
   lines: { sku: string; name: string; qty: number; unitPriceMinor: number; lineTotalMinor: number; recurring: boolean }[];

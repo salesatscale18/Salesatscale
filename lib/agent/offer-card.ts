@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { OfferOutcome } from "./offers";
 import { offerHistory, offerRecordOf, type NoOfferRecord, type OfferCall, type OfferRecord } from "./offer-records";
+import { parseQuoteRef } from "@/lib/quotes/numbers";
 
 export type OfferCardView = {
   key: string;
@@ -25,7 +26,7 @@ export type OfferCardView = {
   tried: string[];
   state: OfferOutcome | null;
   /** Accepted: the quote that carries it. */
-  acceptedQuote: { id: string; number: number | null } | null;
+  acceptedQuote: { id: string; number: number | null; isTest?: boolean } | null;
   /** The folded chip ("Offer: 3% if signed within 7 days"). */
   chip: string;
 };
@@ -49,10 +50,12 @@ export function offerCardsByMessage(thread: readonly { message: { id: string; cr
     .map((c) => ({ name: c.name, input: c.input, result: c.result, outcome: c.outcome, at: message.createdAt.getTime() })));
   const outcomes = new Map(offerHistory(calls, now).map((h) => [h.record.id, h]));
   const quoteNumber = new Map<string, number>();
+  const testQuote = new Set<string>();
   for (const c of calls) {
     if (c.name === "create_quote" && typeof c.result.quote_id === "string" && typeof c.result.quote === "string") {
-      const n = Number(c.result.quote.replace(/^Q-/, "").split(" ")[0]);
-      if (Number.isInteger(n)) quoteNumber.set(c.result.quote_id, n);
+      const ref = parseQuoteRef(c.result.quote);
+      if (ref) quoteNumber.set(c.result.quote_id, ref.number);
+      if (ref?.isTest) testQuote.add(c.result.quote_id);
     }
   }
   const out = new Map<string, OfferCardView[]>();
@@ -77,7 +80,7 @@ export function offerCardsByMessage(thread: readonly { message: { id: string; cr
           recurringNote: rec.after.recurringMinor === 0 ? null : recurringSame ? t("offers.card.monthly_same") : t("offers.card.monthly_new", { amount: money(rec.after.recurringMinor) }),
           tried: triedText(rec.tried),
           state: h?.outcome ?? "offered",
-          acceptedQuote: h?.acceptedQuoteId ? { id: h.acceptedQuoteId, number: quoteNumber.get(h.acceptedQuoteId) ?? null } : null,
+          acceptedQuote: h?.acceptedQuoteId ? { id: h.acceptedQuoteId, number: quoteNumber.get(h.acceptedQuoteId) ?? null, ...(testQuote.has(h.acceptedQuoteId) ? { isTest: true } : {}) } : null,
           chip: t("offers.card.chip", { terms: rec.short }),
         });
         return;

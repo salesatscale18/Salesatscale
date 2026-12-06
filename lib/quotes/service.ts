@@ -20,7 +20,7 @@ import {
   type ApprovalReason, type Quote, type QuoteStatus, type QuoteVersion,
 } from "@/db/schema";
 import { writeAudit } from "@/lib/accounts/audit";
-import { nextQuoteNumber } from "./numbers";
+import { nextQuoteNumber, quoteRefLabel } from "./numbers";
 import { displayName } from "@/lib/auth/display";
 import { approvalReasonText, type PricingError, type QuoteRequestLine } from "@/lib/catalog/pricing";
 import { checkFit, type FitResult } from "@/lib/catalog/fit";
@@ -270,6 +270,9 @@ function refusalOf(p: PriceFail): { ok: false } & QuoteRefusal {
   return p.reason === "pricing" ? { ok: false, reason: "pricing", errors: p.errors } : { ok: false, reason: p.reason };
 }
 
+/** Tries to take a quote number before giving up (each retry follows a concurrent create that took the number). */
+export const QUOTE_NUMBER_ATTEMPTS = 6;
+
 export async function createQuote(db: Db, accountId: string, actor: QuoteActor, leadId: string, input: QuoteInput, now = new Date()): Promise<QuoteResult> {
   if (input.idempotencyKey) {
     const hit = await versionByKey(db, accountId, input.idempotencyKey);
@@ -283,11 +286,18 @@ export async function createQuote(db: Db, accountId: string, actor: QuoteActor, 
   if (!p.fit.ok) return { ok: false, reason: "fit", problems: p.fit.problems };
   const { status, approvedBy } = statusFor(p.priced.approvalReasons, p.priced.complete, actor);
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < QUOTE_NUMBER_ATTEMPTS; attempt++) {
     // A test lead's quote takes the next number of the test sequence (lib/quotes/numbers.ts): real numbers stay continuous.
-    const [{ top }] = await db.select({ top: max(quotes.number) }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.isTest, lead.isTest)));
+    // An older test lead may already hold real-sequence numbers (is_test = false, from before the test sequence): its
+    // next number is also above every number it holds, so no two of its quotes share a number ("Q-1001" and "T-1").
+    const [[{ top }], [{ own }]] = await Promise.all([
+      db.select({ top: max(quotes.number) }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.isTest, lead.isTest))),
+      lead.isTest
+        ? db.select({ own: max(quotes.number) }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.leadId, leadId)))
+        : Promise.resolve([{ own: null as number | null }]),
+    ]);
     const quoteId = randomUUID();
-    const number = nextQuoteNumber(top);
+    const number = nextQuoteNumber(own !== null && (top === null || own > top) ? own : top);
     const { v, lines } = versionRows(accountId, quoteId, 1, p, actor, input, now, approvedBy);
     try {
       await atomic(db, (q) => [
@@ -571,21 +581,22 @@ export async function quoteTimezones(db: Db, accountId: string, rows: { id: stri
  * are (lib/orders/service.ts withSignedValues): a draft whose current version
  * went out as the app's quote message (create_quote with `quote_message_id`,
  * not a held placeholder; or an `app_message` of kind "quote" after an
- * approval) shows as "sent". Matched on "Q-<number> v<current version>", so a
+ * approval) shows as "sent". Matched on its label ("Q-<number> v<version>", a test quote "T-<n> v<version>"), so a
  * newer version the buyer has not had stays "draft". One query; account-scoped.
  * With `leadId` on every row, a match must come from that lead's own conversations: a test quote and a real one
  * can share a number (separate sequences, lib/quotes/numbers.ts), so the label alone could match the other one.
  */
-export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number; leadId?: string }[]): Promise<Set<string>> {
+export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number; leadId?: string; isTest?: boolean }[]): Promise<Set<string>> {
   const drafts = rows.filter((r) => r.status === "draft");
   if (!drafts.length) return new Set();
   const byLead = drafts.every((q) => q.leadId);
   const keyOf = (label: string, leadId: string | null) => (byLead ? `${leadId} ${label}` : label);
-  const byLabel = new Map(drafts.map((q) => [keyOf(`Q-${q.number} v${q.currentVersion}`, q.leadId ?? null), q.id]));
+  const labelOf = (q: (typeof drafts)[number]) => quoteRefLabel(q.number, q.currentVersion, q.isTest === true);
+  const byLabel = new Map(drafts.map((q) => [keyOf(labelOf(q), q.leadId ?? null), q.id]));
   const label = sql<string>`${toolCalls.result} ->> 'quote'`;
   const where = and(
     eq(toolCalls.accountId, accountId), eq(toolCalls.outcome, "ok"),
-    inArray(label, [...new Set(drafts.map((q) => `Q-${q.number} v${q.currentVersion}`))]),
+    inArray(label, [...new Set(drafts.map(labelOf))]),
     or(
       and(eq(toolCalls.name, "create_quote"), sql`${toolCalls.result} ? 'quote_message_id'`, sql`coalesce(${toolCalls.result} ->> 'quote_held', 'false') <> 'true'`),
       and(eq(toolCalls.name, "app_message"), sql`${toolCalls.result} ->> 'kind' = 'quote'`),

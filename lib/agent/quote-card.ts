@@ -16,6 +16,7 @@ import { APP_MESSAGE_CALL } from "./app-message";
 import { recurringTotalKey } from "@/lib/orders/display";
 import { longCalendarDate, longDate, percentText } from "./quote-message";
 import { exceptionNotice, type ExceptionNotice } from "@/lib/quotes/exception-notice";
+import { parseQuoteRef, quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 
 // ---------------------------------------------------------------------------
 // Headline (create_quote `headline`)
@@ -60,7 +61,10 @@ export type QuoteCardLink = {
   conversationId: string;
   /** The quote (newer results); older ones only give "Q-1001 v1". */
   quoteId: string | null;
+  /** The stored number ("T-1 v1" reads back as 1001, a test quote). */
   number: number;
+  /** Set (true) only for a test quote ("T-1 v1"). */
+  isTest?: boolean;
   version: number;
   /** The quote waited for the seller's approval when it was made: the message is the placeholder. */
   held: boolean;
@@ -77,14 +81,15 @@ export function quoteCardLinks(calls: readonly CallLike[]): QuoteCardLink[] {
     const app = c.name === APP_MESSAGE_CALL && r.kind === "quote";
     const id = app ? r.message_id : r.quote_message_id;
     if ((c.name !== "create_quote" && !app) || c.outcome !== "ok" || typeof id !== "string") continue;
-    const m = /^Q-(\d+)\s+v(\d+)$/.exec(String(r.quote ?? ""));
+    const m = /^[QT]-\d+\s+v\d+$/.test(String(r.quote ?? "")) ? parseQuoteRef(String(r.quote)) : null;
     if (!m) continue;
     out.push({
       messageId: id,
       conversationId: c.conversationId ?? "",
       quoteId: typeof r.quote_id === "string" ? r.quote_id : null,
-      number: Number(m[1]),
-      version: typeof r.quote_version === "number" ? r.quote_version : Number(m[2]),
+      number: m.number,
+      ...(m.isTest ? { isTest: true } : {}),
+      version: typeof r.quote_version === "number" ? r.quote_version : m.version!,
       held: !app && r.quote_held === true,
       headline: validHeadline(r.headline),
     });
@@ -165,7 +170,7 @@ export type QuoteApproval = {
 };
 
 // Raw rows the loader gives (subsets of the schema's rows).
-export type CardQuote = { id: string; leadId: string; number: number; status: string; currentVersion: number };
+export type CardQuote = { id: string; leadId: string; number: number; isTest?: boolean; status: string; currentVersion: number };
 export type CardVersion = {
   id: string; quoteId: string; version: number; currency: string; pricesIncludeTax: boolean; taxRateBp: number; discountBp: number;
   oneTimeSubtotalMinor: number; oneTimeDiscountMinor: number; oneTimeTaxMinor: number; oneTimeTotalMinor: number;
@@ -304,11 +309,11 @@ function cardView(r: Resolved, data: CardData, ctx: CardContext, around: { previ
   const base: QuoteCardView = {
     messageId: r.input.link.messageId, quoteId: r.quote.id, leadId: r.quote.leadId, state: r.state, lang, dir: dirOf(lang),
     seller: sellerName, initials: initialsOf(sellerName), brand: ctx.brand,
-    label: tr("buyer.qcard.aria", { ref: `Q-${r.quote.number}` }), title: tr("buyer.qcard.your_quote"), ref: null, sub: null, headline: null, headlineName: null,
+    label: tr("buyer.qcard.aria", { ref: quoteNumberLabel(r.quote.number, r.quote.isTest === true) }), title: tr("buyer.qcard.your_quote"), ref: null, sub: null, headline: null, headlineName: null,
     lines: [], fold: null, more: null, rows: [], total: null, afterTotal: null, monthly: null,
     delivery: null, deliveryDate: null, firstCharge: null, validUntil: null, status: null, summary: null, sellerOnly: null, approval: null,
   };
-  if (r.state === "withdrawn" || !v) return { ...base, ref: `Q-${r.quote.number}`, status: tr("buyer.qcard.withdrawn") };
+  if (r.state === "withdrawn" || !v) return { ...base, ref: quoteNumberLabel(r.quote.number, r.quote.isTest === true), status: tr("buyer.qcard.withdrawn") };
   if (r.state === "held") {
     // The buyer never sees a number while the seller decides.
     const held: QuoteCardView = { ...base, label: tr("buyer.qcard.aria_held"), sub: tr("buyer.qcard.checking"), status: tr("buyer.qcard.held_text", { seller: sellerName }) };
@@ -323,7 +328,7 @@ function cardView(r: Resolved, data: CardData, ctx: CardContext, around: { previ
   const hasRecurring = v.recurringTotalMinor > 0 || recurringLines.some(freeLine);
   const year = v.recurringPeriod === "year";
   // The buyer sees a version only from v2 on (live review, Package 3 item 7).
-  const ref = v.version > 1 ? `Q-${r.quote.number} v${v.version}` : `Q-${r.quote.number}`;
+  const ref = v.version > 1 ? quoteRefLabel(r.quote.number, v.version, r.quote.isTest === true) : quoteNumberLabel(r.quote.number, r.quote.isTest === true);
   const names = itemNames(lines);
   const headline = cardHeadline(r.input.link.headline, names, lang);
   const headlineName = headline && !r.input.link.headline && names.length ? capFirst(names[0]) : null;
@@ -426,7 +431,7 @@ function approvalOf(quote: CardQuote, v: CardVersion, data: CardData): QuoteAppr
   const discountOnly = v.approvalReasons.length > 0 && v.approvalReasons.every((r) => r.kind === "discount_over_limit");
   const limit = v.approvalReasons.find((r) => r.kind === "discount_over_limit")?.limitBp;
   return {
-    ref: `Q-${quote.number} v${v.version}`,
+    ref: quoteRefLabel(quote.number, v.version, quote.isTest === true),
     reasons: v.approvalReasons.map(data.reasonText),
     lines: rows,
     total: unpriced ? null : { label: t(v.taxRateBp > 0 ? "conv.qcard.total_incl_vat" : "conv.qcard.total"), amount: money(v.oneTimeTotalMinor) },

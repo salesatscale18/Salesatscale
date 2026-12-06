@@ -20,6 +20,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { priceWithList, type EngineLine } from "@/lib/pricing/engine";
 import { catalogAutoAdd, engineItems, enginePriceList, pricingContext, requestLinesOf, type PricingContext } from "@/lib/quotes/pricing";
 import { createQuote, markQuoteSent, QUOTE_VALID_DAYS } from "@/lib/quotes/service";
+import { parseQuoteRef, quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 import { marketTimezone } from "@/lib/markets/settings";
 import { localDateIso } from "@/lib/format";
 import { createOrderForm } from "@/lib/orders/service";
@@ -515,9 +516,9 @@ function asLines(v: unknown): Line[] | null {
  * lib/agent/app-message.ts). Real channels send it before the agent's reply
  * (replyToBuyer). Returns the message id.
  */
-async function sendQuoteMessage(ctx: ToolContext, number: number, v: QuoteVersion, timezone: string): Promise<string> {
+async function sendQuoteMessage(ctx: ToolContext, number: number, v: QuoteVersion, timezone: string, isTest: boolean): Promise<string> {
   const language = ctx.language ?? "en";
-  const body = await quoteMessageBody(ctx.db, ctx.accountId, number, v, timezone, language);
+  const body = await quoteMessageBody(ctx.db, ctx.accountId, number, v, timezone, language, isTest);
   const id = randomUUID();
   const at = new Date();
   await ctx.db.insert(messages).values({ id, accountId: ctx.accountId, conversationId: ctx.conversationId, actor: "agent", body, language, createdAt: at });
@@ -527,7 +528,7 @@ async function sendQuoteMessage(ctx: ToolContext, number: number, v: QuoteVersio
 }
 
 /** The fixed-layout text of a quote version (the card's fallback and what WhatsApp sends). Also used after a seller approval. */
-export async function quoteMessageBody(db: Db, accountId: string, number: number, v: QuoteVersion, timezone: string, language: string): Promise<string> {
+export async function quoteMessageBody(db: Db, accountId: string, number: number, v: QuoteVersion, timezone: string, language: string, isTest = false): Promise<string> {
   const lines = await db.select().from(quoteLines)
     .where(and(eq(quoteLines.accountId, accountId), eq(quoteLines.quoteVersionId, v.id))).orderBy(quoteLines.sortOrder);
   const ids = [...new Set(lines.map((l) => l.catalogItemId).filter((x): x is string => !!x))];
@@ -537,7 +538,7 @@ export async function quoteMessageBody(db: Db, accountId: string, number: number
     : [];
   const itemOf = new Map(items.map((i) => [i.id, i]));
   return quoteMessageText({
-    number, currency: v.currency, pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, discountBp: v.discountBp,
+    number, ...(isTest ? { isTest } : {}), currency: v.currency, pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, discountBp: v.discountBp,
     lines: lines.map((l) => {
       const item = l.catalogItemId ? itemOf.get(l.catalogItemId) : undefined;
       return {
@@ -580,16 +581,30 @@ function isMisplacedConfirm(u: unknown): boolean {
   return value === true || (typeof value === "string" && /^(true|yes)$/i.test(value.trim()));
 }
 
-/** The lead's quote by its reference ("Q-1010", "Q-1010 v2") or id; only a quote of this account and this lead. */
-async function leadQuoteByRef(ctx: ToolContext, refIn: unknown) {
+/**
+ * The lead's quote by its reference ("Q-1010", "Q-1010 v2", a test quote's "T-3") or id; only a quote of this account
+ * and this lead. A labelled reference keeps its sequence (lib/quotes/numbers.ts parseQuoteRef), so "T-1" (test 1001)
+ * and "Q-1001" never resolve to each other.
+ */
+export async function leadQuoteByRef(ctx: Pick<ToolContext, "db" | "accountId" | "leadId">, refIn: unknown) {
   const ref = String(refIn ?? "").trim();
   const byId = UUID_RE.test(ref);
-  const number = byId ? NaN : Number(ref.replace(/^\s*Q-?/i, "").replace(/\s*v\d+$/i, ""));
-  if (!byId && !Number.isInteger(number)) return null;
-  const [q] = await ctx.db.select().from(quotes).where(and(
-    eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId), byId ? eq(quotes.id, ref.toLowerCase()) : eq(quotes.number, number),
-  ));
-  return q ?? null;
+  const parsed = byId ? null : parseQuoteRef(ref);
+  if (!byId && !parsed) return null;
+  const rows = await ctx.db.select().from(quotes).where(and(
+    eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId),
+    byId ? eq(quotes.id, ref.toLowerCase()) : eq(quotes.number, parsed!.number),
+  )).limit(2);
+  if (byId || !parsed) return rows[0] ?? null;
+  const same = rows.filter((q) => parsed.isTest === null || q.isTest === parsed.isTest);
+  if (same.length === 1) return same[0];
+  // A bare number an older test lead holds twice (a Q- quote and a T- one) names neither.
+  if (same.length > 1) return null;
+  // "Q-<n>" for a test quote stored as <n> (only when this lead has no real Q-<n>): voice calls still name quotes
+  // "Q-<number>" (lib/voice/engine.ts send_order_form fix-up, its quote facts) until they adopt quoteNumberLabel.
+  // "T-<n>" never falls back to a real quote.
+  if (parsed.isTest === false) return rows.find((q) => q.isTest) ?? null;
+  return null;
 }
 
 /** Ok check_offer and create_quote calls of this lead: stored ones and this turn's. */
@@ -824,7 +839,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       )).limit(2);
       if (current.length === 1) {
         q = current[0];
-        fallback = { quote_ref_fallback: { asked: String(args.quote ?? ""), used: `Q-${q.number}` } };
+        fallback = { quote_ref_fallback: { asked: String(args.quote ?? ""), used: quoteNumberLabel(q.number, q.isTest) } };
       }
     }
     const refuse = (rule: string, extra: Record<string, unknown> = {}) => refuseWith(rule, { ...extra, ...fallback });
@@ -893,12 +908,12 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       const s = r.namedSkip?.reason;
       const why = !s ? "none_left" : s === "off" ? "not_offered_by_seller" : s === "made" ? "already_offered" : s.code;
       const result = {
-        ok: true, quote: `Q-${q.number} v${v.version}`, ...fallback, now, offer: null, ...(standing ? { standing_offer: offerRef(standing) } : {}),
+        ok: true, quote: quoteRefLabel(q.number, v.version, q.isTest), ...fallback, now, offer: null, ...(standing ? { standing_offer: offerRef(standing) } : {}),
         tried: reason, fits: false, why, ...(s && typeof s === "object" && s.detail ? { why_detail: s.detail } : {}), next_available: r.nextAvailable,
         beyond_this: OFFER_BEYOND_THIS,
         ...tierNext,
         // The seller's card "nothing more" (no record for a named trade that does not fit: the order was not walked).
-        ...(r.none === "exhausted" ? { record: { exhausted: true, quoteId: q.id, quoteNumber: q.number, tried } satisfies NoOfferRecord } : {}),
+        ...(r.none === "exhausted" ? { record: { exhausted: true, quoteId: q.id, quoteNumber: q.number, ...(q.isTest ? { quoteTest: true } : {}), tried } satisfies NoOfferRecord } : {}),
       };
       rememberOfferCall(ctx, name, args, result);
       return { outcome: "ok", result };
@@ -914,12 +929,12 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       before: { todayMinor: o.before.todayMinor, recurringMinor: o.before.recurring.totalMinor },
       after: { todayMinor: o.after.todayMinor, recurringMinor: o.after.recurring.totalMinor },
       recurringPeriod: o.after.recurringPeriod,
-      quoteId: q.id, quoteNumber: q.number, quoteVersion: v.version,
+      quoteId: q.id, quoteNumber: q.number, quoteVersion: v.version, ...(q.isTest ? { quoteTest: true } : {}),
       priceListId: p.priceList.list.id, catalogVersionId: p.catalog.version.id, expiresAt: v.validUntil.toISOString(), tried,
     };
     const change = o.after.todayMinor - o.before.todayMinor;
     const result = {
-      ok: true, quote: `Q-${q.number} v${v.version}`, ...fallback, price_basis:priceBasis(p.priceList.list.pricesIncludeTax, p.priceList.list.taxRateBp), now,
+      ok: true, quote: quoteRefLabel(q.number, v.version, q.isTest), ...fallback, price_basis:priceBasis(p.priceList.list.pricesIncludeTax, p.priceList.list.taxRateBp), now,
       offer: {
         offer_id: id, trade: o.type, place: `offer ${r.next.place.n} of ${r.next.place.of} in the seller's order`, ...(r.next.again ? { offered_before: true } : {}),
         terms, lines: o.terms.lines, sites: o.terms.sites ?? null, discount_percent: o.terms.percentBp / 100,
@@ -1187,7 +1202,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     // A ready quote goes to the buyer as the app's own message, in a fixed layout; the agent adds only the closing sentence.
     // Awaiting approval: no message and no totals to promise (the agent says it has asked the team, and keeps going).
     const quoteTz = account ? marketTimezone(account, quoteMarket) : "UTC";
-    const quoteMessageId = !awaiting && !r.reused ? await sendQuoteMessage(ctx, r.quote.number, v, quoteTz) : null;
+    const quoteMessageId = !awaiting && !r.reused ? await sendQuoteMessage(ctx, r.quote.number, v, quoteTz, r.quote.isTest) : null;
     // The buyer has the quote now (card on the web chats, its text on WhatsApp): Draft → Sent.
     if (quoteMessageId) await markQuoteSent(ctx.db, ctx.accountId, r.quote.id);
     // Awaiting approval: the buyer's web chat gets a placeholder card with no numbers (P11 wave 2), replaced in place once the seller approves.
@@ -1210,7 +1225,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     const tierNext = awaiting ? null : await nextTiersOf(ctx, v, false);
     const quoteResult: Record<string, unknown> = {
         ok: true,
-        quote: `Q-${r.quote.number} v${v.version}`,
+        quote: quoteRefLabel(r.quote.number, v.version, r.quote.isTest),
         ...(v.removedAutoAdd.length ? { removed_at_buyer_request: v.removedAutoAdd } : {}),
         ...(cannotRemove.length
           ? { cannot_remove: cannotRemove, cannot_remove_message: `These lines cannot be removed and stay on the quote: ${cannotRemove.join(", ")}. Tell the buyer they are required.` }
@@ -1258,16 +1273,9 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     const deal = await readDealState(ctx.db, ctx.accountId, ctx.leadId);
     const missing = missingFields(ctx.playbook, deal?.fields ?? {}, "before_quote");
     if (missing.length) return refuse("Before-quote fields missing", { missing: missing.map((f) => f.label), message: "Ask the buyer for these first." });
-    // The quote by its reference ("Q-1010") or by its id (a uuid, also in create_quote's result); either way only a
-    // quote of this account and this lead.
-    const ref = String(args.quote ?? "").trim();
-    const byId = UUID_RE.test(ref);
-    const number = byId ? NaN : Number(ref.replace(/^\s*Q-?/i, "").replace(/\s*v\d+$/i, ""));
-    const [q] = byId || Number.isInteger(number)
-      ? await ctx.db.select().from(quotes).where(and(
-        eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId), byId ? eq(quotes.id, ref.toLowerCase()) : eq(quotes.number, number),
-      ))
-      : [];
+    // The quote by its reference ("Q-1010", "T-3") or by its id (a uuid, also in create_quote's result); either way only a
+    // quote of this account and this lead (leadQuoteByRef).
+    const q = await leadQuoteByRef(ctx, args.quote);
     if (!q) return refuse("Quote not found for this buyer", { message: "Create a quote first with create_quote." });
     const [conv] = await ctx.db.select().from(conversations).where(eq(conversations.id, ctx.conversationId));
     // WhatsApp allows free text only within 24 hours of the buyer's last message: no link that could not be sent.

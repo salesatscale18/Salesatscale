@@ -14,6 +14,7 @@
  */
 import { isQuoteMessageText } from "@/lib/agent/quote-message";
 import { QUOTE_CARD_WAIT_MS } from "./rules";
+import { quoteRefLabel } from "@/lib/quotes/numbers";
 import { placeBookingCards } from "@/lib/chat/booking-order";
 import { marketOfLead } from "@/lib/markets/lead-settings";
 import { marketContactSettings } from "@/lib/markets/settings";
@@ -686,7 +687,7 @@ export async function linkPreviews(db: Db, accountId: string, bodies: string[], 
     const s = view.form.snapshot;
     out.set(l.url, {
       url: l.url, seller: displaySeller(view.form, lang),
-      ref: view.state === "signed" && view.order ? orderLabel(s.seller.tradeName, view.order.number) : `Q-${s.quote.number} v${s.quote.version}`,
+      ref: view.state === "signed" && view.order ? orderLabel(s.seller.tradeName, view.order.number) : quoteRefLabel(s.quote.number, s.quote.version, s.quote.isTest === true),
       oneTime: s.oneTime.totalMinor ? formatMoney(s.oneTime.totalMinor, s.currency) : null,
       recurring: s.recurring.totalMinor ? formatMoney(s.recurring.totalMinor, s.currency) : null,
       pay: view.state === "signed" && !!view.order && view.order.paymentStatus !== "paid" && view.order.paymentStatus !== "refunded",

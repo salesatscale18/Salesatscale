@@ -11,11 +11,12 @@
  */
 import { t } from "@/lib/i18n";
 import { orderFormLinks } from "@/lib/simulator/rules";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 /** What the preview knows about one message beyond its body. */
 export type PreviewFacts = {
   /** The message is a quote card: its number and version (the version shows from v2 on, as on the card). */
-  quote?: { number: number; version: number } | null;
+  quote?: { number: number; version: number; isTest?: boolean } | null;
   /** Order-form link previews by URL (lib/simulator/service.ts linkPreviews): "Q-1002 v1", and whether it waits for payment. */
   forms?: ReadonlyMap<string, { ref: string; pay?: boolean }>;
 };
@@ -37,7 +38,7 @@ const shownRef = (ref: string) => ref.replace(/ v1$/, "");
 /** The preview text of one message body (without the "Agent:" part), on one line, cut at PREVIEW_MAX. */
 export function previewText(body: string, facts: PreviewFacts = {}): string {
   if (facts.quote) {
-    const ref = `Q-${facts.quote.number}${facts.quote.version > 1 ? ` v${facts.quote.version}` : ""}`;
+    const ref = `${quoteNumberLabel(facts.quote.number, facts.quote.isTest === true)}${facts.quote.version > 1 ? ` v${facts.quote.version}` : ""}`;
     return t("inbox.preview.quote", { ref });
   }
   let text = body;
