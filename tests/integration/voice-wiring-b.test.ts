@@ -141,7 +141,8 @@ async function spokenOf(q: Record<string, unknown>, order?: QuoteOrder) {
   const [account] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc));
   // The model's result names the quote as "Q-<n> v<version>" (no ids).
   const [, n, version] = /^Q-(\d+) v(\d+)/.exec(String(q.quote))!;
-  const [row] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, acc), eq(quotes.number, Number(n))));
+  // Test calls: the quote is in the test sequence (quotes.is_test), numbered apart from real quotes.
+  const [row] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, acc), eq(quotes.isTest, true), eq(quotes.number, Number(n))));
   const s = await loadQuoteSpoken(db, { account, quoteId: row.id, version: Number(version), language: "en", ...(order ? { order } : {}) });
   return s!;
 }
