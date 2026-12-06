@@ -22,6 +22,7 @@ import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhi
 import { recordingOf } from "@/lib/sources/recording-service";
 import { estimateText, speakerName } from "@/lib/sources/recording";
 import { storedFileOf } from "@/lib/sources/blob";
+import { playsInBrowser } from "@/lib/sources/recording-types";
 import { parseClock } from "@/lib/sources/transcript";
 import { transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
 import { usdText } from "@/lib/ai/usage";
@@ -134,6 +135,8 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   // A call's recording (lib/sources/recording-service.ts): its state, the player and the estimate.
   const rec = isCall ? recordingOf(o) : null;
   const recFile = rec ? storedFileOf(o) : null;
+  /** AMR / 3GP: no player (browsers cannot play them), so no seeking from the transcript either. */
+  const recPlayable = !!rec && !!recFile && playsInBrowser(rec.contentType, rec.fileName);
   const recState = rec ? (source.status === "failed" && (rec.state === "uploading" || rec.state === "transcribing") ? "failed" : rec.state) : null;
   const recModel = transcriptionModel();
   const recEstimate = rec ? estimateText(transcriptionUsdPerSecond(rec.model ?? recModel), rec.audioSec ?? rec.declaredSec ?? o.durationSec) : null;
@@ -206,7 +209,9 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
           <h2 id="rc-h" className="sas-heading" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Icon name="audio-lines" />{t("sources.rec.title")}</h2>
           <span className="sas-small" data-recording-state="">{t(`sources.rec.state.${recState}`)}</span>
         </div>
-        {recFile && recState !== "uploading" ? (
+        {recFile && recState !== "uploading" && !recPlayable ? (
+          <span className="sas-small" data-no-player="">{t("sources.rec.cannot_play")}</span>
+        ) : recFile && recState !== "uploading" ? (
           <audio id="call-player" controls preload="metadata" src={`${here}/recording`} style={{ width: "100%" }} data-player="">
             {t("sources.rec.no_player")}
           </audio>
@@ -273,7 +278,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   return (
     <main className="sas-shell__content">
       <RefreshWhileProcessing active={source.status === "processing"} />
-      {recFile ? <SeekLinks player="call-player" /> : null}
+      {recPlayable ? <SeekLinks player="call-player" /> : null}
       <header className="sas-page-head">
         <div className="sas-stack-2" style={{ gap: 4, flex: "1 1 300px", minWidth: 0 }}>
           <nav aria-label={t("sources.detail.breadcrumb")} className="sas-small"><a href={list}>{t("sources.title")}</a> / {kindTitle}</nav>
@@ -344,7 +349,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
                 <ol className="sas-transcript" aria-label={t("sources.call.transcript")}>
                   {sections.map((s) => (
                     <li key={s.id} className="sas-transcript__line" id={`l-${s.position}`} style={marked.has(s.locator) ? { background: "var(--agent-soft)", boxShadow: "inset 3px 0 0 var(--agent)" } : undefined}>
-                      <a className="sas-transcript__time" href={`#l-${s.position}`} data-seek={recFile && parseClock(s.locator) !== null ? String(parseClock(s.locator)) : undefined} title={recFile && parseClock(s.locator) !== null ? t("sources.rec.play_from", { time: s.locator }) : undefined}>{s.locator}</a>
+                      <a className="sas-transcript__time" href={`#l-${s.position}`} data-seek={recPlayable && parseClock(s.locator) !== null ? String(parseClock(s.locator)) : undefined} title={recPlayable && parseClock(s.locator) !== null ? t("sources.rec.play_from", { time: s.locator }) : undefined}>{s.locator}</a>
                       <span className="sas-transcript__who" style={s.heading === "Rep" ? { color: "var(--primary)" } : { color: "var(--ink)" }}>{highlight(s.heading ?? "", q)}</span>
                       <span dir="auto" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{highlight(s.text, q)}</span>
                     </li>
