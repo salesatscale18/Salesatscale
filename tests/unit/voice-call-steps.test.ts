@@ -90,7 +90,10 @@ describe("(a) the call's stage swaps keyed on the step's kind", () => {
     // The instructions' block, read through the call's steps.
     const text = `## Rules\n${PRICES_ALLOWED_LINE}\n\n${orderBlock(4)}`;
     expect(quoteFlowInstructions(text, NO_RECOMMEND)).toBe(`## Rules\n${PRICES_ALLOWED_LINE}\n\n${orderBlock(4).replace(PRICES_ALLOWED_LINE, pricesAfterQuoteLine())}`);
-    expect(quoteFlowInstructions(text)).toBe(text);
+    // Read against the default flow, step 4 is Quote and close (by its number, never its title): the before-quote
+    // prices line, as the tool result's block has it (quoteFlowStage).
+    expect(quoteFlowInstructions(text)).toBe(`## Rules\n${PRICES_ALLOWED_LINE}\n\n${orderBlock(4).replace(PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE)}`);
+    expect(quoteFlowStage(orderBlock(4)).block).toBe(orderBlock(4).replace(PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE));
   });
   it("a renamed step keeps its swaps (the kind, never the title)", () => {
     const renamed = quoteBlock(4).replace("Quote and close", "Price and close");
