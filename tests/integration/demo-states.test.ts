@@ -112,7 +112,7 @@ describe("demo account review states", () => {
       // Their sources show Ready (facts to review), not Approved.
       expect(sourceDisplayStatus("ready", counts.get(f.sourceId!))).toBe("ready");
     }
-    const questions = (await unansweredQuestions(db, accountId)).map((q) => q.question);
+    const questions = (await unansweredQuestions(db, accountId, 10, NOW)).map((q) => q.question);
     expect(questions.sort()).toEqual([...OPEN_QUESTIONS].sort());
   });
 
@@ -230,11 +230,11 @@ describe("demo account review states", () => {
     expect(parkedCalls).not.toContain("hand_off_to_human");
     expect(await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, parked.id), eq(leadEvents.type, "handoff.requested")))).toHaveLength(0);
     // Needs you: a question to answer (must-have, the buyer's words), not a hand-off.
-    const items = await needsYou(db, accountId, new Date());
+    const items = await needsYou(db, accountId, NOW);
     expect(items.find((i) => i.leadId === parked.id)).toMatchObject({ kind: "team_question", question: OPEN_QUESTIONS[0], mustHave: true, buyerWords: PARKED_QUESTION.buyerWords });
     expect(items.some((i) => i.leadId === parked.id && i.kind === "human_handling")).toBe(false);
     // Knowledge: the question once, with the lead and the must-have flag.
-    const q = (await unansweredQuestions(db, accountId)).find((x) => x.question === OPEN_QUESTIONS[0])!;
+    const q = (await unansweredQuestions(db, accountId, 10, NOW)).find((x) => x.question === OPEN_QUESTIONS[0])!;
     expect(q.asks).toEqual([expect.objectContaining({ leadId: parked.id, leadName: STATE_LEADS.needsYou.fullName, mustHave: true, buyerWords: PARKED_QUESTION.buyerWords, isTest: false })]);
     // The upset buyer: handed over at once, with the "The buyer is upset" play recorded.
     expect(upset.status).toBe("human_handling");
@@ -243,7 +243,7 @@ describe("demo account review states", () => {
     const [handoff] = await db.select().from(leadEvents).where(and(eq(leadEvents.leadId, upset.id), eq(leadEvents.type, "handoff.requested")));
     expect(handoff.data).toMatchObject({ objections: [{ play: "handoff", status: "open" }] });
     // Account-scoped: the other demo account has its own.
-    expect((await needsYou(db, otherId, new Date())).some((i) => i.leadId === parked.id)).toBe(false);
+    expect((await needsYou(db, otherId, NOW)).some((i) => i.leadId === parked.id)).toBe(false);
   });
 
   it("has one human-handled and two needs-you conversations (the upset buyer was handed off; one started at the spend cap)", async () => {
@@ -511,7 +511,7 @@ describe("demo account review states", () => {
     const [version] = await db.select().from(agentVersions).where(and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live")));
     expect(version.playbook.handOffWhen).toBe("The buyer is upset, complains, raises a legal or existing-customer issue, or insists on a person.");
     expect(mentionsUnknownQuestions(version.playbook.handOffWhen)).toBe(false);
-    const q = (await unansweredQuestions(db, accountId)).find((x) => x.question === OPEN_QUESTIONS[1])!;
+    const q = (await unansweredQuestions(db, accountId, 10, NOW)).find((x) => x.question === OPEN_QUESTIONS[1])!;
     expect(q.question).toBe("Do you offer on-site training in our city?");
     expect(q.asks).toEqual([expect.objectContaining({ isTest: true, buyerWords: "on-site training in our city" })]);
     expect(q.times).toBe(1);
