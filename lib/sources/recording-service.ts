@@ -30,9 +30,10 @@ import { transcriptionCostMicros, transcriptionModel, transcriptionUsdPerSecond 
 import { AiBudgetError, budgetGuarded, setupBudget, setupBudgetText, TRANSCRIPTION_USAGE_ACTION } from "@/lib/ai/usage";
 import { t } from "@/lib/i18n";
 import { isUuid } from "@/lib/security/ids";
+import { amrInfo, amrTo3gp } from "./amr";
 import { blobEnvironment, sourceFilePath, storedFileOf, type OriginWithFile } from "./blob";
 import {
-  defaultRep, recordingContentType, RECORDING_ACCEPT, RECORDING_CONTENT_TYPES, RECORDING_MAX_BYTES, RECORDING_MAX_SECONDS, turnsFrom, turnsToText,
+  defaultRep, isAmrContentType, recordingContentType, RECORDING_ACCEPT, RECORDING_CONTENT_TYPES, RECORDING_MAX_BYTES, RECORDING_MAX_SECONDS, turnsFrom, turnsToText,
   type RecordingInfo, type RecordingLimits,
 } from "./recording";
 import { getSource, listSections, saveParse, SourceInputError } from "./service";
@@ -119,10 +120,11 @@ export const RECORDING_TEXT = {
   consent: "Confirm that you may use this recording or transcript.",
   preview: "Recordings cannot be uploaded on a Preview deployment. Use the live app.",
   noStore: "Recording uploads are not set up yet (no file store).",
-  type: (name: string) => `${name}: upload a recording as MP3, M4A, WAV, WEBM, OGG, MP4, AAC, FLAC or MOV.`,
+  type: (name: string) => `${name}: upload a recording as MP3, M4A, WAV, WEBM, OGG, MP4, AAC, FLAC, MOV, AMR or 3GP.`,
   size: (name: string) => `${name}: the recording is larger than 100 MB.`,
   empty: (name: string) => `${name}: the file is empty.`,
   length: (name: string) => `${name}: the recording is longer than 90 minutes.`,
+  notAmr: (name: string) => `${name}: this is not a readable AMR recording.`,
   notUploaded: "The upload did not finish. Delete this call and upload the recording again.",
   failed: "We could not transcribe this recording.",
   budget: "The platform's monthly AI budget is used up. Try again next month or ask the platform team.",
@@ -131,6 +133,9 @@ export const RECORDING_TEXT = {
 
 /** The setup AI budget (lib/ai/usage.ts) is used up: no upload and no transcription until next month. */
 export const setupBudgetRefusal = () => t("sources.rec.setup_budget", { budget: setupBudgetText() });
+
+/** startCallRecording refused because the setup AI budget is used up: a batch stops here instead of trying the next file. */
+export class SetupBudgetExceeded extends SourceInputError {}
 
 /** What the "Add call" form needs to know about recordings here: limits, price, and why uploads are off (Preview, no store). */
 export function recordingLimits(env: Env = process.env): RecordingLimits {
@@ -167,7 +172,7 @@ export async function startCallRecording(
   const env = deps.env ?? process.env;
   const now = deps.now ?? new Date();
   const contentType = checkRecording(input, env, storeOf(deps));
-  if ((await setupBudget(db, accountId, now)).exceeded) throw new SourceInputError(setupBudgetRefusal());
+  if ((await setupBudget(db, accountId, now)).exceeded) throw new SetupBudgetExceeded(setupBudgetRefusal());
   const fileName = (input.fileName.split(/[\\/]/).pop() ?? "recording").slice(0, 200);
   const date = input.callDate && /^\d{4}-\d{2}-\d{2}$/.test(input.callDate) ? input.callDate : undefined;
   const declared = input.durationSec && input.durationSec > 0 ? Math.round(input.durationSec) : undefined;
@@ -278,6 +283,21 @@ export async function retryRecording(db: Db, accountId: string, sourceId: string
   return true;
 }
 
+/**
+ * The audio as the model gets it. AMR (not among the provider's documented
+ * input formats; 3GPP is) goes as the same frames in a 3GP file, after its
+ * length is counted again from the frames (the browser's figure is not
+ * trusted for the 90-minute limit). Other types go as stored.
+ */
+export function prepareAudio(bytes: Uint8Array, contentType: string, fileName: string): { audio: Uint8Array; mediaType: string; seconds?: number } | { error: string } {
+  if (!isAmrContentType(contentType)) return { audio: bytes, mediaType: contentType };
+  const info = amrInfo(bytes);
+  const wrapped = info && info.frames ? amrTo3gp(bytes) : null;
+  if (!info || !wrapped) return { error: RECORDING_TEXT.notAmr(fileName) };
+  if (info.seconds > RECORDING_MAX_SECONDS) return { error: RECORDING_TEXT.length(fileName) };
+  return { audio: wrapped, mediaType: "audio/3gpp", seconds: info.seconds };
+}
+
 /** The language hint: the account's language when it has exactly one ("he", "en"); null lets the model detect it. */
 export function languageHint(languages: string[] | null | undefined): string | null {
   const l = (languages ?? []).filter(Boolean);
@@ -308,15 +328,20 @@ export async function transcribeRecording(db: Db, accountId: string, sourceId: s
       return getSource(db, accountId, sourceId);
     }
     const store = storeOf(deps);
-    const audio = store ? await store.bytes(file.blobPath) : null;
-    if (!audio) {
+    const stored = store ? await store.bytes(file.blobPath) : null;
+    if (!stored) {
       await fail(db, accountId, src, RECORDING_TEXT.notUploaded);
       return getSource(db, accountId, sourceId);
     }
+    const prepared = prepareAudio(stored, file.contentType, rec.fileName);
+    if ("error" in prepared) {
+      await fail(db, accountId, src, prepared.error);
+      return getSource(db, accountId, sourceId);
+    }
     const out = await budgetGuarded(db, deps.transcriber, () => now).create({
-      model, audio, mediaType: file.contentType, language: languageHint(deps.languages),
+      model, audio: prepared.audio, mediaType: prepared.mediaType, language: languageHint(deps.languages),
     });
-    const audioSec = Math.round(out.durationInSeconds ?? rec.declaredSec ?? 0);
+    const audioSec = Math.round(out.durationInSeconds ?? prepared.seconds ?? rec.declaredSec ?? 0);
     const costMicros = transcriptionCostMicros(model, audioSec, env) ?? 0;
     // The cost is recorded as soon as the model answered: it is spent even if storing fails below.
     await writeAudit(db, deps.actor ?? null, {
