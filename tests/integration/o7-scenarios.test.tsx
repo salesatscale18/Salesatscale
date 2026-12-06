@@ -129,7 +129,7 @@ describe("O7: objection scenarios end to end (ScriptedLlm)", () => {
     const close: Step[] = [
       step(use("o", "update_deal_state", { ...deal(obj("too_expensive", null, "settled")), recommendation_confirmed: true })),
       // The quote number from the conversation so far (the quote turn).
-      (req) => step(use("s", "send_order_form", { quote: JSON.stringify(req.messages).match(/Q-\d+/g)?.at(-1) ?? "" }))(req),
+      (req) => step(use("s", "send_order_form", { quote: JSON.stringify(req.messages).match(/[QT]-\d+/g)?.at(-1) ?? "" }))(req),
       step(say("Great. The order form is below.")),
     ];
     const passed = await play("buying_signal", [...start, close]);

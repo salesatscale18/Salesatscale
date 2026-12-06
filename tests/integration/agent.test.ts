@@ -108,7 +108,7 @@ describe("agent turns (scripted model)", () => {
     // Prices were withheld at search time (nothing confirmed yet); the quote's totals say which side of VAT they are on.
     expect(calls[1].result).toMatchObject({ prices: "withheld until the buyer confirms the recommendation or asks for the price" });
     expect(calls[2].result).toMatchObject({
-      quote: "Q-1001 v1",
+      quote: "T-1 v1",
       totals: { total_today_including_vat: "₪4,860.00", subtotal_before_vat: "₪4,118.64", vat_rate: "18%", vat_amount: "₪741.36", recurring_total_including_vat: "₪180.00/month" },
       message: "The quote message was sent to the buyer by the app. Do not repeat the lines or totals. Add only the closing sentence.",
     });
@@ -125,7 +125,7 @@ describe("agent turns (scripted model)", () => {
     // The app's quote message comes before the agent's reply, which carries the calls.
     expect(thread.map((x) => x.message.actor)).toEqual(["buyer", "agent", "agent"]);
     expect(thread[1].message.id).toBe(calls[2].result.quote_message_id);
-    expect(thread[1].message.body).toMatch(/^\*Quote Q-1001\*\n6 × Wireless fridge sensor \(SNS-200\): ₪3,540\n/);
+    expect(thread[1].message.body).toMatch(/^\*Quote T-1\*\n6 × Wireless fridge sensor \(SNS-200\): ₪3,540\n/);
     expect(thread[2].calls).toHaveLength(3);
   });
 
