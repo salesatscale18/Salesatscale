@@ -253,6 +253,17 @@
 .sas-setup-card__text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .sas-setup-card__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .sas-setup-card .sas-progress { max-width: 420px; }
+/* The Overview's essentials fold (essentials-fold.tsx; same pattern as the test lab's folds): the count line is the
+   button, with a chevron; the rest opens below it. Logical properties only (RTL). */
+.sas-ess-fold { display: flex; flex-direction: column; gap: 6px; }
+.sas-ess-fold__btn { display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; min-height: 32px; padding: 2px 6px; margin-inline-start: -6px; background: none; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.sas-ess-fold__btn:hover strong { color: var(--primary); }
+.sas-ess-fold__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sas-ess-fold__chev { flex: none; width: 16px; height: 16px; color: var(--ink-muted); transition: transform 200ms ease-out; }
+.sas-ess-fold__btn[aria-expanded="true"] .sas-ess-fold__chev { transform: rotate(180deg); }
+.sas-ess-fold__body { display: flex; flex-direction: column; gap: 6px; }
+.sas-ess-fold__body[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .sas-ess-fold__chev { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .sas-progress__fill { transition: none; } }
 .sas-nav__user { margin-block-start: auto; display: flex; align-items: center; gap: 10px; padding: 10px 6px 0; border-block-start: 1px solid var(--line); }
 .sas-nav__user-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }

@@ -23,7 +23,7 @@ import { MarketCards } from "./market-cards";
 import { setupProgress } from "@/lib/overview/setup";
 import { loadGoLive } from "@/lib/accounts/go-live";
 import { essentialsOf } from "@/lib/accounts/essentials";
-import { EssentialsSummary } from "./setup/go-live/essentials";
+import { OverviewEssentials } from "./setup/go-live/essentials";
 import { spendStateForRequest, spendTexts } from "@/lib/ai/usage";
 import { talkHref } from "@/lib/assistant/types";
 
@@ -236,6 +236,11 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       {account.status !== "live" ? (() => {
         const doneCount = SETUP_STEPS.filter((s) => (done as ReadonlySet<string>).has(s.id)).length;
         const next = SETUP_STEPS.find((s) => s.id === firstOpen);
+        const assistantLine = (
+          <span className="sas-small" data-setup-assistant="">
+            {t("overview.setup.assistant_lead")} <a href={talkHref("all")} aria-haspopup="dialog">{t("overview.setup.assistant_link")}</a>
+          </span>
+        );
         return (
           <section className="sas-panel sas-setup-card" aria-labelledby="setup-h" data-setup-card="">
             <div className="sas-setup-card__text">
@@ -244,11 +249,16 @@ export default async function OverviewPage({ params, searchParams }: { params: P
                 <span className="sas-small">{t("overview.setup.count", { done: doneCount, total: SETUP_STEPS.length })}</span>
               </div>
               <ProgressBar done={doneCount} total={SETUP_STEPS.length} />
-              {goLive ? <EssentialsSummary essentials={essentialsOf(goLive, { sourcesDone: (done as ReadonlySet<string>).has("sources") })} base={base} /> : null}
-              {/* One quiet line: the assistant is a helper (the launcher is on every page), not a second way to set up. */}
-              <span className="sas-small" data-setup-assistant="">
-                {t("overview.setup.assistant_lead")} <a href={talkHref("all")} aria-haspopup="dialog">{t("overview.setup.assistant_link")}</a>
-              </span>
+              {/* One quiet line (owner, 6 Dec 2026): the essentials count opens the open steps, "Later is fine" and the
+                  assistant line (a helper; its launcher is on every page). */}
+              {goLive ? (
+                <OverviewEssentials
+                  essentials={essentialsOf(goLive, { sourcesDone: (done as ReadonlySet<string>).has("sources") })}
+                  base={base}
+                  slug={account.slug}
+                  extra={assistantLine}
+                />
+              ) : assistantLine}
             </div>
             {next ? (
               <a className={buttonClass("primary", "sm")} href={`${base}${next.path}`} data-setup-next={next.id}>

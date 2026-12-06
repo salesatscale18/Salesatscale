@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
-import { leads, sellerAccounts } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { sellerAccounts } from "@/db/schema";
 import { appDb } from "@/lib/auth/account";
 import { dir, isLocale, translator, type Locale } from "@/lib/i18n";
 import { displaySeller, loadForm, orderLabel, signatureFor, snapshotOf } from "@/lib/orders/service";
@@ -34,11 +34,7 @@ export default async function SignedDocumentPage({ params, searchParams }: { par
   const lang: Locale = isLocale(asked) ? asked : isLocale(view.form.language) ? view.form.language : "en";
   const tr = translator(lang);
   // The signing time in the buyer's (market's) zone, as on the payment page; UTC only as the audit value below.
-  const [[account], [formLead]] = await Promise.all([
-    appDb.select({ timezone: sellerAccounts.timezone }).from(sellerAccounts).where(eq(sellerAccounts.id, view.form.accountId)),
-    // A test lead's document is marked "Test", so a shared one is never taken for a real one.
-    appDb.select({ isTest: leads.isTest }).from(leads).where(and(eq(leads.id, view.form.leadId), eq(leads.accountId, view.form.accountId))),
-  ]);
+  const [account] = await appDb.select({ timezone: sellerAccounts.timezone }).from(sellerAccounts).where(eq(sellerAccounts.id, view.form.accountId));
   const date = buyerDateTime(sig.signedAt, buyerZone(s, account?.timezone ?? "UTC"), lang);
   const seller = displaySeller(view.form, lang);
   // Only the hash is monospace: the label around it stays in the page font.
@@ -63,7 +59,7 @@ export default async function SignedDocumentPage({ params, searchParams }: { par
         </header>
         <section className="b-sec">
           <h1 className="b-h1">{tr("buyer.document_title")}</h1>
-          <span data-doc-ids=""><bdi className="b-id">Q-{s.quote.number}</bdi> {ver(s.quote.version)} · <bdi className="b-id">{orderLabel(s.seller.tradeName, view.order.number)}</bdi>{formLead?.isTest ? <> · <span className="b-mut" data-test-label="">{tr("buyer.test_label")}</span></> : null}</span>
+          <span data-doc-ids=""><bdi className="b-id">Q-{s.quote.number}</bdi> {ver(s.quote.version)} · <bdi className="b-id">{orderLabel(s.seller.tradeName, view.order.number)}</bdi></span>
         </section>
         <section className="b-sec">
           <OrderLines s={s} tr={tr} lang={lang} />

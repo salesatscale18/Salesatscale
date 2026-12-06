@@ -33,10 +33,7 @@ describe("model roles", () => {
       ["practice_buyer", "claude-sonnet-5-5", "PRACTICE_BUYER_MODEL"],
       ["practice_judge", "claude-sonnet-5-5", "PRACTICE_JUDGE_MODEL"],
       ["assistant", "claude-opus-5-5", "ASSISTANT_MODEL"],
-      ["flow_test_buyer", "claude-haiku-5-5", "FLOW_TEST_BUYER_MODEL"],
     ]);
-    // "Test this agent" (lib/flow-test): the simulated buyer, Haiku by default, with its own env override.
-    expect(modelFor("flow_test_buyer", { FLOW_TEST_BUYER_MODEL: "claude-sonnet-5-5" })).toBe("claude-sonnet-5-5");
     // The Simulation room's roles (lib/practice): their own env overrides.
     expect(modelFor("practice_buyer", { PRACTICE_BUYER_MODEL: "claude-haiku-5-5" })).toBe("claude-haiku-5-5");
     expect(modelFor("practice_judge", { PRACTICE_JUDGE_MODEL: "claude-opus-5-5" })).toBe("claude-opus-5-5");

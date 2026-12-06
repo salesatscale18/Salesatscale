@@ -185,14 +185,6 @@ export default async function LeadCardPage({
   // The acting person as the version history names them: "you" for the viewer, else their name (never an email).
   const eventTitle = (type: string, data: unknown, by?: Parameters<typeof personName>[0] | null) => leadEventTitle(type, data, t, viewerZone, by ? whoIn(by) : null);
   const callTime = (at: Date, zone: string) => `${viewerTime(at, viewerZone, zone)}${yourTimeSuffix(at, viewerZone, zone)}`;
-  // A quote event names the quote as a person reads it (T-1 for a test quote): by its id, else its number within this lead
-  // (a lead's quotes are all in one sequence).
-  const quoteIsTest = new Map<string, boolean>(leadQuotes.flatMap(({ quote }) => [[quote.id, quote.isTest], [String(quote.number), quote.isTest]]));
-  const eventQuoteRef = (data: unknown, version?: number | string | null) => {
-    const d = data as { number?: number; quoteId?: string } | null;
-    const number = String(d?.number ?? "");
-    return quoteRef(number, version, quoteIsTest.get(String(d?.quoteId ?? "")) ?? quoteIsTest.get(number) ?? false);
-  };
   const timeline: TimelineItem[] = events.map(({ event, user }) => {
     // Signed and paid: success-toned, with the order and its amount.
     const won = event.type === "order_form.signed" || event.type === "order.paid";
@@ -208,10 +200,10 @@ export default async function LeadCardPage({
     title: won ? <span style={{ color: "var(--success)" }} data-tone="success">{title}</span> : title,
     detail:
       won && ord
-        ? <><span className="sas-id">{ord.label}</span> · <span className="sas-num">{ord.amount}</span>{event.type === "order_form.signed" ? <> · <span className="sas-id">{eventQuoteRef(event.data, String((event.data as { version?: number } | null)?.version ?? ""))}</span></> : null}</>
+        ? <><span className="sas-id">{ord.label}</span> · <span className="sas-num">{ord.amount}</span>{event.type === "order_form.signed" ? <> · <span className="sas-id">{quoteRef(String((event.data as { number?: number } | null)?.number ?? ""), String((event.data as { version?: number } | null)?.version ?? ""))}</span></> : null}</>
         : event.type.startsWith("quote.") || event.type.startsWith("order_form.")
         // The quote reference is one ID in the code font (R5-6).
-        ? <><span className="sas-id">{eventQuoteRef(event.data, (event.data as { version?: number } | null)?.version)}</span>{`${user ? ` · ${who(user)}` : event.actor === "agent" ? " · Agent" : ""}${(event.data as { reasons?: string[] } | null)?.reasons?.length ? `: ${(event.data as { reasons: string[] }).reasons.join("; ")}` : ""}`}</>
+        ? <><span className="sas-id">{quoteRef(String((event.data as { number?: number } | null)?.number ?? ""), (event.data as { version?: number } | null)?.version)}</span>{`${user ? ` · ${who(user)}` : event.actor === "agent" ? " · Agent" : ""}${(event.data as { reasons?: string[] } | null)?.reasons?.length ? `: ${(event.data as { reasons: string[] }).reasons.join("; ")}` : ""}`}</>
         : event.type.startsWith("team_question.")
         // O4: the question as the team reads it (and how the answer reached the buyer).
         ? `${String((event.data as { question?: string } | null)?.question ?? "")}${user ? ` · ${who(user)}` : ""}`
@@ -434,9 +426,9 @@ export default async function LeadCardPage({
                   {leadQuotes.map(({ quote, version, older }) => (
                     <li key={quote.id}>
                       {/* Two lines, as the order rows (W6): ID and status, then amounts and date. */}
-                      <a className="sas-list__row sas-lead-doc__row" href={`/app/${account.slug}/orders?${quote.isTest ? "tab=test&" : ""}quote=${quote.id}`} data-quote-row={quote.id}>
+                      <a className="sas-list__row sas-lead-doc__row" href={`/app/${account.slug}/orders?quote=${quote.id}`} data-quote-row={quote.id}>
                         <span className="sas-lead-doc__line">
-                          <span className="sas-id">{quoteRef(quote.number, quote.currentVersion, quote.isTest)}</span>
+                          <span className="sas-id">Q-{quote.number} v{quote.currentVersion}</span>
                           {(() => {
                             const f = furthestQuoteState(displayQuoteStatus(quote.status, version.validUntil, now, tzOf.get(quote.id), orderedQuotes.has(quote.id)), docs.get(quote.id));
                             return f.object === "payment" ? <StatusPill object="payment" state={f.state} /> : f.object === "order_form" ? <StatusPill object="order_form" state={f.state} /> : <StatusPill object="quote" state={f.state} />;

@@ -16,11 +16,10 @@ import { marketTimezone } from "@/lib/markets/settings";
 import { marketWhere } from "@/lib/markets/selection";
 import { marketNameSort } from "@/lib/markets/sort";
 import {
-  conversations, leadEvents, leads, markets, quoteLines, quotes, quoteVersions, sellerAccounts, toolCalls, users,
+  leadEvents, leads, markets, quoteLines, quotes, quoteVersions, sellerAccounts, toolCalls, users,
   type ApprovalReason, type Quote, type QuoteStatus, type QuoteVersion,
 } from "@/db/schema";
 import { writeAudit } from "@/lib/accounts/audit";
-import { nextQuoteNumber } from "./numbers";
 import { displayName } from "@/lib/auth/display";
 import { approvalReasonText, type PricingError, type QuoteRequestLine } from "@/lib/catalog/pricing";
 import { checkFit, type FitResult } from "@/lib/catalog/fit";
@@ -84,10 +83,7 @@ export type QuoteRefusal =
 
 export type QuoteResult = { ok: true; quote: Quote; version: QuoteVersion; reused: boolean } | ({ ok: false } & QuoteRefusal);
 
-/** Postgres unique violation, also when wrapped by Drizzle (DrizzleQueryError.cause), as in lib/leads/service.ts. */
-const isUnique = (e: unknown): boolean =>
-  String((e as { code?: string })?.code ?? e).includes("23505") ||
-  (typeof e === "object" && e !== null && "cause" in e && isUnique((e as { cause?: unknown }).cause));
+const isUnique = (e: unknown) => String((e as { code?: string })?.code ?? e).includes("23505");
 
 async function versionByKey(db: Db, accountId: string, key: string) {
   const [v] = await db.select().from(quoteVersions).where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.idempotencyKey, key)));
@@ -284,14 +280,13 @@ export async function createQuote(db: Db, accountId: string, actor: QuoteActor, 
   const { status, approvedBy } = statusFor(p.priced.approvalReasons, p.priced.complete, actor);
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    // A test lead's quote takes the next number of the test sequence (lib/quotes/numbers.ts): real numbers stay continuous.
-    const [{ top }] = await db.select({ top: max(quotes.number) }).from(quotes).where(and(eq(quotes.accountId, accountId), eq(quotes.isTest, lead.isTest)));
+    const [{ top }] = await db.select({ top: max(quotes.number) }).from(quotes).where(eq(quotes.accountId, accountId));
     const quoteId = randomUUID();
-    const number = nextQuoteNumber(top);
+    const number = (top ?? 1000) + 1;
     const { v, lines } = versionRows(accountId, quoteId, 1, p, actor, input, now, approvedBy);
     try {
       await atomic(db, (q) => [
-        q.insert(quotes).values({ id: quoteId, accountId, leadId, number, isTest: lead.isTest, status, currentVersion: 1, marketId: p.ctx.market.id, createdAt: now }),
+        q.insert(quotes).values({ id: quoteId, accountId, leadId, number, status, currentVersion: 1, marketId: p.ctx.market.id, createdAt: now }),
         q.insert(quoteVersions).values(v),
         ...lines.map((l) => q.insert(quoteLines).values(l)),
         q.insert(leadEvents).values({
@@ -573,30 +568,22 @@ export async function quoteTimezones(db: Db, accountId: string, rows: { id: stri
  * not a held placeholder; or an `app_message` of kind "quote" after an
  * approval) shows as "sent". Matched on "Q-<number> v<current version>", so a
  * newer version the buyer has not had stays "draft". One query; account-scoped.
- * With `leadId` on every row, a match must come from that lead's own conversations: a test quote and a real one
- * can share a number (separate sequences, lib/quotes/numbers.ts), so the label alone could match the other one.
  */
-export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number; leadId?: string }[]): Promise<Set<string>> {
+export async function sentDraftQuoteIds(db: Db, accountId: string, rows: { id: string; number: number; status: QuoteStatus; currentVersion: number }[]): Promise<Set<string>> {
   const drafts = rows.filter((r) => r.status === "draft");
   if (!drafts.length) return new Set();
-  const byLead = drafts.every((q) => q.leadId);
-  const keyOf = (label: string, leadId: string | null) => (byLead ? `${leadId} ${label}` : label);
-  const byLabel = new Map(drafts.map((q) => [keyOf(`Q-${q.number} v${q.currentVersion}`, q.leadId ?? null), q.id]));
+  const byLabel = new Map(drafts.map((q) => [`Q-${q.number} v${q.currentVersion}`, q.id]));
   const label = sql<string>`${toolCalls.result} ->> 'quote'`;
-  const where = and(
-    eq(toolCalls.accountId, accountId), eq(toolCalls.outcome, "ok"),
-    inArray(label, [...new Set(drafts.map((q) => `Q-${q.number} v${q.currentVersion}`))]),
-    or(
-      and(eq(toolCalls.name, "create_quote"), sql`${toolCalls.result} ? 'quote_message_id'`, sql`coalesce(${toolCalls.result} ->> 'quote_held', 'false') <> 'true'`),
-      and(eq(toolCalls.name, "app_message"), sql`${toolCalls.result} ->> 'kind' = 'quote'`),
-    ),
-  );
-  const found: { label: string; leadId: string | null }[] = byLead
-    ? await db.select({ label, leadId: conversations.leadId }).from(toolCalls)
-      .innerJoin(conversations, and(eq(conversations.id, toolCalls.conversationId), eq(conversations.accountId, accountId)))
-      .where(and(where, inArray(conversations.leadId, [...new Set(drafts.map((q) => q.leadId!))])))
-    : (await db.select({ label }).from(toolCalls).where(where)).map((f) => ({ ...f, leadId: null }));
-  return new Set(found.map((f) => byLabel.get(keyOf(f.label, f.leadId))).filter((x): x is string => !!x));
+  const found = await db.select({ label }).from(toolCalls)
+    .where(and(
+      eq(toolCalls.accountId, accountId), eq(toolCalls.outcome, "ok"),
+      inArray(label, [...byLabel.keys()]),
+      or(
+        and(eq(toolCalls.name, "create_quote"), sql`${toolCalls.result} ? 'quote_message_id'`, sql`coalesce(${toolCalls.result} ->> 'quote_held', 'false') <> 'true'`),
+        and(eq(toolCalls.name, "app_message"), sql`${toolCalls.result} ->> 'kind' = 'quote'`),
+      ),
+    ));
+  return new Set(found.map((f) => byLabel.get(f.label)).filter((x): x is string => !!x));
 }
 
 /** The row with the quote's derived "sent" status where sentDraftQuoteIds found one. */
@@ -665,38 +652,6 @@ export async function listQuotes(db: Db, accountId: string, tab: QuoteTab = "quo
     .limit(200);
   const sent = await sentDraftQuoteIds(db, accountId, rows.map((r) => r.quote));
   return rows.map((r) => withSent(r, sent));
-}
-
-/**
- * Test quotes (quotes of test leads: test lab chats and calls, lead page previews, "Test this agent"), newest first:
- * their own list, never mixed into Quotes (listQuotes keeps them out). Shown as T-<n> (quoteNumberLabel). Each row
- * carries the lead's latest conversation, the test chat it came from.
- */
-export async function listTestQuotes(db: Db, accountId: string, opts: { limit?: number } = {}) {
-  const latestConversation = sql<string | null>`(select c.id from ${conversations} c where c.lead_id = ${leads.id} and c.account_id = ${leads.accountId} order by c.created_at desc limit 1)`;
-  const rows = await db
-    .select({ quote: quotes, version: quoteVersions, lead: leads, conversationId: latestConversation })
-    .from(quotes)
-    .innerJoin(quoteVersions, and(eq(quoteVersions.quoteId, quotes.id), eq(quoteVersions.version, quotes.currentVersion)))
-    .innerJoin(leads, and(eq(leads.id, quotes.leadId), eq(leads.accountId, quotes.accountId)))
-    .where(and(eq(quotes.accountId, accountId), eq(leads.isTest, true)))
-    .orderBy(desc(quotes.createdAt), desc(quotes.number))
-    .limit(opts.limit ?? 200);
-  const sent = await sentDraftQuoteIds(db, accountId, rows.map((r) => r.quote));
-  return rows.map((r) => withSent(r, sent));
-}
-
-/** Whether the quote is a test lead's (listed under Test quotes); false for another account's or an unknown quote. */
-export async function isTestLeadQuote(db: Db, accountId: string, quoteId: string) {
-  const [r] = await db.select({ isTest: leads.isTest }).from(quotes).innerJoin(leads, eq(leads.id, quotes.leadId))
-    .where(and(eq(quotes.id, quoteId), eq(quotes.accountId, accountId), eq(leads.accountId, accountId)));
-  return r?.isTest ?? false;
-}
-
-/** How many test quotes the account has (the Test quotes tab shows only when there is one). */
-export async function countTestQuotes(db: Db, accountId: string) {
-  const [{ n }] = await db.select({ n: count() }).from(quotes).innerJoin(leads, eq(leads.id, quotes.leadId)).where(and(eq(quotes.accountId, accountId), eq(leads.isTest, true)));
-  return n;
 }
 
 export async function countAwaitingApproval(db: Db, accountId: string, market: DocMarketFilter = null) {

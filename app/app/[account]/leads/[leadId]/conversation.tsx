@@ -458,9 +458,7 @@ export function ConversationPanel({
   const showSteps = steps?.show ?? true;
   // The seller-only offer cards (board OfferTool), above the reply whose check_offer made them; a chip when steps are hidden.
   const offerCards = offerCardsByMessage(thread);
-  // A test conversation's quotes open over Test quotes (T-n).
-  const testQuoteIds = new Set(view.testQuoteIds ?? []);
-  const quoteHref = (id: string) => `/app/${slug}/orders?${testQuoteIds.has(id) ? "tab=test&" : ""}quote=${id}`;
+  const quoteHref = (id: string) => `/app/${slug}/orders?quote=${id}`;
   const { timed, after } = splitMarkers(view.markers);
   // Calls shown as a block: their lines go inside it (board RecThread), not in the thread.
   const blocks = timed.filter(isCallBlock);
@@ -528,7 +526,7 @@ export function ConversationPanel({
             ), ...noteAfter(m.id), ...afterNodes(m.id)];
           }
           const offers = offerCards.get(m.id);
-          return [...noteNodes, day, ...(offers ? [<OfferCards key={`offers-${m.id}`} cards={offers} folded={!showSteps} quoteHref={quoteHref} testQuoteIds={testQuoteIds} />] : []), (
+          return [...noteNodes, day, ...(offers ? [<OfferCards key={`offers-${m.id}`} cards={offers} folded={!showSteps} quoteHref={quoteHref} />] : []), (
             <ChatMessage
               key={m.id} actor={actor} who={who} timeTitle={full(m.createdAt)}
               // A line of a voice call shows the time in the call with a mic (or keyboard) mark; the clock time stays on hover.

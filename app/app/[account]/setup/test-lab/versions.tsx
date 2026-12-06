@@ -20,7 +20,7 @@ import "./versions.css";
 
 export { LiveNotice, SaveVersionDialog } from "./versions-client";
 
-export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices", "flow"];
+export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices"];
 type Row = Pick<AgentVersion, "id" | "version" | "status" | "changeNote" | "updatedAt" | "publishedAt">;
 
 /** The version pills: Draft (grey) and Live (primary blue). A saved version has none. */
@@ -31,24 +31,6 @@ export function VersionPill({ v, day }: { v: Pick<AgentVersion, "status" | "publ
   return (
     <span className="sas-pill sas-pill--info lab-ver-pill" data-status="agent_version.live" data-live-mark="">
       <Icon name={statusDef("agent_version", "live").icon} />{since && day ? t("lab.live_since", { date: day(since) }) : t("status.agent_version.live")}
-    </span>
-  );
-}
-
-/**
- * "Test this agent" on a version row: only Draft and Live get one (as only they get pills), and only when it needs
- * attention: "Not tested" (grey) or "Blockers" (red). A tested version without Blockers, and a saved version, get none.
- */
-export function flowBadgeState(status: AgentVersion["status"], last: { blockers: number } | undefined): "untested" | "blockers" | null {
-  if (status !== "draft" && status !== "live") return null;
-  if (!last) return "untested";
-  return last.blockers > 0 ? "blockers" : null;
-}
-
-export function FlowBadge({ state }: { state: "untested" | "blockers" }) {
-  return (
-    <span data-flow-badge={state} style={{ display: "inline-flex", gap: 4, alignItems: "center", color: state === "blockers" ? "var(--danger)" : "var(--ink-muted)" }}>
-      <Icon name={state === "blockers" ? "alert-triangle" : "circle-dot"} />{t(state === "blockers" ? "flowtest.badge.blockers" : "flowtest.badge.untested")}
     </span>
   );
 }
@@ -109,7 +91,6 @@ export function LiveError({ base, version, problems }: { base: string; version: 
   const fix: Record<MakeLiveProblem, { href: string; label: string }> = {
     catalog: { href: `${base}/setup/catalog`, label: t("lab.live_problem.fix_catalog") },
     prices: { href: `${base}/setup/price-lists`, label: t("lab.live_problem.fix_prices") },
-    flow: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
   };
   return (
     <div className="sas-alert sas-alert--danger" role="alert" data-live-error="">

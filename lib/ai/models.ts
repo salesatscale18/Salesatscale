@@ -5,7 +5,7 @@
  * swapped without a code change. Prices are per million tokens (MTok) in USD.
  */
 
-export const MODEL_ROLES = ["agent", "pipeline", "pipeline_light", "practice_buyer", "practice_judge", "assistant", "flow_test_buyer"] as const;
+export const MODEL_ROLES = ["agent", "pipeline", "pipeline_light", "practice_buyer", "practice_judge", "assistant"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 /** Default model per role, and the env var that overrides it. */
@@ -22,8 +22,6 @@ export const ROLE_DEFAULTS: Record<ModelRole, { model: string; env: string }> = 
   practice_judge: { model: "claude-sonnet-5-5", env: "PRACTICE_JUDGE_MODEL" },
   /** The setup assistant ("Set up by talking", lib/assistant): a strong model, as it handles money; paid by the platform (D2). */
   assistant: { model: "claude-opus-5-5", env: "ASSISTANT_MODEL" },
-  /** "Test this agent" (lib/flow-test): the simulated buyer that chats with the agent. No tools; short replies. */
-  flow_test_buyer: { model: "claude-haiku-5-5", env: "FLOW_TEST_BUYER_MODEL" },
 };
 
 /** The model id for a role: the env override when set, else the default. */

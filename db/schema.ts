@@ -4,7 +4,6 @@ import type {
   PracticeGoodOutcome, PracticeMode, PracticeProfileOrigin, PracticeProfileStatus, PracticeScorecard, PracticeSnapshot, PracticeStatus, Readiness,
 } from "../lib/practice/types";
 import type { StoredFlow } from "../lib/sales-core/flow";
-import type { FlowTestProgress, FlowTestReport, FlowTestStatus, FlowTestSuite } from "../lib/flow-test/types";
 import type { StageOverrides } from "../lib/sales-core/stages";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
@@ -500,17 +499,8 @@ export const quotes = pgTable(
     leadId: uuid("lead_id")
       .notNull()
       .references(() => leads.id, { onDelete: "cascade" }),
-    /**
-     * Shown as Q-<number>; unique per account within its sequence (is_test). Real quotes and test quotes (a test
-     * lead's: the test lab, "Test this agent") number in sequences of their own, so real numbers stay continuous
-     * (lib/quotes/numbers.ts).
-     */
+    /** Shown as Q-<number>; unique per account. */
     number: integer("number").notNull(),
-    /**
-     * A test lead's quote, numbered in the test sequence (Dec 2026). Quotes made before keep false and their numbers.
-     * A lead's quotes are all test or all real, so a lead-scoped lookup by number stays unambiguous.
-     */
-    isTest: boolean("is_test").notNull().default(false),
     status: quoteStatus("status").notNull().default("draft"),
     currentVersion: integer("current_version").notNull().default(1),
     /** Null = the home market (and every quote made before markets existed). */
@@ -522,7 +512,7 @@ export const quotes = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    uniqueIndex("quotes_account_number_uq").on(t.accountId, t.isTest, t.number),
+    uniqueIndex("quotes_account_number_uq").on(t.accountId, t.number),
     index("quotes_account_status_idx").on(t.accountId, t.status),
     index("quotes_lead_idx").on(t.leadId),
     index("quotes_account_created_idx").on(t.accountId, t.createdAt),
@@ -2222,45 +2212,3 @@ export const assistantChanges = pgTable(
 export type AssistantConversation = typeof assistantConversations.$inferSelect;
 export type AssistantMessage = typeof assistantMessages.$inferSelect;
 export type AssistantChange = typeof assistantChanges.$inferSelect;
-
-// ---------------------------------------------------------------------------
-// "Test this agent" (flow test T1, lib/flow-test): simulated buyer chats against one agent version
-// ---------------------------------------------------------------------------
-
-/**
- * One run of "Test this agent" on an agent version (lib/flow-test/service.ts). The chats themselves are ordinary
- * test conversations (is_test, channel "testlab") with scenario "flow:<run id>:<case id>". The result belongs to
- * `input_hash` (what was tested), not to the version id: a changed draft makes the result out of date.
- */
-export const flowTestRuns = pgTable(
-  "flow_test_runs",
-  {
-    id: uuid("id").primaryKey(),
-    accountId: uuid("account_id")
-      .notNull()
-      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
-    agentVersionId: uuid("agent_version_id")
-      .notNull()
-      .references(() => agentVersions.id, { onDelete: "cascade" }),
-    startedByUserId: uuid("started_by_user_id").references(() => users.id, { onDelete: "set null" }),
-    /** queued | running | done | failed | cancelled */
-    status: text("status").$type<FlowTestStatus>().notNull().default("queued"),
-    inputHash: text("input_hash").notNull(),
-    suite: jsonb("suite").$type<FlowTestSuite>().notNull(),
-    progress: jsonb("progress").$type<FlowTestProgress>().notNull(),
-    findings: jsonb("findings").$type<FlowTestReport>(),
-    estimateMicros: bigint("estimate_micros", { mode: "number" }).notNull().default(0),
-    costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
-    error: text("error"),
-    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    startedAt: timestamp("started_at", { withTimezone: true }),
-    finishedAt: timestamp("finished_at", { withTimezone: true }),
-  },
-  (t) => [
-    index("flow_test_runs_account_created_idx").on(t.accountId, t.createdAt),
-    index("flow_test_runs_version_created_idx").on(t.agentVersionId, t.createdAt),
-  ],
-);
-
-export type FlowTestRun = typeof flowTestRuns.$inferSelect;

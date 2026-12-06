@@ -125,14 +125,12 @@ export default async function BuyerFormPage({ params, searchParams }: { params: 
   const period = s.recurringPeriod === "year" ? "year" as const : "month" as const;
   // One parallel step after loadForm: the account, and for an open form the first-view mark and the price check.
   const isOpen = view.state === "open";
-  const [[account], , priced, tabKey, [formLead]] = await Promise.all([
+  const [[account], , priced, tabKey] = await Promise.all([
     appDb.select().from(sellerAccounts).where(eq(sellerAccounts.id, form.accountId)),
     isOpen ? markOpened(appDb, form) : null,
     isOpen ? priceCheck(appDb, form) : null,
     // The voice bubble: only when this form's lead has the chat conversation a call runs in (the form token authorises it).
     voiceTabKeyForForm(appDb, form),
-    // A test lead's form (test lab, "Test this agent") is marked "Test", so a shared one is never taken for a real one.
-    appDb.select({ isTest: leads.isTest }).from(leads).where(and(eq(leads.id, form.leadId), eq(leads.accountId, form.accountId))),
   ]);
   const agentName = tabKey ? (await chatNames(appDb, account, "en")).agent : "";
   /** The bubble's props for the page shown: the step's fixed id and its name. */
@@ -148,7 +146,6 @@ export default async function BuyerFormPage({ params, searchParams }: { params: 
     <Shell lang={lang} token={token} brand={s.seller.brandColor} seller={displaySeller(form, lang)} sub={sub} step={step} strip={strip} voice={voice}>{children}</Shell>
   );
   const quoteRef = quoteRefText(s.quote);
-  const subRef = formLead?.isTest ? `${quoteRef} · ${tr("buyer.test_label")}` : quoteRef;
   // Older snapshots have no supportContact: show nothing then.
   const support = (center: boolean) => s.supportContact ? <span className="b-mut" style={{ display: "block", ...(center ? { textAlign: "center" as const } : {}) }}><bdi>{s.supportContact}</bdi></span> : null;
   const hidden = <><input type="hidden" name="token" value={token} /><input type="hidden" name="lang" value={lang} /></>;
@@ -163,7 +160,7 @@ export default async function BuyerFormPage({ params, searchParams }: { params: 
   // Offer updated / expired (canvas: BuyerExpired).
   if (view.state === "updated" || view.state === "expired") {
     const n = view.state === "updated" ? view.newer : null;
-    return shell(`${tr("buyer.order_form")} · ${subRef}`, (
+    return shell(`${tr("buyer.order_form")} · ${quoteRef}`, (
       <>
         <div className="b-center">
           <span className="b-badge" style={{ background: "var(--warn-soft)" }}><svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 28, height: 28, fill: "none", stroke: "var(--warn)", strokeWidth: 2.2 }}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg></span>
@@ -291,7 +288,7 @@ export default async function BuyerFormPage({ params, searchParams }: { params: 
   const check = paused || !priced ? { status: "unavailable" as const } : priced;
   const notice = one(sp.notice);
   if (check.status === "changed") {
-    return shell(`${tr("buyer.order_form")} · ${subRef}`, (
+    return shell(`${tr("buyer.order_form")} · ${quoteRef}`, (
       <>
         <div className="b-note b-note--warn" style={{ margin: 20 }}>
           <Alert color="var(--warn)" />
@@ -386,7 +383,7 @@ export default async function BuyerFormPage({ params, searchParams }: { params: 
   const signable = check.status === "same";
   const company = values.fields.company_name || s.prefill.company_name || "";
   const per2 = moneyFor(s, tr);
-  return shell(`${tr("buyer.order_form")} · ${subRef}`, (
+  return shell(`${tr("buyer.order_form")} · ${quoteRef}`, (
     <>
       {check.status === "unavailable" ? <div className="b-note b-note--warn" role="alert" style={{ margin: 20 }}><Alert color="var(--warn)" /><span>{tr("buyer.unavailable")}</span></div> : null}
       <div className={step > 1 ? "b-layout" : "b-layout b-layout--solo"}>

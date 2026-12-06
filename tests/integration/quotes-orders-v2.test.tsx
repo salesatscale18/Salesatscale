@@ -139,15 +139,14 @@ describe("Quotes and orders V2", () => {
   afterAll(async () => { await t.close(); });
   beforeEach(() => { holder.access = { account, user: admin, actingAs: false, role: "seller_admin" }; });
 
-  it("Quotes: chips with counts over the last 30 days (approval: all time); tabs Quotes / Orders (Test quotes apart); the old Awaiting approval tab is gone", async () => {
+  it("Quotes: chips with counts over the last 30 days (approval: all time); tabs Quotes / Orders only; the old Awaiting approval tab is gone", async () => {
     const html = await page(OrdersPage(props(account.slug)));
     expect(chips(html)).toEqual([["all", 9], ["awaiting_approval", 2], ["quote_sent", 1], ["form_sent", 2], ["ordered", 2], ["expired", 1], ["declined", 1]]);
     expect(html).toContain('aria-current="true" data-chip="all"');
     const tabs = html.split('aria-label="Document type"')[1].split("</nav>")[0];
     expect(tabs).not.toContain("Awaiting approval");
     // Tab counts follow the period (Quotes = the All chip), test leads left out; the period in the tooltip.
-    // The test lead's quote is counted only on its own Test quotes tab (all time).
-    expect([...tabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([9, 2, 1]);
+    expect([...tabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([9, 2]);
     expect(tabs).toContain('title="Created in the last 30 days"');
     expect(tabs).toContain('title="Signed in the last 30 days"');
     // Older than 30 days, a test lead's quote and another account's: not listed.
@@ -352,7 +351,7 @@ describe("Quotes and orders V2", () => {
     expect(any).toContain('<option value="any" selected="">Created: Any</option>');
     // With Any: the tabs count all time, say so, and keep the period on their links.
     const anyTabs = any.split('aria-label="Document type"')[1].split("</nav>")[0];
-    expect([...anyTabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([12, 3, 1]);
+    expect([...anyTabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([12, 3]);
     expect(anyTabs).toContain('title="All time"');
     expect(anyTabs).toContain(`href="/app/${account.slug}/orders?tab=orders&amp;days=any"`);
     expect(chips(await page(OrdersPage(props(account.slug, { days: "90" }))))[0]).toEqual(["all", 12]);
@@ -366,9 +365,9 @@ describe("Quotes and orders V2", () => {
   it("Orders: Order, Lead, Total, Payment, Signed, Delivery; chips All · Waiting for payment · Paid; Signed period", async () => {
     const html = await page(OrdersPage(props(account.slug, { tab: "orders" })));
     expect(chips(html)).toEqual([["all", 2], ["waiting", 1], ["paid", 1]]);
-    // Orders = its All chip; Quotes counts the same period; Test quotes all time.
+    // Orders = its All chip; Quotes counts the same period.
     const tabs = html.split('aria-label="Document type"')[1].split("</nav>")[0];
-    expect([...tabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([9, 2, 1]);
+    expect([...tabs.matchAll(/class="sas-num">(\d+)</g)].map((m) => Number(m[1]))).toEqual([9, 2]);
     expect(html).toMatch(/>Order<[\s\S]*>Lead<[\s\S]*>Total<[\s\S]*>Payment<[\s\S]*data-sort-col="signed"[\s\S]*>Est. delivery</);
     expect(html).not.toContain(">Monthly<");
     const row = rowOf(html, "data-order-row", ids.ordered_order);

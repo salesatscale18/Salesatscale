@@ -1,5 +1,3 @@
-import { quoteNumberLabel } from "@/lib/quotes/numbers";
-
 /**
  * A sentence with one ID in it ("Order PD-10001", "Q-1001 v1"): the ID is set
  * in the code font as one run, the words around it in the text font (R5-6).
@@ -14,12 +12,7 @@ export function TextWithId({ text, id, size, plain }: { text: string; id: string
   return <>{text.slice(0, at)}{idSpan}{text.slice(at + id.length)}</>;
 }
 
-/**
- * "Q-1001 v1" (or "Q-1001" with no version): one ID, one code-font run with a plain space. A test quote
- * (`isTest`) reads "T-1 v1" (lib/quotes/numbers.ts quoteNumberLabel).
- */
-export function quoteRef(number: number | string, version?: number | string | null, isTest = false): string {
-  const n = Number(number);
-  const ref = number !== "" && Number.isInteger(n) ? quoteNumberLabel(n, isTest) : `Q-${number}`;
-  return version ? `${ref} v${version}` : ref;
+/** "Q-1001 v1" (or "Q-1001" with no version): one ID, one code-font run with a plain space. */
+export function quoteRef(number: number | string, version?: number | string | null): string {
+  return version ? `Q-${number} v${version}` : `Q-${number}`;
 }

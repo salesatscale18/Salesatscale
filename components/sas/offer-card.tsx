@@ -9,15 +9,9 @@ import "./offer-card.css";
 import { StatusPill } from "./primitives";
 import { t } from "@/lib/i18n";
 import type { OfferCardView } from "@/lib/agent/offer-card";
-import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
-/**
- * `testQuoteIds`: the thread's test quotes (a test conversation): the accepted quote reads T-n here, as everywhere a
- * person sees it. Inside the chat itself it stays Q-n.
- */
-export function OfferCard({ card, quoteHref, testQuoteIds }: { card: OfferCardView; quoteHref?: (id: string) => string | null; testQuoteIds?: ReadonlySet<string> }) {
+export function OfferCard({ card, quoteHref }: { card: OfferCardView; quoteHref?: (id: string) => string | null }) {
   const link = card.acceptedQuote && quoteHref ? quoteHref(card.acceptedQuote.id) : null;
-  const accepted = card.acceptedQuote?.number ? quoteNumberLabel(card.acceptedQuote.number, !!testQuoteIds?.has(card.acceptedQuote.id)) : null;
   return (
     <div className="sas-offer" data-offer-card={card.state ?? "none"}>
       <div className="sas-offer__head">
@@ -43,7 +37,7 @@ export function OfferCard({ card, quoteHref, testQuoteIds }: { card: OfferCardVi
       {card.state === "accepted" && card.acceptedQuote ? (
         <div className="sas-offer__accepted">
           <Icon name="check-circle" />
-          <span>{accepted ? t("offers.card.accepted_quote", { quote: accepted }) : t("offers.card.accepted")}</span>
+          <span>{card.acceptedQuote.number ? t("offers.card.accepted_quote", { quote: `Q-${card.acceptedQuote.number}` }) : t("offers.card.accepted")}</span>
           {link ? <a href={link}>{t("offers.card.open_quote")}</a> : null}
         </div>
       ) : null}
@@ -58,11 +52,11 @@ export function OfferChip({ card }: { card: OfferCardView }) {
 }
 
 /** The cards (or chips) of one agent reply, above it in the thread. */
-export function OfferCards({ cards, folded, quoteHref, testQuoteIds }: { cards: readonly OfferCardView[]; folded: boolean; quoteHref?: (id: string) => string | null; testQuoteIds?: ReadonlySet<string> }) {
+export function OfferCards({ cards, folded, quoteHref }: { cards: readonly OfferCardView[]; folded: boolean; quoteHref?: (id: string) => string | null }) {
   if (!cards.length) return null;
   return (
     <div className="sas-offers" data-offer-cards="">
-      {cards.map((c) => (folded ? <OfferChip key={c.key} card={c} /> : <OfferCard key={c.key} card={c} quoteHref={quoteHref} testQuoteIds={testQuoteIds} />))}
+      {cards.map((c) => (folded ? <OfferChip key={c.key} card={c} /> : <OfferCard key={c.key} card={c} quoteHref={quoteHref} />))}
     </div>
   );
 }

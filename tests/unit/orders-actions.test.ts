@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/account", () => ({
   requireAccount: async () => ({ account: { id: "acc", slug: "polar", currency: "ILS" }, user: { id: "u" }, actingAs: false }),
 }));
 vi.mock("@/lib/orders/service", () => ({ createOrderForm: m.createOrderForm, markBankTransferReceived: m.markBankTransferReceived }));
-vi.mock("@/lib/quotes/service", () => ({ approveQuote: m.approveQuote, cancelQuote: m.cancelQuote, isTestLeadQuote: async () => false }));
+vi.mock("@/lib/quotes/service", () => ({ approveQuote: m.approveQuote, cancelQuote: m.cancelQuote }));
 
 import { approveQuoteAction, cancelQuoteAction, markBankPaidAction, sendOrderFormAction } from "@/app/app/[account]/orders/actions";
 

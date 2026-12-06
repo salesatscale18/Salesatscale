@@ -14,7 +14,6 @@ import { estimateDelivery, formatDeliveryShort } from "@/lib/delivery/eta";
 import { deliveryPlanFor } from "@/lib/delivery/plan";
 import { leadAfterSigning } from "@/lib/delivery/text";
 import { buildPreview, editorStart } from "./preview";
-import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,8 +62,8 @@ export default async function QuoteEditorPage({ params, searchParams }: { params
     <main className="sas-shell__content">
       <header style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 12 }}>
         <div className="sas-stack-2" style={{ flex: "1 1 320px", minWidth: 0 }}>
-          <nav aria-label="Breadcrumb" className="sas-small"><a href={`/app/${account.slug}/leads/${leadId}`}>{row.lead.fullName}</a> / {from ? quoteNumberLabel(from.quote.number, from.quote.isTest) : t("quote.editor.create")}</nav>
-          <h1 className="sas-title">{from ? t("quote.editor.title_version", { ref: quoteNumberLabel(from.quote.number, from.quote.isTest), version: from.quote.currentVersion + 1 }) : t("quote.editor.title_new", { name: row.lead.fullName })}</h1>
+          <nav aria-label="Breadcrumb" className="sas-small"><a href={`/app/${account.slug}/leads/${leadId}`}>{row.lead.fullName}</a> / {from ? `Q-${from.quote.number}` : t("quote.editor.create")}</nav>
+          <h1 className="sas-title">{from ? t("quote.editor.title_version", { number: from.quote.number, version: from.quote.currentVersion + 1 }) : t("quote.editor.title_new", { name: row.lead.fullName })}</h1>
           {cv ? (
             <span className="sas-small">
               {t("quote.editor.replaces", { version: cv.version, total: formatMoney(cv.oneTimeTotalMinor, cv.currency) })}

@@ -3,9 +3,8 @@
  * section shows, as plain data. Pure: no database, no React. The page (page.tsx) loads the rows and lab-panel.tsx
  * draws them; tests/unit/lab-panel.test.tsx checks both.
  *
- * Sections, in order: This version, Test this agent (only when the page passes it), This call, Deal state, Recent test
- * calls / chats, Versions. Before a conversation is shown ("before"), This call and Deal state are not shown at all;
- * once one is ("during"), they open.
+ * Sections, in order: This version, This call, Deal state, Recent test calls / chats, Versions. Before a conversation
+ * is shown ("before"), This call and Deal state are not shown at all; once one is ("during"), they open.
  */
 import { PLAY_KEYS, type AgentVersion, type Playbook } from "@/db/schema";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -17,29 +16,26 @@ import { resolveVoiceSettings, voiceCapabilities, voiceModelLabel, type VoiceSet
 import type { AgentPicture } from "@/lib/voice/agent-picture";
 import { DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_VOICE, elevenChoiceText } from "@/lib/voice-rt-eleven/catalog";
 
-export const LAB_SECTIONS = ["version", "test", "call", "deal", "recent", "versions"] as const;
+export const LAB_SECTIONS = ["version", "call", "deal", "recent", "versions"] as const;
 export type LabSectionId = (typeof LAB_SECTIONS)[number];
 /** "before": no conversation on screen (before a call); "during": a conversation or call is shown (during or after). */
 export type LabPhase = "before" | "during";
 export type OpenState = Record<LabSectionId, boolean>;
 
-/**
- * The sections shown in a phase, in order. Before a call, This call and Deal state are hidden (UX sign-off, item 1).
- * Test this agent (lib/flow-test) shows, right after This version, only when `has.test` (FLOW_TEST_ENABLED).
- */
-export function sectionsFor(phase: LabPhase, has: { call: boolean; deal: boolean; test: boolean }): LabSectionId[] {
-  return LAB_SECTIONS.filter((s) => (s === "call" ? phase === "during" && has.call : s === "deal" ? phase === "during" && has.deal : s === "test" ? has.test : true));
+/** The sections shown in a phase, in order. Before a call, This call and Deal state are hidden (UX sign-off, item 1). */
+export function sectionsFor(phase: LabPhase, has: { call: boolean; deal: boolean }): LabSectionId[] {
+  return LAB_SECTIONS.filter((s) => (s === "call" ? phase === "during" && has.call : s === "deal" ? phase === "during" && has.deal : true));
 }
 
 /**
  * The default open sections. Before a call: This version and Recent. A conversation or call shown: This call and Deal
- * state. Versions and Test this agent are always closed. At phone width every section starts closed.
+ * state. Versions is always closed. At phone width every section starts closed.
  */
 export function defaultOpen(phase: LabPhase, phone = false): OpenState {
-  if (phone) return { version: false, test: false, call: false, deal: false, recent: false, versions: false };
+  if (phone) return { version: false, call: false, deal: false, recent: false, versions: false };
   return phase === "before"
-    ? { version: true, test: false, call: false, deal: false, recent: true, versions: false }
-    : { version: false, test: false, call: true, deal: true, recent: false, versions: false };
+    ? { version: true, call: false, deal: false, recent: true, versions: false }
+    : { version: false, call: true, deal: true, recent: false, versions: false };
 }
 
 /** The version fields the panel reads (an agent_versions row). */
@@ -217,10 +213,7 @@ export function versionsSummary(versions: readonly Pick<PanelVersion, "version" 
 /** The localStorage key of a phase's remembered open/close choices (UX sign-off item 7: per phase). */
 export const foldStoreKey = (phase: LabPhase) => `sas.lab.panel.${phase}`;
 
-/**
- * The open state with the viewer's remembered choices for this phase applied (anything unreadable is ignored). A key
- * missing from the stored object (e.g. "test", stored before that section existed) keeps its default.
- */
+/** The open state with the viewer's remembered choices for this phase applied (anything unreadable is ignored). */
 export function applyStored(base: OpenState, raw: string | null): OpenState {
   if (!raw) return base;
   try {

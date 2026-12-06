@@ -7,7 +7,7 @@ import { personName } from "@/lib/auth/display";
 import { approvalReasonText } from "@/lib/catalog/pricing";
 import { formatMoney } from "@/lib/domain/money";
 import { formatDateTimeIn, formatDayMonthIn, formatShortDateTimeIn } from "@/lib/format";
-import { countQuotes, countTestQuotes, displayQuoteStatus, DOC_PERIODS, getQuote, listQuotes, listTestQuotes, parseDocPeriod, periodStart, QUOTE_SORT_DEFAULT, QUOTE_SORT_KEYS, quoteTimezones, type QuoteSortKey } from "@/lib/quotes/service";
+import { countQuotes, displayQuoteStatus, DOC_PERIODS, getQuote, listQuotes, parseDocPeriod, periodStart, QUOTE_SORT_DEFAULT, QUOTE_SORT_KEYS, quoteTimezones, type QuoteSortKey } from "@/lib/quotes/service";
 import { endsSoon, ORDER_PAY_CHIPS, orderPayChip, QUOTE_WHERE_CHIPS, quoteDocs, quoteWhere, showsValidUntil, shownFormStatus, type OrderPayChip, type QuoteWhere, type QuoteWhereChip } from "@/lib/quotes/where";
 import { parseSort, type TableSort } from "@/lib/domain/table-sort";
 import { SortHeader } from "@/components/sas/sort-header";
@@ -134,8 +134,7 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
   // `market` stays on this page's links only when the URL has it (the stored choice covers the rest).
   const urlMarket = showMarket ? one(sp[MARKET_PARAM]) || undefined : undefined;
   const tabRaw = one(sp.tab);
-  // Test quotes (test leads' quotes, T-1, T-2) have a tab of their own; never mixed into Quotes.
-  const tab: "quotes" | "orders" | "test" = tabRaw === "orders" ? "orders" : tabRaw === "test" ? "test" : "quotes";
+  const tab: "quotes" | "orders" = tabRaw === "orders" ? "orders" : "quotes";
   // The old "Awaiting approval" tab is now a chip: its links (Overview, older bookmarks) open the chip.
   const whereRaw = tabRaw === "approval" ? "awaiting_approval" : one(sp.where);
   const where: QuoteWhereChip | null = (QUOTE_WHERE_CHIPS as readonly string[]).includes(whereRaw) ? (whereRaw as QuoteWhereChip) : null;
@@ -177,32 +176,27 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
   // the latest order form, order and decline of each listed quote chain onto the quote lists only.
   // The approval chip ignores the period (UX): its quotes load on their own, all time.
   const emptyQuotes = Promise.resolve([] as Awaited<ReturnType<typeof listQuotes>>);
-  const quotesP = tab !== "quotes" ? emptyQuotes : listQuotes(appDb, account.id, "quotes", { q, sort: quoteSort, market: chosenMarket, since });
-  const approvalP = tab !== "quotes" ? emptyQuotes : listQuotes(appDb, account.id, "approval", { q, sort: quoteSort, market: chosenMarket });
-  const testP = tab === "test" ? listTestQuotes(appDb, account.id) : Promise.resolve([] as Awaited<ReturnType<typeof listTestQuotes>>);
-  const [allRows, approvalAll, docs, anyQuotes, otherTabCount, allOrderRows, anyOrders, detail, testRows, testCount] = await Promise.all([
+  const quotesP = tab === "orders" ? emptyQuotes : listQuotes(appDb, account.id, "quotes", { q, sort: quoteSort, market: chosenMarket, since });
+  const approvalP = tab === "orders" ? emptyQuotes : listQuotes(appDb, account.id, "approval", { q, sort: quoteSort, market: chosenMarket });
+  const [allRows, approvalAll, docs, anyQuotes, otherTabCount, allOrderRows, anyOrders, detail] = await Promise.all([
     quotesP,
     approvalP,
-    Promise.all([quotesP, approvalP, testP]).then(([a, b, c]) => quoteDocs(appDb, account.id, [...new Set([...a, ...b, ...c].map((x) => x.quote.id))])),
+    Promise.all([quotesP, approvalP]).then(([a, b]) => quoteDocs(appDb, account.id, [...new Set([...a, ...b].map((x) => x.quote.id))])),
     tab === "quotes" ? countQuotes(appDb, account.id, chosenMarket) : Promise.resolve(0),
     // The other tab's count follows the period too (no search: its link drops it).
-    tab === "orders" ? countQuotes(appDb, account.id, chosenMarket, since) : countOrders(account.id, chosenMarket, since),
+    tab === "quotes" ? countOrders(account.id, chosenMarket, since) : countQuotes(appDb, account.id, chosenMarket, since),
     tab === "orders" ? listOrders(appDb, account.id, { q, sort: orderSort, market: chosenMarket, since }) : Promise.resolve([] as Awaited<ReturnType<typeof listOrders>>),
     tab === "orders" ? countOrders(account.id, chosenMarket) : Promise.resolve(0),
     UUID.test(quoteId) ? getQuote(appDb, account.id, quoteId) : Promise.resolve(null),
-    testP,
-    tab === "test" ? Promise.resolve(-1) : countTestQuotes(appDb, account.id),
   ]);
   // Where each quote is; the chips count the period's quotes (approval: all time), the list shows the chosen chip.
-  const whereOf = new Map<string, QuoteWhere>([...allRows, ...approvalAll, ...testRows].map((r) => [r.quote.id, quoteWhere({ status: r.quote.status, validUntil: r.version.validUntil }, docs.forms.get(r.quote.id), docs.orders.get(r.quote.id), now, docs.declined.has(r.quote.id))]));
+  const whereOf = new Map<string, QuoteWhere>([...allRows, ...approvalAll].map((r) => [r.quote.id, quoteWhere({ status: r.quote.status, validUntil: r.version.validUntil }, docs.forms.get(r.quote.id), docs.orders.get(r.quote.id), now, docs.declined.has(r.quote.id))]));
   const approvalRows = approvalAll.filter((r) => whereOf.get(r.quote.id) === "awaiting_approval");
   const whereCount = (w: QuoteWhereChip) => (w === "awaiting_approval" ? approvalRows.length : allRows.filter((r) => whereOf.get(r.quote.id) === w).length);
   const rows = where === "awaiting_approval" ? approvalRows : where ? allRows.filter((r) => whereOf.get(r.quote.id) === where) : allRows;
   // Tab counts follow the period, so the open tab's count is its All chip.
-  // On the Test quotes tab the Quotes count is the other count (period applied), as on Orders.
-  const total = tab === "quotes" ? allRows.length : tab === "orders" ? otherTabCount : await countQuotes(appDb, account.id, chosenMarket, since);
+  const total = tab === "quotes" ? allRows.length : otherTabCount;
   const orderCount = tab === "orders" ? allOrderRows.length : otherTabCount;
-  const tests = tab === "test" ? testRows.length : testCount;
   const periodTitle = (kind: "created" | "signed") => (days ? t(`orders.period.title_${kind}`, { days }) : t("orders.period.title_any"));
   const payCount = (c: OrderPayChip) => allOrderRows.filter((r) => orderPayChip(r.order.paymentStatus) === c).length;
   const orderRows = pay ? allOrderRows.filter((r) => orderPayChip(r.order.paymentStatus) === pay) : allOrderRows;
@@ -236,8 +230,6 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
   const periodLabel = t(tab === "orders" ? "orders.period.signed" : "orders.period.created");
 
   const cur = detail?.versions[0];
-  // A test lead's quote (T-1, or an older test quote numbered Q-…) is marked so it is never taken for a real one.
-  const testBadge = detail?.lead?.isTest ? <> <span data-test-badge=""><Chip icon="flask-conical">{t("orders.test.badge")}</Chip></span></> : null;
   // A held quote using an approved exception: the notice and whether Approve asks first (computed here, on the server).
   const exception = detail && cur ? exceptionNotice(detail.quote.status, cur.version, cur.lines) : null;
   const incomplete = !!cur?.lines.some((l) => l.unitPriceMinor === null);
@@ -396,8 +388,6 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
     <nav aria-label={t("orders.tabs")} className="sas-tabs lqq-tabs">
       <a className="sas-tab" href={tabHref("quotes")} aria-current={tab === "quotes" ? "page" : undefined} title={periodTitle("created")}>{t("orders.tab.quotes")} <span className="sas-num">{total}</span></a>
       <a className="sas-tab" href={tabHref("orders")} aria-current={tab === "orders" ? "page" : undefined} title={periodTitle("signed")}>{t("orders.tab.orders")} <span className="sas-num">{orderCount}</span></a>
-      {/* Only once the account has a test quote (all time: test runs are few). */}
-      {tests > 0 || tab === "test" ? <a className="sas-tab" href={tabHref("test")} aria-current={tab === "test" ? "page" : undefined} data-tab="test">{t("orders.tab.test")} <span className="sas-num">{tests}</span></a> : null}
     </nav>
   );
 
@@ -416,48 +406,7 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
           </div>
         </header>
 
-        {tab === "test" ? (
-          <section className="sas-panel lqq-card" data-testid="test-quotes">
-            {tabs}
-            {testRows.length === 0 ? (
-              <div className="sas-empty lqq-empty">
-                <span className="sas-empty__icon sas-empty__icon--start"><Icon name="file-text" /></span>
-                <span className="sas-small">{t("orders.empty.test")}</span>
-              </div>
-            ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="sas-table sas-table--stack sas-table--panel-aware lqq-table lqq-table--quotes">
-                  <thead><tr>
-                    <th scope="col" className="lqq-c-ref">{t("orders.col.quote")}</th>
-                    <th scope="col" className="lqq-c-lead">{t("orders.col.lead")}</th>
-                    <th scope="col" className="lqq-c-total">{t("orders.col.total")}</th>
-                    <th scope="col" className="lqq-c-state">{t("orders.col.where")}</th>
-                    <th scope="col" className="sas-col-minor lqq-c-date">{t("orders.col.created")}</th>
-                    <th scope="col" className="sas-col-minor lqq-c-date">{t("orders.col.chat")}</th>
-                  </tr></thead>
-                  <tbody>
-                    {testRows.map(({ quote, version, lead, conversationId }) => {
-                      const toPrice = version.approvalReasons.some((x) => x.kind === "price_missing") && !version.approvedByUserId;
-                      const chatHref = conversationId ? `/app/${account.slug}/conversations?filter=test&c=${conversationId}` : `/app/${account.slug}/leads/${lead.id}`;
-                      return (
-                        <tr key={quote.id} className={quote.id === quoteId ? "sas-row--selected" : undefined} data-test-quote-row={quote.id}>
-                          <td className="lqq-c-ref"><a className="lqq-ref" href={listHref({ quote: quote.id })}><span className="sas-id sas-id--plain">{quoteRef(quote.number, null, quote.isTest)}</span></a> <span className="lqq-ver">· v{quote.currentVersion}</span></td>
-                          <td className="lqq-c-lead" data-label={t("orders.col.lead")}><LeadCell lead={lead} /></td>
-                          <td className="sas-num lqq-c-total" data-label={t("orders.col.total")}>
-                            {toPrice ? <span className="sas-small">{t("quote.to_price")}</span> : totalCell(version.currency, version.oneTimeTotalMinor, version.recurringTotalMinor, version.recurringPeriod)}
-                          </td>
-                          <td data-label={t("orders.col.where")} className="lqq-c-state"><WhereState where={whereOf.get(quote.id)!} /></td>
-                          <td className="sas-small sas-num sas-col-minor lqq-c-date" data-label={t("orders.col.created")} title={atFull(quote.createdAt)}>{day(quote.createdAt)}</td>
-                          <td className="sas-small sas-col-minor" data-label={t("orders.col.chat")}><a href={chatHref} data-test-chat={conversationId ?? lead.id}>{t("orders.test.open_chat")}</a></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        ) : tab === "orders" ? (
+        {tab === "orders" ? (
           anyOrders === 0 ? (
             <section className="sas-panel lqq-card">
               {tabs}
@@ -589,13 +538,13 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
               {/* A signed or paid order: headed by the order, the quote it came from, no validity (round-3 review B1). */}
               {signed ? (
                 <>
-                  <span className="sas-small" data-testid="detail-from"><bdi>{detail.lead.company ?? detail.lead.fullName}</bdi> · {t("orders.detail.from_quote_words")} <span className="sas-id">{quoteRef(detail.quote.number, signedVersion ?? cur.version.version, detail.quote.isTest)}</span>{testBadge}</span>
+                  <span className="sas-small" data-testid="detail-from"><bdi>{detail.lead.company ?? detail.lead.fullName}</bdi> · {t("orders.detail.from_quote_words")} <span className="sas-id">Q-{detail.quote.number} v{signedVersion ?? cur.version.version}</span></span>
                   <h2 id="q-h" className="sas-title"><TextWithId text={t("orders.detail.order_head", { order: orderLabel(account.tradeName, signed.order.number) })} id={orderLabel(account.tradeName, signed.order.number)} size="inherit" /></h2>
                 </>
               ) : (
                 <>
                   {/* Only the reference is a code (round-4 review D11). */}
-                  <span className="sas-small"><span className="sas-id">{quoteRef(detail.quote.number, cur.version.version, detail.quote.isTest)}</span>{testBadge} · {t("orders.detail.valid_until", { date: formatDayMonthIn(cur.version.validUntil, tzFor(detail.quote.id)) })}</span>
+                  <span className="sas-small"><span className="sas-id">Q-{detail.quote.number} v{cur.version.version}</span> · {t("orders.detail.valid_until", { date: formatDayMonthIn(cur.version.validUntil, tzFor(detail.quote.id)) })}</span>
                   <h2 id="q-h" className="sas-title"><bdi>{detail.lead.company ?? detail.lead.fullName}</bdi></h2>
                 </>
               )}

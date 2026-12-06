@@ -350,13 +350,18 @@ describe("assistant v2", () => {
       expect(await db.select().from(leads).where(eq(leads.accountId, demo.id))).toEqual(before);
     });
 
-    it("Overview: no big setup cards; one quiet line that opens the assistant", async () => {
+    it("Overview: no big setup cards; all essentials done: one quiet line, no fold", async () => {
       holder.access = { account: { ...demo, status: "setting_up" }, user: admin, actingAs: false, role: "seller_admin" };
       const html = await page(OverviewPage, { account: demo.slug });
       expect(html).not.toContain("data-setup-start");
       expect(html).not.toContain("Set up by talking");
       expect(html).not.toContain("Fill in the forms myself");
-      expect(html).toMatch(/data-setup-assistant="">Prefer to talk it through\? <a href="\?talk=all" aria-haspopup="dialog">Ask the AI helper<\/a>/);
+      // Owner, 6 Dec 2026 ("too much text"): the "Prefer to talk it through?" line lives in the essentials fold
+      // (tests/unit/overview-essentials.test.tsx). This demo has every essential done: the all-done line alone, no
+      // fold and no assistant line; the assistant's launcher (below) is on every page.
+      expect(html).toContain('data-essentials-line="">All 8 essentials done.');
+      expect(html).not.toContain("sas-ess-fold");
+      expect(html).not.toContain("data-setup-assistant");
       expect(html).toContain('id="setup-h"');
       holder.pathname = `/app/${demo.slug}`;
       holder.search = "";

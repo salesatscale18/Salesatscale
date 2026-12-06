@@ -4,7 +4,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { cache } from "react";
-import { and, asc, count, desc, eq, inArray, isNull, like, max, ne, notLike, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, like, max, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
@@ -23,9 +23,6 @@ import { defaultTransport, type TwilioTransport } from "@/lib/channels/twilio";
 import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import { homePriceListLive } from "@/lib/accounts/home-prices";
 import { cleanVersionName } from "./version-label";
-import { validateFlow } from "@/lib/sales-core/flow";
-import { flowQuestionFilter } from "@/lib/flow-test/knowledge";
-import { FLOW_SCENARIO_PREFIX } from "@/lib/flow-test/config";
 
 /** The agent model for new versions: AGENT_MODEL, else the role default (lib/ai/models.ts). */
 export const DEFAULT_MODEL = modelFor("agent");
@@ -135,11 +132,8 @@ export async function saveVersion(db: Db, actor: Actor, accountId: string, name?
   return { version: draft.version, versionId: draft.id, draftVersion: next };
 }
 
-/**
- * A check that keeps a version from going live: no published catalog with an active product, no live home price list,
- * or a stored conversation flow that fails the free flow check (lib/sales-core validateFlow).
- */
-export type MakeLiveProblem = "catalog" | "prices" | "flow";
+/** A check that keeps a version from going live: no published catalog with an active product, no live home price list. */
+export type MakeLiveProblem = "catalog" | "prices";
 
 /**
  * The go-live checks that apply to an agent version (lib/accounts/go-live.ts
@@ -147,17 +141,14 @@ export type MakeLiveProblem = "catalog" | "prices" | "flow";
  * list to quote from. The playbook names no catalog items, so there is no
  * per-version item check beyond these.
  */
-export async function makeLiveProblems(db: Db, accountId: string, playbook?: unknown): Promise<MakeLiveProblem[]> {
+export async function makeLiveProblems(db: Db, accountId: string): Promise<MakeLiveProblem[]> {
   const [[items], prices] = await Promise.all([
     db.select({ n: count() }).from(catalogItems)
       .innerJoin(catalogVersions, and(eq(catalogVersions.id, catalogItems.catalogVersionId), eq(catalogVersions.status, "published")))
       .where(and(eq(catalogItems.accountId, accountId), eq(catalogItems.active, true))),
     homePriceListLive(db, accountId),
   ]);
-  // The version's own flow (when given): the free flow check against its own settings and stage texts.
-  const p = (playbook ?? null) as { flow?: unknown; settings?: unknown; stages?: unknown } | null;
-  const flowOk = !p || validateFlow(p.flow, { settings: p.settings, stages: p.stages }).ok;
-  return [...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const]), ...(flowOk ? [] : ["flow" as const])];
+  return [...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const])];
 }
 
 export type MakeLiveResult =
@@ -179,7 +170,7 @@ export async function makeLive(
   if (!target) return { ok: false, reason: "not_found" };
   if (target.status !== "retired") return { ok: false, reason: "not_saved" };
   if (opts.checks !== false) {
-    const problems = await makeLiveProblems(db, accountId, target.playbook);
+    const problems = await makeLiveProblems(db, accountId);
     if (problems.length) return { ok: false, reason: "checks", problems };
   }
   const old = await byStatus(db, accountId, "live");
@@ -223,7 +214,7 @@ export async function saveAndMakeLive(
   db: Db, actor: Actor, accountId: string, opts: { name?: string | null; now?: Date; checks?: boolean } = {},
 ): Promise<SaveAndMakeLiveResult> {
   if (opts.checks !== false) {
-    const problems = await makeLiveProblems(db, accountId, (await byStatus(db, accountId, "draft"))?.playbook);
+    const problems = await makeLiveProblems(db, accountId);
     if (problems.length) return { ok: false, reason: "checks", problems };
   }
   const saved = await saveVersion(db, actor, accountId, opts.name, opts.now);
@@ -535,8 +526,6 @@ export async function unansweredQuestions(db: Db, accountId: string, limit = 10,
       .filter((k): k is string => !!k),
   );
   const covered = new Set(asks.flatMap((a) => a.lookups.map((k) => `${a.conversationId}|${k}`)));
-  // "Test this agent" chats: their questions stay out of this list until the admin answers one from the report.
-  const hidden = await flowQuestionFilter(db, accountId);
   const items: { question: string; key: string; at: Date; ask: QuestionAsk | null; chat: QuestionChat | null }[] = [
     ...asks.map((a) => ({
       question: a.question, key: a.key, at: a.askedAt,
@@ -553,7 +542,6 @@ export async function unansweredQuestions(db: Db, accountId: string, limit = 10,
   const out = new Map<string, UnansweredQuestion>();
   for (const it of items) {
     if (!it.key || answered.has(it.key)) continue;
-    if (hidden(it.ask?.conversationId ?? it.chat?.conversationId, it.key)) continue;
     const seen = out.get(it.key);
     if (seen) {
       seen.times += 1;
@@ -642,19 +630,12 @@ export async function getConversation(db: Db, accountId: string, conversationId:
   return c ?? null;
 }
 
-/**
- * The test lab's chats and calls. Simulation room sessions (channel "practice", lib/practice) are not agent tests;
- * "Test this agent" chats (scenario "flow:...") are reached from their report, so they do not push the person's own
- * test chats out of the list.
- */
+/** The test lab's chats and calls. Simulation room sessions (channel "practice", lib/practice) are not agent tests. */
 export async function listTestConversations(db: Db, accountId: string, limit = 20) {
   return db
     .select()
     .from(conversations)
-    .where(and(
-      eq(conversations.accountId, accountId), eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL),
-      or(isNull(conversations.scenario), notLike(conversations.scenario, `${FLOW_SCENARIO_PREFIX}%`)),
-    ))
+    .where(and(eq(conversations.accountId, accountId), eq(conversations.isTest, true), ne(conversations.channel, PRACTICE_CHANNEL)))
     .orderBy(desc(conversations.updatedAt))
     .limit(limit);
 }
