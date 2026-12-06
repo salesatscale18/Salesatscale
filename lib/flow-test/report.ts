@@ -44,6 +44,11 @@ export type ReportInput = {
 };
 
 /** The report of a run: the flow check, the merged findings and the chats. */
+/** Findings with nothing for the company to change (no fix screen; an unanswered question has "Add the answer"). */
+export function platformFindings(report: Pick<FlowTestReport, "findings">) {
+  return report.findings.filter((f) => f.fix === null && f.check !== "unanswered");
+}
+
 export function buildReport(input: ReportInput): FlowTestReport {
   const findings: FlowTestFinding[] = [];
   if (!input.flowCheck.ok) {

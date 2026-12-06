@@ -30,11 +30,11 @@ import { OfferCards } from "@/components/sas/offer-card";
 import { toolLabel } from "../../leads/[leadId]/conversation";
 import { makeLiveAction, publishAction, startChatAction } from "./actions";
 import { canConfirm } from "@/lib/assistant/changes";
-import { usdText } from "@/lib/ai/usage";
 import { flowTestEnabled, FLOW_SCENARIO_PREFIX } from "@/lib/flow-test/config";
 import { flowTestView, runStepTitle, versionBadges } from "@/lib/flow-test/service";
 import { progressView } from "@/lib/flow-test/view";
 import { FlowTestPanel, flowTestSummary, type FlowTestPanelProps } from "./flow-test-panel";
+import { FlowBadge, flowBadgeState } from "./versions";
 import { LIVE_PROBLEMS, LiveError, LiveNotice, SaveVersionDialog, VersionPill, VersionsList } from "./versions";
 import { versionLabel as sharedVersionLabel, versionOptionLabel } from "@/lib/agent/version-label";
 import { Composer } from "./composer";
@@ -387,11 +387,13 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
     const run = view.run;
     const props: FlowTestPanelProps = {
       slug: account.slug, base, versionId: panelVersion.id, canRun: canConfirm(access), flowCheck: view.flowCheck,
-      estimateText: usdText(view.estimateMicros), chats: view.chats, outOfDate: view.outOfDate,
+      // The lab's call-cost format and currency ("₪0.14", lib/voice/client/view.ts costText), for the estimate and the cost.
+      estimateText: costText(view.estimateMicros, fx), chats: view.chats, outOfDate: view.outOfDate,
       run: run ? {
         id: run.id, status: run.status, report: run.findings ?? null,
-        finishedText: run.finishedAt ? local(run.finishedAt) : null,
-        costText: run.costMicros > 0 ? usdText(run.costMicros) : null,
+        // The closed line: the date only ("Tested 5 Dec · 1 Blocker").
+        finishedText: run.finishedAt ? day(run.finishedAt) : null,
+        costText: run.costMicros > 0 ? costText(run.costMicros, fx) : null,
         progress: progressView(run, stepTitle),
       } : null,
     };
@@ -432,9 +434,13 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
       {liveWarn ? (() => {
         const v = versions.find((x) => x.id === liveWarn.versionId);
-        const text = liveWarn.publish
-          ? t(liveWarn.state === "blockers" ? "lab.live_warn.draft_blockers" : "lab.live_warn.draft_untested")
-          : t(liveWarn.state === "blockers" ? "lab.live_warn.blockers" : "lab.live_warn.untested", { version: v?.version ?? "?" });
+        // With Blockers: how many, from that version's last test ("v7 has 2 blockers from its last test.").
+        const blockers = liveWarn.state === "blockers" && v ? badges?.get(v.id)?.blockers ?? 0 : 0;
+        const text = blockers > 0
+          ? t(blockers === 1 ? "lab.live_warn.blockers_count_one" : "lab.live_warn.blockers_count", { version: v!.version, n: blockers })
+          : liveWarn.publish
+            ? t(liveWarn.state === "blockers" ? "lab.live_warn.draft_blockers" : "lab.live_warn.draft_untested")
+            : t(liveWarn.state === "blockers" ? "lab.live_warn.blockers" : "lab.live_warn.untested", { version: v?.version ?? "?" });
         return (
           <div className="sas-alert sas-alert--warning" role="alert" data-live-warn={liveWarn.state}>
             <Icon name="alert-triangle" />
@@ -728,7 +734,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                   const row = versions.find((x) => x.id === v.id)!;
                   // "Test this agent": the version's last test result (lib/flow-test), when the feature is on.
                   const b = badges?.get(v.id);
-                  const badge = badges ? <span data-flow-badge={b ? (b.blockers ? "blockers" : "ok") : "untested"}>{t(b ? (b.blockers ? "flowtest.badge.blockers" : "flowtest.badge.ok") : "flowtest.badge.untested")}</span> : null;
+                  const state = badges ? flowBadgeState(row.status, b) : null;
+                  const badge = state ? <FlowBadge state={state} /> : null;
                   const model = showModel ? <span data-version-model="">{t("lab.version_model", { model: row.model, effort: row.effort })}</span> : null;
                   return badge && model ? <>{model} · {badge}</> : badge ?? model;
                 } : undefined}

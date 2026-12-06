@@ -29,7 +29,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ account
   const body = (await req.json().catch(() => null)) as { versionId?: unknown; resume?: unknown } | null;
   const versionId = isUuid(body?.versionId) ? body.versionId : "";
   if (!versionId) return json({ error: "not_found" }, 404);
-  if (!llmConfigured()) return json({ error: "no_key" }, 503);
+  if (!llmConfigured()) {
+    // Sellers cannot set the key: the screen says "We've been told", so the platform is told here.
+    console.error("[flow-test] no AI key: a test could not start", { accountId: a.account.id, versionId });
+    return json({ error: "no_key" }, 503);
+  }
   let started: Awaited<ReturnType<typeof startFlowTest>>;
   try {
     started = await startFlowTest(appDb, { accountId: a.account.id, userId: a.user.id, canRun: canConfirm(a) }, versionId, {

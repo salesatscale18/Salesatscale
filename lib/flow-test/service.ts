@@ -43,7 +43,7 @@ import { outcomeReached, type CaseRun, type CheckContext } from "./checks";
 import {
   CHECKS_VERSION, CONCURRENCY, estimateMicros, flowScenario, flowTestEnabled, hardStopMicros, RUN_DEADLINE_MS, RUNS_PER_HOUR, STALE_RUN_MS,
 } from "./config";
-import { buildReport, casesToConfirm } from "./report";
+import { buildReport, casesToConfirm, platformFindings } from "./report";
 import { buildSuite, confirmCase } from "./suite";
 import type { FlowTestCase, FlowTestCaseEnd, FlowTestCaseProgress, FlowTestReport, FlowTestSuite } from "./types";
 
@@ -514,6 +514,8 @@ export async function executeRun(db: Db, deps: FlowTestDeps, accountId: string, 
     const report = buildReport({
       flowCheck: freeFlowCheck(version.playbook), cases: suite.cases, progress: st.progress, runs, ctx, callsCovered: voiceRunsFlows(version.voiceSettings).ok,
     });
+    // Findings with nothing for the company to change (the report says "We've been told"): the platform is told here.
+    for (const f of platformFindings(report)) console.error("[flow-test] platform finding", { accountId, runId, versionId: version.id, check: f.check, severity: f.severity, quote: f.quote, moment: f.moment });
     const convs = Object.values(st.progress).map((p) => p.conversationId).filter((x): x is string => !!x);
     const end = nowOf(deps);
     const [row] = await db.select({ cancel: flowTestRuns.cancelRequestedAt, progress: flowTestRuns.progress }).from(flowTestRuns).where(runWhere(accountId, runId));
