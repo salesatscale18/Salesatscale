@@ -57,6 +57,16 @@ describe("Overview essentials fold", () => {
     expect(b).toContain('data-setup-assistant=""');
   });
 
+  it("the card's one count (owner: \"Essentials only\"): an essentials bar just above the line, decorative", () => {
+    const html = overview();
+    // 6 of 8 = 75%; aria-hidden, the line says the same in words.
+    expect(html).toMatch(/^<span class="sas-progress" aria-hidden="true"><span class="sas-progress__fill" style="width:75%"><\/span><\/span><div class="sas-ess-fold"/);
+    expect(html.match(/sas-progress"/g)).toHaveLength(1);
+    expect(text(html)).not.toMatch(/steps done/);
+    // Open or closed, the bar stays put above the fold.
+    expect(overview(someLeft, true)).toMatch(/^<span class="sas-progress" aria-hidden="true">/);
+  });
+
   it("open, the same links show below the count line", () => {
     const html = overview(someLeft, true);
     expect(html).toContain('aria-expanded="true"');
@@ -67,9 +77,10 @@ describe("Overview essentials fold", () => {
     expect(b).toContain('href="?talk=all"');
   });
 
-  it("all essentials done: the all-done line alone, no fold", () => {
+  it("all essentials done: the all-done line alone, no fold and no bar", () => {
     const html = overview(allDone);
     expect(text(html)).toBe("All 8 essentials done. You can go live.");
+    expect(html).not.toContain("sas-progress");
     expect(html).not.toContain("<button");
     expect(html).not.toContain("aria-expanded");
     expect(html).not.toContain("data-setup-assistant");
@@ -86,6 +97,7 @@ describe("Overview essentials fold", () => {
   it("the Go live page's summary is unchanged: no fold, the line and Later is fine in plain view", () => {
     const html = renderToStaticMarkup(<EssentialsSummary essentials={someLeft} base={base} showOpen={false} />);
     expect(html).not.toContain("<button");
+    expect(html).not.toContain("sas-progress");
     expect(html).not.toContain('hidden=""');
     expect(html).toMatch(/^<div class="sas-stack-2" style="gap:6px" data-essentials="6\/8" data-minutes-left="10"><strong data-essentials-line="">6 of 8 essentials done, about 10 min left<\/strong><span class="sas-small" data-later-fine="">/);
     expect(html).not.toContain("data-essential=");
