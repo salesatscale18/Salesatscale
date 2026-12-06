@@ -118,6 +118,23 @@ export function batchFileProblem(
   return null;
 }
 
+/**
+ * The batch's counts: `toSend`, valid rows not added yet (the "Add {n} calls"
+ * button); `flagged`, rows with a problem (never sent, never blocking the rest).
+ */
+export function batchCounts(rows: { problem: string | null; status: BatchRowState }[]): { toSend: number; flagged: number } {
+  return {
+    toSend: rows.filter((r) => !r.problem && r.status.state !== "done").length,
+    flagged: rows.filter((r) => r.problem).length,
+  };
+}
+
+/** "3 files can't be added" (one: "1 file can't be added"); null when none is flagged. */
+export function flaggedLine(flagged: number): string | null {
+  if (flagged <= 0) return null;
+  return flagged === 1 ? t("sources.rec.cant_add_one") : t("sources.rec.cant_add", { n: flagged });
+}
+
 /** Splits a pick into the files listed (at most BATCH_MAX_FILES) and how many were left out. */
 export function capBatch<T>(files: T[]): { files: T[]; dropped: number } {
   return { files: files.slice(0, BATCH_MAX_FILES), dropped: Math.max(0, files.length - BATCH_MAX_FILES) };

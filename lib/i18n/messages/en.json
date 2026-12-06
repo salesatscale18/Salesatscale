@@ -5682,5 +5682,8 @@
   "sources.rec.row_done": "Added",
   "sources.rec.try_again": "Try again",
   "sources.rec.batch_result": "{added} of {total} added.",
+  "sources.rec.cant_add": "{n} files can't be added",
+  "sources.rec.cant_add_one": "1 file can't be added",
+  "sources.rec.cannot_play": "This file type can't play in the browser. The written-out call is below.",
   "sources.done.recordings": "{n} recordings uploaded. We are writing them out now."
 }

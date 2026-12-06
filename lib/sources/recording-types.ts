@@ -29,6 +29,18 @@ export const RECORDING_TYPES: Record<string, string> = {
 export const AMR_CONTENT_TYPES = ["audio/amr", "audio/amr-wb"] as const;
 export const isAmrContentType = (type: string | null | undefined): boolean => !!type && (AMR_CONTENT_TYPES as readonly string[]).includes(type);
 
+/** Content types and extensions browsers cannot play (AMR, 3GP): the source page shows no player for them. */
+const NO_PLAYBACK_CONTENT_TYPES = ["audio/amr", "audio/amr-wb", "audio/x-amr", "audio/amr-nb", "audio/3gpp", "video/3gpp"];
+const NO_PLAYBACK_EXTENSIONS = ["amr", "awb", "3gp", "3ga"];
+
+/** Whether a stored recording can play in the browser, by its content type or, failing that, its file name's extension. */
+export function playsInBrowser(contentType: string | null | undefined, fileName: string | null | undefined): boolean {
+  const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  if (NO_PLAYBACK_CONTENT_TYPES.includes(type)) return false;
+  const ext = (fileName ?? "").toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  return !NO_PLAYBACK_EXTENSIONS.includes(ext);
+}
+
 /** Content types the upload token allows (browsers name the same file differently). */
 export const RECORDING_CONTENT_TYPES = [
   ...new Set([

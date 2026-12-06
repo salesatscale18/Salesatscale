@@ -17,7 +17,8 @@ import { buttonClass } from "@/components/sas/primitives";
 import { t } from "@/lib/i18n";
 import { amrInfo } from "@/lib/sources/amr";
 import { isAmrContentType, recordingContentType, RECORDING_CONTENT_TYPES, type RecordingLimits } from "@/lib/sources/recording-types";
-import { batchFileProblem, batchMeta, BATCH_MAX_FILES, capBatch, runRecordingBatch, type BatchRowState } from "@/lib/sources/recording-batch";
+import { batchCounts, batchFileProblem, batchMeta, BATCH_MAX_FILES, capBatch, runRecordingBatch, type BatchRowState } from "@/lib/sources/recording-batch";
+import { BatchCapAlert, BatchFlaggedLine } from "./batch-notices";
 import {
   addCallAction, addNoteAction, addWebsiteAction, finishCallRecordingAction, renameSourceAction, startCallRecordingAction, updateCallAction, updateFileAction, updateNoteAction,
   updateWebsiteAction, uploadFilesAction, type FormState,
@@ -457,12 +458,16 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
   const [rows, setRows] = useState<BatchRow[] | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchNote, setBatchNote] = useState<string | null>(null);
+  /** Files left out of the last pick (over BATCH_MAX_FILES): an inline alert above the list while that list is shown. */
+  const [batchDropped, setBatchDropped] = useState(0);
   const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
   const batch = mode === "recording" && rows !== null;
+  // Only the valid rows not added yet are sent (and counted on the button); flagged rows never block them.
   const toSend = rows?.filter((r) => !r.problem && r.status.state !== "done") ?? [];
-  const recBlocked = mode === "recording" && (!!recording?.blockedReason || (batch ? !toSend.length : !!recError));
-  useReportState(ref, pending || uploading !== null || batchBusy, recBlocked, batch && toSend.length > 1 ? t("sources.rec.add_n", { n: toSend.length }) : undefined);
+  const counts = batchCounts(rows ?? []);
+  const recBlocked = mode === "recording" && (!!recording?.blockedReason || (batch ? !counts.toSend : !!recError));
+  useReportState(ref, pending || uploading !== null || batchBusy, recBlocked, batch && counts.toSend > 1 ? t("sources.rec.add_n", { n: counts.toSend }) : undefined);
 
   const chooseRecording = async (file: File | undefined) => {
     setRecError(null);
@@ -477,12 +482,13 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
 
   const chooseRecordings = async (list: File[]) => {
     setBatchNote(null);
+    setBatchDropped(0);
     if (list.length <= 1 || !recording) { setRows(null); await chooseRecording(list[0]); return; }
     setRec(null);
     setRecError(null);
     const { files, dropped } = capBatch(list);
     setRows(await batchRows(files, recording));
-    if (dropped) setRecError(t("sources.rec.too_many", { n: BATCH_MAX_FILES }));
+    setBatchDropped(dropped);
   };
 
   const patchRow = (key: string, patch: Partial<BatchRow>) => setRows((rs) => rs?.map((r) => (r.key === key ? { ...r, ...patch } : r)) ?? null);
@@ -589,6 +595,7 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
             />
           )}
           <span className="sas-hint" id="src-call-rec-hint">{t("sources.rec.types")} {t("sources.rec.limits")} {t("sources.rec.batch_cap", { n: BATCH_MAX_FILES })}</span>
+          {batch ? <BatchCapAlert dropped={batchDropped} /> : null}
           {batch && rows ? (
             <ul className="sas-stack-2" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label={t("sources.upload.chosen")} data-recording-batch="">
               {rows.map((r) => (
@@ -636,6 +643,7 @@ export function CallForm({ slug, accept, id, recording, initialMode }: { slug: s
         <span>{t("sources.call.consent")}</span>
       </label>
       <CallFooterNotes recording={mode === "recording"} />
+      {batch ? <BatchFlaggedLine flagged={counts.flagged} /> : null}
     </form>
   );
 }

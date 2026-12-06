@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  batchFileProblem, batchMeta, batchName, BATCH_MAX_FILES, capBatch, dateFromFileName, localIsoDate, runRecordingBatch, type BatchDeps, type BatchItem, type BatchRowState,
+  batchCounts, batchFileProblem, batchMeta, batchName, BATCH_MAX_FILES, flaggedLine, capBatch, dateFromFileName, localIsoDate, runRecordingBatch, type BatchDeps, type BatchItem, type BatchRowState,
 } from "@/lib/sources/recording-batch";
 
 const LIMITS = { maxBytes: 100 * 1024 * 1024, maxSeconds: 90 * 60 };
@@ -168,5 +168,24 @@ describe("the batch runner", () => {
     expect(last.get("k1")).toEqual({ state: "waiting" });
     expect(last.has("k2")).toBe(false);
     expect(log).not.toContain("upload k1");
+  });
+});
+
+describe("the batch's counts (UX review)", () => {
+  const row = (problem: string | null, state: BatchRowState["state"] = "waiting") => ({
+    problem, status: (state === "done" ? { state, sourceId: "s" } : state === "failed" ? { state, error: "x" } : state === "uploading" ? { state, percent: 0 } : { state }) as BatchRowState,
+  });
+
+  it("the button counts only the valid rows still to send; flagged rows are counted apart and never block them", () => {
+    expect(batchCounts([row(null), row(null), row("Larger than 100 MB."), row("The file is empty.")])).toEqual({ toSend: 2, flagged: 2 });
+    expect(batchCounts([row(null, "done"), row(null, "failed"), row(null), row("Not a readable AMR recording.")])).toEqual({ toSend: 2, flagged: 1 });
+    expect(batchCounts([row("This file type can't be added."), row("Longer than 90 minutes.")])).toEqual({ toSend: 0, flagged: 2 });
+    expect(batchCounts([])).toEqual({ toSend: 0, flagged: 0 });
+  });
+
+  it("one line for the flagged files, singular for one, none when all are valid", () => {
+    expect(flaggedLine(0)).toBeNull();
+    expect(flaggedLine(1)).toBe("1 file can't be added");
+    expect(flaggedLine(3)).toBe("3 files can't be added");
   });
 });
