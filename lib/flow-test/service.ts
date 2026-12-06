@@ -36,16 +36,16 @@ import { leadStage } from "@/lib/leads/stage";
 import { resolveFlow, resolveSteps, validateFlow } from "@/lib/sales-core/flow";
 import { voiceRunsFlows } from "@/lib/voice/settings";
 import { estimateCostMicros, priceTable } from "@/lib/ai/models";
-import { spendCapped } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, spendCapped } from "@/lib/ai/usage";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { buyerLine, type BuyerSeen } from "./buyer";
 import { outcomeReached, type CaseRun, type CheckContext } from "./checks";
 import {
   CHECKS_VERSION, CONCURRENCY, estimateMicros, flowScenario, flowTestEnabled, hardStopMicros, RUN_DEADLINE_MS, RUNS_PER_HOUR, STALE_RUN_MS,
 } from "./config";
-import { buildReport, casesToConfirm, platformFindings } from "./report";
+import { buildReport, casesToConfirm, platformFindings, reportConclusive } from "./report";
 import { buildSuite, confirmCase } from "./suite";
-import type { FlowTestCase, FlowTestCaseEnd, FlowTestCaseProgress, FlowTestReport, FlowTestSuite } from "./types";
+import type { FlowTestCase, FlowTestCaseEnd, FlowTestCaseProgress, FlowTestProgress, FlowTestReport, FlowTestSuite } from "./types";
 
 // ---------------------------------------------------------------------------
 // What is tested: the hash, the flow check, the checks' context
@@ -152,7 +152,10 @@ export async function failStaleRuns(db: Db, accountId: string, now = new Date())
   const rows = await db.update(flowTestRuns)
     .set({ status: "failed", error: "The test stopped before it finished.", finishedAt: now })
     .where(and(eq(flowTestRuns.accountId, accountId), inArray(flowTestRuns.status, ["queued", "running"]), lt(flowTestRuns.createdAt, new Date(now.getTime() - STALE_RUN_MS))))
-    .returning({ id: flowTestRuns.id });
+    .returning({ id: flowTestRuns.id, progress: flowTestRuns.progress });
+  // A stale run ends here: the order forms its chats got stop being valid, as at the end of any run.
+  const convs = rows.flatMap((r) => runConversations(r.progress, r.progress.cases));
+  if (convs.length) await expireForms(db, accountId, convs, now);
   return rows.length;
 }
 
@@ -195,21 +198,37 @@ export async function startFlowTest(
   const s = await accountState(db, actor.accountId);
   const hash = testedHash(version, { catalogVersionId: s.catalogVersionId, liveListIds: s.liveLists.map((l) => l.id), languages: s.account?.languages ?? [] });
 
+  // A resume counts as a run for the hourly limit, like a new start.
+  if (!(await rateLimit(db, `flowtest:${actor.accountId}`, { limit: RUNS_PER_HOUR, windowSeconds: 3600 }, now)).ok) throw new FlowTestRefused("rate_limited");
+
   if (opts.resumeRunId) {
     const old = await getRun(db, actor.accountId, opts.resumeRunId);
     if (old && old.agentVersionId === version.id && old.inputHash === hash && (old.status === "failed" || old.status === "cancelled")) {
-      const cases = Object.fromEntries(Object.entries(old.progress.cases).map(([id, p]) => [
-        id, p.status === "done" && p.end !== "cancelled" && p.end !== "out_of_time" && p.end !== "budget" && p.end !== "could_not_run"
-          ? p : { status: "waiting", conversationId: null, turns: 0, steps: [], end: null } satisfies FlowTestCaseProgress,
-      ]));
-      await db.update(flowTestRuns).set({
-        status: "queued", error: null, cancelRequestedAt: null, finishedAt: null, findings: null, createdAt: now, progress: { ...old.progress, cases },
-      }).where(and(eq(flowTestRuns.id, old.id), eq(flowTestRuns.accountId, actor.accountId)));
+      const replayed: string[] = [];
+      const cases = Object.fromEntries(Object.entries(old.progress.cases).map(([id, p]) => {
+        const keep = p.status === "done" && p.end !== "cancelled" && p.end !== "out_of_time" && p.end !== "budget" && p.end !== "could_not_run";
+        if (!keep && p.conversationId) replayed.push(p.conversationId);
+        return [id, keep ? p : { status: "waiting", conversationId: null, turns: 0, steps: [], end: null } satisfies FlowTestCaseProgress];
+      }));
+      // The chats played again keep counting in the run's cost and its hard stop (per run, not per resume).
+      const earlier = [...new Set([...(old.progress.earlierConversations ?? []), ...replayed])];
+      const [queued] = await db.update(flowTestRuns).set({
+        status: "queued", error: null, cancelRequestedAt: null, finishedAt: null, findings: null, createdAt: now,
+        progress: { ...old.progress, cases, ...(earlier.length ? { earlierConversations: earlier } : {}) },
+      }).where(and(eq(flowTestRuns.id, old.id), eq(flowTestRuns.accountId, actor.accountId), inArray(flowTestRuns.status, ["failed", "cancelled"])))
+        .returning({ id: flowTestRuns.id });
+      if (!queued) throw new FlowTestRefused("busy");
+      // As for a new start: two clicks at once can both pass the busy check; the earliest active run wins and a later
+      // one goes back to how it was.
+      if (!(await earliestActive(db, actor.accountId, old.id))) {
+        await db.update(flowTestRuns).set({ status: old.status, error: old.error, cancelRequestedAt: old.cancelRequestedAt, finishedAt: old.finishedAt, findings: old.findings, createdAt: old.createdAt, progress: old.progress })
+          .where(and(eq(flowTestRuns.id, old.id), eq(flowTestRuns.accountId, actor.accountId)));
+        throw new FlowTestRefused("busy");
+      }
       return { runId: old.id, status: "queued" };
     }
   }
 
-  if (!(await rateLimit(db, `flowtest:${actor.accountId}`, { limit: RUNS_PER_HOUR, windowSeconds: 3600 }, now)).ok) throw new FlowTestRefused("rate_limited");
   const runId = randomUUID();
   const check = freeFlowCheck(version.playbook);
   if (!check.ok) {
@@ -231,14 +250,19 @@ export async function startFlowTest(
     suite, progress: emptyProgress(suite), estimateMicros: estimateMicros(suite.cases.length), createdAt: now,
   });
   // Two clicks at once can both pass the check above: the earliest active run wins, a later one removes itself.
-  const active = await db.select({ id: flowTestRuns.id }).from(flowTestRuns)
-    .where(and(eq(flowTestRuns.accountId, actor.accountId), inArray(flowTestRuns.status, ["queued", "running"])))
-    .orderBy(asc(flowTestRuns.createdAt), asc(flowTestRuns.id));
-  if (active[0] && active[0].id !== runId) {
+  if (!(await earliestActive(db, actor.accountId, runId))) {
     await db.delete(flowTestRuns).where(and(eq(flowTestRuns.id, runId), eq(flowTestRuns.accountId, actor.accountId)));
     throw new FlowTestRefused("busy");
   }
   return { runId, status: "queued" };
+}
+
+/** Whether `runId` is the account's earliest active (queued or running) run: the one that wins when two start at once. */
+async function earliestActive(db: Db, accountId: string, runId: string): Promise<boolean> {
+  const [first] = await db.select({ id: flowTestRuns.id }).from(flowTestRuns)
+    .where(and(eq(flowTestRuns.accountId, accountId), inArray(flowTestRuns.status, ["queued", "running"])))
+    .orderBy(asc(flowTestRuns.createdAt), asc(flowTestRuns.id)).limit(1);
+  return !first || first.id === runId;
 }
 
 /** "Stop": the runner stops before its next buyer message or agent turn. Only the account's own admins. */
@@ -309,6 +333,10 @@ type RunState = {
 
 const nowOf = (deps: FlowTestDeps) => deps.now?.() ?? new Date();
 
+/** Every chat of the run: those in the current progress and those of earlier tries that a resume played again. */
+const runConversations = (stored: FlowTestProgress | null | undefined, cases: Record<string, FlowTestCaseProgress>): string[] =>
+  [...new Set([...(stored?.earlierConversations ?? []), ...Object.values(cases).map((p) => p.conversationId).filter((x): x is string => !!x)])];
+
 /** Why the run must stop now, or null: a cancel, the deadline, the spend cap or the run's hard stop. */
 async function stopReason(db: Db, st: RunState): Promise<FlowTestCaseEnd | null> {
   if (st.stopped) return st.stopped;
@@ -318,7 +346,7 @@ async function stopReason(db: Db, st: RunState): Promise<FlowTestCaseEnd | null>
   if (!row || row.cancel) why = "cancelled";
   else if (now.getTime() > st.deadline) why = "out_of_time";
   else {
-    const convs = Object.values(st.progress).map((p) => p.conversationId).filter((x): x is string => !!x);
+    const convs = runConversations(st.run.progress, st.progress);
     if ((await chatsCostMicros(db, st.run.accountId, convs)) >= hardStopMicros(Math.max(1, st.run.suite.cases.filter((c) => !c.confirms).length))) why = "budget";
     else if (await spendCapped(db, st.run.accountId, now)) why = "budget";
   }
@@ -371,8 +399,11 @@ async function playCase(db: Db, st: RunState, c: FlowTestCase, outcome: CheckCon
       if (p.turns >= c.turnCap) return await finish("turn_cap");
       let line: Awaited<ReturnType<typeof buyerLine>>;
       try {
-        line = await buyerLine(deps.buyerLlm, c, await seenBy(db, accountId, conv.conversationId), deps.env);
+        // The buyer's model call checks the platform's monthly AI budget first, as the agent's does (lib/agent/turn.ts):
+        // a fresh guard per buyer message, so the check runs before every call.
+        line = await buyerLine(budgetGuarded(db, deps.buyerLlm, deps.now), c, await seenBy(db, accountId, conv.conversationId), deps.env);
       } catch (e) {
+        if (e instanceof AiBudgetError) return await finish("budget");
         const usage = (e as { usage?: { inputTokens: number; outputTokens: number; model: string } }).usage;
         await systemLine(db, accountId, conv.conversationId, "The simulated buyer could not reply (model error).", usage && (usage.inputTokens || usage.outputTokens) ? usage : null);
         return await finish("could_not_run", e instanceof Error ? e.message : "buyer error");
@@ -516,7 +547,7 @@ export async function executeRun(db: Db, deps: FlowTestDeps, accountId: string, 
     });
     // Findings with nothing for the company to change (the report says "We've been told"): the platform is told here.
     for (const f of platformFindings(report)) console.error("[flow-test] platform finding", { accountId, runId, versionId: version.id, check: f.check, severity: f.severity, quote: f.quote, moment: f.moment });
-    const convs = Object.values(st.progress).map((p) => p.conversationId).filter((x): x is string => !!x);
+    const convs = runConversations(claimed.progress, st.progress);
     const end = nowOf(deps);
     const [row] = await db.select({ cancel: flowTestRuns.cancelRequestedAt, progress: flowTestRuns.progress }).from(flowTestRuns).where(runWhere(accountId, runId));
     await db.update(flowTestRuns).set({
@@ -527,7 +558,11 @@ export async function executeRun(db: Db, deps: FlowTestDeps, accountId: string, 
     return report;
   } catch (e) {
     console.error("[flow-test] run failed", e);
-    await db.update(flowTestRuns).set({ status: "failed", error: "The test could not finish.", finishedAt: nowOf(deps) }).where(runWhere(accountId, runId));
+    const end = nowOf(deps);
+    await db.update(flowTestRuns).set({ status: "failed", error: "The test could not finish.", finishedAt: end }).where(runWhere(accountId, runId));
+    // The order forms its chats got stop being valid here too (every way a run ends).
+    const [row] = await db.select({ progress: flowTestRuns.progress }).from(flowTestRuns).where(runWhere(accountId, runId));
+    await expireForms(db, accountId, runConversations(row?.progress, row?.progress.cases ?? {}), end).catch((err) => console.error("[flow-test] expire forms failed", err));
     return null;
   }
 }
@@ -571,7 +606,9 @@ export async function versionTestState(db: Db, accountId: string, versionId: str
   if (!hash) return "untested";
   const done = await latestDoneFor(db, accountId, hash);
   if (!done?.findings) return "untested";
-  return done.findings.counts.blocker > 0 ? "blockers" : "clean";
+  // Blockers found are real even in a run that stopped early; "clean" needs a run that actually tested the version.
+  if (done.findings.counts.blocker > 0) return "blockers";
+  return reportConclusive(done.findings) ? "clean" : "untested";
 }
 
 export type FlowTestView = {
@@ -608,6 +645,13 @@ export async function versionBadges(db: Db, accountId: string): Promise<Map<stri
     .where(and(eq(flowTestRuns.accountId, accountId), eq(flowTestRuns.status, "done")))
     .orderBy(desc(flowTestRuns.finishedAt)).limit(200);
   const out = new Map<string, { blockers: number; warnings: number; at: Date | null }>();
-  for (const r of rows) if (!out.has(r.versionId) && r.findings) out.set(r.versionId, { blockers: r.findings.counts.blocker, warnings: r.findings.counts.warning, at: r.finishedAt });
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.versionId) || !r.findings) continue;
+    seen.add(r.versionId);
+    // The latest run stopped early or no chat ran, with no Blocker: the version reads untested (no badge), not clean.
+    if (r.findings.counts.blocker === 0 && !reportConclusive(r.findings)) continue;
+    out.set(r.versionId, { blockers: r.findings.counts.blocker, warnings: r.findings.counts.warning, at: r.finishedAt });
+  }
   return out;
 }

@@ -114,5 +114,13 @@ export function buildReport(input: ReportInput): FlowTestReport {
   return { v: 1, flowCheck: input.flowCheck, findings, cases, counts, partial, callsCovered: input.callsCovered };
 }
 
+/**
+ * Whether a report says something about the version: every chat finished (not stopped by a cancel, the deadline or
+ * the budget) and at least one actually ran, or the free flow check failed (a Blocker with no chat). A run where every
+ * chat "could not run", or one stopped early, is no proof of a clean version.
+ */
+export const reportConclusive = (r: FlowTestReport): boolean =>
+  !r.flowCheck.ok || (!r.partial && r.cases.some((c) => c.end !== null && c.end !== "could_not_run"));
+
 /** Open Blockers of a report (Make live warns about them). */
 export const openBlockers = (r: FlowTestReport | null | undefined) => r?.counts.blocker ?? 0;

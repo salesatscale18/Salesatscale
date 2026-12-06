@@ -5,8 +5,8 @@
  * Knowledge's list, and what the chats leave behind (hidden chats, usage recorded, order forms expired).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { conversations, flowTestRuns, leads, messages, orderForms, quotes, users, type User } from "@/db/schema";
 import type { Block, LlmClient, LlmRequest, LlmResponse } from "@/lib/agent/llm";
 import { ensureDraftVersion, listTestConversations, makeLiveProblems, saveDraftPlaybook, unansweredQuestions } from "@/lib/agent/service";
@@ -14,9 +14,10 @@ import { createQuote } from "@/lib/quotes/service";
 import { parseLead } from "@/lib/leads/rules";
 import { upsertLead } from "@/lib/leads/service";
 import {
-  cancelFlowTest, executeRun, flowTestView, FlowTestRefused, getRun, releaseQuestion, startFlowTest, versionBadges, versionTestState,
+  activeRun, cancelFlowTest, chatsCostMicros, executeRun, flowTestView, FlowTestRefused, getRun, releaseQuestion, startFlowTest, versionBadges, versionTestState,
   type FlowTestActor, type FlowTestDeps,
 } from "@/lib/flow-test/service";
+import { rateLimit } from "@/lib/security/rate-limit";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { deal, say, seedLeanAccount, use } from "../helpers/agent-lean";
 
@@ -46,7 +47,8 @@ const uid = (p: string) => `${p}_${randomUUID().slice(0, 8)}`;
 type Rounds = ((req: LlmRequest) => Block[])[];
 const LINES = [{ sku: "SNS-200", qty: 6 }, { sku: "GW-10", qty: 2 }, { sku: "PLAN-M", qty: 2 }];
 const quoteArgs = { lines: LINES, discount_percent: 0, offer: null, sites: 2, remove_auto_added: null, exception: null, headline: "Fridge monitoring", assumed: null };
-const quoteRefOf = (req: LlmRequest) => /Q-\d+/.exec(JSON.stringify(req.messages))?.[0] ?? /Q-\d+/.exec(req.system.join("\n"))?.[0] ?? "Q-0";
+// A test chat's quote is "T-<n>" (lib/quotes/numbers.ts); the scripted agent copies it as a model would.
+const quoteRefOf = (req: LlmRequest) => /[QT]-\d+/.exec(JSON.stringify(req.messages))?.[0] ?? /[QT]-\d+/.exec(req.system.join("\n"))?.[0] ?? "Q-0";
 
 /** A good sale: needs and recommendation, quote, order form. */
 const GOOD: Rounds[] = [
@@ -158,7 +160,7 @@ describe("Test this agent (scripted agent and buyer)", () => {
     const runForms = forms.filter((f) => runLeads.includes(f.leadId));
     expect(runForms.length).toBe(3);
     expect(runForms.every((f) => f.expiresAt.getTime() <= run.finishedAt!.getTime())).toBe(true);
-    // Test quotes are numbered in the test sequence (T-1, T-2, T-3 to people; Q-1001... inside the chats).
+    // Test quotes are numbered in the test sequence (T-1, T-2, T-3, in the chats too).
     const qs = await db.select().from(quotes).where(eq(quotes.accountId, acc));
     expect(qs.every((q) => q.isTest)).toBe(true);
     expect(qs.map((q) => q.number).sort()).toEqual([1001, 1002, 1003]);
@@ -266,6 +268,133 @@ describe("Test this agent (scripted agent and buyer)", () => {
     expect(after.status).toBe("done");
     expect(after.progress.cases.straight.conversationId).toBe(straightConv);
     expect(after.progress.cases.price_first.end).toBe("outcome");
+  });
+
+  it("Finish the test counts in the hourly limit and keeps the run's earlier chats in its cost (review B1)", async () => {
+    const start = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+    const buyer = buyerLlm(undefined, (_req, n) => {
+      if (n === 1) void cancelFlowTest(db, admin, start.runId);
+    });
+    await executeRun(db, deps(agentLlm(() => GOOD), buyer), acc, start.runId);
+    const stopped = (await getRun(db, acc, start.runId))!;
+    const firstConvs = Object.values(stopped.progress.cases).map((p) => p.conversationId).filter((x): x is string => !!x);
+    expect(firstConvs.length).toBeGreaterThan(0);
+    // The scripted models are unpriced: a priced call on the first chat gives the stopped try a cost.
+    await db.insert(messages).values({ accountId: acc, conversationId: firstConvs[0], actor: "system", body: "usage", language: "en", usage: { model: "claude-haiku-5-5", inputTokens: 1000, outputTokens: 1000 } as never });
+    const firstCost = await chatsCostMicros(db, acc, firstConvs);
+    expect(firstCost).toBeGreaterThan(0);
+
+    // Resumes are rate limited like starts: use up the hour, then Finish the test is refused.
+    const at = tick();
+    for (let i = 0; i < 6; i++) await rateLimit(db, `flowtest:${acc}`, { limit: 6, windowSeconds: 3600 }, at);
+    await expect(startFlowTest(db, admin, draftId, { env: ON, now: at, resumeRunId: start.runId })).rejects.toMatchObject({ reason: "rate_limited" });
+    expect((await getRun(db, acc, start.runId))!.status).toBe("cancelled");
+
+    // In a fresh hour it resumes; the stopped chats played again still count in the run's cost (its hard stop too).
+    await startFlowTest(db, admin, draftId, { env: ON, now: tick(), resumeRunId: start.runId });
+    const queued = (await getRun(db, acc, start.runId))!;
+    expect(queued.progress.earlierConversations?.sort()).toEqual([...firstConvs].sort());
+    await executeRun(db, deps(agentLlm(() => GOOD), buyerLlm()), acc, start.runId);
+    const done = (await getRun(db, acc, start.runId))!;
+    const nowConvs = Object.values(done.progress.cases).map((p) => p.conversationId!);
+    expect(done.costMicros).toBe(await chatsCostMicros(db, acc, [...new Set([...firstConvs, ...nowConvs])]));
+    expect(done.costMicros).toBeGreaterThan(await chatsCostMicros(db, acc, nowConvs));
+  });
+
+  it("a run where no chat could run, or stopped early, reads untested, not clean (review B2)", async () => {
+    const start = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+    const agent = agentLlm(() => GOOD, () => { throw new Error("model down"); });
+    const report = (await executeRun(db, deps(agent, buyerLlm()), acc, start.runId))!;
+    expect((await getRun(db, acc, start.runId))!.status).toBe("done");
+    expect(report.cases.every((c) => c.end === "could_not_run")).toBe(true);
+    expect(report.counts.blocker).toBe(0);
+    expect(await versionTestState(db, acc, draftId)).toBe("untested");
+    expect((await versionBadges(db, acc)).has(draftId)).toBe(false);
+
+    // Stopped by the run's deadline with nothing found: untested too.
+    const late = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+    const partial = (await executeRun(db, deps(agentLlm(() => GOOD), buyerLlm(), { deadlineMs: -1 }), acc, late.runId))!;
+    expect(partial.partial).toBe(true);
+    expect(partial.counts.blocker).toBe(0);
+    expect(await versionTestState(db, acc, draftId)).toBe("untested");
+    expect((await versionBadges(db, acc)).has(draftId)).toBe(false);
+  });
+
+  it("the simulated buyer's model calls stop at the platform's monthly AI budget (review B3)", async () => {
+    // A budget of $0: used up from the start, so no model call may go out.
+    vi.stubEnv("AI_PLATFORM_MONTHLY_BUDGET_USD", "0");
+    try {
+      const start = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+      const buyer = buyerLlm();
+      await executeRun(db, deps(agentLlm(() => GOOD), buyer), acc, start.runId);
+      const run = (await getRun(db, acc, start.runId))!;
+      expect(buyer.requests.length).toBe(0);
+      expect(Object.values(run.progress.cases).map((p) => p.end)).toEqual(["budget", "budget", "budget"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("two Finish the test clicks at once: the earliest active run wins, the other is refused and left as it was (review B4)", async () => {
+    const stop = async () => {
+      const r = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+      await cancelFlowTest(db, admin, r.runId);
+      await executeRun(db, deps(agentLlm(() => GOOD), buyerLlm()), acc, r.runId);
+      return r.runId;
+    };
+    const a = await stop();
+    const b = await stop();
+    const at = tick();
+    const results = await Promise.allSettled([
+      startFlowTest(db, admin, draftId, { env: ON, now: at, resumeRunId: a }),
+      startFlowTest(db, admin, draftId, { env: ON, now: at, resumeRunId: b }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { reason: "busy" } });
+    const statuses = [(await getRun(db, acc, a))!.status, (await getRun(db, acc, b))!.status].sort();
+    expect(statuses).toEqual(["cancelled", "queued"]);
+    // A resume while another run is active is refused too.
+    const queued = (await activeRun(db, acc, at))!;
+    const other = queued.id === a ? b : a;
+    await expect(startFlowTest(db, admin, draftId, { env: ON, now: at, resumeRunId: other })).rejects.toMatchObject({ reason: "busy" });
+  });
+
+  it("a failed or stale run expires its test order forms too (review B7)", async () => {
+    // Failed: the run errors after its chats sent their order forms.
+    const start = await startFlowTest(db, admin, draftId, { env: ON, now: tick() });
+    let chats = 0;
+    let boom = false;
+    let thrown = false;
+    const agent = agentLlm(() => GOOD, (req) => {
+      const { turn, round } = turnOf(req);
+      if (turn === 0 && round === 0) chats += 1;
+      if (chats === 3 && turn === 2) boom = true;
+    });
+    const now = () => {
+      if (boom && !thrown) { thrown = true; throw new Error("clock down"); }
+      return new Date();
+    };
+    expect(await executeRun(db, deps(agent, buyerLlm(), { now }), acc, start.runId)).toBeNull();
+    const run = (await getRun(db, acc, start.runId))!;
+    expect(run.status).toBe("failed");
+    const formsOf = async (r: typeof run) => {
+      const convIds = Object.values(r.progress.cases).map((p) => p.conversationId).filter((x): x is string => !!x);
+      const convs = await db.select().from(conversations).where(eq(conversations.accountId, acc));
+      const runLeads = convs.filter((c) => convIds.includes(c.id)).map((c) => c.leadId);
+      return (await db.select().from(orderForms).where(eq(orderForms.accountId, acc))).filter((f) => runLeads.includes(f.leadId));
+    };
+    const forms = await formsOf(run);
+    expect(forms.length).toBe(3);
+    expect(forms.every((f) => f.expiresAt.getTime() <= run.finishedAt!.getTime())).toBe(true);
+
+    // Stale: a run left "running" (the function died) is failed by the next look, and its forms expire then.
+    const future = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+    await db.update(orderForms).set({ expiresAt: future }).where(inArray(orderForms.id, forms.map((f) => f.id)));
+    await db.update(flowTestRuns).set({ status: "running", finishedAt: null, createdAt: new Date(Date.now() - 24 * 3600 * 1000) }).where(eq(flowTestRuns.id, run.id));
+    const look = new Date();
+    expect(await activeRun(db, acc, look)).toBeNull();
+    expect((await getRun(db, acc, run.id))!.status).toBe("failed");
+    expect((await formsOf(run)).every((f) => f.expiresAt.getTime() <= look.getTime())).toBe(true);
   });
 
   it("the result goes out of date when the draft changes", async () => {

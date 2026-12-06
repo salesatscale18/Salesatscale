@@ -58,6 +58,8 @@ export type FlowTestProgress = {
   cases: Record<string, FlowTestCaseProgress>;
   /** Questions (normalised keys) the admin chose to answer: shown in Knowledge from then on. */
   released?: string[];
+  /** Chats of earlier tries that a resume played again: they still count in the run's cost and its hard stop. */
+  earlierConversations?: string[];
 };
 
 export type FlowTestSeverity = "blocker" | "warning" | "suggestion";
