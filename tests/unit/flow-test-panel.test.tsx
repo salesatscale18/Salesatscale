@@ -194,6 +194,13 @@ describe("FlowTestPanel", () => {
   it("Make live with Blockers names how many, singular and plural", () => {
     expect(en["lab.live_warn.blockers_count_one"]).toBe("v{version} has 1 blocker from its last test.");
     expect(en["lab.live_warn.blockers_count"]).toBe("v{version} has {n} blockers from its last test.");
+    expect(en["lab.live_warn.draft_blockers_count_one"]).toBe("The draft has 1 blocker from its last test.");
+    expect(en["lab.live_warn.draft_blockers_count"]).toBe("The draft has {n} blockers from its last test.");
+    expect(en["lab.live_warn.hint"]).toBe("You can still make it live.");
+    // Only the count versions: the old "found Blockers" lines are gone, and running text says "blockers".
+    expect(Object.keys(en).filter((k) => k.startsWith("lab.live_warn."))).not.toContain("lab.live_warn.blockers");
+    expect(Object.keys(en).filter((k) => k.startsWith("lab.live_warn."))).not.toContain("lab.live_warn.draft_blockers");
+    expect(Object.entries(en).filter(([k]) => k.startsWith("lab.live_warn.")).some(([, v]) => /Blocker/.test(v as string))).toBe(false);
   });
 
   it("the running lines render on their own (client part)", () => {

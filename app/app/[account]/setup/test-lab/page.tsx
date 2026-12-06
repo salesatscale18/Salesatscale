@@ -194,7 +194,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const error = one(sp.error);
   // Make live refused by a check (./actions.ts): "catalog,prices".
   const liveProblems = LIVE_PROBLEMS.filter((p) => one(sp.live_error).split(",").includes(p));
-  // Make live of a version not tested in its current state, or with open Blockers (./actions.ts; FLOW_TEST_ENABLED):
+  // Make live of a version not tested in its current state, or with open blockers (./actions.ts; FLOW_TEST_ENABLED):
   // a warning with "Make live anyway". It never blocks.
   const liveWarn = flowTestEnabled() && (one(sp.live_warn) === "untested" || one(sp.live_warn) === "blockers") && isUuid(one(sp.lv))
     ? { state: one(sp.live_warn) as "untested" | "blockers", versionId: one(sp.lv), publish: one(sp.via) === "publish", name: one(sp.ln) } : null;
@@ -436,13 +436,18 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
       {sp.renamed ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("lab.renamed", { version: one(sp.renamed) })}</span></div> : null}
       {liveWarn ? (() => {
         const v = versions.find((x) => x.id === liveWarn.versionId);
-        // With Blockers: how many, from that version's last test ("v7 has 2 blockers from its last test.").
-        const blockers = liveWarn.state === "blockers" && v ? badges?.get(v.id)?.blockers ?? 0 : 0;
-        const text = blockers > 0
-          ? t(blockers === 1 ? "lab.live_warn.blockers_count_one" : "lab.live_warn.blockers_count", { version: v!.version, n: blockers })
+        // With blockers: how many, from that version's last test ("v7 has 2 blockers from its last test."); the count comes
+        // with the warning (lb), else from the version's badge, and is at least 1.
+        const lb = Number(one(sp.lb));
+        const blockers = liveWarn.state === "blockers"
+          ? Math.max(1, Number.isInteger(lb) && lb > 0 && lb < 1000 ? lb : badges?.get(liveWarn.versionId)?.blockers ?? 0) : 0;
+        const text = liveWarn.state === "blockers"
+          ? liveWarn.publish || !v
+            ? t(blockers === 1 ? "lab.live_warn.draft_blockers_count_one" : "lab.live_warn.draft_blockers_count", { n: blockers })
+            : t(blockers === 1 ? "lab.live_warn.blockers_count_one" : "lab.live_warn.blockers_count", { version: v.version, n: blockers })
           : liveWarn.publish
-            ? t(liveWarn.state === "blockers" ? "lab.live_warn.draft_blockers" : "lab.live_warn.draft_untested")
-            : t(liveWarn.state === "blockers" ? "lab.live_warn.blockers" : "lab.live_warn.untested", { version: v?.version ?? "?" });
+            ? t("lab.live_warn.draft_untested")
+            : t("lab.live_warn.untested", { version: v?.version ?? "?" });
         return (
           <div className="sas-alert sas-alert--warning" role="alert" data-live-warn={liveWarn.state}>
             <Icon name="alert-triangle" />

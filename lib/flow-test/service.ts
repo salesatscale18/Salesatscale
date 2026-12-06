@@ -600,15 +600,20 @@ export async function currentDraftId(db: Db, accountId: string): Promise<string 
   return d?.id ?? null;
 }
 
-/** For Make live: the version's test state. "untested": no finished run for what it is now; "blockers": open Blockers. */
+/** For Make live: the version's test state. "untested": no finished run for what it is now; "blockers": open blockers. */
 export async function versionTestState(db: Db, accountId: string, versionId: string): Promise<"untested" | "blockers" | "clean"> {
+  return (await versionTestResult(db, accountId, versionId)).state;
+}
+
+/** versionTestState with how many blockers that test found (0 unless "blockers"), for the Make live warning. */
+export async function versionTestResult(db: Db, accountId: string, versionId: string): Promise<{ state: "untested" | "blockers" | "clean"; blockers: number }> {
   const hash = await currentHash(db, accountId, versionId);
-  if (!hash) return "untested";
+  if (!hash) return { state: "untested", blockers: 0 };
   const done = await latestDoneFor(db, accountId, hash);
-  if (!done?.findings) return "untested";
+  if (!done?.findings) return { state: "untested", blockers: 0 };
   // Blockers found are real even in a run that stopped early; "clean" needs a run that actually tested the version.
-  if (done.findings.counts.blocker > 0) return "blockers";
-  return reportConclusive(done.findings) ? "clean" : "untested";
+  if (done.findings.counts.blocker > 0) return { state: "blockers", blockers: done.findings.counts.blocker };
+  return { state: reportConclusive(done.findings) ? "clean" : "untested", blockers: 0 };
 }
 
 export type FlowTestView = {
