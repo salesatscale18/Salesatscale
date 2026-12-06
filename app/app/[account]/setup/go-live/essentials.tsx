@@ -7,6 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
+import { ProgressBar } from "@/components/sas/nav";
 import type { Essentials, OptionalId } from "@/lib/accounts/essentials";
 import { t, type MessageKey } from "@/lib/i18n";
 import { checkTitle } from "./summary";
@@ -60,8 +61,10 @@ export function EssentialsLater({ essentials: e, base }: { essentials: Essential
 
 /**
  * The Overview's version: only the count line shows, as the button of a fold (closed by default, remembered per
- * account) over the open essentials, "Later is fine" and `extra` (the assistant line). All essentials done: the
- * all-done line alone, no fold.
+ * account) over the open essentials, "Later is fine" and `extra` (the assistant line). The card's one count (owner,
+ * 6 Dec 2026: "Essentials only"): a thin bar of the essentials done sits just above the line (decorative, aria-hidden:
+ * the line says the same in words). All essentials done: the all-done line alone, no fold and no bar (nothing left to
+ * measure).
  */
 export function OverviewEssentials({ essentials: e, base, slug, extra, defaultOpen = false }: {
   essentials: Essentials; base: string; slug: string; extra?: ReactNode; defaultOpen?: boolean;
@@ -69,10 +72,13 @@ export function OverviewEssentials({ essentials: e, base, slug, extra, defaultOp
   const data = { "data-essentials": `${e.done}/${e.total}`, "data-minutes-left": String(e.minutesLeft) } as const;
   if (e.done >= e.total) return <div {...data}><strong data-essentials-line="">{essentialsLine(e)}</strong></div>;
   return (
-    <EssentialsFold slug={slug} line={essentialsLine(e)} defaultOpen={defaultOpen} data={data}>
-      <EssentialsOpenList essentials={e} base={base} />
-      <EssentialsLater essentials={e} base={base} />
-      {extra}
-    </EssentialsFold>
+    <>
+      <ProgressBar done={e.done} total={e.total} />
+      <EssentialsFold slug={slug} line={essentialsLine(e)} defaultOpen={defaultOpen} data={data}>
+        <EssentialsOpenList essentials={e} base={base} />
+        <EssentialsLater essentials={e} base={base} />
+        {extra}
+      </EssentialsFold>
+    </>
   );
 }
