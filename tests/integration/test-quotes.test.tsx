@@ -35,6 +35,9 @@ const { default: OrdersPage } = await import("@/app/app/[account]/orders/page");
 const { countTestQuotes, createQuote, listQuotes, listTestQuotes, sentDraftQuoteIds } = await import("@/lib/quotes/service");
 const { startTestConversation } = await import("@/lib/agent/service");
 const { offerOrderFormInChat } = await import("@/lib/sms/outbound");
+const { leadFacts } = await import("@/lib/agent/conversation-facts");
+const { markBankPaidAction } = await import("@/app/app/[account]/orders/actions");
+const { OfferCard } = await import("@/components/sas/offer-card");
 
 describe("quote labels", () => {
   it("a real quote reads Q-<number>; a test quote T-<number - 1000>, unique per account like its number", () => {
@@ -53,7 +56,7 @@ describe("Test quotes list", () => {
   let me: User;
   let accA: SellerAccount, accB: SellerAccount, accC: SellerAccount;
   let realQuote = "", testQuote1 = "", testQuote2 = "", otherTest = "";
-  let testLead = "", testConv = "";
+  let testLead = "", testConv = "", realLead = "";
   const human = () => ({ kind: "human" as const, userId: me.id, actingAs: false });
   const page = async (acc: SellerAccount, sp: Record<string, string>) => {
     holder.access = { account: acc, user: me, actingAs: false, role: "seller_admin" as const };
@@ -86,6 +89,7 @@ describe("Test quotes list", () => {
     const lab = (await startTestConversation(db, accA.id, me.id, { language: "en" }))!;
     testLead = lab.leadId;
     testConv = lab.conversationId;
+    realLead = real.lead.id;
     realQuote = (await quote(accA.id, real.lead.id)).id;
     testQuote1 = (await quote(accA.id, testLead)).id;
     testQuote2 = (await quote(accA.id, testLead)).id;
@@ -161,5 +165,40 @@ describe("Test quotes list", () => {
 
   it("a test quote's order form is never offered to a buyer (the send path refuses test leads)", async () => {
     expect(await offerOrderFormInChat(db, { userId: me.id, actingAs: false }, accA.id, testLead, "https://x.test/f/1")).toMatchObject({ posted: false, reason: "test_lead" });
+  });
+
+  it("the agent's facts: a test chat's sent Q-1001 never makes the real lead's draft Q-1001 \"sent\"", async () => {
+    await db.insert(toolCalls).values({
+      accountId: accA.id, conversationId: testConv, sequence: 1, name: "create_quote", input: {},
+      result: { quote: "Q-1001 v1", quote_message_id: "m1" }, outcome: "ok",
+    });
+    const real = await leadFacts(db, accA.id, realLead);
+    expect(real.quotes.map((q) => [q.number, q.status])).toEqual([["Q-1001", "ready"]]);
+    // Inside the chat a test quote is still Q-<number>; the test lead's own sent quote stays sent.
+    const test = await leadFacts(db, accA.id, testLead);
+    expect(test.quotes.find((q) => q.number === "Q-1001")?.status).toBe("sent");
+    await db.delete(toolCalls).where(eq(toolCalls.conversationId, testConv));
+  });
+
+  it("after an action the quote panel reopens over its own tab (Test quotes for a test quote)", async () => {
+    holder.access = { account: accA, user: me, actingAs: false, role: "seller_admin" as const };
+    const go = async (quoteId: string) => {
+      const f = new FormData();
+      f.set("slug", accA.slug); f.set("quoteId", quoteId); f.set("orderId", "not-a-uuid");
+      return markBankPaidAction(f).then(() => "", (e: { url?: string }) => e.url ?? String(e));
+    };
+    expect(await go(testQuote1)).toBe(`/app/${accA.slug}/orders?tab=test&quote=${testQuote1}`);
+    expect(await go(realQuote)).toBe(`/app/${accA.slug}/orders?quote=${realQuote}`);
+    // Another account's test quote is not looked up as a test quote.
+    expect(await go(otherTest)).toBe(`/app/${accA.slug}/orders?quote=${otherTest}`);
+  });
+
+  it("the seller-only offer card names an accepted test quote T-n; a real one Q-n", () => {
+    const card = {
+      key: "k", title: "Offer", place: null, reason: "r", terms: "3%", before: null, after: null, recurringNote: null, tried: [],
+      state: "accepted" as const, acceptedQuote: { id: testQuote1, number: 1001 }, chip: "c",
+    };
+    expect(renderToStaticMarkup(<OfferCard card={card} testQuoteIds={new Set([testQuote1])} />)).toContain("T-1");
+    expect(renderToStaticMarkup(<OfferCard card={card} />)).toContain("Q-1001");
   });
 });

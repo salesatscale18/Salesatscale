@@ -179,6 +179,8 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const kinds = appMessageKinds(thread.flatMap((x) => x.calls));
   // The seller-only offer cards (board OfferTool), above the reply whose check_offer made them.
   const offerCards = offerCardsByMessage(thread);
+  // Test quotes (T-n) in the seller-only offer cards, opening over Test quotes.
+  const testQuoteIds = new Set(view?.testQuoteIds ?? []);
   // The live call stage: what the call's conversation produced (each test call has its own), with the thread's own cards.
   const stageCards = onVoice && voice ? thread.flatMap(({ message: m }) => [
     ...(view?.quoteCards[m.id] ? [{ key: m.id, title: t("buyer.voice.stage.card.quote"), node: <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} />, bare: true, onColor: brandTextColors(view.quoteCards[m.id].brand).onBrand, closeLabel: t("buyer.voice.stage.close_quote") }] : []),
@@ -336,7 +338,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
                 })}
               </ol>
             ) : null}
-            {offerCards.get(m.id) ? <OfferCards cards={offerCards.get(m.id)!} folded={!showSteps} quoteHref={(id) => `/app/${slug}/orders?quote=${id}`} /> : null}
+            {offerCards.get(m.id) ? <OfferCards cards={offerCards.get(m.id)!} folded={!showSteps} quoteHref={(id) => `/app/${slug}/orders?${testQuoteIds.has(id) ? "tab=test&" : ""}quote=${id}`} testQuoteIds={testQuoteIds} /> : null}
             {view?.quoteCards[m.id] ? (
               <QuoteCardMessage card={view.quoteCards[m.id]} time={local(m.createdAt)} slug={null} approve={null} />
             ) : (
