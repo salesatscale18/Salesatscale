@@ -11,6 +11,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/account", () => ({ appDb: {}, requireAccount: vi.fn() }));
 
 import { FlowTestPanel, flowTestSummary, countsText, type FlowTestPanelProps } from "@/app/app/[account]/setup/test-lab/flow-test-panel";
+import { ProgressLines } from "@/app/app/[account]/setup/test-lab/flow-test-client";
+import { FlowBadge, flowBadgeState } from "@/app/app/[account]/setup/test-lab/versions";
+import { platformFindings } from "@/lib/flow-test/report";
 import type { FlowTestReport } from "@/lib/flow-test/types";
 import en from "@/lib/i18n/messages/en.json";
 
@@ -40,21 +43,29 @@ const report: FlowTestReport = {
 
 function props(over: Partial<FlowTestPanelProps> = {}): FlowTestPanelProps {
   return {
-    slug: "polar", base: "/app/polar", versionId: "v-1", canRun: true, flowCheck: { ok: true, errors: [] }, estimateText: "$0.90", chats: 3,
+    slug: "polar", base: "/app/polar", versionId: "v-1", canRun: true, flowCheck: { ok: true, errors: [] }, estimateText: "₪3.30", chats: 3,
     run: null, outOfDate: false, ...over,
   };
 }
 const done = (over: Partial<NonNullable<FlowTestPanelProps["run"]>> = {}): FlowTestPanelProps["run"] => ({
-  id: "run-1", status: "done", report, finishedText: "5 Dec, 14:20", costText: "$0.74", progress: progress(), ...over,
+  id: "run-1", status: "done", report, finishedText: "5 Dec", costText: "₪0.74", progress: progress(), ...over,
 });
 
 describe("FlowTestPanel", () => {
-  it("before a run: the flow check, the estimate and Run the test", () => {
+  it("before a run: only the flow check, the intro, the estimate with its (i) and Run the test", () => {
     const html = renderToStaticMarkup(<FlowTestPanel {...props()} />);
     expect(html).toContain("Flow check");
     expect(html).toContain("No problems");
-    expect(html).toContain("About $0.90 · 3 chats");
-    expect(html).toContain("It counts toward this month&#x27;s AI spend limit.");
+    expect(html).toContain("3 simulated buyers will chat with your agent");
+    // The estimate in the lab's call-cost currency; its note lives in the (i), not as a line of its own.
+    expect(html).toContain("About ₪3.30 · 3 chats");
+    const estimate = html.split('data-flow-estimate=""')[1].split("</p>")[0];
+    expect(estimate).toContain('class="sas-info"');
+    expect(estimate).toContain("It counts toward this month&#x27;s AI spend limit. A problem seen once is tried a second time, which can add a chat.");
+    expect(html.split("It counts toward").length).toBe(2);
+    // No "Test chats · Not run yet" row.
+    expect(html).not.toContain('data-fact="chats"');
+    expect(html).not.toContain("Not run yet");
     expect(html).toContain('data-flow-run="run"');
     expect(html).toContain("Run the test");
     expect(flowTestSummary(props())).toBe("Not tested yet");
@@ -65,6 +76,8 @@ describe("FlowTestPanel", () => {
     const html = renderToStaticMarkup(<FlowTestPanel {...p} />);
     expect(html).toContain("Fix the flow first: no test chat runs until it passes.");
     expect(html).toContain("The flow has no ending.");
+    // Where to fix it, as Make live's message points there.
+    expect(html).toMatch(/<a class="[^"]*" href="\/app\/polar\/setup\/playbook" data-fix-flow="">Fix it in Playbook<\/a>/);
     expect(flowTestSummary(p)).toBe("Flow check failed");
   });
 
@@ -73,6 +86,13 @@ describe("FlowTestPanel", () => {
     const html = renderToStaticMarkup(<FlowTestPanel {...p} />);
     expect(html).toContain("Running · 1 of 3 finished");
     expect(html).toContain("Asks the price first · Understand · message 2");
+    // An icon per chat (spinner, check, waiting) instead of the word "waiting"; the state stays for screen readers.
+    expect(html).toContain('data-case-icon="loader"');
+    expect(html).toContain('data-case-icon="check-circle"');
+    expect(html).toContain('data-case-icon="clock"');
+    expect(html).not.toContain("· waiting");
+    expect(html).toContain('<span class="sas-sr">Waiting</span>');
+    expect(html).toContain('<span class="sas-sr">Running</span>');
     expect(html).toContain('data-flow-stop=""');
     expect(html).not.toContain('data-flow-run=');
     expect(flowTestSummary(p)).toBe("Running · 1 of 3 finished");
@@ -82,13 +102,13 @@ describe("FlowTestPanel", () => {
     const p = props({ run: done() });
     const html = renderToStaticMarkup(<FlowTestPanel {...p} />);
     expect(html).toContain("1 Blocker · 2 Warnings · 1 Suggestion");
-    expect(html).toContain("cost $0.74");
+    expect(html).toContain("cost ₪0.74");
     expect(html.indexOf('data-flow-group="blocker"')).toBeLessThan(html.indexOf('data-flow-group="warning"'));
     expect(html).toContain("A price (₪590) was given before your setting allows");
     expect(html).toContain("2 of 4 chats");
-    expect(html).toContain('href="/app/polar/setup/test-lab?c=c1#m-m9"');
-    expect(html).toContain('href="/app/polar/setup/playbook/close"');
-    expect(html).toContain("Fix it there");
+    // "See the moment" is a text link; "Fix it there" the one button.
+    expect(html).toContain('<a class="sas-small" href="/app/polar/setup/test-lab?c=c1#m-m9" data-see-moment="">See the moment</a>');
+    expect(html).toMatch(/<a class="sas-btn[^"]*" href="\/app\/polar\/setup\/playbook\/close" data-fix-there="">Fix it there<\/a>/);
     // An unanswered question: "Add the answer" (it then shows in Knowledge).
     expect(html).toContain('data-add-answer=""');
     expect(html).toContain("The straightforward buyer did not get to the end of your flow (order form sent)");
@@ -98,10 +118,18 @@ describe("FlowTestPanel", () => {
     expect(html).toContain("Chat only");
     expect(html).toContain("The 3 test chats");
     expect(html).toContain("Calls on this version follow different rules; not covered by this test.");
-    expect(html).toContain(en["flowtest.limits"].replace(/'/g, "&#x27;"));
-    expect(html).toContain("Simulated buyers are not real buyers, and results can differ between runs.");
+    // The limits: one line, the agreed texts in its (i).
+    const limits = html.split('data-flow-limits=""')[1];
+    expect(limits).toContain("Tested in chat with simulated buyers. Calls can differ.");
+    expect(limits).toContain('class="sas-info"');
+    expect(limits).toContain(en["flowtest.limits"].replace(/'/g, "&#x27;"));
+    expect(limits).toContain("Simulated buyers are not real buyers, and results can differ between runs.");
+    // After a report: Run again and the estimate (with its (i)), not the intro.
     expect(html).toContain("Run again");
-    expect(flowTestSummary(p)).toBe("Tested 5 Dec, 14:20 · 1 Blocker · 2 Warnings · 1 Suggestion");
+    expect(html).toContain("About ₪3.30 · 3 chats");
+    expect(html).not.toContain("simulated buyers will chat with your agent");
+    expect(html.split("It counts toward").length).toBe(2);
+    expect(flowTestSummary(p)).toBe("Tested 5 Dec · 1 Blocker · 2 Warnings · 1 Suggestion");
   });
 
   it("the limits text is the agreed text, word for word", () => {
@@ -113,6 +141,8 @@ describe("FlowTestPanel", () => {
     const html = renderToStaticMarkup(<FlowTestPanel {...p} />);
     expect(html).toContain("data-out-of-date");
     expect(html).toContain("The version changed since this test");
+    // The warning alone marks it: no fade (contrast).
+    expect(html).not.toContain("opacity");
     expect(flowTestSummary(p)).toBe("Out of date · run it again");
   });
 
@@ -130,5 +160,44 @@ describe("FlowTestPanel", () => {
     expect(stopped).toContain('data-flow-run="resume"');
     expect(stopped).toContain("Finish the test");
     expect(countsText({ counts: { blocker: 0, warning: 0, suggestion: 0 } })).toBe("No problems found");
+  });
+
+  it("a finding with nothing to change on the company's side says the platform was told (and is one of the platform findings)", () => {
+    const amount = { id: "amount_no_source:reply", check: "amount_no_source" as const, severity: "blocker" as const, params: { amount: "₪12" }, quote: "₪12", moment: { conversationId: "c1", messageId: "m4" }, seen: 1, of: 3, fix: null };
+    const r2: FlowTestReport = { ...report, findings: [amount, ...report.findings], counts: { ...report.counts, blocker: 2 } };
+    const html = renderToStaticMarkup(<FlowTestPanel {...props({ run: done({ report: r2 }) })} />);
+    const item = html.split('data-finding="amount_no_source"')[1].split("</li>")[0];
+    expect(item).toContain("Nothing to change on your side. We&#x27;ve been told.");
+    expect(item).not.toContain("data-fix-there");
+    expect(platformFindings(r2).map((f) => f.check)).toEqual(["amount_no_source"]);
+    expect(en["flowtest.check.formatting.fix"]).toBe("Nothing to change on your side. We've been told.");
+  });
+
+  it("no AI key: sellers cannot set it, so the error says the platform was told", () => {
+    expect(en["flowtest.error.no_key"]).toBe("Testing isn't available right now. We've been told.");
+  });
+
+  it("version badges: only Draft and Live, only Not tested (grey) or Blockers (red); Tested and saved rows none", () => {
+    expect(flowBadgeState("draft", undefined)).toBe("untested");
+    expect(flowBadgeState("live", { blockers: 2 })).toBe("blockers");
+    expect(flowBadgeState("live", { blockers: 0 })).toBeNull();
+    expect(flowBadgeState("retired", undefined)).toBeNull();
+    expect(flowBadgeState("testing", { blockers: 3 })).toBeNull();
+    const red = renderToStaticMarkup(<FlowBadge state="blockers" />);
+    expect(red).toContain("var(--danger)");
+    expect(red).toContain(">Blockers</span>");
+    const grey = renderToStaticMarkup(<FlowBadge state="untested" />);
+    expect(grey).toContain("var(--ink-muted)");
+    expect(grey).toContain("Not tested");
+  });
+
+  it("Make live with Blockers names how many, singular and plural", () => {
+    expect(en["lab.live_warn.blockers_count_one"]).toBe("v{version} has 1 blocker from its last test.");
+    expect(en["lab.live_warn.blockers_count"]).toBe("v{version} has {n} blockers from its last test.");
+  });
+
+  it("the running lines render on their own (client part)", () => {
+    const html = renderToStaticMarkup(<ProgressLines view={progress("running")} />);
+    expect(html).toContain('data-case-status="running"');
   });
 });

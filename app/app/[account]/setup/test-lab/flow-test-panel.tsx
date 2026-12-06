@@ -2,11 +2,14 @@
  * "Test this agent" (lib/flow-test, T1) in the test lab's side panel: its own foldable section (lab-panel.tsx adds
  * it as data-lab-section="test"). Three states, nothing else (design section I): before a run (the flow check, the
  * estimate, Run the test), running (one line per chat, Stop; flow-test-client.tsx polls), and the report (findings
- * by severity, each with "See the moment" and "Fix it there", the chats, the fixed limits text, Run again).
+ * by severity, each with "See the moment" and "Fix it there", the chats, the limits line with its (i), Run again). Before a
+ * run only the flow check, the intro, the estimate (its note in the (i)) and Run the test; after a report only Run again and
+ * the estimate.
  * Pure rendering from plain data: tests/unit/flow-test-panel.test.tsx renders it.
  */
 import type { ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
+import { InfoTip } from "@/components/sas/info-tip";
 import { buttonClass } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { FlowTestFinding, FlowTestReport, FlowTestSeverity, FlowTestStatus } from "@/lib/flow-test/types";
@@ -22,14 +25,14 @@ export type FlowTestPanelProps = {
   /** The account's own admins (canConfirm): run, stop, release. Platform staff read only. */
   canRun: boolean;
   flowCheck: { ok: boolean; errors: string[] };
-  /** "about $0.90" */
+  /** "₪3.30": the lab's call-cost format (lib/voice/client/view.ts costText, the account's currency). */
   estimateText: string;
   chats: number;
   run: {
     id: string;
     status: FlowTestStatus;
     report: FlowTestReport | null;
-    /** "5 Dec, 14:20" */
+    /** "5 Dec" (the closed line shows the date only) */
     finishedText: string | null;
     costText: string | null;
     progress: ProgressView;
@@ -80,9 +83,10 @@ function Finding({ f, base, slug, runId, canRun }: { f: FlowTestFinding; base: s
         {f.chatOnly ? <> · <span className="sas-pill" data-chat-only="">{t("flowtest.chat_only")}</span></> : null}
       </span>
       {f.quote && f.check !== "unanswered" ? <q className="sas-small" dir="auto">{f.quote}</q> : null}
-      <span className="sas-small">→ {t(`flowtest.check.${f.check}.fix` as MessageKey)}</span>
-      <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {f.moment ? <a className={buttonClass("ghost", "sm")} href={momentHref(base, f.moment)} data-see-moment="">{t("flowtest.see_moment")}</a> : null}
+      {/* Nothing for the company to change (no fix screen): the platform was told when the report was stored (lib/flow-test/service.ts). */}
+      <span className="sas-small" data-platform-finding={!fix && f.check !== "unanswered" ? "" : undefined}>→ {!fix && f.check !== "unanswered" ? t("flowtest.no_fix") : t(`flowtest.check.${f.check}.fix` as MessageKey)}</span>
+      <span style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        {f.moment ? <a className="sas-small" href={momentHref(base, f.moment)} data-see-moment="">{t("flowtest.see_moment")}</a> : null}
         {f.check === "unanswered" && f.questionKey && canRun ? (
           <form action={releaseQuestionAction}>
             <input type="hidden" name="slug" value={slug} />
@@ -144,12 +148,16 @@ export function FlowTestPanel(p: FlowTestPanelProps) {
           <dd>
             {p.flowCheck.ok
               ? <span><Icon name="check-circle" /> {t("flowtest.flow_check.ok")}</span>
-              : <span className="sas-stack-2"><span><Icon name="alert-triangle" /> {t("flowtest.flow_check.failed")}</span>{p.flowCheck.errors.map((e) => <span key={e} className="sas-small">{e}</span>)}</span>}
+              : (
+                <span className="sas-stack-2">
+                  <span><Icon name="alert-triangle" /> {t("flowtest.flow_check.failed")}</span>
+                  {p.flowCheck.errors.map((e) => <span key={e} className="sas-small">{e}</span>)}
+                  {/* The same place as Make live's "Open Playbook" (versions.tsx LiveError). */}
+                  <span><a className={buttonClass("secondary", "sm")} href={`${p.base}/setup/playbook`} data-fix-flow="">{t("flowtest.fix_in_playbook")}</a></span>
+                </span>
+              )}
           </dd>
         </div>
-        {!r ? (
-          <div className="lab-facts__row" data-fact="chats"><dt>{t("flowtest.chats")}</dt><dd>{t("flowtest.chats.not_run")}</dd></div>
-        ) : null}
       </dl>
 
       {running ? (
@@ -166,7 +174,7 @@ export function FlowTestPanel(p: FlowTestPanelProps) {
       ) : null}
 
       {r && !running ? (
-        <div className="sas-stack-4" data-flow-report="" data-out-of-date={p.outOfDate ? "" : undefined} style={p.outOfDate ? { opacity: 0.7 } : undefined}>
+        <div className="sas-stack-4" data-flow-report="" data-out-of-date={p.outOfDate ? "" : undefined}>
           {p.outOfDate ? <div className="sas-alert sas-alert--warning" role="status"><Icon name="alert-triangle" /><span>{t("flowtest.out_of_date")}</span></div> : null}
           {r.status === "failed" ? <div className="sas-alert sas-alert--warning" role="status"><Icon name="alert-triangle" /><span>{t("flowtest.failed")}</span></div> : null}
           {report?.partial || r.status === "cancelled" ? <p className="sas-small" style={{ margin: 0 }}>{t("flowtest.partial", { done: r.progress.done, total: r.progress.total })}</p> : null}
@@ -183,8 +191,12 @@ export function FlowTestPanel(p: FlowTestPanelProps) {
               {r.progress.cases.length ? <Chats progress={r.progress} base={p.base} /> : null}
               <div className="sas-stack-2 sas-small" data-flow-limits="">
                 {report.callsCovered ? null : <p style={{ margin: 0 }} data-flow-calls="">{t("flowtest.calls_not_covered")}</p>}
-                <p style={{ margin: 0 }}>{t("flowtest.limits")}</p>
-                <p style={{ margin: 0 }}>{t("flowtest.limits_sim")}</p>
+                <p style={{ margin: 0 }}>
+                  <span>{t("flowtest.limits_line")}</span>{"\u2060"}
+                  <InfoTip label={t("flowtest.limits_line")} wide>
+                    <span className="sas-stack-2"><span>{t("flowtest.limits")}</span><span>{t("flowtest.limits_sim")}</span></span>
+                  </InfoTip>
+                </p>
               </div>
             </>
           ) : null}
@@ -194,8 +206,10 @@ export function FlowTestPanel(p: FlowTestPanelProps) {
       {!running ? (
         <div className="sas-stack-2" data-flow-start="">
           {!r ? <p className="sas-small" style={{ margin: 0 }}>{t("flowtest.intro", { n: p.chats })}</p> : null}
-          <p className="sas-small" style={{ margin: 0 }} data-flow-estimate="">{t("flowtest.estimate", { amount: p.estimateText, n: p.chats })}</p>
-          <p className="sas-small" style={{ margin: 0, color: "var(--text-muted)" }}>{t("flowtest.estimate_note")}</p>
+          <p className="sas-small" style={{ margin: 0 }} data-flow-estimate="">
+            <span>{t("flowtest.estimate", { amount: p.estimateText, n: p.chats })}</span>{"\u2060"}
+            <InfoTip label={t("flowtest.estimate", { amount: p.estimateText, n: p.chats })}>{t("flowtest.estimate_note")}</InfoTip>
+          </p>
           {p.canRun ? (
             <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {resumable ? <FlowTestRunButton slug={p.slug} versionId={p.versionId} resume={resumable} label={t("flowtest.resume")} /> : null}

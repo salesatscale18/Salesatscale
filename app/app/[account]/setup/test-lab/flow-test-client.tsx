@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClass } from "@/components/sas/primitives";
+import { Icon } from "@/components/sas/icon";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { ProgressView } from "@/lib/flow-test/view";
 
@@ -52,11 +53,14 @@ export function ProgressLines({ view }: { view: ProgressView }) {
           const name = c.confirms ? t("flowtest.case.second_try", { name: t(`flowtest.case.${c.kind}` as MessageKey) }) : t(`flowtest.case.${c.kind}` as MessageKey);
           const state = c.status === "done" && c.end ? t(`flowtest.end.${c.end}` as MessageKey)
             : c.status === "running" && c.step ? t("flowtest.case.at_step", { step: c.step, n: c.turns })
-              : c.status === "running" ? t("flowtest.case.messages", { n: c.turns }) : t("flowtest.case.waiting");
+              : c.status === "running" ? t("flowtest.case.messages", { n: c.turns }) : null;
+          // A small icon per chat (a spinner while it runs, a check once done); the word stays for screen readers.
+          const icon = c.status === "done" ? (c.end === "outcome" ? "check-circle" : "circle-dot") : c.status === "running" ? "loader" : "clock";
           return (
-            <li key={c.caseId} className="sas-small" data-flow-case={c.caseId} data-case-status={c.status}>
-              <span aria-hidden="true">{c.status === "done" ? (c.end === "outcome" ? "✓ " : "· ") : c.status === "running" ? "… " : "· "}</span>
-              {name} · {state}
+            <li key={c.caseId} className="sas-small" data-flow-case={c.caseId} data-case-status={c.status} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span aria-hidden="true" data-case-icon={icon} style={{ display: "inline-flex", color: c.status === "done" && c.end === "outcome" ? "var(--success)" : "var(--ink-muted)", ...(c.status === "running" ? { animation: "sas-spin 0.9s linear infinite" } : {}) }}><Icon name={icon} /></span>
+              <span className="sas-sr">{t(`flowtest.case.status.${c.status}` as MessageKey)}</span>
+              <span>{name}{state ? <> · {state}</> : null}</span>
             </li>
           );
         })}

@@ -35,6 +35,24 @@ export function VersionPill({ v, day }: { v: Pick<AgentVersion, "status" | "publ
   );
 }
 
+/**
+ * "Test this agent" on a version row: only Draft and Live get one (as only they get pills), and only when it needs
+ * attention: "Not tested" (grey) or "Blockers" (red). A tested version without Blockers, and a saved version, get none.
+ */
+export function flowBadgeState(status: AgentVersion["status"], last: { blockers: number } | undefined): "untested" | "blockers" | null {
+  if (status !== "draft" && status !== "live") return null;
+  if (!last) return "untested";
+  return last.blockers > 0 ? "blockers" : null;
+}
+
+export function FlowBadge({ state }: { state: "untested" | "blockers" }) {
+  return (
+    <span data-flow-badge={state} style={{ display: "inline-flex", gap: 4, alignItems: "center", color: state === "blockers" ? "var(--danger)" : "var(--ink-muted)" }}>
+      <Icon name={state === "blockers" ? "alert-triangle" : "circle-dot"} />{t(state === "blockers" ? "flowtest.badge.blockers" : "flowtest.badge.untested")}
+    </span>
+  );
+}
+
 export function VersionsList({ slug, versions, lab, day, changesFromLive, unsaved, detail }: {
   slug: string;
   versions: readonly Row[];
