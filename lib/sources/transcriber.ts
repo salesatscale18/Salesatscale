@@ -26,6 +26,20 @@ export interface Transcriber {
 
 export class TranscriberNotAllowed extends Error {}
 
+/** Media types sent as given: transcribe() otherwise guesses from the bytes (a 3GP file reads as audio/mp4, unknown audio as audio/wav). */
+const EXPLICIT_MEDIA_TYPES = new Set(["audio/3gpp"]);
+
+/**
+ * The `audio` (and `download`) arguments of transcribe(). transcribe() has no
+ * media-type option: it takes the type a download reports, so a type that
+ * must be sent as given goes through an in-memory "download" of the same bytes.
+ */
+export function transcribeAudioArgs(req: Pick<TranscribeRequest, "audio" | "mediaType">):
+  { audio: Uint8Array } | { audio: URL; download: () => Promise<{ data: Uint8Array; mediaType: string }> } {
+  if (!EXPLICIT_MEDIA_TYPES.has(req.mediaType)) return { audio: req.audio };
+  return { audio: new URL("memory:recording"), download: async () => ({ data: req.audio, mediaType: req.mediaType }) };
+}
+
 /** Calls the gateway. Built lazily: the SDK is only imported on the first real call. */
 export function gatewayTranscriber(env: Record<string, string | undefined> = process.env): Transcriber {
   return {
@@ -37,7 +51,7 @@ export function gatewayTranscriber(env: Record<string, string | undefined> = pro
       const model = createGateway({ apiKey }).transcription(req.model);
       const result = await transcribe({
         model,
-        audio: req.audio,
+        ...transcribeAudioArgs(req),
         maxRetries: 1,
         abortSignal: AbortSignal.timeout(280_000),
         providerOptions: {
