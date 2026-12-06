@@ -362,6 +362,9 @@ describe("assistant v2", () => {
       expect(html).toContain('data-essentials-line="">All 8 essentials done.');
       expect(html).not.toContain("sas-ess-fold");
       expect(html).not.toContain("data-setup-assistant");
+      // One count on the card (owner, 6 Dec 2026: "Essentials only"): no steps count, and no bar once all are done.
+      expect(html).not.toContain("steps done");
+      expect(html).not.toContain("sas-progress");
       expect(html).toContain('id="setup-h"');
       holder.pathname = `/app/${demo.slug}`;
       holder.search = "";

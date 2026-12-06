@@ -24,6 +24,7 @@ import type { ReactElement } from "react";
 import { and, eq, inArray } from "drizzle-orm";
 import { consentRecords, conversations, leadEvents, leads, markets, orders, sellerAccounts, users, type Market, type SellerAccount, type User } from "@/db/schema";
 import { createTestDb, type TestDb } from "../helpers/db";
+import { SETUP_STEPS } from "@/components/sas/nav";
 
 const holder = vi.hoisted(() => ({ db: null as unknown, access: null as unknown, cookies: new Map<string, string>() }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: vi.fn() }));
@@ -114,6 +115,24 @@ describe("W5: UX follow-ups (demo account)", () => {
       // One "Continue" link to the first open step instead of the full list of steps.
       expect(html).toMatch(/data-setup-next="[a-z-]+"/);
       expect(html).not.toMatch(/<ol class="sas-list">[\s\S]*?aria-current="step"/);
+      // One count on the card (owner, 6 Dec 2026: "Essentials only"): no setup-steps count; the bar, if any, is the
+      // essentials' (none when every essential is done).
+      const card = html.slice(html.indexOf("data-setup-card"), html.indexOf("</section>", html.indexOf("data-setup-card")));
+      expect(card).not.toContain("steps done");
+      const [d, n] = card.match(/data-essentials="(\d+)\/(\d+)"/)!.slice(1).map(Number);
+      const bars = card.match(/class="sas-progress__fill" style="width:(\d+)%"/g) ?? [];
+      if (d >= n) expect(bars).toHaveLength(0);
+      else expect(bars).toEqual([`class="sas-progress__fill" style="width:${Math.round((d / n) * 100)}%"`]);
+    });
+    it("not live and not setting up (paused): no go-live data, the card keeps its steps count and bar", async () => {
+      as({ ...account, status: "paused" });
+      const html = await page(OverviewPage, slug());
+      const card = html.slice(html.indexOf("data-setup-card"), html.indexOf("</section>", html.indexOf("data-setup-card")));
+      expect(card).toMatch(new RegExp(`>\\d+ of ${SETUP_STEPS.length} steps done<`));
+      expect(card.match(/class="sas-progress"/g)).toHaveLength(1);
+      expect(card).not.toContain("data-essentials");
+      expect(card).toContain('data-setup-assistant=""');
+      expect(card).toMatch(/data-setup-next="[a-z-]+"/);
     });
     it("live: no setup row; Your markets still shows", async () => {
       as({ ...account, status: "live" });
