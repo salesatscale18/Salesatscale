@@ -115,10 +115,10 @@ describe("several call recordings at once", () => {
     expect(r).toEqual({ added: 4, failed: 0, stopped: null });
     const rows = (await db.select().from(sources).where(eq(sources.accountId, acc))).sort((a, b) => a.title.localeCompare(b.title));
     expect(rows.map((s) => [s.title, s.origin.callDate, s.origin.rep, recordingOf(s.origin)?.state, recordingOf(s.origin)?.contentType])).toEqual([
-      ["Call 2026 12 01 10 00 00", "2026-12-01", "Noa", "transcribing", "audio/amr"],
+      ["Call", "2026-12-01", "Noa", "transcribing", "audio/amr"],
       ["Dana pricing", "2026-11-20", "Noa", "transcribing", "audio/amr"],
-      ["record 20261128 0930", "2026-11-28", "Noa", "transcribing", "audio/amr"],
-      ["Yossi 27.11.26", "2026-11-27", "Noa", "transcribing", "audio/amr"],
+      ["record", "2026-11-28", "Noa", "transcribing", "audio/amr"],
+      ["Yossi", "2026-11-27", "Noa", "transcribing", "audio/amr"],
     ]);
     expect(rows.every((s) => s.origin.consentConfirmed === true)).toBe(true);
   });

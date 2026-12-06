@@ -15,7 +15,40 @@ describe("a recording's name from its file name", () => {
     expect(batchName("Call_with-Dana__pricing.amr")).toBe("Call with Dana pricing");
     expect(batchName("C:\\rec\\ dana call .MP3")).toBe("dana call");
     expect(batchName("x".repeat(300) + ".m4a")).toHaveLength(200);
-    expect(batchName("____.amr")).toBe("____.amr");
+    expect(batchName("____.amr")).toBe("");
+  });
+
+  it.each([
+    ["Call_2026-12-05_14-30-12.amr", "Call"],
+    ["Dana 2026-12-05 pricing.m4a", "Dana pricing"],
+    ["record_20261205_143012_Dana.amr", "record Dana"],
+    ["record_20261205143012.amr", "record"],
+    ["Yossi 05.12.26 9.30 follow up.amr", "Yossi follow up"],
+    ["05-12-2026_Dana.wav", "Dana"],
+  ])("without the date (and the time after it) read as the call date: %s → %s", (file, name) => {
+    expect(batchName(file)).toBe(name);
+  });
+
+  it.each([
+    ["Call_+972501234567_Dana.amr", "Call Dana"],
+    ["Dana 050-123-4567.amr", "Dana"],
+    ["+972 50 123 4567 - Dana.m4a", "Dana"],
+    ["(03) 555 1234 Yossi.mp3", "Yossi"],
+    ["Call@0501234567_20261205_143012.amr", "Call"],
+    ["Dana_050.123.4567_2026-12-05.amr", "Dana"],
+  ])("without phone numbers: %s → %s", (file, name) => {
+    expect(batchName(file)).toBe(name);
+  });
+
+  it("keeps short numbers and brackets that are part of the name", () => {
+    expect(batchName("Dana (pricing) offer 3.mp3")).toBe("Dana (pricing) offer 3");
+    expect(batchName("Office 365 renewal.m4a")).toBe("Office 365 renewal");
+  });
+
+  it("nothing left: 'Call <date>', the single flow's default without a file name", () => {
+    const noon = new Date(2026, 10, 20, 12).getTime();
+    expect(batchMeta({ name: "20261205_143012.amr", lastModified: noon })).toEqual({ name: "Call 2026-12-05", date: "2026-12-05", dateFrom: "name" });
+    expect(batchMeta({ name: "+972501234567.amr", lastModified: noon })).toEqual({ name: "Call 2026-11-20", date: "2026-11-20", dateFrom: "file" });
   });
 });
 
@@ -56,7 +89,7 @@ describe("a recording's date from its file name", () => {
     const noon = new Date(2026, 10, 20, 12, 0, 0).getTime();
     expect(localIsoDate(noon)).toBe("2026-11-20");
     expect(batchMeta({ name: "Dana pricing.amr", lastModified: noon })).toEqual({ name: "Dana pricing", date: "2026-11-20", dateFrom: "file" });
-    expect(batchMeta({ name: "Call_20261205_1430.amr", lastModified: noon })).toEqual({ name: "Call 20261205 1430", date: "2026-12-05", dateFrom: "name" });
+    expect(batchMeta({ name: "Call_20261205_1430.amr", lastModified: noon })).toEqual({ name: "Call", date: "2026-12-05", dateFrom: "name" });
   });
 });
 

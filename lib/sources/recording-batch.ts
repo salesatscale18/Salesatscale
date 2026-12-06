@@ -13,11 +13,36 @@ export const BATCH_MAX_FILES = 20;
 /** Longest call name (the same as a typed one). */
 const NAME_MAX = 200;
 
-/** A call's name from its file name: no folder or extension, "_" and "-" as spaces, trimmed. */
+const stemOf = (fileName: string) => (fileName.split(/[\\/]/).pop() ?? "").replace(/\.[a-z0-9]{1,5}$/i, "");
+
+/** A time right after a date ("_14-30-12", " 14.30", "T1430", "143012"): removed from the name with the date. */
+const TIME_AFTER = /^(?:[\s_.T@-]?\d{1,2}[-_.:h]?\d{2}(?:[-_.:]?\d{2})?)(?!\d)/;
+/**
+ * Phone-like digit runs: 7 or more digits, an optional leading +, single
+ * separators (space, dot, dash, underscore) or brackets between them
+ * ("050-123-4567", "+972 50 123 4567", "(03) 555 1234"). Never put in a name
+ * automatically: transcripts are masked, titles are not.
+ */
+const PHONE = /\+?\(?\d(?:[\s._-]?\(?\)?[\s._-]?\d){6,}/g;
+/** Separators left dangling at the ends of a name once parts are removed. */
+const DANGLING = /^[\s_.,;:@#+\-–—()]+|[\s_.,;:@#+\-–—(]+$/g;
+
+/**
+ * A call's name from its file name: no folder or extension; without the date
+ * (and the time right after it) read as the call date, and without phone
+ * numbers; "_" and "-" as spaces, trimmed, at most 200 characters. Empty when
+ * nothing is left (batchMeta then uses "Call <date>").
+ */
 export function batchName(fileName: string): string {
-  const base = fileName.split(/[\\/]/).pop() ?? "";
-  const stem = base.replace(/\.[a-z0-9]{1,5}$/i, "");
-  return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim() || base.trim().slice(0, NAME_MAX);
+  let stem = stemOf(fileName);
+  const date = findDate(stem);
+  if (date) {
+    const rest = stem.slice(date.end);
+    const time = rest.match(TIME_AFTER)?.[0] ?? "";
+    stem = `${stem.slice(0, date.start)} ${rest.slice(time.length)}`;
+  }
+  stem = stem.replace(PHONE, " ");
+  return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").replace(DANGLING, "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -42,7 +67,11 @@ function isoDate(y: number, m: number, d: number): string | null {
  * not read as a date. Null when there is none.
  */
 export function dateFromFileName(fileName: string): string | null {
-  const base = (fileName.split(/[\\/]/).pop() ?? "").replace(/\.[a-z0-9]{1,5}$/i, "");
+  return findDate(stemOf(fileName))?.iso ?? null;
+}
+
+/** The first date in a file name's stem, with where it is. */
+function findDate(base: string): { iso: string; start: number; end: number } | null {
   const sep = "[-_.]";
   const tries: [RegExp, (m: RegExpMatchArray) => string | null][] = [
     [new RegExp(`(?<!\\d)(\\d{4})${sep}(\\d{1,2})${sep}(\\d{1,2})(?!\\d)`), (m) => isoDate(+m[1], +m[2], +m[3])],
@@ -53,7 +82,7 @@ export function dateFromFileName(fileName: string): string | null {
   for (const [re, read] of tries) {
     for (const m of base.matchAll(new RegExp(re.source, "g"))) {
       const iso = read(m);
-      if (iso) return iso;
+      if (iso) return { iso, start: m.index ?? 0, end: (m.index ?? 0) + m[0].length };
     }
   }
   return null;
@@ -65,10 +94,16 @@ export function localIsoDate(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** The name and date a chosen file starts with; `dateFrom` "file": no date in the name, so the file's own date (shown as such). */
+/**
+ * The name and date a chosen file starts with; `dateFrom` "file": no date in
+ * the name, so the file's own date (shown as such). A name with nothing left
+ * becomes "Call <date>", the single flow's default for a call without a file
+ * name (its other default, the full file name, could carry a phone number).
+ */
 export function batchMeta(file: { name: string; lastModified: number }): { name: string; date: string; dateFrom: "name" | "file" } {
   const fromName = dateFromFileName(file.name);
-  return { name: batchName(file.name), date: fromName ?? localIsoDate(file.lastModified), dateFrom: fromName ? "name" : "file" };
+  const date = fromName ?? localIsoDate(file.lastModified);
+  return { name: batchName(file.name) || `Call ${date}`, date, dateFrom: fromName ? "name" : "file" };
 }
 
 /** Why one file cannot be uploaded (shown on its row), or null. `seconds`: its length if known. */
