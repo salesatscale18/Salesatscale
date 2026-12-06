@@ -139,8 +139,9 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
   const plain = new Map((itemIds.length
     ? await db.select({ id: catalogItems.id, plainName: catalogItems.plainName }).from(catalogItems).where(and(eq(catalogItems.accountId, accountId), inArray(catalogItems.id, itemIds)))
     : []).map((i) => [i.id, i.plainName?.trim() || null]));
-  // Drafts the app already sent show as sent (lib/quotes/service.ts sentDraftQuoteIds).
-  const sent = await sentDraftQuoteIds(db, accountId, live.map((r) => ({ id: r.q.id, number: r.q.number, status: r.q.status as QuoteStatus, currentVersion: r.q.currentVersion })));
+  // Drafts the app already sent show as sent (lib/quotes/service.ts sentDraftQuoteIds), matched in this lead's own
+  // conversations: a test quote and a real one can share a number (separate sequences, lib/quotes/numbers.ts).
+  const sent = await sentDraftQuoteIds(db, accountId, live.map((r) => ({ id: r.q.id, number: r.q.number, status: r.q.status as QuoteStatus, currentVersion: r.q.currentVersion, leadId: r.q.leadId })));
 
   const quoteFacts: FactQuote[] = [];
   for (const { q, v } of live) {

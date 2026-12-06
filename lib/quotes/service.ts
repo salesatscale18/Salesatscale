@@ -686,6 +686,13 @@ export async function listTestQuotes(db: Db, accountId: string, opts: { limit?: 
   return rows.map((r) => withSent(r, sent));
 }
 
+/** Whether the quote is a test lead's (listed under Test quotes); false for another account's or an unknown quote. */
+export async function isTestLeadQuote(db: Db, accountId: string, quoteId: string) {
+  const [r] = await db.select({ isTest: leads.isTest }).from(quotes).innerJoin(leads, eq(leads.id, quotes.leadId))
+    .where(and(eq(quotes.id, quoteId), eq(quotes.accountId, accountId), eq(leads.accountId, accountId)));
+  return r?.isTest ?? false;
+}
+
 /** How many test quotes the account has (the Test quotes tab shows only when there is one). */
 export async function countTestQuotes(db: Db, accountId: string) {
   const [{ n }] = await db.select({ n: count() }).from(quotes).innerJoin(leads, eq(leads.id, quotes.leadId)).where(and(eq(quotes.accountId, accountId), eq(leads.isTest, true)));
