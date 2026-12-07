@@ -886,6 +886,12 @@ export const sources = pgTable(
     extractedText: text("extracted_text").notNull().default(""),
     /** sha256 of extracted_text; null = needs (re-)analysis. */
     textHash: text("text_hash"),
+    /**
+     * Approved by hand ("Approve source"): when and by whom. Cleared with
+     * text_hash when the text changes, so an edited source needs approving again.
+     */
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     stats: jsonb("stats").$type<SourceStats>().notNull().default({}),
     problems: jsonb("problems").$type<SourceProblem[]>().notNull().default([]),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),

@@ -30,10 +30,16 @@ export class SourceInputError extends Error {}
 
 const where = (accountId: string, id: string) => and(eq(sources.accountId, accountId), eq(sources.id, id));
 
+/**
+ * Set with every `textHash: null` that means "the text changed": a source
+ * approved by hand ("Approve source") needs approving again after an edit.
+ */
+export const NOT_REVIEWED = { reviewedAt: null, reviewedByUserId: null } as const;
+
 /** The sources table without the (large) text column. */
 const listColumns = {
   id: sources.id, kind: sources.kind, title: sources.title, language: sources.language, status: sources.status,
-  origin: sources.origin, stats: sources.stats, problems: sources.problems, textHash: sources.textHash,
+  origin: sources.origin, stats: sources.stats, problems: sources.problems, textHash: sources.textHash, reviewedAt: sources.reviewedAt,
   createdAt: sources.createdAt, updatedAt: sources.updatedAt,
 };
 export type SourceListRow = Pick<Source, keyof typeof listColumns>;
@@ -113,7 +119,7 @@ export async function saveParse(
     ]),
     q.update(sources).set({
       status, problems, stats, language: language ?? current.language,
-      ...(unchanged ? {} : { extractedText: text, textHash: null }),
+      ...(unchanged ? {} : { extractedText: text, textHash: null, ...NOT_REVIEWED }),
     }).where(where(accountId, sourceId)),
   ]);
   return getSource(db, accountId, sourceId);
@@ -157,7 +163,7 @@ export async function updateNote(db: Db, accountId: string, id: string, input: {
   checkNote(input.title, input.body);
   const title = cleanTitle(input.title, current.title);
   // Any edit needs analysis again, even when only the title changed.
-  await db.update(sources).set({ title, textHash: null }).where(where(accountId, id));
+  await db.update(sources).set({ title, textHash: null, ...NOT_REVIEWED }).where(where(accountId, id));
   return saveParse(db, accountId, id, noteSections(title, input.body));
 }
 
@@ -343,7 +349,7 @@ export async function updateCall(
     callDate: date,
     durationSec: result.stats?.durationSec ?? undefined,
   };
-  await db.update(sources).set({ title: cleanTitle(input.title, current.title), origin, textHash: null }).where(where(accountId, id));
+  await db.update(sources).set({ title: cleanTitle(input.title, current.title), origin, textHash: null, ...NOT_REVIEWED }).where(where(accountId, id));
   return saveParse(db, accountId, id, result);
 }
 
@@ -361,7 +367,7 @@ export async function updateWebsite(db: Db, accountId: string, id: string, input
   const origin: WebsiteOrigin = { ...current.origin, url: url.toString(), allowedPaths };
   if (allowedPaths.length) delete origin.singlePage;
   await db.update(sources).set({
-    title: url.host, origin, status: "processing", textHash: null,
+    title: url.host, origin, status: "processing", textHash: null, ...NOT_REVIEWED,
   }).where(where(accountId, id));
   return getSource(db, accountId, id);
 }
@@ -378,7 +384,7 @@ export async function updateFile(db: Db, accountId: string, id: string, input: {
   if (!current || current.kind !== "file") return null;
   const file = input.file && input.file.bytes.byteLength > 0 ? input.file : null;
   if (!file) {
-    await db.update(sources).set({ title: cleanTitle(input.title, current.title), textHash: null }).where(where(accountId, id));
+    await db.update(sources).set({ title: cleanTitle(input.title, current.title), textHash: null, ...NOT_REVIEWED }).where(where(accountId, id));
     return getSource(db, accountId, id);
   }
   const name = cleanTitle(file.name.split(/[\\/]/).pop() ?? "", "File");
@@ -393,7 +399,7 @@ export async function updateFile(db: Db, accountId: string, id: string, input: {
   const { file: _old, ...rest } = current.origin as OriginWithFile;
   void _old;
   const origin: OriginWithFile = { ...rest, fileName: name, mime: file.type.slice(0, 100) || kind, size: file.bytes.byteLength, ...(stored ? { file: stored } : {}) };
-  await db.update(sources).set({ title, textHash: null, status: "processing", origin: origin as SourceOrigin }).where(where(accountId, id));
+  await db.update(sources).set({ title, textHash: null, ...NOT_REVIEWED, status: "processing", origin: origin as SourceOrigin }).where(where(accountId, id));
   try {
     return await saveParse(db, accountId, id, await parseFile(kind, file.bytes, name));
   } catch {

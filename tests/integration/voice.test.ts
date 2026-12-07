@@ -5,7 +5,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseQuoteRef } from "@/lib/quotes/numbers";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { conversations, dealStates, leadEvents, leads, messages, quotes, rateLimits, sellerAccounts, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { leadCallback } from "@/lib/callbacks/service";
@@ -1170,9 +1169,9 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
       expect(quote.message).toMatch(/Offer the order form and wait for the buyer's yes; when they agree \(or if they already asked for it\), call send_order_form with quote "T-\d+"\. Never send it unasked\.$/);
       const sent = (await calls(c.conversationId)).find((x) => x.name === "send_order_form")!;
       expect(sent.outcome).toBe("ok");
-      // Interim (Part A): lib/voice/engine.ts voiceToolArgs (voice-owned) repairs the id to "Q-<stored number>" until
-      // Voice adopts quoteNumberLabel; the lookup finds this test lead's T- quote by it (leadQuoteByRef).
-      expect(sent.input).toEqual({ quote: `Q-${parseQuoteRef(String(quote.quote))!.number}` });
+      // voiceToolArgs repairs the id to the quote's label: this test call's "T-<n>" (as create_quote named it).
+      expect(String(quote.quote)).toMatch(/^T-\d+ v1$/);
+      expect(sent.input).toEqual({ quote: String(quote.quote).split(" ")[0] });
       expect((await thread(c.conversationId)).some((m) => /^Your order form: /.test(m.body))).toBe(true);
     });
 

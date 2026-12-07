@@ -17,7 +17,7 @@ import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplaySta
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
 import { recordingLimits } from "@/lib/sources/recording-service";
-import { deleteSourceAction, rereadWebsiteAction } from "./actions";
+import { approveSourceAction, deleteSourceAction, rereadWebsiteAction } from "./actions";
 import { CallForm, NoteForm, PanelSubmit, RefreshWhileProcessing, UploadForm, WebsiteForm } from "./forms";
 import { KIND_ICON, SourceIcon, detailLine, languageWords, plural } from "./view";
 import { seesPlatformDetails } from "@/lib/auth/display";
@@ -30,7 +30,7 @@ export const maxDuration = 300;
 
 const DONE: Record<string, MessageKey> = {
   website: "sources.done.website", files: "sources.done.files", note: "sources.done.note", reread: "sources.done.reread", deleted: "sources.done.deleted",
-  recordings: "sources.done.recordings",
+  recordings: "sources.done.recordings", approved: "sources.done.approved",
 };
 
 /** The add panels (?panel=…) and the run history. */
@@ -48,7 +48,8 @@ type AddPanel = keyof typeof ADD_PANELS;
  * on the Files tile or anywhere on the page), the analysis strip with its run
  * history (?panel=runs), and "Your sources" with search, type chips, Status
  * and Language filters and sortable headings, all in search params. Row ⋯:
- * Open, Edit, Re-read (websites) or Replace file (files), Delete (?confirm=<id>, an in-page confirm step).
+ * Open, Approve source (Ready for review only), Edit, Re-read (websites) or
+ * Replace file (files), Delete (?confirm=<id>, an in-page confirm step).
  * "Analyze sources" shows its estimate first and asks for a confirm click
  * (?analyze=confirm).
  */
@@ -69,6 +70,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
   const n = Number(one("n")) || 0;
   const failed = Number(one("failed")) || 0;
   const missing = one("error") === "missing";
+  const notReady = one("error") === "not_ready";
   const confirmId = one("confirm");
   const panel = one("panel");
   const addPanel = panel in ADD_PANELS ? (panel as AddPanel) : null;
@@ -81,7 +83,8 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
     const counts = factCounts.get(s.id);
     return {
       ...s,
-      display: sourceDisplayStatus(s.status, counts, { changed: s.textHash === null }) as DisplayStatus,
+      display: sourceDisplayStatus(s.status, counts, { changed: s.textHash === null, reviewed: s.reviewedAt !== null }) as DisplayStatus,
+      waiting: counts?.suggested ?? 0,
       facts: counts?.total ?? (s.textHash ? 0 : null),
       searchText: [s.origin.url, s.origin.fileName, s.origin.rep, about.get(s.id)].filter(Boolean).join(" "),
     };
@@ -111,6 +114,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
       {done ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t(done, { n })}</span></div> : null}
       {failed ? <div className="sas-alert sas-alert--warning" role="status"><Icon name="alert-triangle" /><span>{t("sources.done.files_failed", { n: failed })}</span></div> : null}
       {missing ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("sources.error.missing")}</span></div> : null}
+      {notReady ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("sources.error.not_ready")}</span></div> : null}
 
       <section className="sas-stack-2" aria-labelledby="add-h">
         <h2 id="add-h" className="sas-small" style={{ margin: 0, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>{t("sources.add.title")}</h2>
@@ -231,6 +235,12 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
                 const detail = `${page}/${s.id}`;
                 const items: RowMenuItem[] = [
                   { label: t("sources.open"), href: detail, icon: "eye" },
+                  // Approve source: at once with no facts waiting, else the source page's confirm asks what to do with them.
+                  ...(s.display === "ready"
+                    ? [s.waiting > 0
+                      ? { label: t("sources.approve"), href: `${detail}?approve=confirm`, icon: "check-circle" as const }
+                      : { kind: "form" as const, label: t("sources.approve"), action: approveSourceAction, fields: fields(s.id), icon: "check-circle" as const }]
+                    : []),
                   { label: t("kit.edit"), href: `${detail}?panel=edit`, icon: "pencil" },
                   ...(s.kind === "website"
                     ? [{ kind: "form" as const, label: t("sources.reread"), action: rereadWebsiteAction, fields: fields(s.id), icon: "refresh-cw" as const }]

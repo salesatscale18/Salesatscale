@@ -31,6 +31,7 @@
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { quotes, type Playbook, type PlayKey, type StoredObjection } from "@/db/schema";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 import { DEFAULT_PLAYS, effectivePlay, withQuestionBudget } from "@/lib/agent/core/plays";
 import { callRoleOf, withCallRole } from "@/lib/agent/core/call-role";
 import { objectionAttemptsOf, OBJECTION_PLAYS, readObjections } from "@/lib/agent/core/objections";
@@ -385,13 +386,13 @@ export function callCardForSave(
   });
 }
 
-/** The lead's latest quote that still counts (not replaced or cancelled), as "Q-<n>" with its state. */
+/** The lead's latest quote that still counts (not replaced or cancelled), by its label ("Q-1001", a test quote "T-1") with its state. */
 export async function latestQuoteOf(db: Db, accountId: string, leadId: string): Promise<LatestQuote> {
-  const [q] = await db.select({ number: quotes.number, status: quotes.status }).from(quotes)
+  const [q] = await db.select({ number: quotes.number, isTest: quotes.isTest, status: quotes.status }).from(quotes)
     .where(and(eq(quotes.accountId, accountId), eq(quotes.leadId, leadId), notInArray(quotes.status, ["replaced", "cancelled", "draft"])))
     .orderBy(desc(quotes.createdAt), desc(quotes.number)).limit(1);
   if (!q) return null;
-  return { number: `Q-${q.number}`, status: q.status === "awaiting_approval" ? "awaiting_approval" : "ready" };
+  return { number: quoteNumberLabel(q.number, q.isTest), status: q.status === "awaiting_approval" ? "awaiting_approval" : "ready" };
 }
 
 /**
