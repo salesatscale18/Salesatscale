@@ -26,6 +26,7 @@ import { playsInBrowser } from "@/lib/sources/recording-types";
 import { parseClock } from "@/lib/sources/transcript";
 import { transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
 import { usdText } from "@/lib/ai/usage";
+import { ApproveSourceButton, ApproveSourceConfirm } from "../approve";
 import { SourceIcon, callDateText, fileSize, languageWords, plural, shownLocator, sizeLine } from "../view";
 
 /** Retry runs the transcription after the response (after()): up to 5 minutes. */
@@ -33,8 +34,11 @@ export const maxDuration = 300;
 
 const DONE: Record<string, MessageKey> = {
   saved: "sources.done.saved", call: "sources.done.call", reread: "sources.done.reread", replaced: "sources.done.replaced",
-  renamed: "sources.done.renamed", recording: "sources.done.recording", retry: "sources.done.retry",
+  renamed: "sources.done.renamed", recording: "sources.done.recording", retry: "sources.done.retry", approved: "sources.done.approved",
 };
+
+/** Errors an action sends back here (?error=). */
+const ERRORS: Record<string, MessageKey> = { not_ready: "sources.error.not_ready", held: "sources.error.held" };
 
 /** "Use of recording confirmed · personal details masked": the first letter upper case. */
 const sentenceCase = (text: string) => text.charAt(0).toLocaleUpperCase("en") + text.slice(1);
@@ -66,8 +70,9 @@ function countMatches(text: string, q: string): number {
 
 /**
  * One source in full (board SourceDetailNew): header with type, title and
- * status, Edit (every type, ?panel=edit) and ⋯ (Read again, Delete with an
- * in-page confirm, ?confirm=delete). Left: the text with a search box (?q=,
+ * status, Approve source (Ready for review only; with facts still waiting it
+ * asks first, ?approve=confirm), Edit (every type, ?panel=edit) and ⋯ (Read
+ * again, Delete with an in-page confirm, ?confirm=delete). Left: the text with a search box (?q=,
  * matches highlighted; no JS needed); a call shows time, speaker and line.
  * Right: Details, the call's suggestions (Accept / Edit / Remove, and what was
  * kept back as about this customer only) and the facts found in it.
@@ -112,7 +117,10 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const done = DONE[one("done")];
   const q = one("q").trim().slice(0, 100);
   const o = source.origin;
-  const status = sourceDisplayStatus(source.status, factCounts, { changed: source.textHash === null });
+  const status = sourceDisplayStatus(source.status, factCounts, { changed: source.textHash === null, reviewed: source.reviewedAt !== null });
+  const error = ERRORS[one("error")];
+  /** "Approve source" with facts still waiting asks first (?approve=confirm). */
+  const approving = status === "ready" && factCounts.suggested > 0 && one("approve") === "confirm";
   const positionOf = new Map(sections.map((s) => [s.locator, s.position]));
   const anchor = (pos: number) => (isCall ? `#l-${pos}` : `#s-${pos}`);
   const matches = q ? sections.reduce((n, s) => n + countMatches(`${s.heading ?? ""} ${s.text}`, q), 0) : 0;
@@ -290,6 +298,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
           <span className="sas-small" title={`${formatLocalDateTime(source.updatedAt, account.timezone)} · ${zoneTitle(source.updatedAt, account.timezone)}`}>{meta.join(" · ")}</span>
         </div>
         <div className="sas-page-head__actions" style={{ alignItems: "center" }}>
+          {status === "ready" ? <ApproveSourceButton fields={fields} waiting={factCounts.suggested} confirmHref={`${here}?approve=confirm`} /> : null}
           <a className={buttonClass("secondary")} href={`${here}?panel=edit`} data-edit-source=""><Icon name="pencil" />{t("kit.edit")}</a>
           <RowMenu label={t("sources.row.more", { title: source.title })} items={menu} />
         </div>
@@ -297,6 +306,12 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       <SetupSteps basePath={`/app/${account.slug}`} current="sources" completed={progress} />
 
       {done ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t(done)}</span></div> : null}
+      {error ? (
+        <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" />
+          <span>{t(error)}{one("error") === "held" ? <>{" "}<a href={`/app/${account.slug}/setup/knowledge`}>{t("sources.review_knowledge")}</a></> : null}</span>
+        </div>
+      ) : null}
+      {approving ? <ApproveSourceConfirm fields={fields} waiting={factCounts.suggested} cancelHref={here} /> : null}
       {confirming ? (
         <ConfirmDelete title={t("sources.delete.title", { title: source.title })} action={deleteSourceAction} fields={{ slug: account.slug, sourceId: source.id }} cancelHref={here} confirmLabel={t("sources.delete.yes")}>
           {t("sources.delete.body")}

@@ -36,7 +36,7 @@ import {
   defaultRep, isAmrContentType, recordingContentType, RECORDING_ACCEPT, RECORDING_CONTENT_TYPES, RECORDING_MAX_BYTES, RECORDING_MAX_SECONDS, turnsFrom, turnsToText,
   type RecordingInfo, type RecordingLimits,
 } from "./recording";
-import { getSource, listSections, saveParse, SourceInputError } from "./service";
+import { getSource, listSections, NOT_REVIEWED, saveParse, SourceInputError } from "./service";
 import { parseClock, parseTranscript } from "./transcript";
 import type { Transcriber } from "./transcriber";
 
@@ -394,6 +394,6 @@ export async function setRepSpeaker(db: Db, accountId: string, sourceId: string,
   const turns = sections.map((s, i) => ({ at: parseClock(s.locator) ?? 0, speaker: who[i] ?? null, text: s.text }));
   const parsed = parseTranscript(turnsToText(turns, rec.speakers, rep));
   await setRecording(db, accountId, src, { rep });
-  await db.update(sources).set({ textHash: null }).where(where(accountId, sourceId));
+  await db.update(sources).set({ textHash: null, ...NOT_REVIEWED }).where(where(accountId, sourceId));
   return saveParse(db, accountId, sourceId, parsed, { language: src.language });
 }
