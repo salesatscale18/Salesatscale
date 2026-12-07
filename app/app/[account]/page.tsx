@@ -244,13 +244,15 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         return (
           <section className="sas-panel sas-setup-card" aria-labelledby="setup-h" data-setup-card="">
             <div className="sas-setup-card__text">
+              {/* One count on the card (owner, 6 Dec 2026: "Essentials only"): the essentials bar and line; the line opens
+                  the open steps, "Later is fine" and the assistant line (a helper; its launcher is on every page). The
+                  setup-menu steps count stays in the side menu. Without the go-live data (not "setting_up", e.g. paused)
+                  the card keeps its earlier steps count and bar. */}
               <div className="sas-setup-card__title">
                 <h2 id="setup-h" className="sas-heading">{t("overview.setup.title")}</h2>
-                <span className="sas-small">{t("overview.setup.count", { done: doneCount, total: SETUP_STEPS.length })}</span>
+                {goLive ? null : <span className="sas-small">{t("overview.setup.count", { done: doneCount, total: SETUP_STEPS.length })}</span>}
               </div>
-              <ProgressBar done={doneCount} total={SETUP_STEPS.length} />
-              {/* One quiet line (owner, 6 Dec 2026): the essentials count opens the open steps, "Later is fine" and the
-                  assistant line (a helper; its launcher is on every page). */}
+              {goLive ? null : <ProgressBar done={doneCount} total={SETUP_STEPS.length} />}
               {goLive ? (
                 <OverviewEssentials
                   essentials={essentialsOf(goLive, { sourcesDone: (done as ReadonlySet<string>).has("sources") })}

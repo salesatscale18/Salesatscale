@@ -133,7 +133,7 @@ describe("P11 tools: prices, the quote message and the order form", () => {
     expect(rows[0].id).toBe(r.result.quote_message_id);
     expect(rows[0].language).toBe("en");
     expect(rows[0].body).toBe([
-      "*Quote Q-1001*",
+      "*Quote T-1*",
       "2 × Wireless fridge sensor (SNS-200): ₪1,180",
       "1 × Kitchen hub (GW-10): ₪660, plus ₪90 a month",
       "1 × Installation: ₪250",
@@ -155,7 +155,7 @@ describe("P11 tools: prices, the quote message and the order form", () => {
     const [m] = await db.select().from(messages).where(eq(messages.id, String(r.result.quote_message_id)));
     expect(m.conversationId).toBe(c.conversationId);
     expect(m.body).toBe([
-      "*הצעת מחיר Q-1002*",
+      "*הצעת מחיר T-2*",
       "2 × Wireless fridge sensor (SNS-200): ₪1,180",
       "1 × Kitchen hub (GW-10): ₪660, ועוד ₪90 לחודש",
       "1 × Installation: ₪250",

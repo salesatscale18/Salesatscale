@@ -53,7 +53,7 @@ describe("tool input tolerance", () => {
     const a = await withQuote(acc);
     const b = await withQuote(acc);
     const x = await withQuote(other);
-    expect(a.ref).toMatch(/^Q-\d+$/);
+    expect(a.ref).toMatch(/^T-\d+$/); // a test chat's quote (lib/quotes/numbers.ts)
     expect(a.id).toMatch(/^[0-9a-f-]{36}$/);
 
     // By id (as given in create_quote's result, any letter case).

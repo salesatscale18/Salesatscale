@@ -48,10 +48,13 @@ export function offerOf(req: LlmRequest): { id: string; pct: number } {
   return { id: "OF-none", pct: 0 };
 }
 
-/** The quote reference ("Q-1001") of the newest create_quote result in a request, else of the per-turn facts. */
+/**
+ * The quote reference ("Q-1001", a test lead's "T-1") of the newest create_quote result in a request, else of the
+ * per-turn facts.
+ */
 export function quoteRef(req: LlmRequest): string {
   for (const r of lastResults(req).reverse()) if (typeof r.quote === "string") return r.quote.split(" ")[0];
-  const m = /(Q-\d+) v\d+/.exec(req.system[1]) ?? /(Q-\d+) v\d+/.exec(JSON.stringify(req.messages));
+  const m = /([QT]-\d+) v\d+/.exec(req.system[1]) ?? /([QT]-\d+) v\d+/.exec(JSON.stringify(req.messages));
   return m?.[1] ?? "Q-0";
 }
 

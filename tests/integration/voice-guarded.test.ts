@@ -156,6 +156,8 @@ type Stream = ReturnType<typeof modelStream>;
 const normalize = (v: unknown) => JSON.parse(JSON.stringify(v)
   .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>")
   .replace(/Q-\d+/g, "Q-N")
+  // A test call's quote is "T-<n>" (lib/quotes/numbers.ts): masked as its own form.
+  .replace(/\bT-\d+/g, "T-N")
   .replace(/\/f\/[A-Za-z0-9_-]+/g, "/f/<token>"));
 
 describe("Classic + guards", () => {

@@ -146,7 +146,7 @@ describe("pipeline proof: listen, think, speak", () => {
     ]);
     const quoteMsg = all[2];
     expect(quoteMsg).toMatchObject({ voiceSessionId: null, spokenAtMs: null });
-    expect(quoteMsg.body).toMatch(/Q-\d+/);
+    expect(quoteMsg.body).toMatch(/T-\d+/); // a test call's quote (lib/quotes/numbers.ts)
     const talk = all.filter((m) => m !== quoteMsg);
     for (const m of talk) expect(m.spokenAtMs).not.toBeNull();
     expect(talk[1]).toMatchObject({ body: "We have two sites.", typedInCall: false });

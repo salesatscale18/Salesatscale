@@ -11,6 +11,7 @@
 import { formatMoney } from "@/lib/domain/money";
 import { isLocale, t, type Locale, type MessageKey } from "@/lib/i18n";
 import type { Totals } from "@/lib/catalog/pricing";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 export type QuoteMessageLine = {
   sku: string;
@@ -27,6 +28,8 @@ export type QuoteMessageLine = {
 
 export type QuoteMessageInput = {
   number: number;
+  /** A test lead's quote: titled "T-<n>" (lib/quotes/numbers.ts). */
+  isTest?: boolean;
   currency: string;
   pricesIncludeTax: boolean;
   taxRateBp: number;
@@ -99,7 +102,7 @@ const capFirst = (s: string) => (s ? s[0].toLocaleUpperCase() + s.slice(1) : s);
  * quote number ("*Quote Q-1005*", "*הצעת מחיר Q-1005*"). The buyer chat waits for such a message's card.
  */
 export function isQuoteMessageText(body: string): boolean {
-  return /^\*[^*\n]*\bQ-\d+(?: v\d+)?[^*\n]*\*\s*(\n|$)/.test(body);
+  return /^\*[^*\n]*\b[QT]-\d+(?: v\d+)?[^*\n]*\*\s*(\n|$)/.test(body);
 }
 
 export function quoteMessageText(q: QuoteMessageInput): string {
@@ -111,7 +114,7 @@ export function quoteMessageText(q: QuoteMessageInput): string {
   const vat = q.taxRateBp > 0;
   const withVat = (text: string) => (vat ? tr("buyer.quote.incl_vat", { amount: text }) : text);
 
-  const out: string[] = [`*${tr("buyer.quote.title", { ref: `Q-${q.number}` })}*`];
+  const out: string[] = [`*${tr("buyer.quote.title", { ref: quoteNumberLabel(q.number, q.isTest ?? false) })}*`];
   const groups = new Map<string, QuoteMessageLine[]>();
   for (const l of q.lines) groups.set(l.sku, [...(groups.get(l.sku) ?? []), l]);
   for (const [sku, ls] of groups) {

@@ -297,7 +297,9 @@ describe("4. the latest quote's lines on the stage block", () => {
   it("a test call: after a quote, the save of \"just one site\" carries the quote's lines (item, qty) in its stage", async () => {
     const c = await call();
     const q = await quoted(c);
-    const number = String((q.facts as Record<string, unknown>).quote).replace(/\s*v\d+$/, "");
+    // The stage line names the quote as create_quote's result does: a test call's "T-<n>".
+    const number = String((q.facts as Record<string, unknown>).quote).split(" ")[0];
+    expect(number).toMatch(/^T-\d+$/);
     await c.agentSays("Would you like the order form?");
     await c.buyerSays("Can we start with just one site?");
     const r = await c.tool("update_deal_state", save("1"));

@@ -142,7 +142,7 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
     expect(spoken.every((m) => typeof m.spokenAtMs === "number")).toBe(true);
     // The app's messages (quote card, order form link) are not spoken.
     expect(rows[2].voiceSessionId).toBeNull();
-    expect(rows[2].body).toMatch(/Quote Q-\d+/);
+    expect(rows[2].body).toMatch(/Quote T-\d+/); // a test call's quote (lib/quotes/numbers.ts)
     expect(rows[5].body).toMatch(/^Your order form: .*\/f\//);
     expect(rows[3].body).toMatch(/^Thanks\. One moment, I'm checking that\. Your total today is .+ The quote is in the chat\./);
     expect(rows[3].answerMs).toBeGreaterThan(0);
@@ -218,7 +218,7 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
     await e.idle();
     for (const instructions of [model.connections[0].cfg.instructions]) {
       expect(instructions).toContain("## Price approval");
-      expect(instructions).toMatch(/The team declined Q-\d+ with a 15% discount/);
+      expect(instructions).toMatch(/The team declined T-\d+ with a 15% discount/);
       expect(instructions).toContain("The buyer was told by message: \"");
       expect(instructions).not.toContain("The app told the buyer");
     }
@@ -226,7 +226,7 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
     for (let i = 0; i < 4; i++) { await flushAsync(); await e.idle(); }
     expect(model.connections).toHaveLength(2);
     expect(model.connections[1].cfg.instructions).toContain("## Price approval");
-    expect(model.connections[1].cfg.instructions).toMatch(/The team declined Q-\d+/);
+    expect(model.connections[1].cfg.instructions).toMatch(/The team declined T-\d+/);
     await e.stop("user_hangup");
   });
 
@@ -1166,9 +1166,11 @@ describe("voice calls (scripted realtime model, fake clock)", () => {
       }
       expect(quote.message).toContain("Walk the buyer through it in three or four short spoken sentences: what they need and what each part costs, from lines_for_call");
       // How to send the form for this quote, and only when the buyer agrees (never in the quote's own turn unasked).
-      expect(quote.message).toMatch(/Offer the order form and wait for the buyer's yes; when they agree \(or if they already asked for it\), call send_order_form with quote "Q-\d+"\. Never send it unasked\.$/);
+      expect(quote.message).toMatch(/Offer the order form and wait for the buyer's yes; when they agree \(or if they already asked for it\), call send_order_form with quote "T-\d+"\. Never send it unasked\.$/);
       const sent = (await calls(c.conversationId)).find((x) => x.name === "send_order_form")!;
       expect(sent.outcome).toBe("ok");
+      // voiceToolArgs repairs the id to the quote's label: this test call's "T-<n>" (as create_quote named it).
+      expect(String(quote.quote)).toMatch(/^T-\d+ v1$/);
       expect(sent.input).toEqual({ quote: String(quote.quote).split(" ")[0] });
       expect((await thread(c.conversationId)).some((m) => /^Your order form: /.test(m.body))).toBe(true);
     });

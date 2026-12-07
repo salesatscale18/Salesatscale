@@ -25,7 +25,8 @@ import { deriveStage, writtenByAgent } from "@/lib/agent/core/stage";
 import { loadStageFacts } from "@/lib/agent/core/stage-facts";
 import { latestBookingOffer } from "@/lib/team-calls/service";
 import { voiceCallEndedLine } from "@/lib/agent/thread-markers";
-import { resultForModel, runTool, type ToolContext, type ToolResult, type TurnMemo } from "@/lib/agent/tools";
+import { leadQuoteByRef, resultForModel, runTool, type ToolContext, type ToolResult, type TurnMemo } from "@/lib/agent/tools";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 import type { OfferCall } from "@/lib/agent/offer-records";
 import { CARD_REPLY, OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { voiceStageText, voiceToolResultMessage } from "@/lib/agent/core/voice";
@@ -4009,7 +4010,7 @@ export class VoiceEngine {
    * - update_deal_state: `recommendation_confirmed` / `price_asked` sent as deal-state fields in `updates` (the
    *   22 Nov 2026 call: refused twice as "Unknown deal-state fields") become the top-level booleans they are;
    * - send_order_form: a quote given by its internal id (a uuid from create_quote's result), or a number this
-   *   buyer has no quote for, becomes the buyer's current quote ("Q-<number>").
+   *   buyer has no quote for, becomes the buyer's current quote (its label: "Q-1001", a test quote "T-1").
    */
   private async voiceToolArgs(name: string, args: unknown): Promise<unknown> {
     if (!args || typeof args !== "object" || Array.isArray(args)) return args;
@@ -4039,12 +4040,16 @@ export class VoiceEngine {
     if (name === "send_order_form" && this.loaded) {
       const { account, conv } = this.loaded;
       const given = String(a.quote ?? "").trim();
-      const number = /^\s*Q-?\d+(\s*v\d+)?\s*$/i.test(given) || /^\d+$/.test(given) ? Number(given.replace(/^\s*Q-?/i, "").replace(/\s*v\d+\s*$/i, "")) : NaN;
-      const own = (await this.db.select({ id: quotes.id, number: quotes.number }).from(quotes)
-        .where(and(eq(quotes.accountId, account.id), eq(quotes.leadId, conv.leadId))).orderBy(desc(quotes.createdAt), desc(quotes.number)));
-      const match = own.find((q) => q.number === number || q.id === given);
-      const pick = match ?? own[0];
-      if (pick && (!match || match.number !== number)) a.quote = `Q-${pick.number}`;
+      // The quote the model named, resolved within this lead as the tool resolves it ("T-1 v1", "Q-1001", a bare
+      // number, an id); a name this lead has no quote for (or an id) becomes the lead's current quote, by its label.
+      const named = given ? await leadQuoteByRef({ db: this.db, accountId: account.id, leadId: conv.leadId }, given) : null;
+      if (named) {
+        if (named.id === given.toLowerCase()) a.quote = quoteNumberLabel(named.number, named.isTest);
+      } else {
+        const [latest] = await this.db.select({ number: quotes.number, isTest: quotes.isTest }).from(quotes)
+          .where(and(eq(quotes.accountId, account.id), eq(quotes.leadId, conv.leadId))).orderBy(desc(quotes.createdAt), desc(quotes.number)).limit(1);
+        if (latest) a.quote = quoteNumberLabel(latest.number, latest.isTest);
+      }
     }
     return a;
   }
@@ -4449,7 +4454,7 @@ export class VoiceEngine {
    */
   private async latestQuoteLines(): Promise<LatestQuoteLines | null> {
     const { account, conv } = this.loaded!;
-    const [q] = await this.db.select({ id: quotes.id, number: quotes.number, status: quotes.status, version: quotes.currentVersion }).from(quotes)
+    const [q] = await this.db.select({ id: quotes.id, number: quotes.number, isTest: quotes.isTest, status: quotes.status, version: quotes.currentVersion }).from(quotes)
       .where(and(eq(quotes.accountId, account.id), eq(quotes.leadId, conv.leadId), notInArray(quotes.status, ["replaced", "cancelled", "draft"])))
       .orderBy(desc(quotes.createdAt), desc(quotes.number)).limit(1);
     if (!q || q.status === "awaiting_approval") return null;
@@ -4464,7 +4469,7 @@ export class VoiceEngine {
     const names = new Map((catalog?.items ?? []).map((i) => [i.sku, i.plainName?.trim() || i.name]));
     // An item with a one-time and a recurring charge has a line for each: named once.
     const lines = rows.filter((r, i) => rows.findIndex((x) => x.sku === r.sku) === i).map((r) => ({ item: names.get(r.sku) ?? r.name, qty: r.qty }));
-    return { number: `Q-${q.number}`, lines };
+    return { number: quoteNumberLabel(q.number, q.isTest), lines };
   }
 
   /** The items and quantities the model named for a quote on this call (the latest per item). */

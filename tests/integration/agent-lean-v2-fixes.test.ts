@@ -127,7 +127,7 @@ describe("fix 1: done flags derived from what happened", () => {
 
   it("a quote counts as made, and the recommendation as given", () => {
     const ctx = req(held, 2, 1).system[1];
-    expect(ctx).toMatch(/- Quote made: yes \(Q-\d+\)/);
+    expect(ctx).toMatch(/- Quote made: yes \(T-\d+\)/);
     expect(ctx).toContain("- Recommendation given: yes");
     expect(req(held, 1, 1).system[1]).toContain("- Quote made: no");
   });

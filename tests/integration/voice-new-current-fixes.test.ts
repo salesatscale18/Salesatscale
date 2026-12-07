@@ -237,7 +237,9 @@ describe("the New engine keeps Current's buyer fixes (26 Nov 2026)", () => {
         const deal = rows.find((x) => x.name === "update_deal_state")!.input as { updates: { key: string }[]; price_asked?: unknown };
         expect(deal.price_asked).toBe(true);
         expect(deal.updates.map((x) => x.key)).toEqual(["business_type", "sites"]);
-        expect((rows.find((x) => x.name === "send_order_form")!.input as { quote: string }).quote).toBe(String(q.quote).replace(/\s*v\d+$/i, ""));
+        // voiceToolArgs repairs the id to the quote's label: this test call's "T-<n>" (as create_quote named it).
+        expect(String(q.quote)).toMatch(/^T-\d+ v1$/);
+        expect((rows.find((x) => x.name === "send_order_form")!.input as { quote: string }).quote).toBe(String(q.quote).split(" ")[0]);
       });
 
       it("4. transcripts cleaned: markers never stored, a marker-only buyer line is no line", async () => {

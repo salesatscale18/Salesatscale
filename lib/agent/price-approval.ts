@@ -8,6 +8,7 @@ import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { leadEvents } from "@/db/schema";
 import { percentText } from "./quote-message";
+import { quoteNumberLabel } from "@/lib/quotes/numbers";
 
 /**
  * "Price approval" in the agent's turn context: the team's latest decline on
@@ -29,7 +30,7 @@ export async function priceApprovalContext(db: Db, accountId: string, leadId: st
 
 /** The "Price approval" block from a "quote.declined" event's data (pure). */
 export function priceApprovalText(d: Record<string, unknown>): string {
-  const ref = typeof d.number === "number" ? `Q-${d.number}` : "the quote";
+  const ref = typeof d.number === "number" ? quoteNumberLabel(d.number, d.isTest === true) : "the quote";
   const discount = typeof d.discountBp === "number" && d.discountBp > 0 ? ` with a ${percentText(d.discountBp)} discount` : "";
   const reasons = Array.isArray(d.reasons) ? d.reasons.filter((r): r is string => typeof r === "string") : [];
   const told = typeof d.toldBuyer === "string" ? d.toldBuyer : null;

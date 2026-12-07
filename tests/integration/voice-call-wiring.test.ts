@@ -165,7 +165,7 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(q, JSON.stringify(q)).toMatchObject({ ok: true, status: "ready" });
         expect(q.quote_id).toBeUndefined();
         expect(q.quote_message_id).toBeUndefined();
-        expect(String(q.quote)).toMatch(/^Q-\d+ v1$/);
+        expect(String(q.quote)).toMatch(/^T-\d+ v1$/); // both calls run on test leads: T-n (lib/quotes/numbers.ts)
         // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script.
         if (buyer) expect(typeof q.say_this).toBe("string");
         else expect(Array.isArray(q.say_in_order) && q.say_this === undefined && q.say_exactly === undefined).toBe(true);
@@ -188,7 +188,7 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(stored.quote_id).toMatch(UUID);
         expect(stored.quote_message_id).toBe(card?.messageId);
         const [m] = await db.select().from(messages).where(and(eq(messages.conversationId, c.conversationId), eq(messages.id, String(card?.messageId))));
-        expect(m.body).toMatch(/Quote Q-\d+/);
+        expect(m.body).toMatch(/Quote T-\d+/);
       } finally {
         await saveDraftPlaybook(db, acc, before);
       }

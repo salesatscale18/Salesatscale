@@ -84,7 +84,8 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(card.taken).toEqual([{ step: 1, move: expect.any(String) }]);
     expect(card.do_now).toBeUndefined();
     expect(card.method).toContain("buying signal ends the objection");
-    expect(card.price_offer).toBe("check_offer is allowed on Q-1001");
+    // Built by lib/voice-guarded/objection-card.ts latestQuoteOf: the test chat's quote by its label, T-1.
+    expect(card.price_offer).toBe("check_offer is allowed on T-1");
     expect(card.answers_left).toBe(2);
     // The stage after the save: V2's block, with the open objection and what is done.
     expect(saved.stage).toContain("## Stage now: 5 Order form");
@@ -97,7 +98,7 @@ describe("V2 on the five scenarios: the request at each step", () => {
     // The default card carries the shared order (lib/sales-core too_expensive_value_first), not the stable prompt.
     expect(ctx).toContain("\"order\":\"When the buyer says the price is too high: first find which kind of concern it is.");
     expect(ctx).toContain("## Facts of this conversation");
-    expect(ctx).toContain("Q-1001 v1. Status: sent to the buyer.");
+    expect(ctx).toContain("T-1 v1. Status: sent to the buyer.");
   });
 
   it("price objection: check_offer's offer is data (how to accept, after a no, beyond it), then the flag and the new quote", () => {

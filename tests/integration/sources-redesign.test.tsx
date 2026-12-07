@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { knowledgeFacts, pipelineRuns, sources, users, type User } from "@/db/schema";
+import { knowledgeFacts, pipelineRuns, sources, users, type SourceOrigin, type User } from "@/db/schema";
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
@@ -394,6 +394,29 @@ describe("Sources redesign", () => {
       const html = await detail(callId, { confirm: "delete" });
       expect(html).toContain('role="alertdialog"');
       expect(text(html)).toContain("Delete Discovery call?");
+    });
+
+    it("a recorded call: AMR / 3GP get a note instead of the player (and no seeking); other types keep the player", async () => {
+      const recorded = async (fileName: string, contentType: string) => {
+        const id = (await addCall(db, actor, acc, { title: `Recorded ${fileName}`, rep: "Dana Levi", callDate: "2026-12-05", consent: true, text: "00:04 Rep: Hello there." })).id;
+        const src = (await getSource(db, acc, id))!;
+        await db.update(sources).set({
+          origin: { ...src.origin, recording: { state: "ready", fileName, contentType, size: 1000, speakers: 0 }, file: { blobPath: `sources/test/${acc}/${id}/${fileName}`, size: 1000, contentType } } as SourceOrigin,
+        }).where(eq(sources.id, id));
+        return detail(id);
+      };
+      for (const [name, type] of [["call.amr", "audio/amr"], ["call.3gp", "video/3gpp"], ["call.3ga", "audio/3gpp"], ["call.awb", "audio/amr-wb"]]) {
+        const html = await recorded(name, type);
+        expect(html, name).not.toContain("<audio");
+        expect(html).toContain("data-no-player");
+        expect(text(html)).toContain("This file type can't play in the browser. The written-out call is below.");
+        expect(html).not.toContain("data-seek=");
+      }
+      const mp3 = await recorded("call.mp3", "audio/mpeg");
+      expect(mp3).toContain('<audio id="call-player"');
+      expect(text(mp3)).toContain("Your browser cannot play this recording.");
+      expect(mp3).not.toContain("data-no-player");
+      expect(mp3).toContain('data-seek="4"');
     });
   });
 });

@@ -17,16 +17,16 @@ exports[`chat requests with the V2 switch off are unchanged > booking-order-form
     "requests": [
       "96db93ba4fec5b8180961196a571b408e562e809e238980a3dca8bd8d6cf6c71",
       "6517247761287c4e68bffe7bb5de449da4bad9bf091a24ebc507ee8e88192dde",
-      "4ebea8c8f07e45c4894fa5855fc8d45801a4196c77e7202e99c04dc1865e1784",
-      "f20807bdc17a5507894f00a1dc2edbea4d04773f3d90d8d2e1f1be1190ae6f3c",
+      "746b5b63060c3ff8ceb039150ae9eb713843ed5b47236bb6404cc38a83539ea7",
+      "091c666e3d55f2a29f4a6d50c7dcbe862dc61b0a5ea0922f470118cade23d11f",
     ],
   },
   {
     "buyer": "Can I talk to someone before I sign?",
     "reply": "Of course. Pick a time that suits you on the card below.",
     "requests": [
-      "33144cb7fa5e4642127d6c46d9e3d46ca667924ef5dfa7aeefd374131d5ba502",
-      "7aadfdab62240060ad8e28f34ec5f4f1e0ded9e827b3c408cd9f8be3a3bc79cb",
+      "50ff7535b4dfa5ac733b2a2c122dc3aaaf2ee951713649ab113d8b32d3309019",
+      "31b27ec29e7319bb5552eb47492439273641cdcaffde95b2542e8408c557cf87",
     ],
   },
   {
@@ -34,8 +34,8 @@ exports[`chat requests with the V2 switch off are unchanged > booking-order-form
     "reply": "Here it is: fill in your company details, sign and pay.
 <url>",
     "requests": [
-      "d41ffcd19666982641d700ba87ba560cf922d7b995bf389c49b8c66aa2e920ca",
-      "11ef8febb907eb2024b5e6622bec1cb7dc9966552ef44aca02765c4078bb8843",
+      "b9f0cb9dca74d68831b00f72a125bbf3db324454a43fcb3334ccb9307247d31c",
+      "fcbe43ef8d0e01c35e4ed828cbe0d5850f07e15bc1ca3dcc46a52938cf73258f",
     ],
   },
 ]
@@ -74,7 +74,7 @@ exports[`chat requests with the V2 switch off are unchanged > booking-order-form
     "turn": "bcd6db6f46d5bbe4",
   },
   {
-    "lastMessage": "5b1bbaf110d90c47",
+    "lastMessage": "34b67710630f47e9",
     "stable": "9338883534066347",
     "tools": "32f87493693277ed",
     "turn": "bcd6db6f46d5bbe4",
@@ -89,25 +89,25 @@ exports[`chat requests with the V2 switch off are unchanged > booking-order-form
     "lastMessage": "e7711f669fdb325e",
     "stable": "9338883534066347",
     "tools": "32f87493693277ed",
-    "turn": "c8a82e97dabd680d",
+    "turn": "3914d02b389392c0",
   },
   {
     "lastMessage": "9314e6db04f190b4",
     "stable": "9338883534066347",
     "tools": "32f87493693277ed",
-    "turn": "c8a82e97dabd680d",
+    "turn": "3914d02b389392c0",
   },
   {
     "lastMessage": "e5962a230f606168",
     "stable": "9338883534066347",
     "tools": "32f87493693277ed",
-    "turn": "c8a82e97dabd680d",
+    "turn": "3914d02b389392c0",
   },
   {
     "lastMessage": "c476e243d50e19b1",
     "stable": "9338883534066347",
     "tools": "32f87493693277ed",
-    "turn": "c8a82e97dabd680d",
+    "turn": "3914d02b389392c0",
   },
 ]
 `;
@@ -128,7 +128,7 @@ exports[`chat requests with the V2 switch off are unchanged > early-price: every
     "requests": [
       "0688c5c49d3f6f0b4ecbf6e8cf113e21046c37d278188dabec3e3399d0a75743",
       "3aa5ad8f5b124d73e984c46bde27120d3d8bef437c2c25b361d3e5fe4d558d82",
-      "741db2175f77286ee29e980cc95428b76cc3dd9668690fb18161be073ed2efd7",
+      "c445876d7ccfc9951386480d77d1f35d46c553b6738223ca515089a07b820501",
     ],
   },
 ]
@@ -161,7 +161,7 @@ exports[`chat requests with the V2 switch off are unchanged > early-price: every
     "turn": "4007f8a509bd2e95",
   },
   {
-    "lastMessage": "7ab1f00fdffe8928",
+    "lastMessage": "0e4e65bf3a0e56c5",
     "stable": "ad702c3895eddaf5",
     "tools": "32f87493693277ed",
     "turn": "4007f8a509bd2e95",
@@ -186,34 +186,34 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "requests": [
       "27723f7a2e87e68e51fbacf5e7de1563b6d0e54974d32707f30a3928ce9be942",
       "16502d92398847ad796f143dccb4bac47cd7048ba16c15b3cda56dcc44ec3ed6",
-      "7189f0cd78d3aac44f66daf4731498b407b2da94a4b3c361540dc487c348ecbe",
-      "3ef58a0981ca6688942201f26bd5d6027c47f74f698690e17713515797ff01c7",
+      "87924e8f3a8bac39d9e0e380023acb40c65085d08ac2579a9e79eb6c62e75a88",
+      "0eb8f8ec84aaf487290cd56451e795decf24e11a4311c1fffc4565178047acc2",
     ],
   },
   {
     "buyer": "Hmm, that is too expensive for us.",
     "reply": "I understand. Is it more than you planned to spend, or more than another offer you have?",
     "requests": [
-      "0ca504abb513460675adf46975d43fca847b3b11e68d400d6a37d740a7ed4905",
-      "a7243e39a5b490fc45080a43fca2ae5e1a9c9bc4cf153417801b6db842f8625e",
+      "8b8ff4861c239efefccf1448e8274836b750131225632f927625f7ec4992daf6",
+      "80b1ad6042c91e50c3c10f3963c5637e7627ff0791b90ed919f95fc8949e6b8d",
     ],
   },
   {
     "buyer": "More than we planned. Can you do better on the price?",
     "reply": "I can offer a lower price on the one-time charges if that works for you. Shall I update the quote?",
     "requests": [
-      "58c0139267b9dc60f64e132429e73e894b1b51ce20b0e7eaf628ab1fd1ea1758",
-      "960bbfa011e521b5c12888a92001d2a27a2b9b343f7766ac8845c51fe4d96313",
-      "8deff8a973bce2db3174427f6c2c00f6faf88d86b608e099200df300d7c8653d",
+      "724f195c6a9aace32c1f105d298b0144072841ce174212e1cae7822297834a2c",
+      "65e22ff532bc8cdb5220a264bfb49137125abfe15cbcf87e4ded2f0d47a5ced2",
+      "d26c597dd75a7124ae049bfb6ed2cbb51c22a0e95efe759f8de01f8db0aacd8a",
     ],
   },
   {
     "buyer": "OK, let's do that.",
     "reply": "Done, the updated quote is above. Shall I send the order form now?",
     "requests": [
-      "3079c2c69ec1a3f2f82aa2387c551b25895067942b5ea633b7bdece0344d1247",
-      "3ea5fac3dd0fb9caee932b1e45eaaec8be8610df27c51524a2043ba39896bf5d",
-      "10693da8560348e85a2f0748a3f549fa16b02fd61ae7af2cf4c47a2c73f92fad",
+      "d5201cb4ec231316505dcee514ee45ee0a29bc22d838472600619f5c7ae6f224",
+      "5f6d393239379cb562d0e86023389c8688f191004c6e00e00accfa35ebbd0302",
+      "4e6cf48950873502fd73a0edf2e0d7a36f95d16f06626a0cbd738f5f73612db9",
     ],
   },
   {
@@ -221,8 +221,8 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "reply": "Here it is: fill in your company details, sign and pay.
 <url>",
     "requests": [
-      "c5779cd880c2fec9465e174f82115c131e53716d3f112370d5266f8df043304a",
-      "1bc498cb6b7aee1aa7bcfc54cb6bb1afd1f903ad0b6520c168a7d48acba8eb39",
+      "65310dcac3084ae0668ddf20bd85eb87442921a30b6c69db8695c39082a46976",
+      "e99228049a9f091a3dee33f087114f60de328b43778fd64173abb61b67a11816",
     ],
   },
 ]
@@ -261,7 +261,7 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "turn": "5b0457c478db35a2",
   },
   {
-    "lastMessage": "8e46f8dd383081f7",
+    "lastMessage": "ba739d84bbc8b561",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
     "turn": "5b0457c478db35a2",
@@ -276,61 +276,61 @@ exports[`chat requests with the V2 switch off are unchanged > price-objection-of
     "lastMessage": "ecdd1045bf974abd",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "28a80fa3d1211eff",
+    "turn": "0b8e8ddd79e86e32",
   },
   {
     "lastMessage": "e40638cba40c5604",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "28a80fa3d1211eff",
+    "turn": "0b8e8ddd79e86e32",
   },
   {
     "lastMessage": "8bee87b3e19f38dd",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "45e6bc51833bf107",
+    "turn": "05807eac238f9219",
   },
   {
     "lastMessage": "5cf9e19be842f5d7",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "45e6bc51833bf107",
+    "turn": "05807eac238f9219",
   },
   {
-    "lastMessage": "fa019300e39ce2ff",
+    "lastMessage": "e4672a57ae8e153a",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "45e6bc51833bf107",
+    "turn": "05807eac238f9219",
   },
   {
     "lastMessage": "0cd8015efcbab1e4",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "c957af9f9e3ee603",
+    "turn": "a715a10bad5a938a",
   },
   {
     "lastMessage": "6b1f0ac2d0b7bea2",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "c957af9f9e3ee603",
+    "turn": "a715a10bad5a938a",
   },
   {
-    "lastMessage": "8a3bb891d8fa61a8",
+    "lastMessage": "96de5e42db625916",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "c957af9f9e3ee603",
+    "turn": "a715a10bad5a938a",
   },
   {
     "lastMessage": "dec6070a82b86c1a",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "a2b99a2db95809d1",
+    "turn": "f95074cfaeb41cf5",
   },
   {
     "lastMessage": "745eba3e15f9753a",
     "stable": "05a0b9e93cefb289",
     "tools": "32f87493693277ed",
-    "turn": "a2b99a2db95809d1",
+    "turn": "f95074cfaeb41cf5",
   },
 ]
 `;
@@ -367,7 +367,7 @@ exports[`chat requests with the V2 switch off are unchanged > quantity-missing: 
     "reply": "I've quoted for one site; tell me if that's different. Shall I send the order form?",
     "requests": [
       "aee7f71110d08ea1302493194d8cb1fb1b5601b02bb76bad515da305b64dca43",
-      "19b21c5c12745976d089f6728018fb540c5470ffa8da430d37a7e36a102b5973",
+      "433e6137de1742de0098aeb45fe0b63600031a5d9b730e4b6a055c41e66f01c3",
     ],
   },
 ]
@@ -424,7 +424,7 @@ exports[`chat requests with the V2 switch off are unchanged > quantity-missing: 
     "turn": "27ba974e0131faea",
   },
   {
-    "lastMessage": "353d837cbac15e19",
+    "lastMessage": "b13148eff89505be",
     "stable": "6cbac989870b9aa5",
     "tools": "32f87493693277ed",
     "turn": "27ba974e0131faea",
@@ -449,32 +449,32 @@ exports[`chat requests with the V2 switch off are unchanged > think-partner: eve
     "requests": [
       "faef69d0325c129b64c480e0862098438a540c80e63e7fdfafaa774749cc06ae",
       "78ad396f727b70c078b8ccfa27b025fa30d3f03937062b07555a7a0927e7bd13",
-      "71aba00ab07d8e3cfbd05b71575fd1a1a033bca8ce22897acaa0098321a27174",
-      "e5af4e8b3e475dabba0781ebca343b50c14bf9a431c3ff308e43eba0dc71c0a9",
+      "f71e15873ab6e0a0dc6d1afdf8e6b51ab6d78135704edaa53ce2f9ce81737bad",
+      "f57d88b961cd7a949f814486407b8ee76dbb2ad07141189e04aac09581dce772",
     ],
   },
   {
     "buyer": "I need to think about it with my partner.",
     "reply": "Of course. Is it the price, whether it fits, or does your partner need to agree?",
     "requests": [
-      "4988198787a76ea238fb124c96f25af583278cb321f15c38bdeac90bb59af908",
-      "6d3f0d4ff869e3f04c7430f37345d8060f830355147bfb4df21ffe6b6e95a1b1",
+      "bd282716016c3350562a06a8a064e4cbf6a934a2b0cea1c4572e2f9866831a84",
+      "1f977e17583ced9ba267943d3bd88abb7157747678e7833bd8069c846eca06cf",
     ],
   },
   {
     "buyer": "My partner decides on spending.",
     "reply": "What will matter most to your partner? I can write a short summary for them.",
     "requests": [
-      "d0cce33ea68d42e3e89dd43d85bd6f1e22bc65de99ff020386347be9a9987369",
-      "18ea498fdba22ea7719561b414d1816dbf47bd6bb1e373cd3e72ed4b49b01b4e",
+      "ddf6318882117d5996c2de02468df4436bc9a4b9258f30dbf68738abc8913931",
+      "c2d85dbcfdfe604cbba390dc99377d80a2790ac2e5913e72a31380003157f16c",
     ],
   },
   {
     "buyer": "The cost. Message me tomorrow at 10 after I talk to him.",
     "reply": "Done, I'll message you then.",
     "requests": [
-      "0db068edc924b3380a64366eb06f5fd7f6fe670d9fe34251de358757a9b5607c",
-      "fc4b42f9e666f8bd9976fc503fb1405c50c617d71dc58c16afcd79bd0b4ed94c",
+      "e8ffc996a998c8ab830535fc134710db345cf44108ec58283c12165a5d7224b0",
+      "2edbc98392dca544aba204fa07c083afa995964f5946aa8bfa8ba50cf85d0572",
     ],
   },
 ]
@@ -513,7 +513,7 @@ exports[`chat requests with the V2 switch off are unchanged > think-partner: eve
     "turn": "1711bc6eeb276f88",
   },
   {
-    "lastMessage": "7f40088bfc884ed0",
+    "lastMessage": "8a95bf807d94efbc",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
     "turn": "1711bc6eeb276f88",
@@ -528,37 +528,37 @@ exports[`chat requests with the V2 switch off are unchanged > think-partner: eve
     "lastMessage": "a9b5c641bb7b86a9",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "d36d67dbb2dfe259",
+    "turn": "a1f3b1c53d014d8a",
   },
   {
     "lastMessage": "1607f11399e2a9fe",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "d36d67dbb2dfe259",
+    "turn": "a1f3b1c53d014d8a",
   },
   {
     "lastMessage": "97db9cb7386c1957",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "eb0249d2bfeeda1c",
+    "turn": "aaf98258f77a2e46",
   },
   {
     "lastMessage": "3e41aff6874ca161",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "eb0249d2bfeeda1c",
+    "turn": "aaf98258f77a2e46",
   },
   {
     "lastMessage": "bef80506207ec201",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "6bff489c83994204",
+    "turn": "1fecd4bca698f37a",
   },
   {
     "lastMessage": "557e66e20c746160",
     "stable": "1932619d01af07d1",
     "tools": "32f87493693277ed",
-    "turn": "6bff489c83994204",
+    "turn": "1fecd4bca698f37a",
   },
 ]
 `;

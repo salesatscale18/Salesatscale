@@ -1,6 +1,6 @@
 /**
  * Internal ids out of what the model reads (every call on the guarded engine, owner, 27 Nov 2026): a tool result on a
- * call names a quote by its number ("Q-1005 v1"), never by the database ids create_quote returns (`quote_id`,
+ * call names a quote by its label ("Q-1005 v1", a test call's "T-5 v1"), never by the database ids create_quote returns (`quote_id`,
  * `quote_message_id`), nor by any other row id (a uuid). Current's path already took create_quote's two out; the
  * guarded path passed them on. Stored rows, the steps view and the browser's messages keep them (they are read from
  * the tool's own result, not from this one). A form asked with an internal id is still repaired (voiceToolArgs).

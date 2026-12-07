@@ -542,9 +542,9 @@ describe("the call block keeps what the thread showed (lead page and Conversatio
     const [u] = await db.select().from(usersT).where(eq(usersT.id, me.id));
     const html = renderToStaticMarkup(createElement(ConversationPanel, { slug: "acme", view, me: u, buyerName: "Test buyer", leadOptedOut: false, canDeleteRecordings: true, timezone: "Asia/Jerusalem" }));
     const block = html.slice(html.indexOf('data-call-block="saved"'));
-    expect(block).toMatch(/Quote Q-\d+/);
+    expect(block).toMatch(/Quote T-\d+/); // a test lead's quote (lib/quotes/numbers.ts)
     expect(block).toContain("sas-callblock__steps");
-    expect(html.slice(0, html.indexOf('data-call-block="saved"'))).not.toMatch(/Quote Q-\d+/);
+    expect(html.slice(0, html.indexOf('data-call-block="saved"'))).not.toMatch(/Quote [QT]-\d+/);
     const dir = process.env.VOICE_RENDER_DIR;
     if (dir) {
       const fs = await import("node:fs");
