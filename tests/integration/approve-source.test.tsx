@@ -350,7 +350,7 @@ describe("Approve source", () => {
       const menuAt = html.indexOf('<details class="sas-rowmenu"', at);
       save("approve-list-menu", html.slice(0, menuAt) + '<details open class="sas-rowmenu"' + html.slice(menuAt + '<details class="sas-rowmenu"'.length));
       expect(text(await list({ done: "approved" }))).toContain("Source approved.");
-      expect(text(await list({ error: "not_ready" }))).toContain("Only a source that is ready for review can be approved.");
+      expect(text(await list({ error: "not_ready" }))).toContain("This source was already approved or has changed. Reload the page to see it.");
     });
 
     it("source page: the button only for Ready for review; the confirm says how many facts wait and offers both choices", async () => {
@@ -374,7 +374,15 @@ describe("Approve source", () => {
       expect(c).toContain('role="alertdialog"');
       const tx = text(c);
       expect(tx).toContain("2 facts are still waiting");
-      expect(tx).toContain("Approve them too, or leave them out? Facts you leave out are not used by the agent.");
+      expect(tx).toContain("Approve them too, or leave them out? Facts you leave out are not used by the agent. You can still approve them later on the Knowledge page.");
+      // Neutral: a choice, not a problem (no warning colours, no alert icon); Cancel (text button) · Leave them out · Approve them too.
+      const box = c.slice(c.indexOf("data-approve-confirm"), c.indexOf("</form>", c.indexOf("data-approve-confirm")));
+      expect(c).toMatch(/class="sas-confirm sas-confirm--ask"/);
+      expect(box).not.toContain("sas-confirm__icon");
+      expect(box).not.toContain("triangle-alert");
+      expect(box.indexOf('class="sas-btn sas-btn--ghost sas-btn--sm"')).toBeGreaterThan(-1);
+      expect(box.indexOf("sas-btn--ghost")).toBeLessThan(box.indexOf('data-choice="reject"'));
+      expect(box.indexOf('data-choice="reject"')).toBeLessThan(box.indexOf('data-choice="approve"'));
       expect(c).toMatch(/<button type="submit" value="approve"[^>]*data-choice="approve" name="choice">.*?Approve them too<\/button>/);
       expect(c).toMatch(/<button type="submit" value="reject"[^>]*data-choice="reject" name="choice">Leave them out<\/button>/);
       expect(c).toContain(`href="/app/${slug}/setup/sources/${waiting}"`); // Cancel

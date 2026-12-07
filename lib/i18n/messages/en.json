@@ -5689,10 +5689,10 @@
   "sources.approve": "Approve source",
   "sources.approve.waiting": "{n} facts are still waiting",
   "sources.approve.waiting_one": "1 fact is still waiting",
-  "sources.approve.waiting_body": "Approve them too, or leave them out? Facts you leave out are not used by the agent.",
+  "sources.approve.waiting_body": "Approve them too, or leave them out? Facts you leave out are not used by the agent. You can still approve them later on the Knowledge page.",
   "sources.approve.with_facts": "Approve them too",
   "sources.approve.without_facts": "Leave them out",
   "sources.done.approved": "Source approved.",
-  "sources.error.not_ready": "Only a source that is ready for review can be approved.",
+  "sources.error.not_ready": "This source was already approved or has changed. Reload the page to see it.",
   "sources.error.held": "Some of these facts disagree with other facts. Choose between them on the Knowledge page, or leave them out."
 }
