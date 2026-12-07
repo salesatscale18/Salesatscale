@@ -15,7 +15,7 @@ import { isUuid } from "@/lib/security/ids";
 import { getSource, listSections, listSourceFacts, sourceAddedBy } from "@/lib/sources/service";
 import { transcriptToText } from "@/lib/sources/transcript";
 import { formatClock } from "@/lib/sources/text";
-import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
+import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, sourceReopenReason, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
 import { SuggestionItem } from "../../playbook/draft/suggestion";
 import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction } from "../actions";
 import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, RenameForm, SeekLinks, WebsiteEditForm } from "../forms";
@@ -117,7 +117,10 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const done = DONE[one("done")];
   const q = one("q").trim().slice(0, 100);
   const o = source.origin;
-  const status = sourceDisplayStatus(source.status, factCounts, { changed: source.textHash === null, reviewed: source.reviewedAt !== null });
+  const statusOpts = { changed: source.textHash === null, reviewed: source.reviewedAt !== null };
+  const status = sourceDisplayStatus(source.status, factCounts, statusOpts);
+  /** Why it is "Ready for review" again, if it was reviewed before (in the grey line under the title). */
+  const reopened = sourceReopenReason(source.status, factCounts, statusOpts);
   const error = ERRORS[one("error")];
   /** "Approve source" with facts still waiting asks first (?approve=confirm). */
   const approving = status === "ready" && factCounts.suggested > 0 && one("approve") === "confirm";
@@ -130,6 +133,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   // R5-13: no stray "—" in the line when the language is not known yet.
   const meta: string[] = [t(`sources.kind.${source.kind}`), sizeLine(source), source.language ? languageWords(source.language) : ""].filter((x) => x && x !== "—");
   meta.push(t("sources.detail.updated", { when: timeAgo(source.updatedAt, now, account.timezone) }));
+  if (reopened) meta.push(t(`sources.reopened.${reopened}`));
 
   const fields = { slug: account.slug, sourceId: source.id, from: "detail" };
   const menu: RowMenuItem[] = [

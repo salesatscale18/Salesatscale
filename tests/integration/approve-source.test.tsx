@@ -18,7 +18,7 @@ import { auditLog, knowledgeFacts, pipelineRuns, sources, users, type User } fro
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
-import { approveSource, sourceDisplayStatus, sourceFactCounts } from "@/lib/pipeline/service";
+import { approveSource, sourceDisplayStatus, sourceFactCounts, sourceReopenReason } from "@/lib/pipeline/service";
 import { addCall, addFile, addNote, addWebsite, getSource, updateCall, updateFile, updateNote, updateWebsite } from "@/lib/sources/service";
 import { createTestDb, type TestDb } from "../helpers/db";
 
@@ -86,6 +86,25 @@ describe("sourceDisplayStatus with the reviewed flag", () => {
     ["unreviewed, partly failed", "partly_failed", c(0, 1), {}, "partly_failed"],
   ] as const)("%s", (_name, status, counts, opts, want) => {
     expect(sourceDisplayStatus(status, counts, opts)).toBe(want);
+  });
+});
+
+describe("sourceReopenReason: why a source is Ready for review again", () => {
+  const c = (suggested: number, approved: number, rejected = 0) => ({ suggested, approved, total: suggested + approved + rejected });
+  it.each([
+    ["first time, facts waiting", "ready", c(2, 0), {}, null],
+    ["first time, no facts", "ready", undefined, {}, null],
+    ["first time, all rejected", "ready", c(0, 0, 2), {}, null],
+    ["text changed, earlier facts", "ready", c(0, 2), { changed: true }, "changed"],
+    ["text changed, only rejected earlier facts", "ready", c(0, 0, 1), { changed: true, reviewed: false }, "changed"],
+    ["text changed, no facts (Not analyzed yet)", "ready", undefined, { changed: true }, null],
+    ["approved by hand, new facts", "ready", c(1, 0), { reviewed: true }, "new_facts"],
+    ["an approved fact, new facts", "ready", c(1, 2), {}, "new_facts"],
+    ["shows Approved", "ready", c(0, 2), { reviewed: true }, null],
+    ["processing", "processing", c(1, 2), { reviewed: true }, null],
+    ["failed, changed", "failed", c(0, 2), { changed: true }, null],
+  ] as const)("%s", (_name, status, counts, opts, want) => {
+    expect(sourceReopenReason(status, counts, opts)).toBe(want);
   });
 });
 
@@ -396,6 +415,34 @@ describe("Approve source", () => {
       expect(d).not.toContain("data-approve-confirm");
       expect(text(d)).toContain("Source approved.");
       expect(text(await detail(none, { error: "held" }))).toContain("Some of these facts disagree with other facts.");
+    });
+
+    it("a reopened source says why in its grey line, on the list and its page; a first-time one says nothing", async () => {
+      await db.delete(sources).where(eq(sources.accountId, acc));
+      const first = await note("First time");
+      const changed = await note("Changed text");
+      const more = await note("More facts");
+      for (const id of [first, changed, more]) await analysed(id);
+      await fact(first, "suggested");
+      await fact(changed, "approved");
+      await db.update(sources).set({ textHash: null }).where(eq(sources.id, changed));
+      await approveSource(db, actor, acc, more, null);
+      await fact(more, "suggested");
+      for (const id of [first, changed, more]) expect(await shown(id)).toBe("ready");
+      const html = await list();
+      const line = (id: string) => {
+        const at = html.indexOf(`href="/app/${slug}/setup/sources/${id}"`);
+        const l = html.indexOf("data-detail-line", at);
+        return text(html.slice(l, html.indexOf("</span>", l)));
+      };
+      expect(line(first)).not.toMatch(/text changed|new facts/);
+      expect(line(changed)).toMatch(/ · its text changed$/);
+      expect(line(more)).toMatch(/ · new facts to check$/);
+      expect(text(await detail(changed))).toContain(" · its text changed");
+      expect(text(await detail(more))).toContain(" · new facts to check");
+      const f = text(await detail(first));
+      expect(f).not.toContain("its text changed");
+      expect(f).not.toContain("new facts to check");
     });
   });
 });
