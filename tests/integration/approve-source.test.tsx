@@ -5,7 +5,11 @@
  * waiting: approve them too / leave them out = rejected), what clears the
  * review (every edit that clears text_hash), the action's gate and redirects,
  * and the button and confirm on the list and the source's page. No AI calls.
+ * With POLISH_RENDER_DIR set, the pages are also written there as HTML
+ * (visual check).
  */
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -53,6 +57,13 @@ const go = async (p: Promise<unknown>) => {
     throw e;
   }
   throw new Error("no redirect");
+};
+const save = (name: string, html: string) => {
+  const dir = process.env.POLISH_RENDER_DIR;
+  if (!dir) return;
+  const css = fs.readFileSync(path.join(process.cwd(), "components/sas/sas.css"), "utf8");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.html`), `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div class="sas-app"><div class="sas-shell" style="display:block">${html}</div></div></body></html>`);
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
 
@@ -334,6 +345,10 @@ describe("Approve source", () => {
       expect(text(row(waiting))).toContain("Approve source");
       expect(text(row(done))).not.toContain("Approve source");
       expect(text(row(fresh))).not.toContain("Approve source");
+      // Visual check: the "Nothing found" row's menu open.
+      const at = html.indexOf(`href="/app/${slug}/setup/sources/${none}"`);
+      const menuAt = html.indexOf('<details class="sas-rowmenu"', at);
+      save("approve-list-menu", html.slice(0, menuAt) + '<details open class="sas-rowmenu"' + html.slice(menuAt + '<details class="sas-rowmenu"'.length));
       expect(text(await list({ done: "approved" }))).toContain("Source approved.");
       expect(text(await list({ error: "not_ready" }))).toContain("Only a source that is ready for review can be approved.");
     });
@@ -353,7 +368,9 @@ describe("Approve source", () => {
       expect(b).toContain(`href="/app/${slug}/setup/sources/${waiting}?approve=confirm"`);
       expect(b).not.toContain("data-approve-confirm");
       expect(await detail(fresh)).not.toContain("data-approve-source");
+      save("approve-detail-button", b);
       const c = await detail(waiting, { approve: "confirm" });
+      save("approve-detail-confirm", c);
       expect(c).toContain('role="alertdialog"');
       const tx = text(c);
       expect(tx).toContain("2 facts are still waiting");
