@@ -12,7 +12,6 @@
  * Buyer calls: unchanged in each case.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { parseQuoteRef } from "@/lib/quotes/numbers";
 import { and, asc, eq } from "drizzle-orm";
 import { agentVersions, conversations, rateLimits, toolCalls, users, voiceSessions, type User } from "@/db/schema";
 import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
@@ -298,9 +297,9 @@ describe("4. the latest quote's lines on the stage block", () => {
   it("a test call: after a quote, the save of \"just one site\" carries the quote's lines (item, qty) in its stage", async () => {
     const c = await call();
     const q = await quoted(c);
-    // Interim (Part A): the stage line is built by lib/voice/engine.ts (voice-owned) as "Q-<stored number>" until Voice
-    // adopts quoteNumberLabel; create_quote's result names the test quote "T-<n>".
-    const number = `Q-${parseQuoteRef(String((q.facts as Record<string, unknown>).quote))!.number}`;
+    // The stage line names the quote as create_quote's result does: a test call's "T-<n>".
+    const number = String((q.facts as Record<string, unknown>).quote).split(" ")[0];
+    expect(number).toMatch(/^T-\d+$/);
     await c.agentSays("Would you like the order form?");
     await c.buyerSays("Can we start with just one site?");
     const r = await c.tool("update_deal_state", save("1"));

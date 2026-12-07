@@ -234,11 +234,11 @@ describe("B1: objection cards arrive with the save (test calls)", () => {
     // W3: the card's step question as a description (no quoted sentence to read out).
     expect(card.steps.map((s) => s.move), JSON.stringify(card.steps)).toContain(`${STEP_SWAPS[0].to} If something else is, handle that first.`);
     expect(JSON.stringify(card)).not.toContain("If the price worked, is anything else in the way?");
-    // Interim (Part A, "T-n everywhere"): lib/voice-guarded/objection-card.ts (voice-owned) still names the quote
-    // "Q-<stored number>" until Voice adopts quoteNumberLabel; check_offer resolves either form to this test quote.
-    const cardRef = `Q-${parseQuoteRef(number)!.number}`;
+    // T-n everywhere: the card names this test call's quote by its label, as create_quote did ("T-<n>").
+    const cardRef = number;
+    expect(cardRef).toMatch(/^T-\d+$/);
     expect(card.price_offer).toMatch(new RegExp(`^You may now call check_offer for ${cardRef} with the trade the buyer named \\(or next\\)\\.`));
-    // The model copies the card's form: "Q-<stored number>" resolves to this test lead's T- quote (leadQuoteByRef).
+    // The model copies the card's form.
     const offer = await k.tool("check_offer", { quote: cardRef, reason: "next", lines: null, sites: null });
     expect(offer, JSON.stringify(offer)).toMatchObject({ ok: true, quote: `${number} v1` });
     const id = (offer.offer as { offer_id?: string } | null)?.offer_id;

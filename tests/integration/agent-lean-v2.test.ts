@@ -84,9 +84,8 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(card.taken).toEqual([{ step: 1, move: expect.any(String) }]);
     expect(card.do_now).toBeUndefined();
     expect(card.method).toContain("buying signal ends the objection");
-    // Built by lib/voice-guarded/objection-card.ts latestQuoteOf (voice-owned): still "Q-<number>" until Voice adopts
-    // quoteNumberLabel; check_offer resolves "Q-1001" to the test lead's T-1 meanwhile (leadQuoteByRef).
-    expect(card.price_offer).toBe("check_offer is allowed on Q-1001");
+    // Built by lib/voice-guarded/objection-card.ts latestQuoteOf: the test chat's quote by its label, T-1.
+    expect(card.price_offer).toBe("check_offer is allowed on T-1");
     expect(card.answers_left).toBe(2);
     // The stage after the save: V2's block, with the open objection and what is done.
     expect(saved.stage).toContain("## Stage now: 5 Order form");
