@@ -5694,6 +5694,7 @@
   "sources.approve.without_facts": "Leave them out",
   "sources.done.approved": "Source approved.",
   "sources.error.not_ready": "This source was already approved or has changed. Reload the page to see it.",
+  "sources.details.approved": "Approved",
   "sources.reopened.changed": "its text changed",
   "sources.reopened.new_facts": "new facts to check",
   "sources.error.held": "Some of these facts disagree with other facts. Choose between them on the Knowledge page, or leave them out."

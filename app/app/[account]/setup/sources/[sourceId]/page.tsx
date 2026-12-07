@@ -12,7 +12,7 @@ import { formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
 import { firstParam } from "@/lib/list-kit";
 import { isUuid } from "@/lib/security/ids";
-import { getSource, listSections, listSourceFacts, sourceAddedBy } from "@/lib/sources/service";
+import { getSource, listSections, listSourceFacts, sourcePeople } from "@/lib/sources/service";
 import { transcriptToText } from "@/lib/sources/transcript";
 import { formatClock } from "@/lib/sources/text";
 import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, sourceReopenReason, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
@@ -85,12 +85,12 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const source = await getSource(appDb, account.id, sourceId);
   if (!source) notFound();
   const isCall = source.kind === "call";
-  const [sections, facts, suggestions, notes, latest, addedBy, progress] = await Promise.all([
+  const [sections, facts, suggestions, notes, latest, { addedBy, reviewedBy }, progress] = await Promise.all([
     listSections(appDb, account.id, source.id), listSourceFacts(appDb, account.id, source.id),
     isCall ? suggestionsForSource(appDb, account.id, source.id) : Promise.resolve([] as Suggestion[]),
     isCall ? customerNotes(appDb, account.id, source.id) : Promise.resolve([]),
     isCall ? latestSuggestions(appDb, account.id) : Promise.resolve(null),
-    sourceAddedBy(appDb, source), setupProgress(appDb, account),
+    sourcePeople(appDb, source), setupProgress(appDb, account),
   ]);
   const [evidenceLinks, limits] = await Promise.all([
     locateEvidence(appDb, account.id, account.slug, suggestions.flatMap((x) => x.evidence)),
@@ -171,6 +171,11 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       value: <span title={`${formatLocalDateTime(source.createdAt, account.timezone)} · ${zoneTitle(source.createdAt, account.timezone)}`}>{addedBy ? t("sources.details.added_by", { when: formatLocalDateTime(source.createdAt, account.timezone), who: personName(addedBy, user.id, t("people.you")) }) : formatLocalDateTime(source.createdAt, account.timezone)}</span>,
     },
     { label: t("sources.col.updated"), value: <span style={{ fontVariantNumeric: "tabular-nums" }} title={zoneTitle(source.updatedAt, account.timezone)}>{formatLocalDateTime(source.updatedAt, account.timezone)}</span> },
+    // Approved by hand ("Approve source"): when and by whom, like "Added", while it shows Approved.
+    ...(status === "approved" && source.reviewedAt ? [{
+      label: t("sources.details.approved"),
+      value: <span title={`${formatLocalDateTime(source.reviewedAt, account.timezone)} · ${zoneTitle(source.reviewedAt, account.timezone)}`} data-approved-at="">{reviewedBy ? t("sources.details.added_by", { when: formatLocalDateTime(source.reviewedAt, account.timezone), who: personName(reviewedBy, user.id, t("people.you")) }) : formatLocalDateTime(source.reviewedAt, account.timezone)}</span>,
+    }] : []),
     ...(rec ? [
       { label: t("sources.rec.file"), value: <span style={{ overflowWrap: "anywhere" }}>{[rec.fileName, fileSize(rec.size)].filter(Boolean).join(" · ")}</span> },
       ...(rec.state === "ready" && rec.costMicros !== undefined ? [{ label: t("sources.rec.cost"), value: t("sources.rec.cost_value", { usd: usdText(rec.costMicros), model: rec.model ?? recModel }) }] : []),

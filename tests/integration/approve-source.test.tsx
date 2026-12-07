@@ -417,6 +417,29 @@ describe("Approve source", () => {
       expect(text(await detail(none, { error: "held" }))).toContain("Some of these facts disagree with other facts.");
     });
 
+    it("Details shows when and by whom a source was approved by hand; none before, or for one approved through its facts", async () => {
+      const id = await note("Approved row");
+      await analysed(id);
+      expect(await detail(id)).not.toContain("data-approved-at");
+      await approveSource(db, actor, acc, id, null, new Date("2026-12-07T10:00:00Z"));
+      const html = await detail(id);
+      const at = html.indexOf("data-approved-at");
+      expect(at).toBeGreaterThan(-1);
+      const dd = text(html.slice(html.lastIndexOf("<dt>", at), html.indexOf("</dd>", at)));
+      expect(dd).toMatch(/^Approved.*2026.* by You$/);
+      // Another person's approval names them.
+      const [bo] = await db.insert(users).values({ clerkId: "u-approve-src-2", email: "bo@p.test", firstName: "Bo", lastName: "Li", role: "user" }).returning();
+      await db.update(sources).set({ reviewedByUserId: bo.id }).where(eq(sources.id, id));
+      expect(text(await detail(id))).toContain("by Bo Li");
+      // Ready for review again (a new fact waits): no Approved row.
+      await fact(id, "suggested");
+      expect(await detail(id)).not.toContain("data-approved-at");
+      const viaFacts = await note("Approved via facts");
+      await analysed(viaFacts);
+      await fact(viaFacts, "approved");
+      expect(await detail(viaFacts)).not.toContain("data-approved-at");
+    });
+
     it("a reopened source says why in its grey line, on the list and its page; a first-time one says nothing", async () => {
       await db.delete(sources).where(eq(sources.accountId, acc));
       const first = await note("First time");
