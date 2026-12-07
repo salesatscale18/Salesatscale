@@ -25,14 +25,14 @@ export function ApproveSourceButton({ fields, waiting, confirmHref }: { fields: 
 }
 
 /**
- * The confirm for facts still waiting (works without JS, like ConfirmDelete):
- * "Approve them too" approves them, "Leave them out" rejects them; Cancel
- * goes back to the page.
+ * The confirm for facts still waiting (works without JS, like ConfirmDelete,
+ * but neutral: a choice, not a problem, so no warning colours or icon).
+ * Cancel (text button) · "Leave them out" (rejects them) · "Approve them too"
+ * (approves them, primary).
  */
 export function ApproveSourceConfirm({ fields, waiting, cancelHref }: { fields: Fields; waiting: number; cancelHref: string }) {
   return (
     <div className="sas-confirm sas-confirm--ask" role="alertdialog" aria-labelledby="approve-src-title" aria-describedby="approve-src-body" tabIndex={-1} data-focus-on-mount="" data-approve-confirm="">
-      <Icon name="alert-triangle" className="sas-confirm__icon" />
       <div className="sas-confirm__text">
         <strong id="approve-src-title">{plural("sources.approve.waiting", waiting)}</strong>
         <span className="sas-small" id="approve-src-body">{t("sources.approve.waiting_body")}</span>

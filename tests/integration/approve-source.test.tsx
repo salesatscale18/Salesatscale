@@ -18,7 +18,7 @@ import { auditLog, knowledgeFacts, pipelineRuns, sources, users, type User } fro
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
-import { approveSource, sourceDisplayStatus, sourceFactCounts } from "@/lib/pipeline/service";
+import { approveSource, sourceDisplayStatus, sourceFactCounts, sourceReopenReason } from "@/lib/pipeline/service";
 import { addCall, addFile, addNote, addWebsite, getSource, updateCall, updateFile, updateNote, updateWebsite } from "@/lib/sources/service";
 import { createTestDb, type TestDb } from "../helpers/db";
 
@@ -86,6 +86,27 @@ describe("sourceDisplayStatus with the reviewed flag", () => {
     ["unreviewed, partly failed", "partly_failed", c(0, 1), {}, "partly_failed"],
   ] as const)("%s", (_name, status, counts, opts, want) => {
     expect(sourceDisplayStatus(status, counts, opts)).toBe(want);
+  });
+});
+
+describe("sourceReopenReason: why a source is Ready for review again", () => {
+  const c = (suggested: number, approved: number, rejected = 0) => ({ suggested, approved, total: suggested + approved + rejected });
+  it.each([
+    ["first time, facts waiting", "ready", c(2, 0), {}, null],
+    ["first time, no facts", "ready", undefined, {}, null],
+    ["first time, all rejected", "ready", c(0, 0, 2), {}, null],
+    ["text changed, earlier facts", "ready", c(0, 2), { changed: true }, "changed"],
+    ["text changed, only rejected earlier facts", "ready", c(0, 0, 1), { changed: true, reviewed: false }, "changed"],
+    ["text changed, no facts (Not analyzed yet)", "ready", undefined, { changed: true }, null],
+    ["approved by hand, new facts", "ready", c(1, 0), { reviewed: true }, "new_facts"],
+    ["approved by hand, approved and waiting facts", "ready", c(1, 2), { reviewed: true }, "new_facts"],
+    ["first time, some facts approved, others waiting", "ready", c(1, 2), {}, null],
+    ["first time, some facts approved, others waiting (reviewed: false)", "ready", c(1, 2), { reviewed: false }, null],
+    ["shows Approved", "ready", c(0, 2), { reviewed: true }, null],
+    ["processing", "processing", c(1, 2), { reviewed: true }, null],
+    ["failed, changed", "failed", c(0, 2), { changed: true }, null],
+  ] as const)("%s", (_name, status, counts, opts, want) => {
+    expect(sourceReopenReason(status, counts, opts)).toBe(want);
   });
 });
 
@@ -350,7 +371,7 @@ describe("Approve source", () => {
       const menuAt = html.indexOf('<details class="sas-rowmenu"', at);
       save("approve-list-menu", html.slice(0, menuAt) + '<details open class="sas-rowmenu"' + html.slice(menuAt + '<details class="sas-rowmenu"'.length));
       expect(text(await list({ done: "approved" }))).toContain("Source approved.");
-      expect(text(await list({ error: "not_ready" }))).toContain("Only a source that is ready for review can be approved.");
+      expect(text(await list({ error: "not_ready" }))).toContain("This source was already approved or has changed. Reload the page to see it.");
     });
 
     it("source page: the button only for Ready for review; the confirm says how many facts wait and offers both choices", async () => {
@@ -374,7 +395,15 @@ describe("Approve source", () => {
       expect(c).toContain('role="alertdialog"');
       const tx = text(c);
       expect(tx).toContain("2 facts are still waiting");
-      expect(tx).toContain("Approve them too, or leave them out? Facts you leave out are not used by the agent.");
+      expect(tx).toContain("Approve them too, or leave them out? Facts you leave out are not used by the agent. You can still approve them later on the Knowledge page.");
+      // Neutral: a choice, not a problem (no warning colours, no alert icon); Cancel (text button) · Leave them out · Approve them too.
+      const box = c.slice(c.indexOf("data-approve-confirm"), c.indexOf("</form>", c.indexOf("data-approve-confirm")));
+      expect(c).toMatch(/class="sas-confirm sas-confirm--ask"/);
+      expect(box).not.toContain("sas-confirm__icon");
+      expect(box).not.toContain("triangle-alert");
+      expect(box.indexOf('class="sas-btn sas-btn--ghost sas-btn--sm"')).toBeGreaterThan(-1);
+      expect(box.indexOf("sas-btn--ghost")).toBeLessThan(box.indexOf('data-choice="reject"'));
+      expect(box.indexOf('data-choice="reject"')).toBeLessThan(box.indexOf('data-choice="approve"'));
       expect(c).toMatch(/<button type="submit" value="approve"[^>]*data-choice="approve" name="choice">.*?Approve them too<\/button>/);
       expect(c).toMatch(/<button type="submit" value="reject"[^>]*data-choice="reject" name="choice">Leave them out<\/button>/);
       expect(c).toContain(`href="/app/${slug}/setup/sources/${waiting}"`); // Cancel
@@ -388,6 +417,62 @@ describe("Approve source", () => {
       expect(d).not.toContain("data-approve-confirm");
       expect(text(d)).toContain("Source approved.");
       expect(text(await detail(none, { error: "held" }))).toContain("Some of these facts disagree with other facts.");
+    });
+
+    it("Details shows when and by whom a source was approved by hand; none before, or for one approved through its facts", async () => {
+      const id = await note("Approved row");
+      await analysed(id);
+      expect(await detail(id)).not.toContain("data-approved-at");
+      await approveSource(db, actor, acc, id, null, new Date("2026-12-07T10:00:00Z"));
+      const html = await detail(id);
+      const at = html.indexOf("data-approved-at");
+      expect(at).toBeGreaterThan(-1);
+      const dd = text(html.slice(html.lastIndexOf("<dt>", at), html.indexOf("</dd>", at)));
+      expect(dd).toMatch(/^Approved.*2026.* by You$/);
+      // Another person's approval names them.
+      const [bo] = await db.insert(users).values({ clerkId: "u-approve-src-2", email: "bo@p.test", firstName: "Bo", lastName: "Li", role: "user" }).returning();
+      await db.update(sources).set({ reviewedByUserId: bo.id }).where(eq(sources.id, id));
+      expect(text(await detail(id))).toContain("by Bo Li");
+      // Ready for review again (a new fact waits): no Approved row.
+      await fact(id, "suggested");
+      expect(await detail(id)).not.toContain("data-approved-at");
+      const viaFacts = await note("Approved via facts");
+      await analysed(viaFacts);
+      await fact(viaFacts, "approved");
+      expect(await detail(viaFacts)).not.toContain("data-approved-at");
+    });
+
+    it("a reopened source says why in its grey line, on the list and its page; a first-time one says nothing", async () => {
+      await db.delete(sources).where(eq(sources.accountId, acc));
+      const first = await note("First time");
+      const changed = await note("Changed text");
+      const more = await note("More facts");
+      const partly = await note("Partly reviewed");
+      for (const id of [first, changed, more, partly]) await analysed(id);
+      await fact(first, "suggested");
+      await fact(partly, "approved");
+      await fact(partly, "suggested");
+      await fact(changed, "approved");
+      await db.update(sources).set({ textHash: null }).where(eq(sources.id, changed));
+      await approveSource(db, actor, acc, more, null);
+      await fact(more, "suggested");
+      for (const id of [first, changed, more, partly]) expect(await shown(id)).toBe("ready");
+      const html = await list();
+      const line = (id: string) => {
+        const at = html.indexOf(`href="/app/${slug}/setup/sources/${id}"`);
+        const l = html.indexOf("data-detail-line", at);
+        return text(html.slice(l, html.indexOf("</span>", l)));
+      };
+      expect(line(first)).not.toMatch(/text changed|new facts/);
+      expect(line(partly)).not.toMatch(/text changed|new facts/);
+      expect(line(changed)).toMatch(/ · its text changed$/);
+      expect(line(more)).toMatch(/ · new facts to check$/);
+      expect(text(await detail(changed))).toContain(" · its text changed");
+      expect(text(await detail(more))).toContain(" · new facts to check");
+      const f = text(await detail(first));
+      expect(f).not.toContain("its text changed");
+      expect(f).not.toContain("new facts to check");
+      expect(text(await detail(partly))).not.toContain("new facts to check");
     });
   });
 });

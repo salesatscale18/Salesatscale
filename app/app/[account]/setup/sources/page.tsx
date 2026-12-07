@@ -13,7 +13,7 @@ import { DISPLAY_STATUSES, sourceListView, type DisplayStatus } from "@/lib/sour
 import { failStaleSources, listSources } from "@/lib/sources/service";
 import { llmConfigured } from "@/lib/agent/llm";
 import { setupBudgetForRequest } from "@/lib/ai/usage";
-import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts } from "@/lib/pipeline/service";
+import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts, sourceReopenReason } from "@/lib/pipeline/service";
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
 import { recordingLimits } from "@/lib/sources/recording-service";
@@ -81,9 +81,12 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
 
   const listRows = rows.map((s) => {
     const counts = factCounts.get(s.id);
+    const opts = { changed: s.textHash === null, reviewed: s.reviewedAt !== null };
+    const reopened = sourceReopenReason(s.status, counts, opts);
     return {
       ...s,
-      display: sourceDisplayStatus(s.status, counts, { changed: s.textHash === null, reviewed: s.reviewedAt !== null }) as DisplayStatus,
+      display: sourceDisplayStatus(s.status, counts, opts) as DisplayStatus,
+      reopened: reopened ? t(`sources.reopened.${reopened}`) : null,
       waiting: counts?.suggested ?? 0,
       facts: counts?.total ?? (s.textHash ? 0 : null),
       searchText: [s.origin.url, s.origin.fileName, s.origin.rep, about.get(s.id)].filter(Boolean).join(" "),
@@ -257,7 +260,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
                         <SourceIcon kind={s.kind} />
                         <a className="sas-row-link" href={detail} style={{ minWidth: 0 }}>
                           <strong style={{ overflowWrap: "anywhere", alignSelf: "flex-start" }} dir="auto">{s.title}</strong>
-                          <span className="sas-small" style={{ overflowWrap: "anywhere" }} data-detail-line="">{detailLine(s)}</span>
+                          <span className="sas-small" style={{ overflowWrap: "anywhere" }} data-detail-line="">{s.reopened ? `${detailLine(s)} · ${s.reopened}` : detailLine(s)}</span>
                           {aboutText ? <span className="sas-small" style={{ overflowWrap: "anywhere" }} data-about="">{aboutText}</span> : null}
                         </a>
                       </span>

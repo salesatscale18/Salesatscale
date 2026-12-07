@@ -7,7 +7,7 @@
  * analysed it. Null means "new or changed: needs analysis". Ingestion never
  * sets it; a re-read that finds the same text keeps it (nothing to redo).
  */
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
@@ -420,11 +420,17 @@ export async function renameSource(db: Db, accountId: string, id: string, title:
   return rows.length ? getSource(db, accountId, id) : null;
 }
 
-/** Who added a source, for its Details card (null when unknown or removed). */
-export async function sourceAddedBy(db: Db, source: Pick<Source, "createdByUserId">) {
-  if (!source.createdByUserId) return null;
-  const [u] = await db.select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email }).from(users).where(eq(users.id, source.createdByUserId));
-  return u ?? null;
+/**
+ * Who added a source and who approved it by hand ("Approve source"), for its
+ * Details card, in one query (each null when unknown or removed).
+ */
+export async function sourcePeople(db: Db, source: Pick<Source, "createdByUserId" | "reviewedByUserId">) {
+  const ids = [...new Set([source.createdByUserId, source.reviewedByUserId].filter((id): id is string => !!id))];
+  const rows = ids.length
+    ? await db.select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email }).from(users).where(inArray(users.id, ids))
+    : [];
+  const byId = (id: string | null) => (id ? rows.find((u) => u.id === id) ?? null : null);
+  return { addedBy: byId(source.createdByUserId), reviewedBy: byId(source.reviewedByUserId) };
 }
 
 /** Sources stuck in processing (e.g. the function stopped) for longer than this are shown as failed on read. */
