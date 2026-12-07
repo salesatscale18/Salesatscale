@@ -68,7 +68,13 @@ const redirected = async (p: Promise<unknown>): Promise<string> => {
 };
 
 const DAY = 86_400_000;
-const NOW = Date.now();
+/**
+ * A fixed "now" for the whole file: Thu 3 Dec 2026 12:00 UTC (14:00 in Asia/Jerusalem, the account's zone), mid-week,
+ * so "this week" (from Monday 30 Nov in the zone) holds exactly the sessions of today. The page reads `new Date()`, so
+ * the clock is pinned (Date only, PGlite's timers run as usual) rather than passed in; with the real date the sessions
+ * seeded "today" fell out of this week right after midnight on a Monday in Jerusalem.
+ */
+const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const card = (overall: number, objections: { key: string; score: number; found: boolean }[], crit = 4): PracticeScorecardV2 => ({
   v: 2, overall, outcome: overall >= 70 ? "won" : "open", summary: "", questionsCovered: [], strengths: [], improvements: [], moments: [], model: "m",
   criteria: (["opening", "discovery", "listening", "recommendation", "price", "closing", "rules", "adapting"] as const).map((id) => ({ id, score: id === "rules" ? null : id === "opening" ? 5 : crit, evidence: "", advice: "" })),
@@ -97,6 +103,7 @@ async function seed(user: User, o: { character: CharacterId; key?: string; mode?
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW, shouldAdvanceTime: true });
   tdb = await createTestDb();
   db = tdb.db;
   holder.db = db;
@@ -109,7 +116,10 @@ beforeAll(async () => {
   await ensureDraftVersion(db, id);
   account = (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, id)))[0];
 });
-afterAll(async () => tdb.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await tdb.close();
+});
 
 describe("time practised", () => {
   it("calls: their voice sessions' durations; chats: first to last message, capped at 30 minutes; the week starts on Monday in the zone", () => {
@@ -196,9 +206,9 @@ describe("the three tabs", () => {
     expect(html).toMatch(/Last five: 75, up 22 on your first five/);
     // Time: calls 4×240 + 180 = 1140 s; chats 4×10 + 5 + 30 (capped) min = 4500 s → 5640 s = 94 min.
     expect(fig("minutes")).toBe("94");
-    // This week: the two sessions of today (180 s + 30 min) and those within the week (depends on the weekday): at least 33.
-    const week = Number(/(\d+) min this week/.exec(html)![1]);
-    expect(week).toBeGreaterThanOrEqual(33);
+    // This week (from Monday 30 Nov; now is Thursday 3 Dec): the two sessions of today, 180 s + 30 min (capped) = 33;
+    // the version 1 session four days ago (Sunday 29 Nov) is last week's.
+    expect(html).toContain("33 min this week");
     // The level: autopilot's: the last five (newest first) 65 85 75 80 70 average 75 → hard.
     expect(fig("level")).toBe("Hard");
     expect(html).toContain("Your last five average 75: Hard stays while it is 75 or more");
