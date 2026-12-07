@@ -786,7 +786,7 @@
           "price_block": null,
           "requests": [
             "8f1bf7df1adce012",
-            "30284f8132eaf0fa"
+            "e35ff7c300f38591"
           ],
           "calls": [
             "update_deal_state"
@@ -850,7 +850,7 @@
                   "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
                   "avoid": "Offering a discount on your own.",
                   "seller_facts": null,
-                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "price_offer": "check_offer is allowed on T-<n>",
                   "answers_left": 2,
                   "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
                 }
@@ -864,13 +864,13 @@
           "reply": "I can take a little off the one-time charges. Shall I update the quote?",
           "context": {
             "chars": 4818,
-            "sha256": "69c30cbe9d0b1d27"
+            "sha256": "a83f8ba1d426b5d4"
           },
           "price_block": null,
           "requests": [
-            "0a8fda6ef8c87b9d",
-            "938a11e77b77b581",
-            "60ef51a810d76d04"
+            "2a54eb0764bf4abc",
+            "5c5f872a0b6d8b7a",
+            "ff34fb0615cacc7b"
           ],
           "calls": [
             "update_deal_state",
@@ -935,7 +935,7 @@
                   "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
                   "avoid": "Offering a discount on your own.",
                   "seller_facts": null,
-                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "price_offer": "check_offer is allowed on T-<n>",
                   "answers_left": 1,
                   "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
                 }
@@ -1784,7 +1784,7 @@
           "price_block": null,
           "requests": [
             "0211e4f0dfd5fdfb",
-            "d6b0fe08ec2fab57"
+            "8ec60803278e0380"
           ],
           "calls": [
             "update_deal_state"
@@ -1848,7 +1848,7 @@
                   "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
                   "avoid": "Offering a discount on your own.",
                   "seller_facts": null,
-                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "price_offer": "check_offer is allowed on T-<n>",
                   "answers_left": 2,
                   "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
                 }
@@ -1862,12 +1862,12 @@
           "reply": "Would a short call with someone from our team help you decide?",
           "context": {
             "chars": 4804,
-            "sha256": "8c0818863deca7bf"
+            "sha256": "084370112bf36f14"
           },
           "price_block": null,
           "requests": [
-            "bb9bde76e7dd052b",
-            "07f93e553031b497"
+            "edc2beda262d74b0",
+            "a32bce93d53f3b52"
           ],
           "calls": [
             "update_deal_state"
@@ -1931,7 +1931,7 @@
                   "good_move": "Acknowledge it, then ask which kind of price concern it is: over their budget, or more than another offer.",
                   "avoid": "Offering a discount on your own.",
                   "seller_facts": null,
-                  "price_offer": "check_offer is allowed on Q-<n>",
+                  "price_offer": "check_offer is allowed on T-<n>",
                   "answers_left": 1,
                   "after_last": "a time to come back (schedule_follow_up), then a call with a member of our team (request_callback)"
                 }
@@ -1945,12 +1945,12 @@
           "reply": "Of course. Pick a time that suits you on the card below.",
           "context": {
             "chars": 4777,
-            "sha256": "9da35c4e024cd718"
+            "sha256": "94f2bb0eb0b5684b"
           },
           "price_block": null,
           "requests": [
-            "26b981fd08f6d633",
-            "e23e48aa7b9570b7"
+            "b43e9aea71518e84",
+            "6ae55d7684cc778d"
           ],
           "calls": [
             "request_callback"
