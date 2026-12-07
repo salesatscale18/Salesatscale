@@ -1,10 +1,18 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site-metadata";
 import { AuthBar } from "./auth-bar";
 import { ContactForm } from "./contact-form";
 import { Year } from "./year";
 // Landing-site styles only: they style bare elements (header, section, details, input),
 // so they must never load on the seller app or buyer pages.
 import "./globals.css";
+
+// Share preview for the landing page only (see app/layout.tsx).
+export const metadata: Metadata = {
+  openGraph: { title: SITE_TITLE, description: SITE_DESCRIPTION },
+  twitter: { title: SITE_TITLE, description: SITE_DESCRIPTION },
+};
 
 const svg = {
   fill: "none",
