@@ -1450,9 +1450,11 @@ export function sourceDisplayStatus<S extends string>(
  * Why a source that was reviewed before shows "Ready for review" again (the
  * grey line under its title and on its page): "changed" when its text
  * changed since the last analysis and it has earlier facts; "new_facts" when
- * facts wait and it was approved before (by hand, or a fact of it is
- * approved). null for any other status and for a plain first-time "Ready for
- * review". Same inputs as sourceDisplayStatus. Pure.
+ * facts wait and the source was approved by hand before (`reviewed`). An
+ * approved fact alone does not count: on a first-time review the seller may
+ * have approved some facts while others still wait, and nothing is new.
+ * null for any other status and for a plain first-time "Ready for review".
+ * Same inputs as sourceDisplayStatus. Pure.
  */
 export function sourceReopenReason(
   status: string, counts: { suggested: number; approved: number; total?: number } | undefined, opts: { changed?: boolean; reviewed?: boolean } = {},
@@ -1461,7 +1463,7 @@ export function sourceReopenReason(
   const suggested = counts?.suggested ?? 0;
   const approved = counts?.approved ?? 0;
   if (opts.changed) return (counts?.total ?? suggested + approved) > 0 ? "changed" : null;
-  return suggested > 0 && (opts.reviewed || approved > 0) ? "new_facts" : null;
+  return suggested > 0 && opts.reviewed ? "new_facts" : null;
 }
 
 /** What "Approve source" does with the source's facts that are still waiting. */

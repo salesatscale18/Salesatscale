@@ -99,7 +99,9 @@ describe("sourceReopenReason: why a source is Ready for review again", () => {
     ["text changed, only rejected earlier facts", "ready", c(0, 0, 1), { changed: true, reviewed: false }, "changed"],
     ["text changed, no facts (Not analyzed yet)", "ready", undefined, { changed: true }, null],
     ["approved by hand, new facts", "ready", c(1, 0), { reviewed: true }, "new_facts"],
-    ["an approved fact, new facts", "ready", c(1, 2), {}, "new_facts"],
+    ["approved by hand, approved and waiting facts", "ready", c(1, 2), { reviewed: true }, "new_facts"],
+    ["first time, some facts approved, others waiting", "ready", c(1, 2), {}, null],
+    ["first time, some facts approved, others waiting (reviewed: false)", "ready", c(1, 2), { reviewed: false }, null],
     ["shows Approved", "ready", c(0, 2), { reviewed: true }, null],
     ["processing", "processing", c(1, 2), { reviewed: true }, null],
     ["failed, changed", "failed", c(0, 2), { changed: true }, null],
@@ -445,13 +447,16 @@ describe("Approve source", () => {
       const first = await note("First time");
       const changed = await note("Changed text");
       const more = await note("More facts");
-      for (const id of [first, changed, more]) await analysed(id);
+      const partly = await note("Partly reviewed");
+      for (const id of [first, changed, more, partly]) await analysed(id);
       await fact(first, "suggested");
+      await fact(partly, "approved");
+      await fact(partly, "suggested");
       await fact(changed, "approved");
       await db.update(sources).set({ textHash: null }).where(eq(sources.id, changed));
       await approveSource(db, actor, acc, more, null);
       await fact(more, "suggested");
-      for (const id of [first, changed, more]) expect(await shown(id)).toBe("ready");
+      for (const id of [first, changed, more, partly]) expect(await shown(id)).toBe("ready");
       const html = await list();
       const line = (id: string) => {
         const at = html.indexOf(`href="/app/${slug}/setup/sources/${id}"`);
@@ -459,6 +464,7 @@ describe("Approve source", () => {
         return text(html.slice(l, html.indexOf("</span>", l)));
       };
       expect(line(first)).not.toMatch(/text changed|new facts/);
+      expect(line(partly)).not.toMatch(/text changed|new facts/);
       expect(line(changed)).toMatch(/ · its text changed$/);
       expect(line(more)).toMatch(/ · new facts to check$/);
       expect(text(await detail(changed))).toContain(" · its text changed");
@@ -466,6 +472,7 @@ describe("Approve source", () => {
       const f = text(await detail(first));
       expect(f).not.toContain("its text changed");
       expect(f).not.toContain("new facts to check");
+      expect(text(await detail(partly))).not.toContain("new facts to check");
     });
   });
 });
