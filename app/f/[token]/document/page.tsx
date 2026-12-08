@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { leads, sellerAccounts } from "@/db/schema";
@@ -12,27 +13,47 @@ import { PrintButton } from "./print-button";
 import { legalInOrder } from "@/lib/orders/display";
 import { quoteNumberLabel } from "@/lib/quotes/numbers";
 import { brandVars } from "@/lib/simulator/rules";
+import { buyerDescription } from "@/lib/buyer-metadata";
 import { buyerDateTime, buyerZone, utcStamp } from "../time";
 import "../buyer.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Signed order form", robots: { index: false, follow: false } };
+
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+/** The form and its signature behind the token, once per request: generateMetadata and the page share them. */
+const formView = cache((token: string) => loadForm(appDb, token));
+const signature = cache((formId: string) => signatureFor(appDb, formId));
+const langOf = (asked: string | string[] | undefined, formLanguage: string): Locale =>
+  typeof asked === "string" && isLocale(asked) ? asked : isLocale(formLanguage) ? formLanguage : "en";
+
+/** "Order from {seller}" in the page's language; no description at all unless the token opens a signed form. */
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const view = await formView(token);
+  const signed = view?.state === "signed" && !!(await signature(view.form.id));
+  const lang = view ? langOf((await searchParams).lang, view.form.language) : "en";
+  return {
+    title: "Signed order form",
+    description: view && signed ? buyerDescription("order_document", lang, displaySeller(view.form, lang)) : null,
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * The signed document (P5.7): the write-once snapshot plus the signature and
  * its SHA-256 fingerprint. "Print or save as PDF" uses the browser; a stored
  * PDF file comes with the real document pipeline.
  */
-export default async function SignedDocumentPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function SignedDocumentPage({ params, searchParams }: Props) {
   const { token } = await params;
   const sp = await searchParams;
-  const view = await loadForm(appDb, token);
+  const view = await formView(token);
   if (!view || view.state !== "signed") notFound();
-  const sig = await signatureFor(appDb, view.form.id);
+  const sig = await signature(view.form.id);
   if (!sig) notFound();
   const s = snapshotOf(view.form);
-  const asked = typeof sp.lang === "string" ? sp.lang : "";
-  const lang: Locale = isLocale(asked) ? asked : isLocale(view.form.language) ? view.form.language : "en";
+  const lang = langOf(sp.lang, view.form.language);
   const tr = translator(lang);
   // The signing time in the buyer's (market's) zone, as on the payment page; UTC only as the audit value below.
   const [[account], [formLead]] = await Promise.all([

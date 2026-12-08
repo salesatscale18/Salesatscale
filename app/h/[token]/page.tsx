@@ -21,7 +21,7 @@ import "@/app/chat/[token]/chat.css";
 import "@/app/p/[key]/lead-page.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Chat", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Chat", description: null, robots: { index: false, follow: false } };
 
 /**
  * The hand-over after a lead page form (/h/<token>, plan §4). Public and

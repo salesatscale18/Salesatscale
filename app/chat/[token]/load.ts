@@ -7,7 +7,7 @@
  * messages, the voice gate (lib/voice/buyer.ts, the single "voice available"
  * answer), the buyer's zone, the SMS state and the reach cards.
  */
-import type { CSSProperties } from "react";
+import { cache, type CSSProperties } from "react";
 import { appDb } from "@/lib/auth/account";
 import { translator, type Locale } from "@/lib/i18n";
 import { currentBuyerLanguage } from "@/lib/conversations/current-language";
@@ -45,8 +45,12 @@ export type LoadedBuyerChat = {
   props: BuyerChatProps;
 };
 
-/** The language, names, initials and brand style of a chat (also for its expired page). */
-export async function chatFrame(ctx: ChatContext) {
+/**
+ * The language, names, initials and brand style of a chat (also for its expired page and the page's
+ * description). Memoized per request (React `cache`, keyed by the context object), so the page's
+ * generateMetadata and the page read them once.
+ */
+export const chatFrame = cache(async (ctx: ChatContext) => {
   // The language the buyer last wrote in (the conversation's current language), else the lead's: the lead's is only the start.
   const lang: Locale = await currentBuyerLanguage(appDb, ctx.account.id, ctx.lead);
   // The agent's and the seller's names in the lead's language; the Hebrew texts about the agent follow its gender (decision 2).
@@ -54,7 +58,7 @@ export async function chatFrame(ctx: ChatContext) {
   const initials = initialsOf(names.seller);
   const rootStyle = { ...brandVars(ctx.brandColor), ["--bubble" as string]: buyerBubbleColor(ctx.brandColor) } as CSSProperties;
   return { lang, names, initials, rootStyle };
-}
+});
 
 /**
  * Everything the ChatClient needs. `recordOpen: false` when the caller records

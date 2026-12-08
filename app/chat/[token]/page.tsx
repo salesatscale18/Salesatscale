@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { appDb } from "@/lib/auth/account";
 import { translator } from "@/lib/i18n";
+import { buyerDescription } from "@/lib/buyer-metadata";
 import { resolveChatLink } from "@/lib/simulator/service";
 import { ChatClient } from "./chat-client";
 import { chatFrame, loadBuyerChat } from "./load";
@@ -11,7 +13,19 @@ import "@/components/sas/voice/voice-bubble.css";
 import "./chat.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Chat", robots: { index: false, follow: false } };
+
+type Props = { params: Promise<{ token: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
+
+/** The token check, once per request: generateMetadata and the page share it. */
+const chatLink = cache((token: string) => resolveChatLink(appDb, token));
+
+/** "Chat with {seller}" in the chat's language; no description at all for a wrong or reset token. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const link = await chatLink(token);
+  const frame = link ? await chatFrame(link.ctx) : null;
+  return { title: "Chat", description: frame ? buyerDescription("chat", frame.lang, frame.names.seller) : null, robots: { index: false, follow: false } };
+}
 
 /**
  * The buyer chat (public, login-free: the link is the credential, like the
@@ -23,10 +37,10 @@ export const metadata: Metadata = { title: "Chat", robots: { index: false, follo
  * or turns them back on (board ReachChat). The data comes from ./load.ts,
  * shared with the lead page hand-over (/h/<token>).
  */
-export default async function BuyerChatPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function BuyerChatPage({ params, searchParams }: Props) {
   const { token } = await params;
   const sp = (await searchParams) ?? {};
-  const link = await resolveChatLink(appDb, token);
+  const link = await chatLink(token);
   if (!link) notFound();
   const { ctx } = link;
   if (link.state === "expired") {

@@ -34,7 +34,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => { holder.after.push(fn); } }));
 
-const { default: BuyerChatPage } = await import("@/app/chat/[token]/page");
+const { default: BuyerChatPage, generateMetadata: chatMetadata } = await import("@/app/chat/[token]/page");
+const { SITE_DESCRIPTION } = await import("@/lib/site-metadata");
 const { GET, POST } = await import("@/app/chat/[token]/messages/route");
 const { default: LeadCardPage } = await import("@/app/app/[account]/leads/[leadId]/page");
 const { default: LeadsPage } = await import("@/app/app/[account]/leads/page");
@@ -263,6 +264,29 @@ describe("Buyer simulator screens", () => {
     expect(on).toContain("Including simulated data.");
     expect(on).toContain("2 simulated leads, 2 quotes and 0 orders are counted below.");
     expect(on).toContain("incl. 2 simulated");
+  });
+
+  it("description (owner, 8 Dec): \"Chat with {seller}\" in the chat's language, also on an expired link; none for a wrong token; never the platform's text", async () => {
+    const meta = async (tk: string) => chatMetadata({ params: Promise.resolve({ token: tk }) });
+    const robots = { index: false, follow: false };
+    const mk = async (fullName: string, language: string) => {
+      const sim = await createSimulatedBuyer(db, { userId: me.id, actingAs: false }, acc, { fullName, company: "Meta Co", language, country: "IL" });
+      if (!sim.ok) throw new Error();
+      return sim;
+    };
+    const en = await mk("Meta Buyer", "en");
+    const he = await mk("קונה מטא", "he");
+    const all = [await meta(en.token), await meta(he.token), await meta(chatTokenFor(randomUUID())), await meta("bad")];
+    expect(all[0]).toEqual({ title: "Chat", description: "Chat with Polar Demo", robots });
+    expect(all[1].description).toBe("צ׳אט עם Polar Demo");
+    // A wrong token: null replaces the root layout's description, so no description tag is rendered.
+    expect(all[2]).toEqual({ title: "Chat", description: null, robots });
+    expect(all[3].description).toBeNull();
+    // An expired link still shows who it belongs to.
+    await db.update(simulatorLinks).set({ createdAt: new Date(Date.now() - 15 * 86_400_000) }).where(eq(simulatorLinks.leadId, en.lead.id));
+    all.push(await meta(en.token));
+    expect(all[4].description).toBe("Chat with Polar Demo");
+    expect(JSON.stringify(all)).not.toContain(SITE_DESCRIPTION);
   });
 
   it("expired link: the buyer page and API say so, the lead card offers Reset; the daily limit refuses the 101st message", async () => {

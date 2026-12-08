@@ -1,14 +1,27 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { appDb } from "@/lib/auth/account";
 import { dir, translator } from "@/lib/i18n";
 import { brandVars } from "@/lib/simulator/rules";
 import { stopPageInfo } from "@/lib/sms/service";
+import { buyerDescription } from "@/lib/buyer-metadata";
 import { stopSmsAction } from "./actions";
 import "../../[token]/chat.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Text messages", robots: { index: false, follow: false } };
+
+type Props = { params: Promise<{ token: string }> };
+
+/** The stop token check, once per request: generateMetadata and the page share it. */
+const stopInfo = cache((token: string) => stopPageInfo(appDb, token));
+
+/** "Messages from {seller}" in the buyer's language; no description at all for a wrong token. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const info = await stopInfo(token);
+  return { title: "Text messages", description: info ? buyerDescription("sms_stop", info.lang, info.seller) : null, robots: { index: false, follow: false } };
+}
 
 /**
  * "Stop text messages" (board ReachSms, stop page and done): reached from the
@@ -18,9 +31,9 @@ export const metadata: Metadata = { title: "Text messages", robots: { index: fal
  * never trigger it. It stops SMS only: the chat stays open, and the buyer can
  * turn SMS back on from the chat menu. A wrong or forged token is a 404.
  */
-export default async function SmsStopPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function SmsStopPage({ params }: Props) {
   const { token } = await params;
-  const info = await stopPageInfo(appDb, token);
+  const info = await stopInfo(token);
   if (!info) notFound();
   const tr = translator(info.lang);
   const d = dir(info.lang);

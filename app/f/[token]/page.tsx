@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { cache, type ReactNode } from "react";
 import { CircleCheck, FlaskConical, PenLine } from "lucide-react";
 import { and, eq } from "drizzle-orm";
 import { leads, sellerAccounts, type OrderSnapshot } from "@/db/schema";
@@ -29,14 +29,31 @@ import { FormVoiceBubble } from "./voice-bubble";
 import { voiceTabKeyForForm } from "@/lib/voice/tab-key";
 import { chatNames } from "@/lib/simulator/service";
 import type { MessageKey } from "@/lib/i18n";
+import { buyerDescription } from "@/lib/buyer-metadata";
 import "@/components/sas/voice/voice-bubble.css";
 import "./buyer.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Order form", robots: { index: false, follow: false } };
 
 type Tr = ReturnType<typeof translator>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+/** The form behind the token, once per request: generateMetadata and the page share it. */
+const formView = cache((token: string) => loadForm(appDb, token));
+
+/** "Order form from {seller}" in the page's language (?lang=, else the form's); no description at all for a wrong token. */
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const asked = one((await searchParams).lang);
+  const view = await formView(token);
+  const lang: Locale | null = !view ? null : isLocale(asked) ? asked : isLocale(view.form.language) ? view.form.language : "en";
+  return {
+    title: "Order form",
+    description: view && lang ? buyerDescription("order_form", lang, displaySeller(view.form, lang)) : null,
+    robots: { index: false, follow: false },
+  };
+}
 
 function Lock() {
   return <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 12, height: 12, fill: "none", stroke: "currentColor", strokeWidth: 2.4 }}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>;
@@ -107,10 +124,10 @@ function Lines({ s, tr, lang }: { s: OrderSnapshot; tr: Tr; lang: Locale }) {
 }
 
 /** Buyer order form (P5.4). Public: the signed link is the credential. */
-export default async function BuyerFormPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function BuyerFormPage({ params, searchParams }: Props) {
   const { token } = await params;
   const sp = await searchParams;
-  const view = await loadForm(appDb, token);
+  const view = await formView(token);
   const asked = one(sp.lang);
   if (!view) {
     const lang: Locale = isLocale(asked) ? asked : "en";

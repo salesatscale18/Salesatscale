@@ -15,6 +15,8 @@ import { acceptInviteAction } from "./actions";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Invitation — Sales at Scale",
+  // For invited team members, not a sales page: no description (null also drops the root layout's marketing text).
+  description: null,
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
