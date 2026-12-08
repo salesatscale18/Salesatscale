@@ -31,9 +31,10 @@ vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
 }));
 
-const { default: FormPage } = await import("@/app/p/[key]/page");
-const { default: PrivacyPage } = await import("@/app/p/[key]/privacy/page");
-const { default: HandoverPage } = await import("@/app/h/[token]/page");
+const { default: FormPage, generateMetadata: formMetadata } = await import("@/app/p/[key]/page");
+const { default: PrivacyPage, generateMetadata: privacyMetadata } = await import("@/app/p/[key]/privacy/page");
+const { default: HandoverPage, generateMetadata: handoverMetadata } = await import("@/app/h/[token]/page");
+const { SITE_DESCRIPTION } = await import("@/lib/site-metadata");
 
 const APP = "http://localhost:3000";
 const SHA = "ab".repeat(32);
@@ -255,5 +256,37 @@ describe("lead pages (a-1): hosted form and hand-over render", () => {
     await db.update(leadPageSubmissions).set({ createdAt: new Date(Date.now() - 40 * 60_000) }).where(eq(leadPageSubmissions.id, r.submissionId));
     expect(await hand(r.token)).toContain("תוקף הדף פג.");
     await expect(hand("AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("descriptions (owner, 8 Dec): each page names the seller in its own language; a wrong key or token has none; never the platform's text", async () => {
+    const all: unknown[] = [];
+    const formMeta = async (key: string) => { const m = await formMetadata({ params: Promise.resolve({ key }) }); all.push(m); return m; };
+    const privacyMeta = async (key: string, sp: Record<string, string> = {}) => { const m = await privacyMetadata({ params: Promise.resolve({ key }), searchParams: Promise.resolve(sp) }); all.push(m); return m; };
+    const handMeta = async (token: string) => { holder.ip = `10.4.0.${++ipN}`; const m = await handoverMetadata({ params: Promise.resolve({ token }) }); all.push(m); return m; };
+    const robots = { index: false, follow: false };
+
+    // The hosted form: the title stays the seller's name.
+    expect(await formMeta(en.publicKey)).toEqual({ title: "Polar Demo", description: "Contact Polar Demo", robots });
+    expect((await formMeta(he.publicKey)).description).toBe("יצירת קשר עם Polar Demo");
+    // null replaces the root layout's description: Next renders no description tag at all.
+    expect(await formMeta("AAAAAAAAAAAA")).toEqual({ title: "Form", description: null, robots });
+
+    expect(await privacyMeta(en.publicKey)).toEqual({ title: "Privacy notice", description: "Privacy notice of Polar Demo", robots });
+    expect((await privacyMeta(he.publicKey)).description).toBe("הודעת הפרטיות של Polar Demo");
+    expect((await privacyMeta("AAAAAAAAAAAA")).description).toBeNull();
+    // A draft's notice is a 404 without its preview token, and so has no description either.
+    await db.update(leadPages).set({ status: "draft" }).where(eq(leadPages.id, en.id));
+    expect((await privacyMeta(en.publicKey)).description).toBeNull();
+    expect((await privacyMeta(en.publicKey, { preview: previewTokenFor(en.id, new Date()) })).description).toBe("Privacy notice of Polar Demo");
+    await db.update(leadPages).set({ status: "live" }).where(eq(leadPages.id, en.id));
+
+    const r = await submit(en, { name: "Meta Buyer", phone: nextPhone() });
+    expect(await handMeta(r.token)).toEqual({ title: "Chat", description: "Chat with Polar Demo", robots });
+    const rh = await submit(he, { name: "קונה", phone: nextPhone(), consent: "" });
+    expect((await handMeta(rh.token)).description).toBe("צ׳אט עם Polar Demo");
+    expect(await handMeta("AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")).toEqual({ title: "Chat", description: null, robots });
+
+    expect(JSON.stringify(all)).not.toContain(SITE_DESCRIPTION);
+    expect(JSON.stringify(all)).not.toContain("AI sales agent");
   });
 });

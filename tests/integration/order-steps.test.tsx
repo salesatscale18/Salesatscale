@@ -24,8 +24,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
-const { default: BuyerFormPage } = await import("@/app/f/[token]/page");
-const { default: SignedDocumentPage } = await import("@/app/f/[token]/document/page");
+const { default: BuyerFormPage, generateMetadata: formMetadata } = await import("@/app/f/[token]/page");
+const { default: SignedDocumentPage, generateMetadata: documentMetadata } = await import("@/app/f/[token]/document/page");
+const { SITE_DESCRIPTION } = await import("@/lib/site-metadata");
 const { default: OrdersPage } = await import("@/app/app/[account]/orders/page");
 const { stepAction } = await import("@/app/f/[token]/actions");
 const { saveLegalSection } = await import("@/lib/orders/settings");
@@ -380,5 +381,32 @@ describe("order form in three steps", () => {
     expect(en).toContain('<span class="b-mut b-calnote" data-later-date="">Need a later date? Write to us in the chat.</span>');
     expect(en.indexOf("data-later-date")).toBeGreaterThan(en.indexOf("data-delivery-choice"));
     expect(await page(f.token, { step: "3", lang: "he" })).toContain("צריכים תאריך מאוחר יותר? כתבו לנו בצ׳אט.");
+  });
+
+  it("descriptions (owner, 8 Dec): the form and the signed document name the seller in the page's language; a wrong token has none; never the platform's text", async () => {
+    const all: { description?: string | null }[] = [];
+    const formMeta = async (token: string, sp: Record<string, string> = {}) => { const m = await formMetadata({ params: Promise.resolve({ token }), searchParams: Promise.resolve(sp) }); all.push(m); return m; };
+    const docMeta = async (token: string, sp: Record<string, string> = {}) => { const m = await documentMetadata({ params: Promise.resolve({ token }), searchParams: Promise.resolve(sp) }); all.push(m); return m; };
+    const robots = { index: false, follow: false };
+    // The Hebrew trade name, frozen on the form when it is made (as the page header shows it).
+    await db.update(sellerAccounts).set({ tradeNameLocal: { he: "פולאר דמו" } }).where(eq(sellerAccounts.id, acc.id));
+    try {
+      const f = await newForm("0525550699");
+      expect(await formMeta(f.token)).toEqual({ title: "Order form", description: "Order form from Polar Demo", robots });
+      expect((await formMeta(f.token, { lang: "he" })).description).toBe("טופס הזמנה מ־פולאר דמו");
+      // A wrong token: null replaces the root layout's description, so no description tag is rendered.
+      expect(await formMeta("bad.token")).toEqual({ title: "Order form", description: null, robots });
+      // The document of a form not signed yet is a 404: no description.
+      expect(await docMeta(f.token)).toEqual({ title: "Signed order form", description: null, robots });
+      await post(f.token, 2, { ...company, intent: "continue" });
+      expect(await post(f.token, 3, { delivery_same: "on", delivery_when: "asap", agreed: "on", intent: "sign" })).toBe(`/f/${f.token}?lang=en`);
+      expect(await docMeta(f.token)).toEqual({ title: "Signed order form", description: "Order from Polar Demo", robots });
+      expect((await docMeta(f.token, { lang: "he" })).description).toBe("הזמנה מ־פולאר דמו");
+      expect((await formMeta(f.token)).description).toBe("Order form from Polar Demo");
+      expect((await docMeta("bad.token")).description).toBeNull();
+    } finally {
+      await db.update(sellerAccounts).set({ tradeNameLocal: null }).where(eq(sellerAccounts.id, acc.id));
+    }
+    expect(JSON.stringify(all)).not.toContain(SITE_DESCRIPTION);
   });
 });

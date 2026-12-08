@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { appDb } from "@/lib/auth/account";
 import { translator, type Locale } from "@/lib/i18n";
 import { chatNames } from "@/lib/simulator/service";
+import { buyerDescription } from "@/lib/buyer-metadata";
 import { brandVars } from "@/lib/simulator/rules";
 import { leadPageConsentParts } from "@/lib/leads/consent-line";
 import { handoverReceivedLine } from "@/lib/lead-pages/handover-text";
@@ -26,12 +28,17 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ key: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
+/** The page behind the key and the seller's names, once per request: generateMetadata and the page share them. */
+const pageFor = cache((key: string) => pageByKey(appDb, key));
+const namesFor = cache((account: Parameters<typeof chatNames>[1], lang: Locale) => chatNames(appDb, account, lang));
+
+/** Title: the seller's name; description: "Contact {seller}" in the form's language, none at all for a wrong key. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { key } = await params;
-  const found = await pageByKey(appDb, key);
+  const found = await pageFor(key);
   const lang = found?.page.language === "he" ? "he" : "en";
-  const seller = found ? (await chatNames(appDb, found.account, lang)).seller : "";
-  return { title: seller || "Form", robots: { index: false, follow: false } };
+  const seller = found ? (await namesFor(found.account, lang)).seller : "";
+  return { title: seller || "Form", description: buyerDescription("lead_form", lang, seller), robots: { index: false, follow: false } };
 }
 
 /**
@@ -47,7 +54,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function LeadFormPage({ params, searchParams }: Props) {
   const { key } = await params;
   const sp = (await searchParams) ?? {};
-  const found = await pageByKey(appDb, key);
+  const found = await pageFor(key);
   if (!found) notFound();
   const { page, account, brandColor } = found;
   const now = new Date();
@@ -58,7 +65,7 @@ export default async function LeadFormPage({ params, searchParams }: Props) {
   const lang: Locale = page.language === "he" ? "he" : "en";
   const tr = translator(lang);
   const dir = lang === "he" ? "rtl" : "ltr";
-  const names = await chatNames(appDb, account, lang);
+  const names = await namesFor(account, lang);
   const banner = page.banner ? { src: bannerUrlPath(page.publicKey, page.banner), width: page.banner.width, height: page.banner.height } : null;
   const shell = (body: React.ReactNode) => (
     <HostedFormFrame lang={lang} dir={dir} style={brandVars(brandColor)} header={<LeadPageHeader banner={banner} seller={names.seller} initials={initialsOf(names.seller)} />}>
