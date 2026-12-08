@@ -33,7 +33,7 @@ vi.mock("next/navigation", () => ({
 
 const { default: FormPage, generateMetadata: formMetadata } = await import("@/app/p/[key]/page");
 const { default: PrivacyPage, generateMetadata: privacyMetadata } = await import("@/app/p/[key]/privacy/page");
-const { default: HandoverPage, generateMetadata: handoverMetadata } = await import("@/app/h/[token]/page");
+const { default: HandoverPage, metadata: handoverMetadata } = await import("@/app/h/[token]/page");
 const { SITE_DESCRIPTION } = await import("@/lib/site-metadata");
 
 const APP = "http://localhost:3000";
@@ -258,11 +258,10 @@ describe("lead pages (a-1): hosted form and hand-over render", () => {
     await expect(hand("AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  it("descriptions (owner, 8 Dec): each page names the seller in its own language; a wrong key or token has none; never the platform's text", async () => {
+  it("descriptions (owner, 8 Dec): each page names the seller in its own language; a wrong key has none; the hand-over's is static with none; never the platform's text", async () => {
     const all: unknown[] = [];
     const formMeta = async (key: string) => { const m = await formMetadata({ params: Promise.resolve({ key }) }); all.push(m); return m; };
     const privacyMeta = async (key: string, sp: Record<string, string> = {}) => { const m = await privacyMetadata({ params: Promise.resolve({ key }), searchParams: Promise.resolve(sp) }); all.push(m); return m; };
-    const handMeta = async (token: string) => { holder.ip = `10.4.0.${++ipN}`; const m = await handoverMetadata({ params: Promise.resolve({ token }) }); all.push(m); return m; };
     const robots = { index: false, follow: false };
 
     // The hosted form: the title stays the seller's name.
@@ -280,11 +279,11 @@ describe("lead pages (a-1): hosted form and hand-over render", () => {
     expect((await privacyMeta(en.publicKey, { preview: previewTokenFor(en.id, new Date()) })).description).toBe("Privacy notice of Polar Demo");
     await db.update(leadPages).set({ status: "live" }).where(eq(leadPages.id, en.id));
 
-    const r = await submit(en, { name: "Meta Buyer", phone: nextPhone() });
-    expect(await handMeta(r.token)).toEqual({ title: "Chat", description: "Chat with Polar Demo", robots });
-    const rh = await submit(he, { name: "קונה", phone: nextPhone(), consent: "" });
-    expect((await handMeta(rh.token)).description).toBe("צ׳אט עם Polar Demo");
-    expect(await handMeta("AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")).toEqual({ title: "Chat", description: null, robots });
+    // The hand-over's metadata is static: its loader counts a rate limit and may send the SMS, so metadata
+    // never runs it (Lead, 8 Dec). description null: no platform text inherited.
+    expect(handoverMetadata).toEqual({ title: "Chat", description: null, robots });
+    expect("description" in handoverMetadata).toBe(true);
+    all.push(handoverMetadata);
 
     expect(JSON.stringify(all)).not.toContain(SITE_DESCRIPTION);
     expect(JSON.stringify(all)).not.toContain("AI sales agent");

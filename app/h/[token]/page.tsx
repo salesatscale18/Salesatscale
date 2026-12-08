@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { appDb } from "@/lib/auth/account";
 import { translator, type Locale } from "@/lib/i18n";
 import { chatNames } from "@/lib/simulator/service";
-import { buyerDescription } from "@/lib/buyer-metadata";
 import { brandVars, buyerBubbleColor } from "@/lib/simulator/rules";
 import { chatPath } from "@/lib/simulator/token";
 import { clientIp } from "@/lib/security/rate-limit";
@@ -23,29 +21,7 @@ import "@/app/chat/[token]/chat.css";
 import "@/app/p/[key]/lead-page.css";
 
 export const dynamic = "force-dynamic";
-
-type Props = { params: Promise<{ token: string }> };
-
-/**
- * The hand-over's state, once per request: generateMetadata and the page share it (loadHandover counts
- * the rate limit and may send the SMS, so it must not run twice).
- */
-const handover = cache((token: string, cookie: string | null, ip: string) => loadHandover(appDb, { token, cookie, ip }));
-const handoverFor = async (token: string) => handover(token, (await cookies()).get(LEAD_COOKIE)?.value ?? null, clientIp(await headers()));
-/** The seller's names in the page's language, once per request (keyed by the account row handover returned). */
-const namesFor = cache((account: Parameters<typeof chatNames>[1], lang: Locale) => chatNames(appDb, account, lang));
-
-/** "Chat with {seller}" in the lead page's language; no description at all for a wrong token (or while rate limited). */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { token } = await params;
-  const state = await handoverFor(token);
-  let description: string | null = null;
-  if (state.kind === "expired" || state.kind === "ready") {
-    const lang: Locale = state.page.language === "he" ? "he" : "en";
-    description = buyerDescription("chat", lang, (await namesFor(state.account, lang)).seller);
-  }
-  return { title: "Chat", description, robots: { index: false, follow: false } };
-}
+export const metadata: Metadata = { title: "Chat", description: null, robots: { index: false, follow: false } };
 
 /**
  * The hand-over after a lead page form (/h/<token>, plan §4). Public and
@@ -58,9 +34,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * - "received": no consent, or the chat gates ("{seller} received your details …"), no buttons.
  * "We also sent this link to your phone." only when the SMS outcome is `sent`.
  */
-export default async function HandoverPage({ params }: Props) {
+export default async function HandoverPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const state = await handoverFor(token);
+  const h = await headers();
+  const state = await loadHandover(appDb, { token, cookie: (await cookies()).get(LEAD_COOKIE)?.value ?? null, ip: clientIp(h) });
   if (state.kind === "not_found") notFound();
   if (state.kind === "busy") {
     const tr = translator("en");
@@ -72,7 +49,7 @@ export default async function HandoverPage({ params }: Props) {
   const lang: Locale = page.language === "he" ? "he" : "en";
   const dir = lang === "he" ? "rtl" : "ltr";
   const tr = translator(lang);
-  const names = await namesFor(account, lang);
+  const names = await chatNames(appDb, account, lang);
   const rootStyle = { ...brandVars(brandColor), ["--bubble" as string]: buyerBubbleColor(brandColor) };
   const top = (
     <LeadPageHeader
