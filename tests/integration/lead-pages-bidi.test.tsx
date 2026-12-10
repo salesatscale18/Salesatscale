@@ -4,8 +4,8 @@
  *   the hosted form, the snippet's config and the live preview show the consent line with the seller's and the
  *   agent's names isolated (<bdi>, or parts the snippet isolates), while the consent record stores the exact plain
  *   sentence (no markup, no control characters); the "received" lines isolate the names as the connecting line does;
- * - the preview's First message tab: an approved opening template is what the chat really sends (the same
- *   decision as lib/chat/start.ts), checked against a real lead page submission and chat start.
+ * - the preview's First message tab: the playbook opening is what the chat really sends, also with an approved
+ *   WhatsApp opening template (owner, 10 Dec 2026: WhatsApp only), checked against a real submission and chat start.
  * No model call, no network.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -33,7 +33,7 @@ const { createLeadPage, goLiveLeadPage, pageByKey } = await import("@/lib/lead-p
 const { snippetConfig } = await import("@/lib/lead-pages/snippet-config");
 const { formTimingToken } = await import("@/lib/lead-pages/tokens");
 const { handoverReceivedLine } = await import("@/lib/lead-pages/handover-text");
-const { leadPagePreviewData, previewOpenerTemplate } = await import("@/lib/lead-pages/preview");
+const { leadPagePreviewData } = await import("@/lib/lead-pages/preview");
 const { leadPageConsentLine } = await import("@/lib/leads/consent-line");
 const { chatNames } = await import("@/lib/simulator/service");
 const { DraftProvider, EMPTY_DRAFT } = await import("@/app/app/[account]/lead-pages/draft");
@@ -137,25 +137,22 @@ describe("lead pages: names isolated on screen, the stored consent line plain; t
     expect(handoverReceivedLine({ seller: SELLER }, null, "en")).toBe(`Thanks. ${SELLER} received your details and will get back to you.`);
   });
 
-  it("the First message tab shows the approved opening template the chat really sends, for the page's language and market; else the opener", async () => {
+  it("the First message tab shows the playbook opening the chat really sends, also with an approved WhatsApp opening template (owner, 10 Dec 2026)", async () => {
     const before = await leadPagePreviewData(db, account, { page: null, topics: [], markets: [] });
-    expect(before.openerTemplates).toEqual({});
     const draftHe = { ...EMPTY_DRAFT, language: "he", topic: "" };
     expect(previewFirstMessage(draftHe, before)).toBe(before.texts.he.openers[""]);
 
-    // An approved Hebrew opener (and a pending English one, which the chat never uses).
+    // An approved Hebrew opener template: WhatsApp only, so the web chat and the preview keep the playbook opening.
     await db.insert(messageTemplates).values([
       { accountId: account.id, contentSid: "HX1", name: "opener_he", language: "he", purpose: "opener", status: "approved", body: "שלום {{1}}, כאן {{2}}. איך אפשר לעזור?" },
       { accountId: account.id, contentSid: "HX2", name: "opener_en", language: "en", purpose: "opener", status: "pending", body: "Hi {{1}} from {{2}}" },
     ]);
     const data = await leadPagePreviewData(db, account, { page: null, topics: [], markets: [] });
-    // As the chat start decides: the lead's language, else the market's languages in order (here the account's:
-    // he, en), so an English page of this account opens with the Hebrew template too.
-    const he = `שלום דנה, כאן ${SELLER}. איך אפשר לעזור?`;
-    const en = `שלום Dana, כאן ${SELLER}. איך אפשר לעזור?`;
-    expect(data.openerTemplates).toEqual({ "|he": he, "|en": en });
+    const he = data.texts.he.openers[""];
+    const en = data.texts.en.openers[""];
+    expect(he).toBe(before.texts.he.openers[""]);
+    expect(he).not.toContain("איך אפשר לעזור");
     expect(previewFirstMessage(draftHe, data)).toBe(he);
-    expect(previewFirstMessage({ ...draftHe, topic: "keep" }, data)).toBe(he);
     expect(previewFirstMessage({ ...draftHe, language: "en" }, data)).toBe(en);
     // The dot follows it: the First message tab's signature is the text shown.
     expect(previewSignatures(draftHe, data).first).toBe(he);
@@ -164,18 +161,14 @@ describe("lead pages: names isolated on screen, the stored consent line plain; t
     );
     expect(html).toContain(`data-preview-opener="">${he}</div>`);
 
-    // What the chat really sends to a new lead named Dana from a Hebrew page, and from an English one.
+    // What the chat really sends to a new lead named Dana from a Hebrew page, and from an English one: the opening, not the template.
     expect((await submitAndStart(await live({}), "דנה")).first).toBe(he);
     expect((await submitAndStart(await live({ language: "en" }), "Dana")).first).toBe(en);
 
-    // A market that sells in English only: an English page there gets the opener (no template in its languages).
+    // A market page: the same playbook opening.
     const [m] = await db.insert(markets).values({ id: crypto.randomUUID(), accountId: account.id, name: "UK", countries: ["GB"], overrides: { languages: ["en"] } }).returning();
-    expect(await previewOpenerTemplate(db, account, m.id, "en")).toBeNull();
-    expect(await previewOpenerTemplate(db, account, m.id, "he")).toBe(he);
     const withMarket = await leadPagePreviewData(db, account, { page: null, topics: [], markets: [m] });
-    expect(withMarket.openerTemplates[`${m.id}|en`]).toBeUndefined();
     expect(previewFirstMessage({ ...draftHe, language: "en", marketId: m.id }, withMarket)).toBe(withMarket.texts.en.openers[""]);
-    // And a real English lead in that market gets the opener, as the preview shows.
     expect((await submitAndStart(await live({ language: "en", marketId: m.id }), "Dana")).first).toBe(withMarket.texts.en.openers[""]);
   });
 });

@@ -168,32 +168,36 @@ export type WrittenOpenerOptions = { versionId?: string };
  * With `opts.versionId`: a free test-lab chat on that version (lib/simulator/service.ts prepareTestLabOpener), the
  * same text from the version being tested; without it a test chat gets nothing, as before.
  */
-async function buildWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, language?: Locale, which: WrittenOpenerOptions = {}) {
+async function buildWrittenOpener(
+  db: Db, accountId: string, conversationId: string, now: Date, language?: Locale, which: WrittenOpenerOptions = {}, callReference = false,
+) {
   const [conv] = await db.select({ leadId: conversations.leadId, status: conversations.status, channel: conversations.channel, isTest: conversations.isTest })
     .from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId)));
   // A Simulation room conversation (lib/practice): the person writes first there; the agent's opener never goes in.
   if (isPracticeChannel(conv?.channel)) return null;
   if (conv?.isTest && which.versionId) {
-    const prepared = await prepareTestLabOpener(db, accountId, conversationId, which.versionId, language ? { language } : {});
+    const prepared = await prepareTestLabOpener(db, accountId, conversationId, which.versionId, { ...(language ? { language } : {}), callReference });
     return prepared.ok ? { prepared, continuation: null } : null;
   }
   if (!conv || conv.isTest || conv.status === "closed" || !(WEB_CHAT_CHANNELS as readonly string[]).includes(conv.channel)) return null;
   const { continuation, opts } = await openerOptions(db, accountId, conv.leadId, now);
-  const prepared = await prepareConversationOpener(db, accountId, conversationId, now, language ? { ...opts, language } : opts);
+  const prepared = await prepareConversationOpener(db, accountId, conversationId, now, { ...opts, ...(language ? { language } : {}), callReference });
   return prepared.ok ? { prepared, continuation } : null;
 }
 
 /**
- * The text ensureWrittenOpener would post into this web chat (the opening topic, the approved opener template or the
- * fixed opener, the names, the language; or the continuation line), with no side effects, so the spoken opener and
- * the written one come from one place. `language`: another language than the conversation's (a call in English).
+ * The written opener a call receives as its reference: the text ensureWrittenOpener would post into this web chat
+ * (the playbook opening with the lead's topic, from the conversation's agent version, the names, the language; or the
+ * continuation line), with no side effects, so the spoken opener and the written one come from one place. Never the
+ * WhatsApp template (owner, 10 Dec 2026: only WhatsApp uses it), even in a simulated chat with "Simulate WhatsApp
+ * rules" on, where the written chat would post the template. `language`: another language than the conversation's.
  * Null when nothing would be posted for gate reasons: a closed, test or unknown conversation, consent, opted out, the
  * account paused or not live, no published agent, the spend cap. It does not check whether the chat already holds an
  * agent message (hasAgentMessage); ensureWrittenOpener does.
  */
 // Null when a gate applies (closed, consent, paused, spend cap…): the Voice side then falls back to its own template.
 export async function writtenOpenerText(db: Db, accountId: string, conversationId: string, language?: Locale, opts: WrittenOpenerOptions = {}): Promise<string | null> {
-  return (await buildWrittenOpener(db, accountId, conversationId, new Date(), language, opts))?.prepared.body ?? null;
+  return (await buildWrittenOpener(db, accountId, conversationId, new Date(), language, opts, true))?.prepared.body ?? null;
 }
 
 async function postWrittenOpener(db: Db, accountId: string, conversationId: string, now: Date, opts: WrittenOpenerOptions = {}): Promise<{ posted: boolean }> {
@@ -207,8 +211,9 @@ async function postWrittenOpener(db: Db, accountId: string, conversationId: stri
 }
 
 /**
- * Posts the written opener into a web chat that has none yet: exactly what ensureChatStarted posts (the same
- * template or fixed opener, or the continuation line and its card; the text is writtenOpenerText's), with the same
+ * Posts the written opener into a web chat that has none yet: exactly what ensureChatStarted posts (the playbook
+ * opening, the WhatsApp template only in a simulated chat with WhatsApp rules on, or the continuation line and its
+ * card), from the conversation's agent version, with the same
  * gates (consent, opted out, account live or paused, a published agent, the spend cap). Nothing when the chat already
  * holds an agent message, is closed, or is not a real web chat. Race-safe (lib/simulator/service.ts
  * postSimulatorOpener): two callers at once give one opener.
