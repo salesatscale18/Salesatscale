@@ -93,8 +93,10 @@ class EmptyReplyError extends Error {
  * finishes the turn with that reply on the same guards. Without a valid call session all of this is off: a chat
  * turn is unchanged.
  * Every agent message this turn writes (a reply, a fixed reply, a failed turn's system line) gets its trace record
- * (lib/trace) right after it is stored, built from what the turn already had: nothing the model reads changes, and a
- * failure to record only logs. `traceRecorder`: tests only (a no-op writer, or one that throws).
+ * (lib/trace), built right after it is stored from what the turn already had: nothing the model reads changes, and a
+ * failure to build or record only logs. The write does not hold up the return (and so the reply's delivery): with a
+ * host request context it runs under the host's waitUntil, else it is awaited (lib/trace/defer.ts).
+ * `traceRecorder`: tests only (a no-op writer, or one that throws).
  */
 export async function runBuyerTurn(
   db: Db, llm: LlmClient,
@@ -154,9 +156,10 @@ export async function runBuyerTurn(
     const [m] = await db.insert(messages).values({ accountId: args.accountId, conversationId: conv.id, actor: "agent", body, language: lang, agentVersionId: version.id, ...callStamp }).returning();
     return m;
   };
-  // The trace (lib/trace): one record per agent message this turn stores, written after it; a failure only logs.
-  const trace = (messageId: string, i: Omit<TurnInputs, "channel" | "version" | "build">) => recordSafely(db, () => {
-    const b = buildTurnRecord({ ...i, channel: callTurn ? "call" : "chat", version: traceVersionOf(version), build: buildId() });
+  // The trace (lib/trace): one record per agent message this turn stores, after it. `inputs` is called inside the
+  // guard, now (the record holds this moment's values); the write runs off the reply's path; a failure only logs.
+  const trace = (messageId: string, inputs: () => Omit<TurnInputs, "channel" | "version" | "build">) => recordSafely(db, () => {
+    const b = buildTurnRecord({ ...inputs(), channel: callTurn ? "call" : "chat", version: traceVersionOf(version), build: buildId() });
     return {
       messageId, accountId: args.accountId, conversationId: conv.id, voiceSessionId: callStamp.voiceSessionId ?? null, isTest: conv.isTest,
       record: b.record, heavy: b.heavy, heavyKeepDays: resolveTraceKeepDays(account.traceKeepDays), texts: b.texts,
@@ -170,7 +173,7 @@ export async function runBuyerTurn(
     await optOutLead(db, { userId: null, actingAs: false }, args.accountId, lead.id);
     const m = await say(pick(OPT_OUT_REPLY, lang));
     await db.update(conversations).set({ status: "closed" }).where(eq(conversations.id, conv.id));
-    await trace(m.id, { kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "opt_out" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } });
+    await trace(m.id, () => ({ kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "opt_out" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } }));
     return { status: "replied", messageId: m.id, text: m.body, calls: 0 };
   }
   if (conv.status === "human") return { status: "human" };
@@ -178,7 +181,7 @@ export async function runBuyerTurn(
   if (account.status === "paused") return { status: "paused" };
   if (masked.found) {
     const m = await say(pick(CARD_REPLY, lang));
-    await trace(m.id, { kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "card_number" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } });
+    await trace(m.id, () => ({ kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "card_number" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } }));
     return { status: "replied", messageId: m.id, text: m.body, calls: 0 };
   }
 
@@ -525,7 +528,7 @@ export async function runBuyerTurn(
       await runTool("hand_off_to_human", { reason: "The platform's monthly AI budget is used up", summary: "", suggested_reply: "" }, ctx("budget"));
       const budgetId = randomUUID();
       await db.insert(messages).values({ id: budgetId, accountId: args.accountId, conversationId: conv.id, actor: "system", body: "The agent did not reply: the platform's monthly AI budget is used up. A person needs to reply.", language: "en" });
-      await trace(budgetId, { kind: "failed", ...traceOf(), flags: flagsOf(), error: e.name });
+      await trace(budgetId, () => ({ kind: "failed", ...traceOf(), flags: flagsOf(), error: e.name }));
       return { status: "human" };
     }
     console.error("[agent] turn failed", e);
@@ -539,7 +542,7 @@ export async function runBuyerTurn(
       q.insert(messages).values({ id: systemId, accountId: args.accountId, conversationId: conv.id, actor: "system", body: "The agent could not reply (model error). Try again.", language: "en", ...spent }),
       ...(pending.length ? [q.insert(toolCalls).values(toolCallRows(pending, systemId))] : []),
     ]);
-    await trace(systemId, { kind: "failed", ...traceOf(), flags: flagsOf(), error: e instanceof Error ? e.name : "error" });
+    await trace(systemId, () => ({ kind: "failed", ...traceOf(), flags: flagsOf(), error: e instanceof Error ? e.name : "error" }));
     return { status: "error", error: e instanceof Error ? e.name : "error" };
   }
 
@@ -594,6 +597,6 @@ export async function runBuyerTurn(
   }
   // The reply's trace record, for every conversation (real and test). On a test-lab chat the hidden V2 view above is
   // still written (the test lab reads it, lib/agent/v2/trace.ts v2ViewsOf) until it reads the record's `heavy` (WP6).
-  await trace(messageId, { kind: "reply", ...traceOf(), flags: { ...flagsOf(), fixedReply, linkAppended: text !== beforeLinks } });
+  await trace(messageId, () => ({ kind: "reply", ...traceOf(), flags: { ...flagsOf(), fixedReply, linkAppended: text !== beforeLinks } }));
   return { status: "replied", messageId, text, calls: pending.length };
 }

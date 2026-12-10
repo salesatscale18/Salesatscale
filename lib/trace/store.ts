@@ -3,7 +3,7 @@
  * decide anything for the turn: callers wrap them (lib/agent/turn.ts recordTurn) so a failure only logs. Every read is
  * scoped by account id.
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import { traceTexts, turnRecords } from "@/db/schema";
@@ -24,18 +24,44 @@ export type TurnRecordWrite = {
   texts: readonly TraceTextInput[];
 };
 
-/** Writes one record: the full texts this account does not have yet (deduplicated by hash), then the record, in one batch. */
+/** How many (account, hash) pairs of stored full texts each process remembers (a stable prompt is 15-40 KB). */
+export const KNOWN_TEXTS_MAX = 512;
+// Per database handle (the app has one; each test database its own): (account, hash) pairs this process has seen
+// stored, least recently used first. Only an optimisation: the insert's conflict clause is the source of truth.
+const knownTexts = new WeakMap<object, Map<string, true>>();
+
+function knownOf(db: Db): Map<string, true> {
+  let m = knownTexts.get(db);
+  if (!m) knownTexts.set(db, (m = new Map()));
+  return m;
+}
+
+/** Whether this process already saw the text stored (and marks it most recently used). */
+function seen(known: Map<string, true>, key: string): boolean {
+  if (!known.delete(key)) return false;
+  known.set(key, true);
+  return true;
+}
+
+function remember(known: Map<string, true>, key: string): void {
+  known.delete(key);
+  known.set(key, true);
+  while (known.size > KNOWN_TEXTS_MAX) known.delete(known.keys().next().value!);
+}
+
+/**
+ * Writes one record in one round trip: the full texts (deduplicated by hash; `insert … on conflict do nothing`, so no
+ * prior read) and the record, in one batch. A text this process already saw stored for the account is not sent again
+ * (a bounded LRU); a text it has not seen is sent and the conflict clause keeps the stored one.
+ */
 export async function writeTurnRecord(db: Db, w: TurnRecordWrite): Promise<void> {
-  const texts = [...new Map(w.texts.map((t) => [t.hash, t] as const)).values()];
-  // Only the texts that are new for this account travel (a stable prompt is 15-40 KB, the same on most turns).
-  const have = texts.length
-    ? new Set((await db.select({ hash: traceTexts.hash }).from(traceTexts).where(and(eq(traceTexts.accountId, w.accountId), inArray(traceTexts.hash, texts.map((t) => t.hash))))).map((r) => r.hash))
-    : new Set<string>();
-  const missing = texts.filter((t) => !have.has(t.hash));
+  const known = knownOf(db);
+  const key = (hash: string) => `${w.accountId}:${hash}`;
+  const texts = [...new Map(w.texts.map((t) => [t.hash, t] as const)).values()].filter((t) => !seen(known, key(t.hash)));
   const r = w.record;
   await atomic(db, (q) => [
-    ...(missing.length
-      ? [q.insert(traceTexts).values(missing.map((t) => ({ accountId: w.accountId, hash: t.hash, kind: t.kind, body: t.body, bytes: Buffer.byteLength(t.body, "utf8") }))).onConflictDoNothing()]
+    ...(texts.length
+      ? [q.insert(traceTexts).values(texts.map((t) => ({ accountId: w.accountId, hash: t.hash, kind: t.kind, body: t.body, bytes: Buffer.byteLength(t.body, "utf8") }))).onConflictDoNothing()]
       : []),
     q.insert(turnRecords).values({
       messageId: w.messageId, accountId: w.accountId, conversationId: w.conversationId, voiceSessionId: w.voiceSessionId ?? null, isTest: w.isTest,
@@ -44,6 +70,8 @@ export async function writeTurnRecord(db: Db, w: TurnRecordWrite): Promise<void>
       record: r, heavy: w.heavy, heavyKeepDays: w.heavyKeepDays,
     }),
   ]);
+  // Stored (or already there): remembered only once the batch committed.
+  for (const t of texts) remember(known, key(t.hash));
 }
 
 /** A trace writer: the store's by default; tests pass their own (a no-op one, or one that throws). */

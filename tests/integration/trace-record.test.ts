@@ -17,6 +17,9 @@ import { traceVersionOf } from "@/lib/trace/record";
 import { deleteTraceHeavy, expireTraceHeavy, saveTraceKeepDays } from "@/lib/trace/retention";
 import { traceTextOf, turnHeavyOf, turnRecordsOf, writeTurnRecord, type TraceRecorder } from "@/lib/trace/store";
 import { agentVersions } from "@/db/schema";
+import { historyToolUseId, replayedResult } from "@/lib/agent/history";
+import { salesSettingsOf } from "@/lib/agent/sales-settings";
+import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { deal, normalizedRequest, say, seedLeanAccount, use, type Round } from "../helpers/agent-lean";
 
@@ -121,6 +124,57 @@ describe("byte identity: recording changes nothing the model reads", () => {
     expect(JSON.stringify(on.requests[1].messages)).not.toContain("p.5");
     // The no-op recorder wrote no turn record (the opener's record is the opener site's own write).
     expect((await t2.db.select({ kind: turnRecords.kind }).from(turnRecords)).map((r) => r.kind)).toEqual(["opener"]);
+  });
+});
+
+describe("byte identity: the requests carry nothing of the trace", () => {
+  it("no request's system, tools or messages hold a trace-only key or value", () => {
+    for (const req of on.requests) {
+      const json = JSON.stringify({ system: req.system, tools: req.tools, messages: req.messages });
+      // factHits / sourceId / locator: the memo's side channel and the record's knowledge; "p.5": the fixture fact's locator.
+      for (const k of ["factHits", "sourceId", "locator", "Locator", "p.5", "turn_record", "heavyKeepDays", "playbookHash", "stableHash"]) expect(json, k).not.toContain(k);
+    }
+  });
+
+  it("every tool result the model read is the projection of the persisted tool_calls.result (history replay), plus the live extras", async () => {
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, on.conversationId));
+    const [version] = await db.select().from(agentVersions).where(eq(agentVersions.id, conv.agentVersionId));
+    const sales = salesSettingsOf(version.playbook);
+    const rows = await db.select().from(toolCalls).where(eq(toolCalls.conversationId, on.conversationId)).orderBy(asc(toolCalls.createdAt), asc(toolCalls.sequence));
+    const projection = (r: (typeof rows)[number]) => v2ResultForModel(r.name, replayedResult({ name: r.name, result: r.result }), {}, sales);
+    const byHistoryId = new Map(rows.map((r) => [historyToolUseId(r.id), r] as const));
+    // The live tool uses of the script, in order, are the stored rows the model called (reply_figures is the app's own).
+    const called = rows.filter((r) => r.name !== "reply_figures");
+    const liveIds: string[] = [];
+    let replayed = 0;
+    for (const req of on.requests) {
+      for (const m of req.messages) {
+        if (m.role !== "user" || !Array.isArray(m.content)) continue;
+        for (const b of m.content as { type: string; tool_use_id?: string; content?: unknown }[]) {
+          if (b.type !== "tool_result") continue;
+          expect(typeof b.content).toBe("string");
+          const content = b.content as string;
+          const fromHistory = byHistoryId.get(b.tool_use_id!);
+          if (fromHistory) {
+            replayed++;
+            expect(content).toBe(JSON.stringify(projection(fromHistory)));
+            continue;
+          }
+          if (!liveIds.includes(b.tool_use_id!)) liveIds.push(b.tool_use_id!);
+          const row = called[liveIds.indexOf(b.tool_use_id!)];
+          // Live (this turn): the same projection plus what the turn adds to the view (the stage block, the card).
+          const live = JSON.parse(content) as Record<string, unknown>;
+          const { stage: _s, objection_card: card, next: _n, ...rest } = live;
+          void _s;
+          void _n;
+          const { objection_note: _note, ...base } = projection(row);
+          void _note;
+          expect(rest).toEqual(card ? base : projection(row));
+        }
+      }
+    }
+    expect(liveIds).toEqual(["tr-1a", "tr-2a"]);
+    expect(replayed).toBeGreaterThan(0);
   });
 });
 
