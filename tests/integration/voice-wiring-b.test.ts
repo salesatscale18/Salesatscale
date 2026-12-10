@@ -425,9 +425,9 @@ describe("B3: fixed sentences only where a mistake costs (test calls)", () => {
     expect(prompt).not.toMatch(/word for word/);
     // The reference opener carries the notice right after its first sentence (owner-approved, 1 Dec 2026), in the
     // checklist and in the instructions' opener line (the lean tail's welcome reference).
-    const ref = /The written opener, for reference: "([^"]*)"$/.exec(prompt)?.[1] ?? "";
+    const ref = /The topic and the question come from the written opener: "([^"]*)"$/.exec(prompt)?.[1] ?? "";
     expect(ref).toMatch(/^[^.!?]*[.!?] Some calls may be recorded for quality review\. /);
-    expect(prompt).toContain("\n- one opening question.\nNothing else: no offer, no price and no second question. The written opener, for reference: \"");
+    expect(prompt).toContain("\n- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.\nNothing else: no offer, no price and no second question. The topic and the question come from the written opener: \"");
     expect(k.conn().cfg.instructions).toContain(`Your written opener, for reference only (when the call connects you say your welcome in your own words, as the system asks): "${ref}"`);
     await k.end();
     const b = await call({ buyer: true });

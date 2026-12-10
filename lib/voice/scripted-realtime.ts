@@ -642,7 +642,7 @@ export function lineForInstruction(instructions: string | undefined): string {
   // Free recording notice (test calls): the notice asked for in the model's own words; the scripted model words it so.
   const free = instructions ? /that calls may be recorded for quality review, in your own words, in (\w+),/.exec(instructions)?.[1] : undefined;
   const notice = instructions ? /word for word[^:]*: "([^"]+)"/.exec(instructions)?.[1] ?? (free ? ownWordsNotice(free) : undefined) : undefined;
-  const reference = instructions ? /The written opener, for reference: "([^"]+)"/.exec(instructions)?.[1] : undefined;
+  const reference = instructions ? /The topic and the question come from the written opener: "([^"]+)"/.exec(instructions)?.[1] : undefined;
   if (instructions?.startsWith("The call has just connected. Speak first") && reference) {
     const cut = /[.!?](?=\s+\S)/.exec(reference);
     if (!notice) return reference;
