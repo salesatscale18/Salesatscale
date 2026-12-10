@@ -26,6 +26,9 @@ import { DIRECT_ROUTE_ON_DESKTOP_FOR_BUYER_CALLS, wantedRoute } from "@/lib/voic
 import { testOnlyRows } from "@/lib/voice/lab";
 import { LEAN_VOICE_HEAD, leanLanguageLines, LEAN_MUST_HOLD } from "@/lib/voice-guarded/lean";
 import { HISTORY_HEAD } from "@/lib/voice-guarded/history";
+import { LEAN_STAGE_SWAPS } from "@/lib/voice-guarded/lean-stage";
+import { QUOTE_STRAIGHT_LINE, RECOMMEND_LINE } from "@/lib/voice-guarded/quote-flow";
+import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { HANDOFF_NEXT } from "@/lib/voice-guarded/result-contract";
 import { createTestDb, type TestDb } from "../helpers/db";
@@ -33,6 +36,8 @@ import { bareLog, liveVersion, parityCall, parityConversation } from "../helpers
 
 const GPT = "openai/gpt-realtime-2.1";
 const GEMINI = "google/gemini-3.8-live";
+/** A lean call's prices line before the quote (unit_prices_when at its default). */
+const LEAN_PRICES_FROM_QUOTE = LEAN_STAGE_SWAPS.find((s) => s.label === "prices from the quote")!.to;
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;
@@ -247,6 +252,42 @@ describe("the reconnect (a wake or the provider's going-away): lean plus the con
     for (const c of [test.call, buyer.call]) {
       expect(c.logs.some((l) => /reconnect.*: lean instructions \(V2\) chars=\d+ with the conversation so far/.test(l)), c.logs.filter((l) => l.includes("reconnect")).join("\n")).toBe(true);
     }
+    await test.call.end();
+    await buyer.call.end();
+  });
+
+  it("a reconnect at Quote and close before the quote: the instructions' stage block has the tool result's prices line", async () => {
+    await setVoice({});
+    const { test, buyer } = await pair({ language: "en", modelId: GEMINI, mode: "scripted" });
+    const save = (over: Record<string, unknown>) => ({ updates: [], next_step: null, objection: null, recommendation_confirmed: null, price_asked: null, asked: null, ...over });
+    const field = (key: string, value: string) => ({ key, value, provenance: "buyer" });
+    const stageOf = (r: Record<string, unknown> | undefined) => String(((r?.facts ?? r ?? {}) as Record<string, unknown>).stage ?? "");
+    const blockIn = (text: string) => {
+      const at = text.indexOf("\n## Stage now: ");
+      const end = text.indexOf("\n## ", at + 1);
+      return text.slice(at + 1, end < 0 ? undefined : end);
+    };
+    const pricesLine = (block: string) => block.split("\n").filter((l) => l.startsWith("Prices: "));
+    for (const c of [test.call, buyer.call]) {
+      await c.buyerSays("Paper logs. We have two kitchens with six fridges in total.");
+      await c.tool("update_deal_state", save({ updates: [field("current_monitoring", "Paper logs"), field("sites", "2"), field("fridges", "6")] }));
+      await c.agentSays("For two kitchens: six fridge sensors, a kitchen hub in each kitchen and installation. Does that sound right?");
+      await c.buyerSays("Yes, that sounds right.");
+      const result = stageOf(await c.tool("update_deal_state", save({ recommendation_confirmed: true })));
+      expect(result.split("\n")[0]).toBe("## Stage now: 4 Quote and close");
+      await c.reconnect();
+      expect(c.model.conns.length).toBe(2);
+      const again = blockIn(String(c.model.conns[1].cfg.instructions));
+      expect(again.split("\n")[0]).toBe("## Stage now: 4 Quote and close");
+      // One prices line, the tool result's (lean, unit_prices_when at its default), not the core's "Prices: allowed".
+      expect(pricesLine(again)).toEqual([LEAN_PRICES_FROM_QUOTE]);
+      expect(pricesLine(result)).toEqual([LEAN_PRICES_FROM_QUOTE]);
+      // The instructions' block is the tool result's, line for line, but for the lines a tool result alone adds (the
+      // quote flow's lines and what a quote needs: lib/voice-guarded/stage-hints.ts, never in the instructions).
+      const own = (l: string) => l === QUOTE_STRAIGHT_LINE || l === RECOMMEND_LINE || l.startsWith(QUOTE_NEEDS_LINE) || / is added automatically for each site: /.test(l);
+      expect(again.split("\n")).toEqual(result.split("\n").filter((l) => !own(l)));
+    }
+    expect(blockIn(String(buyer.call.model.conns[1].cfg.instructions))).toBe(blockIn(String(test.call.model.conns[1].cfg.instructions)));
     await test.call.end();
     await buyer.call.end();
   });

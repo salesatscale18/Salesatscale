@@ -49,7 +49,7 @@ const data: LeadPagePreviewData = {
   texts: { en: texts("en"), he: texts("he") },
   formStyle: { "--brand": "#0f6b5a", "--brand-on": "#ffffff", "--brand-text": "#0f6b5a" },
   handoverStyle: { "--brand": "#0f6b5a", "--brand-on": "#ffffff", "--brand-text": "#0f6b5a", "--bubble": "#e2edeb" },
-  voiceOffered: true, privacy: ["|en"], savedBanner: null, openerTemplates: {},
+  voiceOffered: true, privacy: ["|en"], savedBanner: null,
 };
 const initial: LeadPageDraft = { connection: "snippet", language: "en", marketId: "", company: false, email: false, consent: true, topic: "", address: "", banner: null };
 const required = t("lead_pages.form.required");

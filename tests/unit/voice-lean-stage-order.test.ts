@@ -3,7 +3,9 @@
  * tool-result stage block AFTER the guarded profile's call wording (classicStageText), the quote flow, the described
  * example (describedStage) and the stage hints (guardedCallStage), as lib/voice/engine.ts callStage runs them; and the
  * stage block of the up-front instructions after the quote flow and the described examples (describedInstructions), as
- * loadGuardedInstructions runs them before leanCallInstructions. Pure; no model call.
+ * loadGuardedInstructions runs them before leanCallInstructions (on the first connection and on a reconnect alike). Both
+ * blocks say the same prices line at every step, for each `unit_prices_when` (quote-flow.ts beforeQuotePrices on both;
+ * a real reconnect: tests/integration/voice-lean-buyers.test.ts). Pure; no model call.
  */
 import { describe, expect, it } from "vitest";
 import type { DealFieldValue, Playbook } from "@/db/schema";
@@ -12,7 +14,9 @@ import { askedKey, PRICE_ASKED_KEY, RECOMMENDATION_CONFIRMED_KEY } from "@/lib/a
 import { deriveStage, NO_STAGE_FACTS, type StageInput } from "@/lib/agent/core/stage";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
 import { LEAN_STAGE_SWAPS, leanStage } from "@/lib/voice-guarded/lean-stage";
-import { quoteFlowInstructions } from "@/lib/voice-guarded/quote-flow";
+import type { UnitPricesWhen } from "@/lib/sales-core/price-ask";
+import { PRICES_ALLOWED_LINE, QUOTE_STRAIGHT_LINE, quoteFlowInstructions, RECOMMEND_LINE } from "@/lib/voice-guarded/quote-flow";
+import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { describedInstructions, STAGE_EXAMPLE_SWAPS } from "@/lib/voice-guarded/wording";
 import { callStageText } from "@/lib/voice/call-stage";
 import { DEFAULT_CALL_STEPS } from "@/lib/voice/call-steps";
@@ -31,16 +35,19 @@ const stage = (patch: Partial<StageInput>) => deriveStage({ ...NO_STAGE_FACTS, p
 const noNeeds = async () => ({ known: false, notGiven: [], perSiteAdded: [] });
 
 /** A lean call's tool-result stage block, as lib/voice/engine.ts callStage builds it (no latest quote line). */
-async function toolResultBlock(patch: Partial<StageInput>, lean = true): Promise<string> {
+async function toolResultBlock(patch: Partial<StageInput>, lean = true, when?: UnitPricesWhen): Promise<string> {
   const st = stage(patch);
   const called = await GUARDED_PROFILE.stageForCall!(GUARDED_PROFILE.stageText(st.instruction), noNeeds, { kind: st.step.kind, steps: DEFAULT_CALL_STEPS });
-  return callStageText(lean ? leanStage(called) : called, DEFAULT_CALL_STEPS);
+  return callStageText(lean ? leanStage(called, when) : called, DEFAULT_CALL_STEPS);
 }
 /** The stage block of a lean call's up-front instructions (loadGuardedInstructions' order, then leanCallInstructions' leanStage). */
-function instructionsBlock(patch: Partial<StageInput>, lean = true): string {
+function instructionsBlock(patch: Partial<StageInput>, lean = true, when?: UnitPricesWhen): string {
   const block = describedInstructions(quoteFlowInstructions(GUARDED_PROFILE.stageText(stage(patch).instruction)), pb);
-  return lean ? leanStage(block) : block;
+  return lean ? leanStage(block, when) : block;
 }
+/** The lines only a tool result's stage block has: the quote flow's lines and what a quote needs (stage-hints.ts). */
+const toolResultOnly = (l: string) => l === RECOMMEND_LINE || l === QUOTE_STRAIGHT_LINE || l.startsWith(QUOTE_NEEDS_LINE);
+const pricesLines = (block: string) => block.split("\n").filter((l) => l.startsWith("Prices: "));
 
 /** Quote and close, the recommendation confirmed, Number of sites asked twice and still missing. */
 const ASKED_TWICE: Partial<StageInput> = { agentMessages: 3, fields: { [RECOMMENDATION_CONFIRMED_KEY]: said("yes"), ...askedTimes("sites", 2) } };
@@ -48,6 +55,25 @@ const ASKED_TWICE: Partial<StageInput> = { agentMessages: 3, fields: { [RECOMMEN
 const PRICE_ASKED: Partial<StageInput> = { fields: { [PRICE_ASKED_KEY]: said("yes") } };
 /** Understand, nothing asked yet (the pitch-question rule, "Prices: not yet"). */
 const UNDERSTAND: Partial<StageInput> = { fields: { ...askedTimes("current", 1) } };
+const CONFIRMED = { sites: said("3"), [RECOMMENDATION_CONFIRMED_KEY]: said("yes") };
+
+/** One scenario per step a call words (Understand, Recommend, Quote and close, Order form), with and without a price question. */
+const STEPS: Record<string, Partial<StageInput>> = {
+  "understand": UNDERSTAND,
+  "understand, price asked": PRICE_ASKED,
+  "recommend": { agentMessages: 3, fields: { sites: said("3") } },
+  "recommend, price asked": { agentMessages: 3, fields: { sites: said("3"), [PRICE_ASKED_KEY]: said("yes") } },
+  "quote, a field asked twice": ASKED_TWICE,
+  "quote, nothing missing": { agentMessages: 3, fields: CONFIRMED },
+  "quote waiting for approval": { agentMessages: 3, quote: "awaiting_approval", fields: CONFIRMED },
+  "order form": { agentMessages: 3, quote: "ready", fields: CONFIRMED },
+};
+/** The prices line a lean call's block says before a quote with prices open, by `unit_prices_when`. */
+const LEAN_FROM_QUOTE: Record<UnitPricesWhen, string> = {
+  second_ask: "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.",
+  up_front: "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives for a price question.",
+  with_quote_only: "Prices: only from create_quote. State no price and no total before the quote is made.",
+};
 
 /** For each lean stage swap: a scenario whose stage block carries the swap's sentence. */
 const SCENARIO_OF: Record<string, Partial<StageInput>> = {
@@ -104,8 +130,49 @@ describe("lean stage swaps after the call wording (tool results and instructions
         if (!matches(block, s.find)) silent.push(`${s.label} (${where})`);
       }
     }
-    // "Prices: only from create_quote" is written only on tool results (quote-flow.ts quoteFlowStage, before a quote);
-    // the instructions' stage block keeps the core's prices line, so that swap has nothing to find there.
-    expect(silent).toEqual(["prices from the quote (instructions)"]);
+    // "Prices: only from create_quote" is written on both (quote-flow.ts beforeQuotePrices, before a quote).
+    expect(silent).toEqual([]);
+  });
+
+  it("the Quote step before a quote: the instructions' block says the tool result's prices line, not \"Prices: allowed\"", () => {
+    expect(instructionsBlock(ASKED_TWICE)).toBe([
+      "## Stage now: 4 Quote and close",
+      "The buyer confirmed the recommendation.",
+      "Do: do not ask again for Number of sites. As soon as nothing is left to ask, call create_quote.",
+      "With the quote, close in the same turn: say the total once, say the quote is in the chat, then offer to send the order form now, with the delivery phrase from the result.",
+      "Moves on when: the quote is sent.",
+      "Still missing for a quote: Number of sites.",
+      "Asked and not answered: Number of sites (asked twice; needed for the quote: do not ask again).",
+      LEAN_FROM_QUOTE.second_ask,
+    ].join("\n"));
+    expect(instructionsBlock(ASKED_TWICE)).not.toContain(PRICES_ALLOWED_LINE);
+  });
+
+  it("every step, each unit_prices_when: the instructions' block is the tool result's but for the lines only a tool result adds", async () => {
+    for (const when of [undefined, "second_ask", "up_front", "with_quote_only"] as const) {
+      for (const [name, scenario] of Object.entries(STEPS)) {
+        const result = await toolResultBlock(scenario, true, when);
+        const upFront = instructionsBlock(scenario, true, when);
+        expect(pricesLines(upFront), `${name} (${when})`).toEqual(pricesLines(result));
+        expect(upFront.split("\n"), `${name} (${when})`).toEqual(result.split("\n").filter((l) => !toolResultOnly(l)));
+      }
+      // Before a quote with prices open: the lean "from the quote" line for that setting, on both.
+      for (const name of ["understand, price asked", "recommend, price asked", "quote, a field asked twice", "quote, nothing missing"]) {
+        expect(pricesLines(instructionsBlock(STEPS[name]!, true, when)), `${name} (${when})`).toEqual([LEAN_FROM_QUOTE[when ?? "second_ask"]]);
+      }
+    }
+    // with_quote_only names no unit prices; a quote waiting for approval and the Order form keep their own lines.
+    expect(instructionsBlock(ASKED_TWICE, true, "with_quote_only")).not.toContain("unit prices");
+    expect(pricesLines(instructionsBlock(STEPS["quote waiting for approval"]!))).toEqual([PRICES_ALLOWED_LINE]);
+    expect(pricesLines(instructionsBlock(STEPS["order form"]!))[0]).toMatch(/^Prices: state a price only from the quote result/);
+  });
+
+  it("a reconnect's instructions (the stage block, then the conversation so far): only the stage block's prices line changes", () => {
+    const block = GUARDED_PROFILE.stageText(stage(ASKED_TWICE).instruction);
+    // Text around the block that says "Prices: allowed" or names a held quote is not the stage block: left as it is.
+    const head = `## Core\nA quote with a special discount waits for the seller's approval.\n${PRICES_ALLOWED_LINE}\n`;
+    const history = `\n\n## Conversation so far\nBuyer: how much?\n${PRICES_ALLOWED_LINE}`;
+    const reconnect = leanStage(describedInstructions(quoteFlowInstructions(`${head}${block}${history}`), pb));
+    expect(reconnect).toBe(`${head}${instructionsBlock(ASKED_TWICE)}${history}`);
   });
 });
