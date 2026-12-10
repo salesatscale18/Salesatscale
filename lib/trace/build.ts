@@ -188,7 +188,7 @@ export function cardsOf(calls: readonly TraceCall[], playbook: Playbook): TurnCa
 }
 
 /** A seller text as a stable prompt writes it inside a line (a line break continues indented). */
-const asLine = (s: string) => s.replace(/\r\n|\r|\n| | /g, "\n  ");
+const asLine = (s: string) => s.replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n  ");
 
 /** Approved answers and play facts that are in the stable prompt the model read (counted by their text in it). */
 export function stableCounts(playbook: Playbook, stableText: string): { approvedAnswersInStable: number; playFactsInStable: number } {
