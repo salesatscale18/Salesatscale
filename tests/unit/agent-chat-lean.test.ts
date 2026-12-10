@@ -9,7 +9,7 @@ import { defaultPlaybook } from "@/lib/agent/playbook";
 import { stableSystemPrompt } from "@/lib/agent/prompt";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { PRICE_ASKED_KEY } from "@/lib/agent/core/facts";
-import { chatStablePromptV2, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER_CARD, CHAT_PRICES_LINE } from "@/lib/agent/v2/prompt";
+import { chatStablePromptV2, ownObjectionCards, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER_CARD, CHAT_PRICE_EARLY_HEAD, CHAT_PRICES_LINE, OWN_CARD_FULL_MAX } from "@/lib/agent/v2/prompt";
 import { CARD_STEP_WHEN, cardOrder, withMethod } from "@/lib/agent/v2/card-steps";
 import { chatPriceAsks, chatPriceNext, chatPriceStep, priceQuestionBlock, recordThisLine, unitPricesOf, volumeAskOf, CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { quoteNext } from "@/lib/agent/v2/turn";
@@ -30,17 +30,50 @@ const pb = defaultPlaybook("Acme", 500);
 describe("chat lean: the V2 chat's stable prompt", () => {
   const chat = chatStablePromptV2(REALISTIC, seller);
 
-  it("is shorter than the V2 text before it, and a fraction of today's prompt", () => {
+  // The two seller sections of owner, 10 Dec 2026, as rendered for REALISTIC (price_early facts; too_expensive and
+  // proof facts): "Price asked early" under CHAT_PRICE_EARLY_HEAD in "## Sales plays", and "## This seller's own
+  // objection cards" at the end.
+  const priceEarlyBlock = chat.slice(chat.indexOf(CHAT_PRICE_EARLY_HEAD), chat.indexOf("- Buyer wants more or less than they need"));
+  const ownCards = ownObjectionCards(REALISTIC);
+  /** REALISTIC with the edits behind those two sections removed (price_early, too_expensive, proof): the prompt before 10 Dec. */
+  const { price_early: _pe, too_expensive: _te, proof: _pr, ...otherPlays } = REALISTIC.plays ?? {};
+  const withoutNewSections = chatStablePromptV2({ ...REALISTIC, plays: otherPlays }, seller);
+  /**
+   * The budget of the two seller sections for a playbook that edited price_early and two objection plays (REALISTIC):
+   * the approved price_early head line plus a card-sized allowance (OWN_CARD_FULL_MAX) for the seller's lines under it,
+   * the objection section's head and intro (300), and per own objection card its title line (60) plus OWN_CARD_FULL_MAX,
+   * the length above which an own card is shown in short form. 299 + 700 + 300 + 2 * 760 = 2,819 characters.
+   */
+  const SELLER_SECTIONS_BUDGET = CHAT_PRICE_EARLY_HEAD.length + OWN_CARD_FULL_MAX + 300 + 2 * (60 + OWN_CARD_FULL_MAX);
+
+  // Owner, 10 Dec 2026: an edited playbook now also shows its "Price asked early" lines and its own objection cards, so
+  // the old "chatLean < v2Before and < 10,000" is checked on the prompt without those two seller sections, and the
+  // sections themselves get their own budget. An unedited playbook is unchanged (7,801 characters, as before).
+  it("is shorter than the V2 text before it, and a fraction of today's prompt (the seller's own sections on their own budget)", () => {
     const sizes = {
       old: stableSystemPrompt(REALISTIC, seller, []).length,
       v2Before: stableSystemPromptV2(REALISTIC, seller).length,
       chatLean: chat.length,
+      chatLeanWithoutSellerSections: withoutNewSections.length,
+      priceEarly: priceEarlyBlock.length,
+      ownObjectionCards: ownCards.length,
       chatLeanDefault: chatStablePromptV2(pb, seller).length,
     };
     console.log(`[chat-lean] stable prompt chars: ${JSON.stringify(sizes)}`);
-    expect(sizes.chatLean).toBeLessThan(sizes.v2Before);
-    expect(sizes.chatLean).toBeLessThan(10_000);
+    // The two sections are exactly what the edits add: the price_early block, and the own cards after a blank line.
+    expect(withoutNewSections).toBe(chat.replace(priceEarlyBlock, "").replace(`\n\n${ownCards}`, ""));
+    expect(chat.endsWith(`\n\n${ownCards}`)).toBe(true);
+    // (a) Without the seller's two sections: still shorter than the V2 text before it, and under 10,000.
+    expect(sizes.chatLeanWithoutSellerSections).toBeLessThan(sizes.v2Before);
+    expect(sizes.chatLeanWithoutSellerSections).toBeLessThan(10_000);
+    // (b) The two sections together stay within their budget; each own objection card within its title and OWN_CARD_FULL_MAX.
+    expect(sizes.priceEarly + 2 + sizes.ownObjectionCards).toBeLessThan(SELLER_SECTIONS_BUDGET);
+    const cards = ownCards.split("\n\n### ").slice(1);
+    expect(cards).toHaveLength(2);
+    for (const c of cards) expect(c.length, c).toBeLessThanOrEqual(60 + OWN_CARD_FULL_MAX);
+    // Unedited: unchanged, and neither section.
     expect(sizes.chatLeanDefault).toBeLessThan(8_000);
+    expect(ownObjectionCards(pb)).toBe("");
   });
 
   it("states the shared price and callback rules from lib/sales-core, word for word, once each", () => {
@@ -55,8 +88,6 @@ describe("chat lean: the V2 chat's stable prompt", () => {
 
   it("drops what contradicts the shared rules or is said elsewhere", () => {
     for (const gone of [
-      "Price asked early", // the shared price rules replace it
-      "A fridge sensor is from ₪590", // the seller's price-play facts: prices come from the tools
       "Prices reach you only once", // the old price line
       "answer it now with a number or a from-price", // stage line of the old order
       "check_offer works only once", // check_offer's description says it
@@ -70,6 +101,22 @@ describe("chat lean: the V2 chat's stable prompt", () => {
     expect(chat).toContain("This seller's facts: Most kitchens have 1 fridge sensor per fridge and 1 gateway per site.");
     expect(chat).toContain("Buyer wants more or less than they need");
     expect(chat).toContain("never say the price already includes it");
+  });
+
+  // Owner, 10 Dec 2026: "Price asked early" used to be dropped always (the shared price rules replace it). Now an
+  // unedited playbook still drops it, and an edited one shows it once, as CHAT_PRICE_EARLY_HEAD (which defers to the
+  // shared price rules), followed by the seller's own lines; the default card's own text is never in the prompt. The
+  // facts' amounts are said only when priceEarlyFiguresOpen allows (tests/integration/price-early-gate.test.ts).
+  it("\"Price asked early\": only with the seller's own lines, under its head line; the default card never", () => {
+    const unedited = chatStablePromptV2(pb, seller);
+    expect(unedited).not.toContain("Price asked early");
+    expect(chat.split("Price asked early").length - 1).toBe(1);
+    expect(chat).toContain(`${CHAT_PRICE_EARLY_HEAD}\n  This seller's facts: A fridge sensor is from ₪590; the monthly plan is ₪90 per site.\n`);
+    const d = DEFAULT_PLAYS.price_early;
+    expect(d.do[0]).toBe("Answer at once with a real number or range, in one or two plain sentences, no list.");
+    for (const p of [unedited, chat]) {
+      for (const line of [...d.do, d.example, d.notThis]) expect(p, line).not.toContain(line);
+    }
   });
 
   it("the V2 base text the voice lean call is built from is unchanged (every voice swap still finds its sentence)", () => {
