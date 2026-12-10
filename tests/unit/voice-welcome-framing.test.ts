@@ -10,20 +10,21 @@ import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine
 import { quoteSpokenText } from "@/lib/voice-guarded/quote-spoken";
 import { RECORDING_ASKED_REPLY, RECORDING_NOTICE } from "@/lib/voice/recording-settings";
 import { CARD_REPLY } from "@/lib/agent/safety";
+import { openerText } from "@/lib/agent/core/opener";
 
 const OPENER = "Hi Test, this is Maya, the automated assistant of Polar Demo. You asked about monitoring your fridge temperatures. How do you check them today?";
 
 describe("B3 (a): the welcome as a checklist", () => {
-  it("the required elements, the notice word for word when recorded, the topic, one question; the written opener as the reference", () => {
+  it("the required elements, the notice word for word when recorded, the topic, the opener's question; the written opener as the source", () => {
     const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
     expect(w.topic).toBe("monitoring your fridge temperatures");
     expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en" })).toBe([
       "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
       "- your name, Maya, and that you are the automated assistant of Polar Demo;",
       "- this sentence, word for word: \"Some calls may be recorded for quality review.\"",
-      "- the topic they asked about, as in the written opener below;",
-      "- one opening question.",
-      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${OPENER}"`,
+      "- the topic they asked about, as the written opener below names it (required);",
+      "- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.",
+      `Nothing else: no offer, no price and no second question. The topic and the question come from the written opener: "${OPENER}"`,
     ].join("\n"));
     // Not recorded, no topic: those lines out; another language: the notice said in it.
     const plain = welcomePrompt({ ...w, topic: null }, { notice: null, language: "en" });
@@ -55,6 +56,53 @@ describe("B3 (a): the welcome as a checklist", () => {
   });
 });
 
+describe("the opener's question and topic required as written (owner decision, 10 Dec 2026)", () => {
+  const QUESTION = { en: "Which fridge gives you the most trouble this week?", he: "איזה מקרר עושה לכם הכי הרבה בעיות השבוע?" };
+  const TOPIC = { en: "monitoring your fridge temperatures", he: "ניטור טמפרטורה" };
+  const QUESTION_ITEM = "- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.";
+  const TOPIC_ITEM = "- the topic they asked about, as the written opener below names it (required);";
+  const REF = /The topic and the question come from the written opener: "([^"]*)"$/;
+
+  for (const language of ["en", "he"] as const) {
+    const names = language === "he" ? { name: "טסט", agent: "מאיה", company: "פולאר" } : { name: "Test", agent: "Maya", company: "Polar Demo" };
+    const build = (withTopic: boolean) => {
+      const opener = openerText({ ...names, language, opener: { topics: withTopic ? [TOPIC] : [], defaultTopic: 0, question: QUESTION } });
+      return { agent: names.agent, seller: names.company, topic: topicOf(opener, language), opener };
+    };
+
+    for (const noticeInOpener of [false, true]) {
+      const label = `${language}, ${noticeInOpener ? "notice in the written opener" : "no notice in the written opener"}`;
+
+      it(`${label}: the playbook's question inside the written opener, required as written; the topic required`, () => {
+        const w = build(true);
+        expect(w.topic).toBe(TOPIC[language]);
+        const prompt = welcomePrompt(w, { notice: RECORDING_NOTICE[language], language, free: true, noticeInOpener });
+        const ref = REF.exec(prompt)?.[1] ?? "";
+        // (a) the playbook's question (and the topic) inside the written opener.
+        expect(ref.endsWith(QUESTION[language])).toBe(true);
+        expect(ref).toContain(TOPIC[language]);
+        if (noticeInOpener) expect(ref).toBe(openerWithNotice(w.opener, RECORDING_NOTICE[language]));
+        else expect(ref).toBe(w.opener);
+        // (b) the question required as written, never replaced; (c) the topic required, before the question.
+        const lines = prompt.split("\n");
+        expect(lines).toContain(QUESTION_ITEM);
+        expect(lines).toContain(TOPIC_ITEM);
+        expect(lines.indexOf(TOPIC_ITEM)).toBeLessThan(lines.indexOf(QUESTION_ITEM));
+        expect(prompt).not.toContain("one opening question");
+      });
+
+      it(`${label}: no topic, no topic item; the question still required as written`, () => {
+        const w = build(false);
+        expect(w.topic).toBeNull();
+        const prompt = welcomePrompt(w, { notice: RECORDING_NOTICE[language], language, free: true, noticeInOpener });
+        expect(prompt).not.toContain("- the topic they asked about");
+        expect(prompt.split("\n")).toContain(QUESTION_ITEM);
+        expect(REF.exec(prompt)?.[1]?.endsWith(QUESTION[language])).toBe(true);
+      });
+    }
+  }
+});
+
 describe("free recording notice (test calls): in the agent's own words, checked by meaning", () => {
   const w = { agent: "Maya", seller: "Polar Demo", topic: topicOf(OPENER, "en"), opener: OPENER };
 
@@ -72,9 +120,9 @@ describe("free recording notice (test calls): in the agent's own words, checked 
       "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
       "- your name, Maya, and that you are the automated assistant of Polar Demo;",
       "- right after your name (required): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence;",
-      "- the topic they asked about, as in the written opener below;",
-      "- one opening question.",
-      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${OPENER}"`,
+      "- the topic they asked about, as the written opener below names it (required);",
+      "- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.",
+      `Nothing else: no offer, no price and no second question. The topic and the question come from the written opener: "${OPENER}"`,
     ].join("\n"));
     expect(welcome).not.toMatch(/word for word|Some calls may be recorded/);
     const he = welcomePrompt(w, { notice: RECORDING_NOTICE.he, language: "he", free: true });
@@ -148,9 +196,9 @@ describe("notice in the reference opener (recorded test calls, owner-approved 1 
       "The call has just connected. Speak first, in one short turn, in English. Say, in your own words and in this order:",
       "- your name, Maya, and that you are the automated assistant of Polar Demo;",
       "- right after your name, required in this first line (not later): that calls may be recorded for quality review, in your own words, in English, as one short plain sentence, as in the written opener below;",
-      "- the topic they asked about, as in the written opener below;",
-      "- one opening question.",
-      `Nothing else: no offer, no price and no second question. The written opener, for reference: "${WITH}"`,
+      "- the topic they asked about, as the written opener below names it (required);",
+      "- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.",
+      `Nothing else: no offer, no price and no second question. The topic and the question come from the written opener: "${WITH}"`,
     ].join("\n"));
     // The notice item comes first after the name.
     const lines = prompt.split("\n");
@@ -160,7 +208,7 @@ describe("notice in the reference opener (recorded test calls, owner-approved 1 
 
   it("unrecorded (or notice already said): no notice in the reference opener", () => {
     const prompt = welcomePrompt(w, { notice: null, language: "en", free: true, noticeInOpener: true });
-    expect(prompt).toContain(`The written opener, for reference: "${OPENER}"`);
+    expect(prompt).toContain(`The topic and the question come from the written opener: "${OPENER}"`);
     expect(prompt).not.toMatch(/recorded/);
     const text = `Your opening line, which you say first when the call connects: "${OPENER}"\nAfter it...`;
     expect(welcomeInstructions(text, null)).toBe(welcomeInstructions(text));
@@ -175,7 +223,7 @@ describe("notice in the reference opener (recorded test calls, owner-approved 1 
   });
 
   it("without noticeInOpener (buyer calls) the checklist is as before", () => {
-    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en" })).toContain(`The written opener, for reference: "${OPENER}"`);
+    expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en" })).toContain(`The topic and the question come from the written opener: "${OPENER}"`);
     expect(welcomePrompt(w, { notice: RECORDING_NOTICE.en, language: "en", free: true })).toContain("- right after your name (required): that calls");
   });
 });

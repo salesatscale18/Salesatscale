@@ -2,9 +2,11 @@
  * Call wiring v2 (test calls; CALL_WIRING_V2_FOR_BUYER_CALLS, lib/voice/settings.ts), B3 (owner-approved, 28 Nov 2026):
  * fixed sentences only where a mistake costs (design-123/sentences.md).
  * (a) The welcome is a checklist: the agent's name, the seller, "automated assistant", the recording notice word for
- *     word when the call is recorded (the one fixed sentence), what the buyer asked about when known, and one opening
- *     question, with the written opener as the reference; the agent phrases it. The pick-up line of a call that
- *     continues a chat is free: pick up where the chat was, in one or two sentences.
+ *     word when the call is recorded (the one fixed sentence), what the buyer asked about when known, and the opening
+ *     question, with the written opener as the source. Owner decision, 10 Dec 2026: the opening question and the topic
+ *     of the written opener are required as written (translated when the call is in another language); the rest is
+ *     said in the agent's own words. The pick-up line of a call that continues a chat is free: pick up where the chat
+ *     was, in one or two sentences.
  * (c) The recording notice is marked as said only when the agent's actual first line contained it (normalised text;
  *     a line cut before the notice finished does not count, and the next call says it again).
  * The opt-out reply, the card-number reply and the held-quote line stay fixed (lib/voice/engine.ts).
@@ -83,9 +85,9 @@ export function welcomePrompt(w: Welcome, o: { notice: string | null; language: 
     ...(o.notice && !o.free ? [`- this sentence, word for word${/^(en|he)\b/i.test(o.language) ? "" : ` (in ${lang})`}: "${o.notice}"`] : []),
     // The topic as the written opener names it is buyer-facing ("monitoring your fridge temperatures"): the model words
     // it itself from the opener (the playbook's topics are written that way too, so there is no neutral source).
-    ...(w.topic ? ["- the topic they asked about, as in the written opener below;"] : []),
-    "- one opening question.",
-    `Nothing else: no offer, no price and no second question. The written opener, for reference: "${opener}"`,
+    ...(w.topic ? ["- the topic they asked about, as the written opener below names it (required);"] : []),
+    "- the opening question of the written opener below, as written (required; translate it only if you speak another language). Do not replace it with a question of your own.",
+    `Nothing else: no offer, no price and no second question. The topic and the question come from the written opener: "${opener}"`,
   ];
   return lines.join("\n");
 }

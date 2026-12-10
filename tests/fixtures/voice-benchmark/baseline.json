@@ -9,8 +9,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "update_deal_state",
@@ -238,8 +238,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "update_deal_state",
@@ -455,8 +455,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "update_deal_state",
@@ -959,8 +959,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "update_deal_state",
@@ -1768,8 +1768,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "lookup_knowledge",
@@ -1835,8 +1835,8 @@
         "sha256": "19df42cb8caaadf4"
       },
       "opener": {
-        "chars": 741,
-        "sha256": "ba367b7589e20dda"
+        "chars": 927,
+        "sha256": "d81d93bd7c8ea66e"
       },
       "calls": [
         "update_deal_state",
@@ -1991,8 +1991,8 @@
         "sha256": "68f7c5b9a3c085bd"
       },
       "opener": {
-        "chars": 765,
-        "sha256": "97070b95676d40fb"
+        "chars": 951,
+        "sha256": "25ad8e1b4fae58bb"
       },
       "calls": [
         "record_opt_out",

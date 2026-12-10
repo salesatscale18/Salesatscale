@@ -195,7 +195,7 @@ describe("Classic + guards", () => {
       conn.cfg.instructions = welcomeInstructions(withNaturalVoice(guardedInstructions(conn.cfg.instructions, { recorded: false, quoteFlow: true, objections: { playbook: {}, openBlock: "" }, languages: { call: "en", languages: ["en", "he"] }, described: { playbook: {} }, toolResults: true })));
       const classicOpener = /"(.*)"$/.exec(String(conn.responses[0]))![1];
       expect(g[0].responses[0]).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
-      expect(g[0].responses[0]).toContain(` The written opener, for reference: "${classicOpener}"`);
+      expect(g[0].responses[0]).toContain(` The topic and the question come from the written opener: "${classicOpener}"`);
       conn.responses = [...g[0].responses];
       // 2. Tools: Classic's plus order_form_status (K12).
       // (L, a test call: switch_language.)
@@ -815,7 +815,7 @@ describe("Classic + guards", () => {
     // The notice in the reference opener only, right after its first sentence (owner-approved, 1 Dec 2026); the
     // instructions' opener line carries it too.
     expect(opener.split(RECORDING_NOTICE.en)).toHaveLength(2);
-    expect(opener).toContain(`The written opener, for reference: "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
+    expect(opener).toContain(`The topic and the question come from the written opener: "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
     expect(cfg.instructions).toContain(`for reference only (when the call connects you say your welcome in your own words, as the system asks): "Hi Test, this is Acme assistant, the automated assistant of Acme. ${RECORDING_NOTICE.en} You asked`);
     // A test call (call wiring v2, B3): marked as said only once the agent's first line said it.
     expect(await sessionRow(c.sessionId)).toMatchObject({ recordingState: "recording", recordingNoticeSaid: false });
