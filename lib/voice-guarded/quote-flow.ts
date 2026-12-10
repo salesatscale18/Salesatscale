@@ -61,16 +61,20 @@ export const pricesAfterQuoteLine = (pilot: boolean = RESULT_CONTRACT_PILOT) => 
 export function orderFormPrices(block: string, at: StepAt = {}): string {
   if (blockKind(block, at) !== "order_form") return block;
   // Only inside the Order form block (the instructions hold other text around it).
-  const start = block.search(/^## Stage now: /m);
-  return start < 0 ? block : orderFormPricesAt(block, start);
+  return inStageBlock(block, (stage) => swapPricesLine(stage, pricesAfterQuoteLine()));
 }
 
-function orderFormPricesAt(block: string, at: number): string {
-  const end = block.indexOf("\n## ", at + 1);
-  const stage = block.slice(at, end < 0 ? undefined : end);
-  const swapped = stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? pricesAfterQuoteLine() : l)).join("\n");
-  return `${block.slice(0, at)}${swapped}${end < 0 ? "" : block.slice(end)}`;
+/** `fn` applied to the stage block only (from "## Stage now: " to the next "## " header); text with none: as it is. */
+function inStageBlock(text: string, fn: (stage: string) => string): string {
+  const at = text.search(/^## Stage now: /m);
+  if (at < 0) return text;
+  const end = text.indexOf("\n## ", at + 1);
+  const stage = text.slice(at, end < 0 ? undefined : end);
+  return `${text.slice(0, at)}${fn(stage)}${end < 0 ? "" : text.slice(end)}`;
 }
+
+/** The core's "Prices: allowed" line of a stage block replaced by `to` (pure). */
+const swapPricesLine = (stage: string, to: string) => stage.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? to : l)).join("\n");
 
 /** Added to the 3 Recommend block on a call. */
 export const RECOMMEND_LINE = "Present one set in plain words, no prices, and ask if it fits. You have no prices yet.";
@@ -124,20 +128,36 @@ export function applySwaps(text: string, swaps: readonly Swap[]): string {
 export const swapsFound = (text: string, swaps: readonly Swap[]) => swaps.filter((s) => text.includes(s.from));
 
 /**
- * The up-front instructions of a test call (call wiring v2): the instruction and stage swaps. `steps`: the call's steps
- * (lib/voice/call-steps.ts), to read which step the instructions' stage block is for (absent: the default flow).
+ * The up-front instructions of a test call (call wiring v2): the instruction and stage swaps, and the stage block's
+ * prices line as a tool result's stage block has it (the Order form's, and before a quote beforeQuotePrices'). `steps`:
+ * the call's steps (lib/voice/call-steps.ts), to read which step the instructions' stage block is for (absent: the
+ * default flow).
  */
 export function quoteFlowInstructions(instructions: string, steps?: CallSteps): string {
-  return plainPausedLine(orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS), { steps }));
+  return plainPausedLine(beforeQuotePrices(orderFormPrices(applySwaps(applySwaps(instructions, INSTRUCTION_SWAPS), STAGE_SWAPS), { steps }), { steps }));
 }
-
-const HELD = /waits for the seller's approval/;
 
 /**
  * The step kinds before a quote exists whose blocks take prices only from the quote and what a quote needs (the default
  * flow's stages 2-4). Keyed on the step's kind, never its title.
  */
 export const BEFORE_QUOTE_KINDS: readonly StepKind[] = ["understand", "recommend", "quote_close"];
+
+const HELD = /waits for the seller's approval/;
+
+/** Whether a stage block (its own text) is for a step before a quote exists, by its kind, and no quote waits for approval. */
+const beforeQuoteStep = (stage: string, kind: StepKind | null) => kind !== null && BEFORE_QUOTE_KINDS.includes(kind) && !HELD.test(stage);
+
+/**
+ * Before a quote exists (the Understand, Recommend and Quote and close steps, not while one waits for approval): the
+ * stage block's "Prices: allowed" line becomes PRICES_FROM_QUOTE_LINE (pure). The one source of that line for both a
+ * tool result's stage block (quoteFlowStage) and the up-front instructions' (quoteFlowInstructions; only inside the
+ * stage block, read by its header through `at.steps`), so the two say the same; a lean call then words it for the
+ * call's `unit_prices_when` (lib/voice-guarded/lean-stage.ts, "prices from the quote") on both.
+ */
+export function beforeQuotePrices(text: string, at: StepAt = {}): string {
+  return inStageBlock(text, (stage) => (beforeQuoteStep(stage, blockKind(stage, at, true)) ? swapPricesLine(stage, PRICES_FROM_QUOTE_LINE) : stage));
+}
 
 /**
  * A call-worded stage block on a tool result (call wiring v2): the stage swaps; before a quote exists (the Understand,
@@ -155,8 +175,8 @@ export function quoteFlowStage(block: string, at: StepAt = {}): { block: string;
   const kind = blockKind(block, at, true);
   // W2: the stage block's example as a description (lib/voice-guarded/wording.ts).
   let out = describedStage(plainPausedLine(orderFormPrices(applySwaps(block, STAGE_SWAPS), { kind, steps: at.steps })));
-  const beforeQuote = kind !== null && BEFORE_QUOTE_KINDS.includes(kind) && !HELD.test(block);
-  if (beforeQuote) out = out.split("\n").map((l) => (l === PRICES_ALLOWED_LINE ? PRICES_FROM_QUOTE_LINE : l)).join("\n");
+  const beforeQuote = beforeQuoteStep(block, kind);
+  if (beforeQuote) out = swapPricesLine(out, PRICES_FROM_QUOTE_LINE);
   const lines: string[] = [];
   if (kind === "recommend") lines.push(RECOMMEND_LINE);
   if (kind === "quote_close" && beforeQuote && !out.includes("Do not call check_fit first")) lines.push(QUOTE_STRAIGHT_LINE);

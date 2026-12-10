@@ -20,7 +20,8 @@ vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
 }));
 
-const { default: SmsStopPage } = await import("@/app/chat/stop/[token]/page");
+const { default: SmsStopPage, generateMetadata: stopMetadata } = await import("@/app/chat/stop/[token]/page");
+const { SITE_DESCRIPTION } = await import("@/lib/site-metadata");
 const { stopSmsAction } = await import("@/app/chat/stop/[token]/actions");
 
 const ALL_DAY = Array.from({ length: 7 }, () => ({ on: true, from: "00:00", to: "23:59" }));
@@ -232,6 +233,21 @@ describe("SMS core (mock sender, fake transport)", () => {
 
     expect(await nudgeBuyer(db, actor(), { accountId: acc, leadId: lead.id, kind: "chat_link" }, { env: {} })).toEqual({ outcome: "refused", reason: "sms_stopped" });
     await expect(SmsStopPage({ params: Promise.resolve({ token: "forged.token" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("stop page description (owner, 8 Dec): \"Messages from {seller}\" in the buyer's language with the local name; none for a wrong token", async () => {
+    const meta = async (token: string) => stopMetadata({ params: Promise.resolve({ token }) });
+    const robots = { index: false, follow: false };
+    const all = [
+      await meta(stopTokenFor((await addLead()).id)),
+      await meta(stopTokenFor((await addLead({ language: "he" })).id)),
+      await meta("forged.token"),
+    ];
+    expect(all[0]).toEqual({ title: "Text messages", description: "Messages from Polar", robots });
+    expect(all[1].description).toBe("הודעות מ־פולאר");
+    // null replaces the root layout's description: no description tag at all.
+    expect(all[2]).toEqual({ title: "Text messages", description: null, robots });
+    expect(JSON.stringify(all)).not.toContain(SITE_DESCRIPTION);
   });
 
   it("shows the English stop text", async () => {

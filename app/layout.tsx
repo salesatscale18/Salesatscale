@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE } from "@/lib/site-metadata";
 
+// Icons come from the file conventions next to this file: favicon.ico, icon.svg,
+// apple-icon.png. openGraph/twitter are set on the landing page only (app/page.tsx):
+// set here, every page that does not override them (buyer chat, order form, lead
+// form) would inherit the platform's share preview instead of its own title.
 export const metadata: Metadata = {
-  title: "Sales at Scale — Build a sales engine that grows with you",
-  description:
-    "Sales at Scale helps B2B teams build repeatable, predictable sales systems: pipeline, process, people and playbooks.",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -34,8 +34,9 @@ Drizzle ORM + `@neondatabase/serverless` (neon-http), deployed on Vercel.
   how many model calls, and the estimated cost. An approval covers that request
   only; it does not carry over to later runs or to other sessions.
 - Budget: development spend stays within the budget the user sets. Current budget
-  (user, 2026-12-01): **$10 for December 2026, shared by all sessions** (November 2026 was
-  $21 from 2026-11-29, raised step by step from $5 per month set on 2026-11-16). Each paid run still needs the user's approval with an estimate first. Going over the
+  (user, 2026-12-07): **$20 for December 2026, shared by all sessions** ($10 from 2026-12-01,
+  raised by $10 on 2026-12-07; November 2026 was $21 from 2026-11-29, raised step by step
+  from $5 per month set on 2026-11-16). Each paid run still needs the user's approval with an estimate first. Going over the
   budget needs the user's explicit approval. Report the estimated spend of
   approved runs in your `[PUSHED]` / `[DONE]` post.
 - Default to the free path: tests use the scripted model (`ScriptedLlm`). Never

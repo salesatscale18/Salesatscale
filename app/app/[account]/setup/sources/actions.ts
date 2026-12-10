@@ -15,6 +15,7 @@ import {
 } from "@/lib/sources/service";
 import { finishCallRecording, retryRecording, setRepSpeaker, SetupBudgetExceeded, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
 import { gatewayTranscriber } from "@/lib/sources/transcriber";
+import { approveSource } from "@/lib/pipeline/service";
 
 export type FormState = { error: string | null };
 
@@ -264,6 +265,26 @@ export async function rereadWebsiteAction(form: FormData) {
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.reread", targetType: "source", targetId: id });
   after(() => readWebsite(appDb, a.account.id, id));
   back(a.account.slug, { done: "reread" }, to);
+}
+
+/**
+ * "Approve source" (list row menu or the source's page). Same gate as the
+ * other source actions and Knowledge's fact actions: requireAccount (a member
+ * of this account, or a super admin acting as). Facts still waiting need a
+ * choice ("approve" / "reject"); without one the source's page asks first.
+ */
+export async function approveSourceAction(form: FormData) {
+  const a = await requireAccount(str(form, "slug"));
+  const id = str(form, "sourceId");
+  const detail = `${page(a.account.slug)}/${id}`;
+  const to = str(form, "from") === "detail" && isUuid(id) ? detail : page(a.account.slug);
+  const raw = str(form, "choice");
+  const choice = raw === "approve" || raw === "reject" ? raw : null;
+  const r = await approveSource(appDb, actorOf(a), a.account.id, id, choice);
+  if (r.ok) back(a.account.slug, { done: "approved" }, to);
+  if (r.reason === "missing") back(a.account.slug, { error: "missing" });
+  if (r.reason === "not_ready") back(a.account.slug, { error: "not_ready" }, to);
+  back(a.account.slug, { approve: "confirm", ...(r.reason === "held" ? { error: "held" } : {}) }, detail);
 }
 
 export async function deleteSourceAction(form: FormData) {

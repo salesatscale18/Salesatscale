@@ -1426,16 +1426,101 @@ export async function sourceFactCounts(db: Db, accountId: string): Promise<Map<s
 }
 
 /**
- * The status a source shows: "approved" instead of "ready" when its facts are
- * all reviewed and one is approved. A source changed since the last analysis
- * (`changed`: text_hash cleared by an edit or a new read) shows "ready"
- * ("Ready for review") again, even while its earlier facts stay approved.
- * A read source that no analysis has looked at yet (`changed` and no facts of
- * any status) shows "not_analyzed" ("Not analyzed yet"), not "Ready for review".
+ * The status a source shows: "approved" instead of "ready" when none of its
+ * facts is still waiting ("suggested") and either one is approved or a person
+ * approved the source by hand (`reviewed`: sources.reviewed_at set, "Approve
+ * source"; it covers a source with no facts or only rejected ones). A source
+ * changed since the last analysis (`changed`: text_hash cleared by an edit or
+ * a new read, which also clears reviewed_at) shows "ready" ("Ready for
+ * review") again, even while its earlier facts stay approved. A read source
+ * that no analysis has looked at yet (`changed` and no facts of any status)
+ * shows "not_analyzed" ("Not analyzed yet"), not "Ready for review". A later
+ * analysis that leaves suggested facts on a reviewed source shows "ready"
+ * again until they are handled. Pure.
  */
 export function sourceDisplayStatus<S extends string>(
-  status: S, counts: { suggested: number; approved: number; total?: number } | undefined, opts: { changed?: boolean } = {},
+  status: S, counts: { suggested: number; approved: number; total?: number } | undefined, opts: { changed?: boolean; reviewed?: boolean } = {},
 ): S | "approved" | "not_analyzed" {
   if (opts.changed) return status === "ready" && !(counts && (counts.total ?? counts.suggested + counts.approved) > 0) ? "not_analyzed" : status;
-  return status === "ready" && counts && counts.suggested === 0 && counts.approved > 0 ? "approved" : status;
+  if (status !== "ready" || (counts?.suggested ?? 0) > 0) return status;
+  return (counts?.approved ?? 0) > 0 || opts.reviewed ? "approved" : status;
+}
+
+/**
+ * Why a source that was reviewed before shows "Ready for review" again (the
+ * grey line under its title and on its page): "changed" when its text
+ * changed since the last analysis and it has earlier facts; "new_facts" when
+ * facts wait and the source was approved by hand before (`reviewed`). An
+ * approved fact alone does not count: on a first-time review the seller may
+ * have approved some facts while others still wait, and nothing is new.
+ * null for any other status and for a plain first-time "Ready for review".
+ * Same inputs as sourceDisplayStatus. Pure.
+ */
+export function sourceReopenReason(
+  status: string, counts: { suggested: number; approved: number; total?: number } | undefined, opts: { changed?: boolean; reviewed?: boolean } = {},
+): "changed" | "new_facts" | null {
+  if (sourceDisplayStatus(status, counts, opts) !== "ready") return null;
+  const suggested = counts?.suggested ?? 0;
+  const approved = counts?.approved ?? 0;
+  if (opts.changed) return (counts?.total ?? suggested + approved) > 0 ? "changed" : null;
+  return suggested > 0 && opts.reviewed ? "new_facts" : null;
+}
+
+/** What "Approve source" does with the source's facts that are still waiting. */
+export type WaitingFactsChoice = "approve" | "reject";
+
+export type ApproveSourceResult =
+  | { ok: true; approved: number; rejected: number }
+  /**
+   * missing: not this account's source. not_ready: not read, processing,
+   * failed, or changed / not analyzed since. waiting: facts are waiting and no
+   * choice was given (ask first). held: "approve" was chosen but some waiting
+   * facts are in an open contradiction or differ from an approved fact; they
+   * need the seller's choice on the Knowledge page (nothing was changed).
+   */
+  | { ok: false; reason: "missing" | "not_ready" | "waiting" | "held"; waiting?: number };
+
+/**
+ * "Approve source": a person marks a source as reviewed. Its facts still
+ * waiting become approved or rejected per `choice` (the same status write and
+ * the same per-fact audit entries as Knowledge's Approve / Reject,
+ * setFactStatusAction), and reviewed_at / reviewed_by_user_id are set, in one
+ * write (atomic). Only for a read source (status "ready") that is not changed
+ * since the last analysis. The waiting facts are read now: when others changed
+ * them since the confirm was shown, the current ones are used.
+ */
+export async function approveSource(
+  db: Db, actor: Actor, accountId: string, sourceId: string, choice: WaitingFactsChoice | null, now = new Date(),
+): Promise<ApproveSourceResult> {
+  if (!isUuid(sourceId)) return { ok: false, reason: "missing" };
+  const own = and(eq(sources.accountId, accountId), eq(sources.id, sourceId));
+  const [src] = await db.select({ status: sources.status, textHash: sources.textHash }).from(sources).where(own);
+  if (!src) return { ok: false, reason: "missing" };
+  if (src.status !== "ready" || src.textHash === null) return { ok: false, reason: "not_ready" };
+  const waiting = (await db.select({ id: knowledgeFacts.id }).from(knowledgeFacts).where(and(
+    eq(knowledgeFacts.accountId, accountId), eq(knowledgeFacts.sourceId, sourceId), eq(knowledgeFacts.status, "suggested"),
+  ))).map((f) => f.id);
+  if (waiting.length && !choice) return { ok: false, reason: "waiting", waiting: waiting.length };
+  if (waiting.length && choice === "approve") {
+    const held = new Set([...(await contradictedFactIds(db, accountId)), ...(await openFactConflicts(db, accountId)).keys()]);
+    if (waiting.some((id) => held.has(id))) return { ok: false, reason: "held", waiting: waiting.length };
+  }
+  const status = choice === "approve" ? "approved" : "rejected";
+  await atomic(db, (q) => [
+    ...(waiting.length ? [
+      q.update(knowledgeFacts).set({ status }).where(and(
+        eq(knowledgeFacts.accountId, accountId), eq(knowledgeFacts.sourceId, sourceId), eq(knowledgeFacts.status, "suggested"), inArray(knowledgeFacts.id, waiting),
+      )),
+      q.insert(auditLog).values(waiting.map((id) => ({
+        accountId, actorUserId: actor.userId, actingAs: actor.actingAs, action: `knowledge.fact_${status}`, targetType: "knowledge_fact", targetId: id,
+        details: { via: "source_approved", sourceId },
+      }))),
+    ] : []),
+    q.update(sources).set({ reviewedAt: now, reviewedByUserId: actor.userId }).where(and(own, eq(sources.status, "ready"), isNotNull(sources.textHash))),
+    q.insert(auditLog).values({
+      accountId, actorUserId: actor.userId, actingAs: actor.actingAs, action: "source.approved", targetType: "source", targetId: sourceId,
+      details: { facts: waiting.length ? status : "none", count: waiting.length },
+    }),
+  ]);
+  return { ok: true, approved: choice === "approve" ? waiting.length : 0, rejected: choice === "reject" ? waiting.length : 0 };
 }
