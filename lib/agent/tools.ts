@@ -324,6 +324,11 @@ export type TurnMemo = {
   emptyLookups?: Set<string>;
   /** Ok check_offer and create_quote calls of this turn (tool calls are stored at its end), for the offers made so far. */
   offerCalls?: OfferCall[];
+  /**
+   * The facts lookup_knowledge returned this turn with where each was found, for the turn's trace (lib/trace/build.ts
+   * knowledgeOf). A side channel only: the source id and locator are never in the result the model reads.
+   */
+  factHits?: { id: string; sourceId: string | null; locator: string | null; label: string | null }[];
 };
 
 /**
@@ -958,6 +963,8 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     const hits = rankFacts(facts, String(args.query ?? ""));
     // O4: an empty lookup of this turn is covered by the ask_team call that follows it (Knowledge lists the question once).
     if (!hits.length && ctx.memo && typeof args.query === "string" && args.query.trim()) (ctx.memo.emptyLookups ??= new Set<string>()).add(args.query.trim());
+    // The trace's side channel (never in the result below): where each fact was found.
+    if (hits.length && ctx.memo) (ctx.memo.factHits ??= []).push(...hits.map((f) => ({ id: f.id, sourceId: f.sourceId ?? null, locator: f.sourceLocator ?? null, label: f.sourceLabel ?? null })));
     return {
       outcome: "ok",
       result: hits.length

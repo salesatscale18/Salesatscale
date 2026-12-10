@@ -1,0 +1,84 @@
+/**
+ * How long an agent trace keeps what the model read (`turn_records.heavy`: the per-turn context and the tool results
+ * as the model got them; it holds buyer data). Owner, 10 Dec 2026: 90 days by default, a company setting for the
+ * period (with "never expire"), and manual deletion. The same pattern as call recordings (lib/voice/recording-settings.ts
+ * and recording-playback.ts):
+ * - the same periods (30, 90, 180, 365 days, 0 = until deleted), stored on the account (seller_accounts.trace_keep_days;
+ *   null = the default);
+ * - the period is stamped on each row when it is written (turn_records.heavy_keep_days), so a change applies to new
+ *   replies only, as a recording keeps the period it was recorded with;
+ * - a sweep nulls `heavy` once the stamped period has passed (never with 0); the record itself stays;
+ * - a manual delete nulls `heavy` and the stamped period (as a deleted recording: "deleted", not "kept N days").
+ * Test conversations use the same company setting.
+ */
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import type { Db } from "@/db/types";
+import { sellerAccounts, turnRecords } from "@/db/schema";
+import { writeAudit, type Actor } from "@/lib/accounts/audit";
+
+export const TRACE_KEEP_DAYS = [30, 90, 180, 365, 0] as const;
+export type TraceKeepDays = (typeof TRACE_KEEP_DAYS)[number];
+/** Kept until deleted when the period is this. */
+export const TRACE_KEEP_UNTIL_DELETED = 0;
+export const DEFAULT_TRACE_KEEP_DAYS: TraceKeepDays = 90;
+
+/** One of TRACE_KEEP_DAYS, or null for anything else (unset, blank, another number). */
+export function traceKeepDaysOf(v: unknown): TraceKeepDays | null {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+  const n = Number(v);
+  return (TRACE_KEEP_DAYS as readonly number[]).includes(n) ? (n as TraceKeepDays) : null;
+}
+
+/** The company's keep period with the default filled in (pure). */
+export function resolveTraceKeepDays(stored: number | null | undefined): TraceKeepDays {
+  return traceKeepDaysOf(stored) ?? DEFAULT_TRACE_KEEP_DAYS;
+}
+
+/** A form value (Settings, WP2): one of TRACE_KEEP_DAYS, anything else the default. */
+export function parseTraceKeepDays(form: { get(name: string): unknown }, name = "traceKeepDays"): TraceKeepDays {
+  return traceKeepDaysOf(form.get(name)) ?? DEFAULT_TRACE_KEEP_DAYS;
+}
+
+/**
+ * Saves the company's keep period. Audited. Refuses a value outside TRACE_KEEP_DAYS ("invalid"). The caller checks
+ * access (as the other company settings). A change applies to replies written from now on.
+ */
+export async function saveTraceKeepDays(db: Db, actor: Actor, accountId: string, days: unknown): Promise<"saved" | "unchanged" | "invalid" | "not_found"> {
+  const next = traceKeepDaysOf(days);
+  if (next === null) return "invalid";
+  const [row] = await db.select({ d: sellerAccounts.traceKeepDays }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
+  if (!row) return "not_found";
+  if (row.d !== null && resolveTraceKeepDays(row.d) === next) return "unchanged";
+  await db.update(sellerAccounts).set({ traceKeepDays: next }).where(eq(sellerAccounts.id, accountId));
+  await writeAudit(db, actor, { accountId, action: "trace.keep_days_changed", targetType: "account", targetId: accountId, details: { keepDays: next } });
+  return "saved";
+}
+
+/** The rows whose `heavy` is due to expire at `now` (pure): still held, a period above 0, written longer ago than it. */
+export function traceHeavyExpiredWhere(now: Date): SQL {
+  return and(
+    isNotNull(turnRecords.heavy),
+    sql`coalesce(${turnRecords.heavyKeepDays}, ${DEFAULT_TRACE_KEEP_DAYS}) > 0`,
+    sql`${turnRecords.createdAt} + make_interval(days => coalesce(${turnRecords.heavyKeepDays}, ${DEFAULT_TRACE_KEEP_DAYS})) < ${now.toISOString()}::timestamptz`,
+  )!;
+}
+
+/**
+ * The keep period ran out: `heavy` is set to null (the record stays, and the stamped period, so the UI can say "kept
+ * N days"). For the daily cron (WP4). Returns how many rows.
+ */
+export async function expireTraceHeavy(db: Db, now = new Date()): Promise<number> {
+  const rows = await db.update(turnRecords).set({ heavy: null }).where(traceHeavyExpiredWhere(now)).returning({ id: turnRecords.messageId });
+  return rows.length;
+}
+
+/**
+ * Manual deletion (the button comes with WP2, which checks the role): what the model read is removed from every reply of
+ * this account's conversation; the records stay. The stamped period is cleared, as a deleted recording's. Returns how many rows.
+ */
+export async function deleteTraceHeavy(db: Db, accountId: string, conversationId: string): Promise<number> {
+  const rows = await db.update(turnRecords).set({ heavy: null, heavyKeepDays: null })
+    .where(and(eq(turnRecords.accountId, accountId), eq(turnRecords.conversationId, conversationId), isNotNull(turnRecords.heavy)))
+    .returning({ id: turnRecords.messageId });
+  return rows.length;
+}
