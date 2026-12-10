@@ -17,7 +17,7 @@
 .sas-asst__changes-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .sas-asst__changes-head .sas-label { margin: 0; }
 .sas-asst-card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface-raised); }
-.sas-asst-card[data-risk="money"], .sas-asst-card[data-risk="legal"] { border-color: var(--warning); }
+.sas-asst-card[data-risk="money"], .sas-asst-card[data-risk="legal"], .sas-asst-card[data-risk="remove"] { border-color: var(--warning); }
 .sas-asst-card:not([data-status="proposed"]) { background: var(--surface); }
 .sas-asst-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .sas-asst-card__area { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -27,7 +27,7 @@
 .sas-asst-card__evidence { margin: 0; overflow-wrap: anywhere; }
 .sas-asst-risk { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-pill); font: 500 12px/16px var(--font-sans); }
 .sas-asst-risk svg { width: 12px; height: 12px; }
-.sas-asst-risk--money, .sas-asst-risk--legal { background: var(--warning-soft); color: var(--warning); }
+.sas-asst-risk--money, .sas-asst-risk--legal, .sas-asst-risk--remove { background: var(--warning-soft); color: var(--warning); }
 .sas-asst-risk--plain { background: var(--success-soft); color: var(--success); }
 .sas-asst-diff { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .sas-asst-diff th, .sas-asst-diff td { text-align: start; vertical-align: top; padding: 4px 6px; border-block-end: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -143,7 +143,8 @@ function noteSections(title: string, body: string): ParseResult {
   return { sections: text ? [{ locator: "note", heading: title, text }] : [], problems: [] };
 }
 
-function checkNote(title: string, body: string) {
+/** The note form's rules (throws SourceInputError with the form's message). */
+export function checkNote(title: string, body: string) {
   if (!title.trim()) throw new SourceInputError("Give the note a title.");
   if (!body.trim()) throw new SourceInputError("Write the note text.");
   if (body.length > NOTE_MAX) throw new SourceInputError("A note can be up to 20,000 characters. Upload longer text as a file.");
