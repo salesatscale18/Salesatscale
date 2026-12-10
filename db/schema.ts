@@ -2327,6 +2327,9 @@ export const turnRecords = pgTable(
     index("turn_records_conversation_created_idx").on(t.conversationId, t.createdAt),
     index("turn_records_account_version_created_idx").on(t.accountId, t.agentVersionId, t.createdAt),
     index("turn_records_account_stable_idx").on(t.accountId, t.stableHash),
+    // The SET NULL foreign keys: a deleted voice session or version updates its records without a scan.
+    index("turn_records_voice_session_idx").on(t.voiceSessionId),
+    index("turn_records_agent_version_idx").on(t.agentVersionId),
   ],
 );
 

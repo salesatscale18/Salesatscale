@@ -1,5 +1,5 @@
 {
-  "id": "6357f8b7-10a5-4730-811e-ab2753f96928",
+  "id": "359d5c16-64eb-434c-890d-f02a145308d3",
   "prevId": "28547cbd-6407-472a-b3a8-b55ebca15877",
   "version": "7",
   "dialect": "postgresql",
@@ -8886,6 +8886,36 @@
             },
             {
               "expression": "stable_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "turn_records_voice_session_idx": {
+          "name": "turn_records_voice_session_idx",
+          "columns": [
+            {
+              "expression": "voice_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "turn_records_agent_version_idx": {
+          "name": "turn_records_agent_version_idx",
+          "columns": [
+            {
+              "expression": "agent_version_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

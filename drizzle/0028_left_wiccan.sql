@@ -39,4 +39,6 @@ ALTER TABLE "turn_records" ADD CONSTRAINT "turn_records_agent_version_id_agent_v
 CREATE INDEX "turn_records_account_created_idx" ON "turn_records" USING btree ("account_id","created_at");--> statement-breakpoint
 CREATE INDEX "turn_records_conversation_created_idx" ON "turn_records" USING btree ("conversation_id","created_at");--> statement-breakpoint
 CREATE INDEX "turn_records_account_version_created_idx" ON "turn_records" USING btree ("account_id","agent_version_id","created_at");--> statement-breakpoint
-CREATE INDEX "turn_records_account_stable_idx" ON "turn_records" USING btree ("account_id","stable_hash");
+CREATE INDEX "turn_records_account_stable_idx" ON "turn_records" USING btree ("account_id","stable_hash");--> statement-breakpoint
+CREATE INDEX "turn_records_voice_session_idx" ON "turn_records" USING btree ("voice_session_id");--> statement-breakpoint
+CREATE INDEX "turn_records_agent_version_idx" ON "turn_records" USING btree ("agent_version_id");
