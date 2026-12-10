@@ -184,7 +184,7 @@ describe("a call on an empty conversation speaks the opener (New engine)", () =>
     // A test call (call wiring v2, B3): the welcome as a checklist, Classic's opener as the reference.
     expect(prompt).toMatch(/^The call has just connected\. Speak first, in one short turn, in English\./);
     expect(prompt).toMatch(/- your name, [^,]+, and that you are the automated assistant of Acme;/);
-    expect(prompt).toMatch(/The written opener, for reference: "[^"]*automated assistant of Acme/);
+    expect(prompt).toMatch(/The topic and the question come from the written opener: "[^"]*automated assistant of Acme/);
     await c.engine.stop("user_hangup");
   });
 
