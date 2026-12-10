@@ -101,6 +101,21 @@ export function openerText(o: OpenerInput): string {
   return [p.intro, p.interest, p.question].join(" ");
 }
 
+/** Where an opening message's text comes from. */
+export type OpenerSource = "continuation" | "whatsapp_template" | "playbook";
+
+/**
+ * Which text a conversation opens with (owner, 10 Dec 2026: "Playbook everywhere except WhatsApp"). The continuation
+ * line when the agent already talked to the lead; else the approved WhatsApp opening template only where WhatsApp
+ * requires one (a real WhatsApp send, a simulated chat with "Simulate WhatsApp rules" on) and one exists; else the
+ * playbook opening (`openerText`, with the lead's topic over the default one): web chats, the public chat link, the
+ * lead page hand-over, test-lab chats without the WhatsApp rules, and the written opener a call receives.
+ */
+export function openerSource(o: { continuation: boolean; whatsappTemplateRequired: boolean; hasApprovedTemplate: boolean }): OpenerSource {
+  if (o.continuation) return "continuation";
+  return o.whatsappTemplateRequired && o.hasApprovedTemplate ? "whatsapp_template" : "playbook";
+}
+
 /**
  * The opener a sample lead in this language would get (Company preview, R4 A5):
  * built by `openerText`, the same code that writes the agent's first message,
