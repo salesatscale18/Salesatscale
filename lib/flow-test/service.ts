@@ -17,9 +17,10 @@
  * The buyer model has no tools. A hand-off stops the chat. When the run ends, the order forms its chats got stop
  * being valid. Questions sent to the team stay out of Knowledge until the admin chooses to answer one (released).
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
+import { sha256, stable } from "@/lib/trace/hash";
 import {
   agentVersions, catalogItems, catalogVersions, conversations, dealStates, flowTestRuns, leads, markets, messages, orderForms, PLAY_KEYS, priceLists,
   quoteLines, quoteVersions, quotes, sellerAccounts, toolCalls, type AgentVersion, type FlowTestRun,
@@ -53,12 +54,6 @@ import type { FlowTestCase, FlowTestCaseEnd, FlowTestCaseProgress, FlowTestProgr
 
 type VersionRow = Pick<AgentVersion, "id" | "accountId" | "playbook" | "model" | "effort" | "voiceSettings">;
 
-/** Stable JSON: object keys sorted, so the same state always gives the same hash. */
-function stable(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
-  return JSON.stringify(v ?? null);
-}
 
 /** The account's facts the test depends on besides the version: published catalog, live price lists, languages. */
 async function accountState(db: Db, accountId: string) {
@@ -76,9 +71,9 @@ async function accountState(db: Db, accountId: string) {
  * left out (the test runs in chat). "Save version" copies the draft, so the new draft keeps the same hash.
  */
 export function testedHash(v: Pick<VersionRow, "playbook" | "model" | "effort">, s: { catalogVersionId: string | null; liveListIds: readonly string[]; languages: readonly string[] }): string {
-  return createHash("sha256").update(stable({
+  return sha256(stable({
     playbook: v.playbook, model: v.model, effort: v.effort, catalog: s.catalogVersionId, lists: [...s.liveListIds].sort(), languages: s.languages, checks: CHECKS_VERSION,
-  })).digest("hex");
+  }));
 }
 
 /** The free flow check (lib/sales-core validateFlow) on the version's stored flow, against its own settings and stage texts. */

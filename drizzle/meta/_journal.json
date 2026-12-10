@@ -197,6 +197,13 @@
       "when": 1796630683202,
       "tag": "0027_little_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796902031629,
+      "tag": "0028_lush_scourge",
+      "breakpoints": true
     }
   ]
 }

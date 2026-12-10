@@ -6,6 +6,7 @@ import type {
 import type { StoredFlow } from "../lib/sales-core/flow";
 import type { FlowTestProgress, FlowTestReport, FlowTestStatus, FlowTestSuite } from "../lib/flow-test/types";
 import type { StageOverrides } from "../lib/sales-core/stages";
+import type { TurnHeavy, TurnRecord } from "../lib/trace/types";
 
 export const userRole = pgEnum("user_role", ["user", "admin", "super_admin"]);
 
@@ -107,6 +108,12 @@ export const sellerAccounts = pgTable(
     practiceRoomOff: boolean("practice_room_off").notNull().default(false),
     /** Company-level voice settings (Settings › Voice): call recording and its spoken notice. Null = the defaults (both on). */
     voiceSettings: jsonb("voice_settings").$type<AccountVoiceSettings>(),
+    /**
+     * How long an agent trace keeps what the model read (turn_records.heavy; lib/trace/retention.ts), in days: one of
+     * TRACE_KEEP_DAYS, 0 = until deleted. Null = the default (90). Fixed per reply when it is written: a change applies
+     * to new replies only (as call recordings).
+     */
+    traceKeepDays: integer("trace_keep_days"),
     rollout: rolloutMode("rollout").notNull().default("test_only"),
     status: accountStatus("status").notNull().default("setting_up"),
     wentLiveAt: timestamp("went_live_at", { withTimezone: true }),
@@ -2273,3 +2280,72 @@ export const flowTestRuns = pgTable(
 );
 
 export type FlowTestRun = typeof flowTestRuns.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Agent trace (monitoring design WP1, lib/trace): one record per agent message, full stable texts once per hash
+// ---------------------------------------------------------------------------
+
+/**
+ * One agent message's trace (lib/trace/types.ts TurnRecord): what governed it and what happened in its turn. Written
+ * after the message for every conversation (real and test) by lib/agent/turn.ts and the opener send sites; never read
+ * by the model. `heavy` (what the model read: per-turn context and tool results) holds buyer data and is set to null
+ * once `heavy_keep_days` (stamped from the account's setting when written; 0 = until deleted) have passed.
+ */
+export const turnRecords = pgTable(
+  "turn_records",
+  {
+    messageId: uuid("message_id")
+      .primaryKey()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    voiceSessionId: uuid("voice_session_id").references(() => voiceSessions.id, { onDelete: "set null" }),
+    isTest: boolean("is_test").notNull(),
+    /** chat | call */
+    channel: text("channel").notNull(),
+    /** reply | opener | fixed | failed */
+    kind: text("kind").notNull(),
+    agentVersionId: uuid("agent_version_id").references(() => agentVersions.id, { onDelete: "set null" }),
+    playbookHash: text("playbook_hash").notNull(),
+    stableHash: text("stable_hash").notNull(),
+    promptCode: text("prompt_code").notNull(),
+    stepId: text("step_id"),
+    stepVariant: text("step_variant"),
+    objectionPlay: text("objection_play"),
+    record: jsonb("record").$type<TurnRecord>().notNull(),
+    heavy: jsonb("heavy").$type<TurnHeavy>(),
+    /** The keep period of `heavy` in days when written (0 = until deleted); null after a person deleted it. */
+    heavyKeepDays: integer("heavy_keep_days"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("turn_records_account_created_idx").on(t.accountId, t.createdAt),
+    index("turn_records_conversation_created_idx").on(t.conversationId, t.createdAt),
+    index("turn_records_account_version_created_idx").on(t.accountId, t.agentVersionId, t.createdAt),
+    index("turn_records_account_stable_idx").on(t.accountId, t.stableHash),
+  ],
+);
+
+/** Full texts a trace refers to by hash, once per account: the stable prompt / call instructions, and the playbook. No buyer data. */
+export const traceTexts = pgTable(
+  "trace_texts",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    hash: text("hash").notNull(),
+    /** instructions | playbook */
+    kind: text("kind").notNull(),
+    body: text("body").notNull(),
+    bytes: integer("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.hash] })],
+);
+
+export type TurnRecordRow = typeof turnRecords.$inferSelect;
+export type TraceText = typeof traceTexts.$inferSelect;
