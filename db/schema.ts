@@ -2131,9 +2131,10 @@ export type AssistantConversationStatus = "open" | "closed";
 export type AssistantMessageRole = "user" | "assistant" | "tool";
 /** Model usage of one assistant model call: paid by the platform (decision D2), never counted against the account's spend cap. */
 export type AssistantUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
-export const ASSISTANT_AREAS = ["company", "delivery", "knowledge", "prices", "playbook", "plays", "catalog"] as const;
+export const ASSISTANT_AREAS = ["company", "delivery", "knowledge", "prices", "playbook", "plays", "catalog", "sources"] as const;
 export type AssistantArea = (typeof ASSISTANT_AREAS)[number];
-export const CHANGE_RISKS = ["money", "legal", "plain"] as const;
+/** "remove": the change deletes something (a source, a fact, a catalog item); like money and legal, confirmed on its own. */
+export const CHANGE_RISKS = ["money", "legal", "remove", "plain"] as const;
 export type ChangeRisk = (typeof CHANGE_RISKS)[number];
 export const PENDING_CHANGE_STATUSES = ["proposed", "confirmed", "discarded", "failed", "superseded"] as const;
 export type PendingChangeStatus = (typeof PENDING_CHANGE_STATUSES)[number];

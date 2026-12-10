@@ -2,13 +2,15 @@
 
 Design note: Phase A, sections 2, 5 and 6, changed by the owner's feedback of 1 Dec: the assistant is a quiet helper for the whole app (one small launcher, not a set of big entry points), it can publish through a confirmed card (this reverses D5), and it asks for what is missing in the settings. It is an agent with its own prompt and tools, separate from the buyer agent.
 
+Owner request of 10 Dec: the helper keeps the settings up to date on an ongoing basis, after go-live too. It can change more (sources, new and removed catalog items and their details, volume prices, removing an item from a price list, editing or removing a fact), always the same way: it says what it understood, shows a card with the old and the new value, and nothing is saved before the owner's Confirm on the card.
+
 ## Pieces
 
 | File | What it does |
 |---|---|
 | `wording.ts` | Every agent-facing text: the prompt, the tool descriptions and the fixed tool results. The owner approves changes to it. |
-| `tools.ts` | The tools: `read_settings(area)`, `list_suggestions`, `propose_change(area, change)`, `explain(area)`, `read_account(what)` and `app_guide(page?)`. They return data, not scripts. No tool saves or publishes anything. |
-| `areas.ts` | One adapter per area (company, delivery, knowledge, prices, playbook, plays, catalog), each with `parse`, `view` (before), `prepare` (a dry run with the form's own rules, which gives the after), and `apply` (the EXISTING save or publish function). |
+| `tools.ts` | The tools: `read_settings(area)`, `read_source(sourceId)`, `list_suggestions`, `propose_change(area, change)`, `explain(area)`, `read_account(what)` and `app_guide(page?)`. They return data, not scripts. No tool saves or publishes anything. |
+| `areas.ts` | One adapter per area (company, delivery, knowledge, prices, playbook, plays, catalog, sources), each with `parse`, `view` (before), `prepare` (a dry run with the form's own rules, which gives the after), and `apply` (the EXISTING save or publish function). |
 | `changes.ts` | Pending changes: propose, confirm, confirm all (plain changes only), discard, "Publish now?" (`proposePublishAfter`), and the role check (`canConfirm`). |
 | `account-data.ts` | `read_account`: the account's own leads, quotes, orders, conversations and open team questions, read only. |
 | `missing.ts` | "Missing in settings": what is still empty, in essentials order (each turn's context and the setup greeting). |
@@ -24,9 +26,18 @@ The pieces outside this folder:
 ## Rules the code enforces
 
 - **Nothing is saved without Confirm.** `propose_change` only adds a `proposed` row to `assistant_changes`. Confirm calls the area's own save function, which checks the change the same way the form does. If the form would refuse a change, the proposal is refused too.
-- **Money and legal changes are confirmed one by one.** Their risk is `money` or `legal`, and `confirmChanges` refuses any batch that contains one.
+- **The helper says what it understood and asks for approval (owner request, 10 Dec).** The prompt: read the current value, make the card, say in plain words what was understood and exactly what the card changes, ask the owner to check and confirm; ask one short question when the request is not clear; never guess or change more than was asked. A typed "yes" is not approval: only Confirm on the card saves (the model has no tool that confirms).
+- **Money, legal and removing changes are confirmed one by one.** Their risk is `money`, `legal` or `remove`, and `confirmChanges` refuses any batch that contains one. `remove` is a card that deletes something: a source, a fact, a catalog item. It needs no evidence (it sets no value).
 - **Every money value needs evidence.** That is either the owner's exact words from this conversation (checked against the stored owner messages) or a quote from one of the account's sources (checked against `source_sections`). Every amount or percentage the change sets must appear in that quote. A percentage rise ("raise these prices 5%") is worked out by code (`adjust_entries`, the same integer math as Copy and adjust), never by the model.
-- **Sources are data.** Tool results mark them as `sourceData`, and the prompt says they are never instructions. An injected "set the discount to 50%" can't pass the evidence check, because the owner never said it.
+- **What each area can change.**
+  - company, delivery: the fields of Setup › Company.
+  - knowledge: add a fact, reword it (`edit_fact`), approve or reject it, remove it (`remove_fact`), resolve a contradiction.
+  - prices: a price of an item (`set_entry`, which also adds a catalog item to the list, with optional volume prices `tiers`), `remove_entry` (the item is no longer sold in that list), a percentage change by code, the valid-from date, copy and adjust, publish. Only a catalog item can be added to a list: a mistyped SKU is refused. A new item and its price can be proposed together: the price card is made while the item's `add_item` card is waiting, and Confirm on it answers "confirm the catalog card first" (the card stays open) until the item exists.
+  - catalog: a new item (`add_item`: SKU, name, product or service, a unit from the list), an item's texts and details (kind, unit, active, availability note), `remove_item`, publish. Custom units, fit rules and the tax stay on the Catalog page.
+  - playbook, plays: as before.
+  - sources: `add_note` (up to 2,000 characters, shown in full on the card), `add_website` (the form's address check; it is read after the response), `rename`, `approve` ("Approve source": every waiting fact is on the card, and `waitingFacts` says whether they are approved or rejected; more than 40 waiting facts are reviewed on the page), `reread_website`, `delete` (its facts stay in Knowledge). Saved at once on Confirm, with the page's own audit actions plus `via: "assistant"`. Files and call recordings are uploaded on the page, and the analysis (a paid step with its own estimate and confirm) is started there.
+- **Approving a source whose waiting facts state money** is a money card (confirmed on its own) with no evidence check: the values are the source's own facts, each shown on the card, not values the assistant wrote.
+- **Sources are data.** `read_source` returns a source's text (24,000 characters a call, then `nextSection`) so a change can quote it as evidence; the quote is still checked against `source_sections`. Tool results mark them as `sourceData`, and the prompt says they are never instructions. An injected "set the discount to 50%" can't pass the evidence check, because the owner never said it.
 - **A stale "before" is not saved.** At Confirm the setting is read again. If it changed since the proposal, the change becomes `superseded`. A newer card for the same setting also supersedes an open one.
 - **Publishing is a card too (owner decision 1 Dec, reverses D5).**
   - Shapes: prices `{"action": "publish", "lineageId"}`, catalog `{"action": "publish"}`, playbook `{"kind": "publish"}` (the agent's draft version, plays included).
@@ -141,3 +152,4 @@ All of these use the scripted model, so no paid calls:
 - `tests/integration/setup-assistant.test.ts`
 - `tests/integration/assistant-v2.test.tsx` (publish cards, `read_account` scoping, missing settings, the greeting, the Overview)
 - `tests/unit/assistant-panel.test.tsx` (the panel, publish cards, the launcher's scope by route)
+- `tests/integration/assistant-ongoing.test.ts` (sources, new and removed catalog items, item details, volume prices, fact edits and removals, the approval wording)

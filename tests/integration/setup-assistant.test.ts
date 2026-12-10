@@ -259,7 +259,7 @@ describe("setup assistant", () => {
     });
 
     it("no tool publishes: publishing is a card the owner confirms (v2), so confirmed drafts stay drafts until then", async () => {
-      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "list_suggestions", "propose_change", "explain", "read_account", "app_guide"]);
+      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "read_source", "list_suggestions", "propose_change", "explain", "read_account", "app_guide"]);
       expect(await runAssistantTool(db, { accountId: acc, conversationId: await talk("x") }, "publish", {})).toMatchObject({ isError: true });
       // A publish card is only a proposed row: nothing goes live without Confirm (tests/integration/assistant-v2.test.tsx).
       const r = await runAssistantTool(db, { accountId: acc, conversationId: await talk("x") }, "propose_change", { area: "playbook", change: { kind: "publish" } });
