@@ -42,7 +42,7 @@ import { joinRoundTexts, ROUND_TEXT_KEY } from "./round-text";
 import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyArgDescriptionOf, splitSpokenReply, toolDefsWithSpokenReply } from "./call-reply";
 import { chatRunsPromptV2 } from "./v2/switch";
 import { chatStablePromptV2, turnContextV2 } from "./v2/prompt";
-import { chatPriceAsks } from "./v2/price-ask";
+import { chatPriceAsks, missingFieldsOf, priceEarlyFiguresOpen } from "./v2/price-ask";
 import { salesSettingsOf } from "./sales-settings";
 import { splitDone, toolDefsV2 } from "./v2/tools";
 import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "./v2/objection-once";
@@ -274,10 +274,21 @@ export async function runBuyerTurn(
   // What a reply may state besides this turn's tool results: the buyer's own numbers and the quotes the app already showed.
   // Approved 25 Nov: also the seller's approved play facts the agent is given (facts lookup_knowledge returns this turn
   // are tool results, so they count already).
+  // V2 chats (owner, 10 Dec 2026): the "Price asked early" facts' figures only once a quote exists or the price step
+  // gives the unit prices (priceEarlyFiguresOpen); the other plays' facts as before. The old path keeps every play's.
   const chatFigures = [
     ...recent.filter(({ m }) => m.actor === "buyer" || (m.actor === "agent" && m.agentVersionId === null)).map(({ m }) => m.body),
-    ...PLAY_KEYS.flatMap((k) => playFacts(version.playbook.plays?.[k]).map((f) => f.text)),
+    ...PLAY_KEYS.filter((k) => !v2 || k !== "price_early").flatMap((k) => playFacts(version.playbook.plays?.[k]).map((f) => f.text)),
   ];
+  const priceEarlyFacts = v2 ? playFacts(version.playbook.plays?.price_early).map((f) => f.text) : [];
+  const priceEarlyOpen = async (): Promise<boolean> => {
+    const quoteExists = stageFacts.quote !== "none" || pending.some((p) => p.name === "create_quote" && p.r.outcome === "ok");
+    const asks = priceAsks?.counter.count ?? 0;
+    if (quoteExists || asks < 1) return quoteExists;
+    // The deal state as this turn's saves left it (what is still missing for the quote).
+    const now = await readDealState(db, args.accountId, conv.leadId);
+    return priceEarlyFiguresOpen(false, asks, missingFieldsOf(version.playbook, now?.fields), salesSettings.unit_prices_when);
+  };
   // Owner, 26 Nov: the results of earlier tool calls in this conversation are in the history, so the agent knows
   // their figures (as the model read them). A held quote's pricing stays withheld (below).
   const earlierOk = replayed.filter((c) => c.outcome === "ok").map((c) => ({ name: c.name, result: resultForModel(c.result) }));
@@ -345,7 +356,8 @@ export async function runBuyerTurn(
         // Chat turns: the reply is every round's text in order (lib/agent/round-text.ts); the guards check all of it.
         text = joinRoundTexts([...rounds.map((r) => r.text), draft]).joined;
         if (optedOut || round === MAX_TOOL_ROUNDS || !text) break;
-        const allowed = allowedFigures([...chatFigures, ...factFigures.allowed, masked.text, ...earlierOk.map((c) => c.result), ...pending.filter((p) => p.r.outcome === "ok").map((p) => p.r.result)]);
+        const early = priceEarlyFacts.length && (await priceEarlyOpen()) ? priceEarlyFacts : [];
+        const allowed = allowedFigures([...chatFigures, ...early, ...factFigures.allowed, masked.text, ...earlierOk.map((c) => c.result), ...pending.filter((p) => p.r.outcome === "ok").map((p) => p.r.result)]);
         // A quote waiting for the seller's approval (made this turn, or the lead's latest when no quote was made this turn):
         // the totals of this turn's pricing (check_fit, check_offer, create_quote) may not be stated.
         const quotesNow = pending.filter((p) => p.name === "create_quote" && p.r.outcome === "ok");
