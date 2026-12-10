@@ -297,10 +297,10 @@ describe("call helper (lib/trace/call.ts) against the store", () => {
     const c = (await startTestLabChat(db, accountId, admin, { language: "en" }))!;
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, c.conversationId));
     const [version] = await db.select().from(agentVersions).where(eq(agentVersions.id, conv.agentVersionId));
-    const trace = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), traceKeepDays: 180 });
+    const trace = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", traceKeepDays: 180 });
     trace.instructions("CALL INSTRUCTIONS v1", { promptCode: "voice-lean" });
     trace.opening({ continuing: false, expected: "What do you keep cold?", language: "en" });
-    trace.guard("price_cut", "len=42");
+    trace.guard("price_cut", 42);
     const line = async (body: string) => (await db.insert(messages).values({ accountId, conversationId: c.conversationId, actor: "agent", body, agentVersionId: version.id }).returning())[0].id;
     const m1 = await line("Hi, this is the assistant. What do you keep cold?");
     expect(await trace.row(m1, { step: null, tools: [{ name: "update_deal_state", input: {}, outcome: "refused", rule: "Invalid objection", result: { ok: false } }] })).toBe(true);
@@ -310,7 +310,8 @@ describe("call helper (lib/trace/call.ts) against the store", () => {
     expect(rows.map((r) => r.messageId)).toEqual([m1, m2]);
     expect(rows[0].record).toMatchObject({
       kind: "reply", governed: { promptCode: "voice-lean", contextHash: null }, parts: { opening: { source: "welcome_prompt", expected: "What do you keep cold?", language: "en" } },
-      guards: [{ kind: "tool_refused", tool: "update_deal_state", rule: "Invalid objection" }, { kind: "voice", code: "price_cut", detail: "len=42" }],
+      guards: [{ kind: "tool_refused", tool: "update_deal_state", rule: "Invalid objection" }, { kind: "voice", code: "price_cut", detail: "42" }],
+      model: { id: "gpt-realtime-x" },
     });
     expect(rows[1].record.parts.opening).toBeNull();
     expect(rows[1].record.guards).toEqual([]);
@@ -319,10 +320,10 @@ describe("call helper (lib/trace/call.ts) against the store", () => {
     expect(rows[0].record.governed.stableHash).toBe(sha256("CALL INSTRUCTIONS v1"));
     expect(await traceTextOf(db, accountId, sha256("CALL INSTRUCTIONS v1"))).toEqual({ kind: "instructions", body: "CALL INSTRUCTIONS v1" });
     // A failing writer: the line stays, row() says false.
-    const failing = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), recorder: async () => { throw new Error("x"); } });
+    const failing = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", recorder: async () => { throw new Error("x"); } });
     expect(await failing.row(await line("Third."))).toBe(false);
     // A continuing call.
-    const cont = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), recorder: writeTurnRecord });
+    const cont = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", recorder: writeTurnRecord });
     cont.opening({ continuing: true, language: "en" });
     const m4 = await line("Picking up where we left off.");
     await cont.row(m4);
