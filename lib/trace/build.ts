@@ -156,7 +156,8 @@ export function objectionOf(calls: readonly TraceCall[]): TurnRecord["objection"
 export function knowledgeOf(calls: readonly TraceCall[], hits: readonly FactHit[] = []): TurnKnowledge[] {
   const byId = new Map(hits.map((h) => [h.id, h] as const));
   return calls.filter((c) => c.name === "lookup_knowledge" && c.outcome === "ok").map((c) => {
-    const query = maskCardNumbers(String(obj(c.input)?.query ?? "").slice(0, 500)).text;
+    // Masked before the cut: a card number straddling the 500th character is masked whole, never half kept.
+    const query = maskCardNumbers(String(obj(c.input)?.query ?? "")).text.slice(0, 500);
     const facts = Array.isArray(c.result.facts) ? (c.result.facts as unknown[]).map(obj).filter((f): f is Record<string, unknown> => !!f && typeof f.id === "string") : [];
     return {
       query,
@@ -217,6 +218,17 @@ export function openingOf(source: OpenerSource, opener: Playbook["opener"] | nul
     : { source: "general_question", expected: t("buyer.opener.question", undefined, language), language };
 }
 
+/**
+ * A copy of `v` with card numbers masked in every string (object keys and other values as they are), as `heavy.context`.
+ * For what the trace keeps only: the stored tool result and what the model read are never changed.
+ */
+export function maskedValue(v: unknown): unknown {
+  if (typeof v === "string") return maskCardNumbers(v).text;
+  if (Array.isArray(v)) return v.map(maskedValue);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, maskedValue(x)]));
+  return v;
+}
+
 /** The record, what the model read (`heavy`, card numbers masked in the context) and the full texts of one agent message. */
 export function buildTurnRecord(i: TurnInputs): BuiltTurn {
   const calls = i.calls ?? [];
@@ -253,7 +265,7 @@ export function buildTurnRecord(i: TurnInputs): BuiltTurn {
     ...(i.error ? { error: i.error } : {}),
   };
   const heavy: TurnHeavy | null = system
-    ? { context: maskCardNumbers(system[1]).text, results: calls.map((c, n) => ({ sequence: n + 1, name: c.name, view: c.view == null ? null : parsed(c.view) })) }
+    ? { context: maskCardNumbers(system[1]).text, results: calls.map((c, n) => ({ sequence: n + 1, name: c.name, view: c.view == null ? null : maskedValue(parsed(c.view)) })) }
     : null;
   const texts: TraceTextInput[] = [
     { hash: pb.hash, kind: "playbook", body: pb.body },

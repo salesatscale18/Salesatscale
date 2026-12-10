@@ -149,6 +149,19 @@ describe("knowledge", () => {
   });
 });
 
+describe("privacy: card numbers masked before the query is cut", () => {
+  it("a card number straddling the 500th character is masked whole (no digits of it kept)", () => {
+    const card = "4111 1111 1111 1111";
+    // The card starts 8 characters before the cut: cut first, then masked, would keep "4111 111" (too short to mask).
+    const query = "x ".repeat(246) + card + " tail";
+    const [k] = knowledgeOf([ok("lookup_knowledge", { query }, { ok: true, facts: [] })]);
+    expect(k.query.length).toBeLessThanOrEqual(500);
+    expect(k.query.slice(0, 492)).toBe("x ".repeat(246));
+    expect(k.query.slice(492)).toBe("[card number removed …1111] tail".slice(0, 8));
+    expect(k.query).not.toContain("4111 111");
+  });
+});
+
 describe("cards", () => {
   it("only cards the model read (the result's view), with steps offered and taken", () => {
     const view = JSON.stringify({ ok: true, objection_card: { method: "m", concern: "Too expensive", steps: [{ step: 2, move: "b" }, { step: 3, move: "c" }], taken: [{ step: 1, move: "a" }], approved_answers: [{ buyer_says: "x", answer: "y" }] } });
@@ -212,6 +225,24 @@ describe("buildTurnRecord", () => {
     expect(b.heavy!.results).toEqual([{ sequence: 1, name: "search_catalog", view: { ok: true } }, { sequence: 2, name: "reply_figures", view: null }]);
     expect(b.texts.map((t) => t.kind)).toEqual(["playbook", "instructions"]);
     expect(b.texts[1]).toEqual({ hash: sha256("STABLE TEXT"), kind: "instructions", body: "STABLE TEXT" });
+  });
+
+  it("heavy masks card numbers in every string of a tool view; the call's stored result is not changed", () => {
+    const card = "4111 1111 1111 1111";
+    const result = { ok: true, items: [{ note: `paid with ${card}` }] };
+    const view = JSON.stringify({ ok: true, items: [{ note: `paid with ${card}`, n: 4111111111111111 }], said: [card], nested: { deep: { text: `card ${card}.` } } });
+    const call = ok("search_catalog", { query: card }, result, view);
+    const b = buildTurnRecord({ kind: "reply", channel: "chat", version: version(), promptCode: "chat-v2", build: "dev", system, tools, calls: [call] });
+    const v = b.heavy!.results[0].view as { items: { note: string; n: number }[]; said: string[]; nested: { deep: { text: string } } };
+    expect(JSON.stringify(v)).not.toContain(card);
+    expect(v.items[0].note).toMatch(/^paid with /);
+    expect(v.said[0]).toBe("[card number removed …1111]");
+    expect(v.nested.deep.text).toMatch(/^card .*\.$/);
+    // Numbers (not strings) and keys are left as they are.
+    expect(v.items[0].n).toBe(4111111111111111);
+    // The input: the call's result and its view string (what the model read) are unchanged.
+    expect(call.result).toEqual({ ok: true, items: [{ note: `paid with ${card}` }] });
+    expect(call.view).toBe(view);
   });
 
   it("a fixed reply: no model, no heavy, empty stable hash", () => {
