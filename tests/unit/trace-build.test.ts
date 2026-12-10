@@ -54,6 +54,22 @@ describe("retention resolver", () => {
     expect(parseTraceKeepDays(new Map([["traceKeepDays", "180"]]))).toBe(180);
     expect(parseTraceKeepDays(new Map([["traceKeepDays", "7"]]))).toBe(90);
   });
+
+  it("only an integer number or a canonical string of digits is a value", () => {
+    for (const v of [30, 90, 180, 365, 0]) {
+      expect(traceKeepDaysOf(v)).toBe(v);
+      expect(traceKeepDaysOf(String(v))).toBe(v);
+    }
+    // Number("") is 0, Number(" ") is 0, Number([]) is 0, Number("0.0") is 0, Number(null) is 0: none of them is a value.
+    for (const v of ["", " ", "\t", " 90", "90 ", "090", "00", "0.0", "90.0", "1e2", "0x1e", "+90", "-0", [], [90], ["90"], {}, null, undefined, true, false, 90.5, -30, NaN, Infinity, 45, "45"]) {
+      expect(traceKeepDaysOf(v), JSON.stringify(v) ?? String(v)).toBeNull();
+    }
+    // Not a value: the default applies, and the setter refuses it (saveTraceKeepDays returns "invalid" on null).
+    expect(resolveTraceKeepDays(null)).toBe(DEFAULT_TRACE_KEEP_DAYS);
+    expect(parseTraceKeepDays(new Map([["traceKeepDays", " "]]))).toBe(DEFAULT_TRACE_KEEP_DAYS);
+    expect(parseTraceKeepDays(new Map([["traceKeepDays", "0.0"]]))).toBe(DEFAULT_TRACE_KEEP_DAYS);
+    expect(parseTraceKeepDays(new Map([["traceKeepDays", "0"]]))).toBe(0);
+  });
 });
 
 describe("buildId", () => {

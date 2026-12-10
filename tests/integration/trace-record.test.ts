@@ -246,6 +246,7 @@ describe("retention", () => {
   it("the company setting is stamped on new rows only; invalid values are refused", async () => {
     const actor = { userId: admin, actingAs: false };
     expect(await saveTraceKeepDays(db, actor, accountId, 45)).toBe("invalid");
+    for (const v of ["", " ", [], "0.0", null]) expect(await saveTraceKeepDays(db, actor, accountId, v)).toBe("invalid");
     expect(await saveTraceKeepDays(db, actor, accountId, "30")).toBe("saved");
     expect(await saveTraceKeepDays(db, actor, accountId, 30)).toBe("unchanged");
     expect((await db.select({ d: sellerAccounts.traceKeepDays }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId)))[0].d).toBe(30);

@@ -22,11 +22,16 @@ export type TraceKeepDays = (typeof TRACE_KEEP_DAYS)[number];
 export const TRACE_KEEP_UNTIL_DELETED = 0;
 export const DEFAULT_TRACE_KEEP_DAYS: TraceKeepDays = 90;
 
-/** One of TRACE_KEEP_DAYS, or null for anything else (unset, blank, another number). */
+/**
+ * One of TRACE_KEEP_DAYS, or null for anything else. Only an integer number or a string of digits only counts
+ * ("90", 90); whitespace, "", " 90", "090", "90.0", "0.0", "1e2", [], [90], booleans and null are not a value.
+ */
 export function traceKeepDaysOf(v: unknown): TraceKeepDays | null {
-  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
-  const n = Number(v);
-  return (TRACE_KEEP_DAYS as readonly number[]).includes(n) ? (n as TraceKeepDays) : null;
+  let n: number;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && /^\d+$/.test(v) && String(Number(v)) === v) n = Number(v);
+  else return null;
+  return Number.isInteger(n) && (TRACE_KEEP_DAYS as readonly number[]).includes(n) ? (n as TraceKeepDays) : null;
 }
 
 /** The company's keep period with the default filled in (pure). */
