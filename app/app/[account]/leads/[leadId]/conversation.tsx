@@ -414,8 +414,8 @@ export function ConversationPanel({
   /**
    * Agent traces (WP2), loaded by the page only while the steps are shown: the collapsed line of each reply that has
    * a record (by message id), which then replaces the reply's chips; the chips move inside its details. A reply
-   * without a record keeps its chips. `deletable`: "Delete what the agent read" (lead page, account admins, while a
-   * reply still keeps it); `confirm` shows the confirm step.
+   * without a record keeps its chips. `deletable`: "Delete what the agent read…" at the bottom of each open trace
+   * panel (lead page, a role that may delete, while a reply still keeps it); `confirm` shows the confirm step.
    */
   traces?: { lines: Record<string, TurnLineView>; deletable?: { confirm: boolean; href: string; cancelHref: string; back: string } | null };
   /** Account admins: "Delete recording…" on a recorded call's player (lib/voice/recording-playback.ts mayDeleteRecordings). */
@@ -472,7 +472,10 @@ export function ConversationPanel({
     const line = showSteps ? traces?.lines[id] : undefined;
     if (!line) return null;
     return (
-      <TurnTrace line={line} loadDetail={traceDetailAction.bind(null, slug, id)} loadInstructions={rawToolNames ? traceInstructionsAction.bind(null, slug, id) : undefined}>
+      <TurnTrace
+        line={line} loadDetail={traceDetailAction.bind(null, slug, id)} loadInstructions={rawToolNames ? traceInstructionsAction.bind(null, slug, id) : undefined}
+        toolCount={chips?.length ?? 0} deleteHref={traces?.deletable ? traces.deletable.href : undefined}
+      >
         {chips?.length ? <TraceChips trace={chips} /> : null}
       </TurnTrace>
     );
@@ -581,7 +584,6 @@ export function ConversationPanel({
         {c.channel === SIMULATOR_CHANNEL ? <SimulatedChip /> : c.channel === "testlab" ? <TestLabChip /> : <span className="sas-chip sas-chip--plain">{maybe(`conv.channel.${c.channel}`) ?? c.channel}</span>}
         {chatWindow ? <WindowTimer {...windowTimerProps(chatWindow, new Date())} /> : null}
         {steps ? <span className="sas-steps-switch__slot"><AgentStepsSwitch slug={slug} scope="workspace" show={steps.show} back={steps.back} /></span> : null}
-        {showSteps && traces?.deletable && !traces.deletable.confirm ? <a className="sas-trace-delete" href={traces.deletable.href} data-trace-delete="">{t("trace.delete.action")}</a> : null}
       </div>
       {showSteps && traces?.deletable?.confirm ? (
         <div style={{ padding: "0 16px 8px" }} data-trace-delete-confirm="">

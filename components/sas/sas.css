@@ -139,14 +139,15 @@
 .sas-msg__trace { display: flex; flex-wrap: wrap; gap: 4px; }
 /* Agent trace (components/sas/trace): one quiet line under a reply, details on demand (native details/summary). */
 .sas-trace { align-self: stretch; max-width: 100%; text-align: start; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.sas-trace > summary { list-style: none; display: flex; align-items: flex-start; gap: 4px; cursor: pointer; width: fit-content; max-width: 100%; margin-inline-start: auto; padding: 2px 4px; border-radius: var(--radius-sm); }
+.sas-trace > summary { list-style: none; display: flex; align-items: center; gap: 4px; cursor: pointer; width: fit-content; max-width: 100%; min-width: 0; margin-inline-start: auto; padding: 2px 4px; border-radius: var(--radius-sm); }
 .sas-trace > summary::-webkit-details-marker { display: none; }
 .sas-trace > summary:hover { color: var(--ink); background: var(--surface-sunken); }
 .sas-trace > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.sas-trace > summary .sas-ico { width: 12px; height: 12px; flex: none; margin-top: 2px; transition: transform 120ms; }
+.sas-trace > summary .sas-ico { width: 12px; height: 12px; flex: none; transition: transform 120ms; }
 .sas-trace:not([open]) > summary .sas-ico { transform: rotate(-90deg); }
 [dir="rtl"] .sas-trace:not([open]) > summary .sas-ico { transform: rotate(90deg); }
-.sas-trace__text { overflow-wrap: anywhere; }
+/* One line: cut with an ellipsis; the whole line is the summary's title. */
+.sas-trace__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sas-trace__basis { font-style: italic; }
 .sas-trace__body { margin-top: 6px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); display: flex; flex-direction: column; gap: var(--space-3); }
 .sas-trace__body:empty { display: none; }
@@ -156,6 +157,13 @@
 .sas-trace__row { display: grid; grid-template-columns: minmax(96px, 34%) 1fr; gap: 8px; }
 .sas-trace__row dt { color: var(--ink-muted); }
 .sas-trace__row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sas-trace__row--wide { grid-template-columns: 1fr; }
+/* What the agent reported about its own reply: neutral text under one grey label (never green, never a check mark). */
+.sas-trace__reported { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); }
+.sas-trace__reported-label { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-muted); font-size: 11px; }
+.sas-trace__version { margin: 0; color: var(--ink-muted); }
+.sas-trace__chips { margin-top: 4px; }
+.sas-trace__delete { align-self: flex-start; color: var(--ink-muted); font-size: 12px; }
 .sas-trace__row[data-tone="warn"] dd { color: var(--warning); }
 .sas-trace__row[data-tone="muted"] dd { color: var(--ink-muted); }
 .sas-trace__note { display: block; color: var(--ink-muted); }
@@ -165,8 +173,6 @@
 .sas-trace__pre { margin: 4px 0 0; max-height: 320px; overflow: auto; padding: var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-sm); font: 400 11px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sas-trace .sas-msg__trace { justify-content: flex-start; }
 @media (max-width: 767px) { .sas-trace__row { grid-template-columns: 1fr; gap: 0; } }
-/* "Delete what the agent read" (lead page): a quiet link beside the steps switch. */
-.sas-trace-delete { font-size: 12px; color: var(--ink-muted); }
 .sas-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding-inline: 6px; border-radius: var(--radius-sm); font: 500 11px/16px var(--font-mono); background: var(--surface-raised); color: var(--ink-muted); border: 1px solid var(--line); }
 .sas-chip .sas-ico { width: 12px; height: 12px; }
 .sas-channel-pill .sas-ico { width: 12px; height: 12px; }

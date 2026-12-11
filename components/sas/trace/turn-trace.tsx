@@ -7,17 +7,24 @@
  * that re-check access on the server. Nothing here decides what a viewer may see: the view-model it gets is already
  * the viewer's (platform fields are never sent to account users).
  *
- * Native details/summary (focusable, announces expanded/collapsed). The details load when it is first opened;
- * `children` (the reply's tool chips) show inside it.
+ * Native details/summary (focusable, announces expanded/collapsed). The line is one line, cut with an ellipsis (the
+ * whole text in its title). The details load when it is first opened; `children` (the reply's tool chips) go in a
+ * closed "Tools used (n)" fold at the end. `deleteHref`: "Delete what the agent read…" at the bottom of the open
+ * panel (the caller passes it only to a role that may delete, while the conversation still keeps some).
  */
 import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
+import { InfoTip } from "@/components/sas/info-tip";
 import { t } from "@/lib/i18n";
 import type { DetailSection, TurnDetailView, TurnLineView } from "@/lib/trace/view";
 
 type Load<T> = () => Promise<T>;
 
-export function TurnTrace({ line, detail: initial = null, loadDetail, loadInstructions, children }: {
+export function TurnTrace({ line, detail: initial = null, loadDetail, loadInstructions, children, toolCount = 0, deleteHref }: {
+  /** How many tools the chips show (the fold's count). */
+  toolCount?: number;
+  /** "Delete what the agent read…" (the conversation's confirm step). */
+  deleteHref?: string;
   line: TurnLineView;
   /** The opened view when the caller already has it (else `loadDetail` fetches it on first open). */
   detail?: TurnDetailView | null;
@@ -44,72 +51,92 @@ export function TurnTrace({ line, detail: initial = null, loadDetail, loadInstru
   };
   return (
     <details className="sas-trace" onToggle={open} data-trace-line="">
-      <summary className="sas-trace__line" aria-label={`${t("trace.detail.open")}: ${line.text}`}>
+      <summary className="sas-trace__line" title={line.text || undefined} aria-label={`${t("trace.line.title")}: ${line.text || t("trace.line.empty")}`}>
         <Icon name="chevron-down" />
         <TraceLineText line={line} />
       </summary>
       <div className="sas-trace__body" data-trace-detail={detail ? "" : undefined}>
         {state === "loading" ? <p className="sas-small sas-trace__status" role="status">{t("trace.detail.loading")}</p> : null}
         {state === "failed" ? <p className="sas-small sas-trace__status" role="status">{t("trace.detail.failed")}</p> : null}
-        {detail ? <TurnTraceDetail detail={detail} loadInstructions={loadInstructions} tools={children} /> : children ? <TraceToolsSection>{children}</TraceToolsSection> : null}
+        {detail ? <TurnTraceDetail detail={detail} loadInstructions={loadInstructions} tools={children} toolCount={toolCount} /> : children ? <ToolsFold count={toolCount}>{children}</ToolsFold> : null}
+        {deleteHref ? <a className="sas-trace__delete" href={deleteHref} data-trace-delete="">{t("trace.delete.link")}</a> : null}
       </div>
     </details>
   );
 }
 
-/** The line's parts joined by " · ", a basis label after any part that is not recorded. */
+/** The line's parts joined by " · ", one line (the ellipsis is CSS). */
 export function TraceLineText({ line }: { line: TurnLineView }) {
+  return <span className="sas-trace__text">{line.parts.length ? line.text : t("trace.line.empty")}</span>;
+}
+
+/** The reply's tool chips, in a closed fold: "Tools used (3)". */
+function ToolsFold({ count, children }: { count: number; children: ReactNode }) {
   return (
-    <span className="sas-trace__text">
-      {line.parts.length ? null : t("trace.line.empty")}
-      {line.parts.map((p, i) => (
-        <span key={i}>
-          {i ? <span aria-hidden="true"> · </span> : null}
-          {p.text}
-          {p.basis ? <span className="sas-trace__basis"> ({p.basis})</span> : null}
-        </span>
-      ))}
-    </span>
+    <details className="sas-trace__more" data-trace-section="tools">
+      <summary>{t("trace.tools.used", { n: count })}</summary>
+      <div className="sas-trace__chips">{children}</div>
+    </details>
   );
 }
 
-function TraceToolsSection({ children }: { children: ReactNode }) {
-  return (
-    <section className="sas-trace__section" data-trace-section="tools">
-      <h4 className="sas-trace__title">{t("trace.section.tools")}</h4>
-      {children}
-    </section>
+function Row({ r }: { r: DetailSection["rows"][number] }) {
+  const value = <span className={r.code ? "sas-trace__code" : undefined} dir="auto">{r.href ? <a href={r.href}>{r.value}</a> : r.value}</span>;
+  const extra = (
+    <>
+      {r.basis ? <span className="sas-trace__basis"> ({r.basis})</span> : null}
+      {r.source ? (
+        <span className="sas-trace__note" dir="auto">
+          {r.source.href ? <a href={r.source.href}>{r.source.label}</a> : r.source.label}
+          {r.source.locator ? <> · {r.source.locator}</> : null}
+        </span>
+      ) : null}
+      {r.note ? <span className="sas-trace__note" dir="auto">{r.note}</span> : null}
+    </>
+  );
+  return r.label ? (
+    <div className="sas-trace__row" data-tone={r.tone}>
+      <dt>{r.label}</dt>
+      <dd>{value}{extra}</dd>
+    </div>
+  ) : (
+    <div className="sas-trace__row sas-trace__row--wide" data-tone={r.tone}>
+      <dd>{value}{extra}</dd>
+    </div>
   );
 }
 
 function Rows({ section }: { section: DetailSection }) {
+  const recorded = section.rows.filter((r) => !r.reported);
+  const reported = section.rows.filter((r) => r.reported);
   return (
     <section className="sas-trace__section" data-trace-section={section.key}>
       <h4 className="sas-trace__title">{section.title}</h4>
-      <dl className="sas-trace__rows">
-        {section.rows.map((r, i) => (
-          <div key={i} className="sas-trace__row" data-tone={r.tone}>
-            <dt>{r.label}</dt>
-            <dd>
-              <span className={r.code ? "sas-trace__code" : undefined} dir="auto">{r.href ? <a href={r.href}>{r.value}</a> : r.value}</span>
-              {r.basis ? <span className="sas-trace__basis"> ({r.basis})</span> : null}
-              {r.note ? <span className="sas-trace__note" dir="auto">{r.noteHref ? <a href={r.noteHref}>{r.note}</a> : r.note}</span> : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {recorded.length ? <dl className="sas-trace__rows">{recorded.map((r, i) => <Row key={i} r={r} />)}</dl> : null}
+      {reported.length ? (
+        <div className="sas-trace__reported" data-trace-reported="">
+          {section.reported ? (
+            <span className="sas-trace__reported-label">
+              {section.reported.label}
+              <InfoTip label={section.reported.label}>{section.reported.info}</InfoTip>
+            </span>
+          ) : null}
+          <dl className="sas-trace__rows">{reported.map((r, i) => <Row key={i} r={r} />)}</dl>
+        </div>
+      ) : null}
     </section>
   );
 }
 
 /** The opened view: the sections, the tool chips, and for platform staff the instructions and what the agent read. */
-export function TurnTraceDetail({ detail, loadInstructions, tools }: { detail: TurnDetailView; loadInstructions?: Load<string | null>; tools?: ReactNode }) {
+export function TurnTraceDetail({ detail, loadInstructions, tools, toolCount = 0 }: { detail: TurnDetailView; loadInstructions?: Load<string | null>; tools?: ReactNode; toolCount?: number }) {
   const plain = detail.sections.filter((s) => s.key !== "technical");
   const tech = detail.sections.find((s) => s.key === "technical");
   return (
     <>
       {plain.map((s) => <Rows key={s.key} section={s} />)}
-      {tools ? <TraceToolsSection>{tools}</TraceToolsSection> : null}
+      <p className="sas-trace__version" data-trace-version="">{detail.version}</p>
+      {tools ? <ToolsFold count={toolCount}>{tools}</ToolsFold> : null}
       {tech ? <Rows section={tech} /> : null}
       {detail.instructions && loadInstructions ? <Instructions load={loadInstructions} /> : null}
       {detail.read ? (

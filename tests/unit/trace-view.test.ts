@@ -41,12 +41,10 @@ describe("turnLine: one quiet line, empty parts left out", () => {
     expect(turnLine(rec({ step: { ...step, label: "Discover" } }), t).text).toBe("Step 2 · Discover");
   });
 
-  it("the objection is labelled agent reported; without a step it names the play only", () => {
+  it("the objection: its name only (no prefix, no basis suffix: the panel carries the label)", () => {
     const line = turnLine(rec({ objection }), t);
-    expect(line.text).toBe("Objection: Too expensive, step 2 (agent reported)");
-    expect(line.parts).toEqual([{ text: "Objection: Too expensive, step 2", basis: "agent reported" }]);
-    expect(turnLine(rec({ objection: { ...objection, step: null } }), t).text).toBe("Objection: Too expensive (agent reported)");
-    expect(turnLine(rec({ objection: { ...objection, play: "need_to_think", step: null } }), t).text).toBe("Objection: \"I need to think\" or \"I'll ask my partner\" (agent reported)");
+    expect(line).toEqual({ text: "Too expensive", parts: [{ text: "Too expensive" }] });
+    expect(turnLine(rec({ objection: { ...objection, play: "need_to_think", step: null } }), t).text).toBe("\"I need to think\" or \"I'll ask my partner\"");
   });
 
   it("facts from knowledge lookups: 1 fact, n facts, none found", () => {
@@ -69,15 +67,14 @@ describe("turnLine: one quiet line, empty parts left out", () => {
     expect(op("none")).toBe("");
   });
 
-  it("all parts, in order; a failed reply says so first", () => {
-    expect(turnLine(rec({ step, objection, knowledge, guards: [figures] }), t).text)
-      .toBe("Step 2 · Understand · Objection: Too expensive, step 2 (agent reported) · 1 fact · price corrected");
+  it("all parts in order: step · objection name · counts · guard word; a failed reply says so first", () => {
+    expect(turnLine(rec({ step, objection, knowledge, guards: [figures] }), t).text).toBe("Step 2 · Understand · Too expensive · 1 fact · price corrected");
     expect(turnLine(rec({ kind: "failed", step }), t).text).toBe("Reply failed · Step 2 · Understand");
   });
 
-  it("never shows ids, hashes, model or tool names", () => {
+  it("never shows ids, hashes, model or tool names, or a basis suffix", () => {
     const text = JSON.stringify(turnLine(rec({ step, objection, knowledge, guards: [refused, figures] }), t));
-    for (const bad of [HASH, "claude-sonnet", "create_quote", "too_expensive", knowledge[0].facts[0].id, "understand\""]) expect(text).not.toContain(bad);
+    for (const bad of [HASH, "claude-sonnet", "create_quote", "too_expensive", knowledge[0].facts[0].id, "understand\"", "agent reported", "Objection:"]) expect(text).not.toContain(bad);
   });
 });
 
@@ -98,91 +95,100 @@ describe("turnDetail for account users: the plain view", () => {
   const view = turnDetail(full(), { platform: false, facts, links, playbookEditedSince: true, costMicros: 12_345, heavy, heavyState: "held", keptDays: 90, rawTools: ["create_quote"] }, t, (n) => (n === "create_quote" ? "Quote created" : "Tool used"));
   const json = JSON.stringify(view);
   const section = (k: string) => view.sections.find((s) => s.key === k);
+  const rows = (k: string) => section(k)!.rows.map((r) => [r.label, r.value, ...(r.note ? [r.note] : []), ...(r.reported ? ["reported"] : [])]);
 
-  it("builds no platform fields at all (stripped, not hidden): no technical section, no instructions, nothing the agent read", () => {
-    expect(view.sections.map((s) => s.key)).toEqual(["governed", "step", "parts", "objection", "sources", "guards"]);
+  it("a busy reply: at most four sections, about eight rows, in order; no platform fields at all", () => {
+    expect(view.sections.map((s) => s.key)).toEqual(["did", "guards", "sources", "parts"]);
+    // Two checks, two parts rows and a lookup header here; the scripted busy reply (integration) is about 8.
+    expect(view.sections.reduce((n, s) => n + s.rows.length, 0)).toBe(11);
     expect(view).not.toHaveProperty("instructions");
     expect(view).not.toHaveProperty("read");
-    for (const bad of [HASH, CTX_HASH, "b".repeat(12), "claude-sonnet", "chat-v2", "abc1234", "create_quote", "lookup_knowledge", "too_expensive", "business_type", "Deal so far", "$0.0123", "1,200", "understand\"", "tool_refused", "figures_rewrite"]) {
+    for (const bad of [HASH, CTX_HASH, "b".repeat(12), "claude-sonnet", "chat-v2", "abc1234", "create_quote", "lookup_knowledge", "too_expensive", "business_type", "Deal so far", "$0.0123", "1,200", "understand\"", "tool_refused", "figures_rewrite", "agent reported", "₪12,345"]) {
       expect(json, bad).not.toContain(bad);
     }
     // Ids appear only inside the links' addresses, never in shown text.
-    const shown = JSON.stringify(view.sections.map((s) => s.rows.map(({ href: _h, noteHref: _n, ...r }) => r)));
+    const shown = JSON.stringify(view.sections.map((s) => s.rows.map(({ href: _h, source, ...r }) => ({ ...r, source: source?.label }))));
     expect(shown).not.toContain(knowledge[0].facts[0].id);
     expect(shown).not.toContain(knowledge[0].facts[0].sourceId!);
   });
 
-  it("governed by: version and status; playbook edited since", () => {
-    expect(section("governed")!.rows).toEqual([
-      { label: "Version", value: "Version 3 · live" },
-      { label: "Playbook", value: "Edited since this reply", tone: "warn" },
+  it("what it did: the step's rows, then the objection under one reported label (once, with its explanation)", () => {
+    expect(rows("did")).toEqual([
+      ["Step", "2 · Understand"],
+      ["Still missing for the quote", "Number of sites, Business type"],
+      ["", "Prices not allowed yet"],
+      ["Objection", "Too expensive · open", "reported"],
+      ["", "Answered steps 1 and 2", "reported"],
     ]);
-    const same = turnDetail(rec(), { platform: false, playbookEditedSince: false }, t);
-    expect(same.sections[0].rows[1]).toEqual({ label: "Playbook", value: "Not edited since", tone: "muted" });
-    expect(turnDetail(rec(), { platform: false, playbookEditedSince: null }, t).sections[0].rows).toHaveLength(1);
-    expect(turnDetail(rec({ governed: { ...rec().governed, versionNumber: null, versionStatus: null } }), { platform: false }, t).sections[0].rows[0]).toMatchObject({ value: "Not recorded" });
+    expect(section("did")!.reported).toEqual({ label: "Reported by the agent", info: "The agent said this about its own reply. It isn't checked." });
+    expect(json.split("Reported by the agent").length - 1).toBe(1);
+    // Rows that restate the line or the open objection are gone.
+    for (const gone of ["Step used", "Open when the reply started", "Answered it", "Prices allowed"]) expect(json).not.toContain(gone);
   });
 
-  it("step: title, what is missing for the quote, prices allowed, paused", () => {
-    expect(section("step")!.rows).toEqual([
-      { label: "Step", value: "2 · Understand" },
-      { label: "Still missing for the quote", value: "Number of sites, Business type" },
-      { label: "Prices allowed", value: "No" },
-    ]);
-    const s = turnDetail(rec({ channel: "call", step: { ...step, variant: "recommend_off", paused: true, missingForQuote: [], pricesAllowed: true } }), { platform: false }, t).sections.find((x) => x.key === "step")!;
-    expect(s.rows).toEqual([
-      { label: "Step the agent was told", value: "2 · Understand" },
-      { label: "Variant", value: "Without a recommendation step" },
-      { label: "Still missing for the quote", value: "None" },
-      { label: "Prices allowed", value: "Yes" },
-      { label: "Paused", value: "For an open objection" },
-    ]);
+  it("answered: a sentence for one step and for several; not answered yet; prices allowed leaves no row; paused only without an objection", () => {
+    const did = (r: TurnRecord) => turnDetail(r, { platform: false }, t).sections.find((s) => s.key === "did")!.rows.map((x) => x.value);
+    expect(did(rec({ objection: { ...objection, stepsUsed: [1] } }))).toEqual(["Too expensive · open", "Answered step 1"]);
+    expect(did(rec({ objection: { ...objection, stepsUsed: [1, 2, 3] } }))).toContain("Answered steps 1, 2 and 3");
+    expect(did(rec({ objection: { ...objection, stepsUsed: [], step: 1, attempt: false, status: "settled" } }))).toEqual(["Too expensive · settled", "Not answered yet"]);
+    expect(did(rec({ objection: { ...objection, stepsUsed: [], step: 3, attempt: true } }))).toContain("Answered step 3");
+    expect(did(rec({ channel: "call", step: { ...step, variant: "recommend_off", paused: true, missingForQuote: [], pricesAllowed: true } }))).toEqual(["2 · Understand", "Without a recommendation step", "For an open objection"]);
+    expect(did(rec({ step: { ...step, paused: true }, objection }))).not.toContain("For an open objection");
+    // No objection: no reported label.
+    expect(turnDetail(rec({ step }), { platform: false }, t).sections[0].reported).toBeUndefined();
   });
 
-  it("playbook parts: the card given (own or default, steps offered and taken), counts in the instructions; the opening and its question", () => {
-    expect(section("parts")!.rows).toEqual([
-      { label: "Card given", value: "Too expensive (your card)", note: "Steps offered: 1, 2, 3 · already taken: 1 · 2 approved answers · 1 play facts" },
-      { label: "In its instructions", value: "2 approved answers, 1 play facts" },
-    ]);
-    const op = turnDetail(rec({ kind: "opener", governed: { ...rec().governed, stableHash: "" }, parts: { ...rec().parts, opening: { source: "playbook_question", expected: "What do you keep cold?" } } }), { platform: false }, t);
-    expect(op.sections.find((x) => x.key === "parts")!.rows).toEqual([{ label: "Opening", value: "playbook question", note: "Question: \"What do you keep cold?\"" }]);
-    expect(op.sections[0].rows).toContainEqual({ label: "Reply", value: "The opening message, from a template" });
-  });
-
-  it("objection: every saved field carries agent reported; what was open at the start is recorded (no label)", () => {
-    const rows = section("objection")!.rows;
-    expect(rows.slice(0, 5).every((r) => r.basis === "agent reported")).toBe(true);
-    expect(rows.map((r) => [r.label, r.value])).toEqual([
-      ["Objection", "Too expensive"], ["Step used", "2"], ["Answered it", "Yes"], ["Status", "Open"], ["So far", "steps 1, 2 · answers given: 1"], ["Open when the reply started", "Too expensive"],
-    ]);
-    expect(rows[5].basis).toBeUndefined();
-  });
-
-  it("sources: the query, the fact text as Knowledge has it, linked; source and locator linked to the source page; a removed fact says so", () => {
-    expect(section("sources")!.rows).toEqual([
-      { label: "Looked up", value: "\"sensor warranty\"" },
-      { label: "Fact", value: "Sensors come with a 24-month warranty.", href: `/app/acme/setup/knowledge?panel=${knowledge[0].facts[0].id}`, note: "Terms, p.5", noteHref: `/app/acme/setup/sources/${knowledge[0].facts[0].sourceId}` },
-    ]);
-    const gone = turnDetail(rec({ knowledge }), { platform: false, facts: {}, links }, t).sections.find((x) => x.key === "sources")!;
-    expect(gone.rows[1]).toEqual({ label: "Fact", value: "Removed from Knowledge", tone: "muted", note: "Terms, p.5" });
-    const none = turnDetail(rec({ knowledge: [{ query: "x", facts: [] }] }), { platform: false }, t).sections.find((x) => x.key === "sources")!;
-    expect(none.rows[1]).toMatchObject({ value: "Nothing found" });
-  });
-
-  it("guards in plain words, the rule in words; no codes", () => {
-    expect(section("guards")!.rows).toEqual([
-      { label: "Check", value: "Quote created: refused", note: "Rule: Missing details: number of sites" },
-      { label: "Check", value: "A price in the reply did not match the quote, so the reply was rewritten", note: "Prices: ₪12,345" },
+  it("checks: the price case reads as its title with the explanation under it; other guards in plain words with the rule", () => {
+    expect(rows("guards")).toEqual([
+      ["", "Quote created: refused", "Rule: Missing details: number of sites"],
+      ["", "Price fixed by a check", "A price in the reply did not match the quote, so the reply was rewritten"],
     ]);
     const all = turnDetail(rec({ guards: [{ kind: "fixed_reply", code: "opt_out" }, { kind: "fixed_reply", code: "weird" }, { kind: "voice", code: "price_cut", detail: "3" }, { kind: "max_rounds" }] }), { platform: false }, t);
     expect(all.sections.find((x) => x.key === "guards")!.rows.map((r) => r.value)).toEqual([
       "A fixed reply was sent: the buyer asked to stop", "A fixed reply was sent", "A spoken line was adjusted by a check", "The agent used too many steps, so it stopped and replied",
     ]);
     expect(JSON.stringify(all)).not.toContain("price_cut");
+    expect(turnDetail(rec({ step, parts: { ...rec().parts, approvedAnswersInStable: 0, playFactsInStable: 0 } }), { platform: false }, t).sections.map((x) => x.key)).toEqual(["did"]);
+  });
+
+  it("sources: the query in grey, the fact as plain text, the source's name as its link with the locator after it; removed facts say so", () => {
+    expect(section("sources")!.rows).toEqual([
+      { label: "", value: "Looked up \"sensor warranty\"", tone: "muted" },
+      { label: "", value: "Sensors come with a 24-month warranty.", source: { label: "Terms", href: `/app/acme/setup/sources/${knowledge[0].facts[0].sourceId}`, locator: "p.5" } },
+    ]);
+    // A fact added by hand (no source page): its name links to the fact in Knowledge.
+    const hand = turnDetail(rec({ knowledge: [{ query: "q", facts: [{ ...knowledge[0].facts[0], sourceId: null }] }] }), { platform: false, facts, links }, t).sections.find((x) => x.key === "sources")!;
+    expect(hand.rows[1].source).toEqual({ label: "Terms", href: `/app/acme/setup/knowledge?panel=${knowledge[0].facts[0].id}`, locator: "p.5" });
+    const gone = turnDetail(rec({ knowledge }), { platform: false, facts: {}, links }, t).sections.find((x) => x.key === "sources")!;
+    expect(gone.rows[1]).toMatchObject({ value: "Removed from Knowledge", tone: "muted", source: { label: "Terms", locator: "p.5" } });
+    const none = turnDetail(rec({ knowledge: [{ query: "x", facts: [] }] }), { platform: false }, t).sections.find((x) => x.key === "sources")!;
+    expect(none.rows[1]).toMatchObject({ value: "Nothing found", tone: "muted" });
+  });
+
+  it("playbook parts: \"Card: Too expensive · your own card\", steps as one short sentence, counts with the right noun; zero values hidden", () => {
+    expect(rows("parts")).toEqual([
+      ["Card", "Too expensive · your own card", "Offered steps 1, 2 and 3; already took step 1. 2 approved answers, 1 play fact"],
+      ["In its instructions", "2 approved answers, 1 play fact"],
+    ]);
+    const zero = rec({ parts: { ...rec().parts, approvedAnswersInStable: 0, playFactsInStable: 0, cards: [{ play: "too_expensive", own: false, stepsOffered: [2], stepsTaken: [], approvedAnswers: 0, playFacts: 0 }] } });
+    const z = turnDetail(zero, { platform: false }, t).sections.find((x) => x.key === "parts")!;
+    expect(z.rows).toEqual([{ label: "Card", value: "Too expensive · default", note: "Offered step 2." }]);
+    expect(JSON.stringify(z)).not.toMatch(/\b0 (approved|play)/);
+    const op = turnDetail(rec({ kind: "opener", governed: { ...rec().governed, stableHash: "" }, parts: { ...rec().parts, opening: { source: "playbook_question", expected: "What do you keep cold?" } } }), { platform: false }, t);
+    expect(op.sections.find((x) => x.key === "parts")!.rows).toEqual([{ label: "Opening", value: "playbook question", note: "Question: \"What do you keep cold?\"" }]);
+    expect(op.version).toBe("Version 3 · live · the opening message, from a template");
+  });
+
+  it("the version: one grey line; \"playbook edited since\" only when it was", () => {
+    expect(view.version).toBe("Version 3 · live · playbook edited since");
+    expect(turnDetail(rec(), { platform: false, playbookEditedSince: false }, t).version).toBe("Version 3 · live");
+    expect(turnDetail(rec(), { platform: false, playbookEditedSince: null }, t).version).toBe("Version 3 · live");
+    expect(turnDetail(rec({ governed: { ...rec().governed, versionNumber: null, versionStatus: null } }), { platform: false }, t).version).toBe("Version not recorded");
+    expect(JSON.stringify(turnDetail(rec(), { platform: false, playbookEditedSince: false }, t))).not.toContain("Not edited since");
   });
 
   it("sections with nothing in them are left out", () => {
-    expect(turnDetail(rec({ governed: { ...rec().governed, stableHash: "" } }), { platform: false }, t).sections.map((s) => s.key)).toEqual(["governed"]);
+    expect(turnDetail(rec({ governed: { ...rec().governed, stableHash: "" } }), { platform: false }, t).sections).toEqual([]);
   });
 });
 
@@ -192,7 +198,7 @@ describe("turnDetail for platform staff: the technical layer too", () => {
   const val = (label: string) => tech.rows.find((r) => r.label === label);
 
   it("model, effort, rounds, tokens, cost (inferred), timings, prompt, build, hashes, step id, raw tool names", () => {
-    expect(view.sections.map((s) => s.key)).toEqual(["governed", "step", "parts", "objection", "sources", "guards", "technical"]);
+    expect(view.sections.map((s) => s.key)).toEqual(["did", "guards", "sources", "parts", "technical"]);
     expect(val("Model")).toEqual({ label: "Model", value: "claude-sonnet-5-5", code: true });
     expect(val("Effort")!.value).toBe("medium");
     expect(val("Model rounds")!.value).toBe("2");
@@ -206,6 +212,7 @@ describe("turnDetail for platform staff: the technical layer too", () => {
     expect(val("Tools")!.value).toBe("lookup_knowledge, create_quote");
     // Guards keep their plain words and add the code for staff.
     expect(view.sections.find((s) => s.key === "guards")!.rows[0].note).toBe("Rule: Missing details: number of sites · tool_refused · create_quote");
+    expect(view.sections.find((s) => s.key === "guards")!.rows[1].note).toBe("A price in the reply did not match the quote, so the reply was rewritten · Prices: ₪12,345 · figures_rewrite");
   });
 
   it("the instructions can be loaded; what the agent read while kept", () => {
@@ -248,7 +255,7 @@ describe("helpers", () => {
 
   it("basis labels: none for recorded", () => {
     expect(basisLabel("recorded", t)).toBeUndefined();
-    expect(basisLabel("agent_reported", t)).toBe("agent reported");
+    expect(basisLabel("agent_reported", t)).toBe("reported by the agent");
     expect(basisLabel("inferred", t)).toBe("inferred");
   });
 

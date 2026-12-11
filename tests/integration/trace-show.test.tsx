@@ -170,9 +170,9 @@ describe("the line per reply", () => {
     expect(anyHeld).toBe(true);
     expect(lines[agentIds[0]].text).toMatch(/^Opening: (playbook question|default question)$/);
     expect(lines[agentIds[1]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · 2 facts$/);
-    expect(lines[agentIds[2]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Objection: Too expensive, step 1 \(agent reported\)$/);
+    expect(lines[agentIds[2]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Too expensive$/);
     expect(lines[agentIds[3]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · price corrected$/);
-    expect(lines[agentIds[4]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Objection: Too expensive, step 2 \(agent reported\) · \d+ facts? · price corrected$/);
+    expect(lines[agentIds[4]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Too expensive · \d+ facts? · price corrected$/);
     // Another account sees none of them.
     expect((await turnLinesFor(db, other.id, convId, t)).lines).toEqual({});
   });
@@ -184,8 +184,11 @@ describe("the line per reply", () => {
     save("inbox-lines", html);
     expect(count(html, LINE)).toBe(5);
     expect(html).toContain("2 facts");
-    expect(html).toContain("Objection: Too expensive, step 1");
-    expect(html).toContain("(agent reported)");
+    expect(html).toContain("Too expensive");
+    // One line each, cut by CSS, the whole text in the summary's title; no basis suffix in account output.
+    expect(html).toMatch(/<summary class="sas-trace__line" title="Step \d+ · [A-Z][a-z]+ · Too expensive · \d+ facts? · price corrected"/);
+    expect(html).toContain('<span class="sas-trace__text">');
+    expect(html).not.toContain("agent reported");
     expect(html).toContain("price corrected");
     // The chips moved inside the lines: the bare reply's chip row is outside any line.
     const bareAt = html.indexOf("An older reply.");
@@ -221,27 +224,51 @@ describe("details on demand: authorization and stripping on the server", () => {
     const d = await traceDetailAction(acc.slug, agentIds[1]);
     expect(d).not.toBeNull();
     const json = JSON.stringify(d);
-    expect(d!.sections.map((s) => s.key)).toEqual(["governed", "step", "parts", "sources"]);
+    expect(d!.sections.map((s) => s.key)).toEqual(["did", "sources"]);
     expect(d).not.toHaveProperty("instructions");
     expect(d).not.toHaveProperty("read");
     expect(json).toContain("Sensors have a 24-month warranty.");
+    // The seeded facts were added by hand: the source name links to the fact in Knowledge.
     expect(json).toContain(`/app/${acc.slug}/setup/knowledge?panel=`);
     const [row] = await db.select().from(turnRecords).where(eq(turnRecords.messageId, agentIds[1]));
     for (const bad of [row.record.governed.playbookHash, row.record.governed.stableHash.slice(0, 12), row.record.model.id, row.record.governed.promptCode, "lookup_knowledge", row.heavy!.context.slice(0, 40)]) {
       expect(json, bad).not.toContain(bad);
     }
     expect(await traceInstructionsAction(acc.slug, agentIds[1])).toBeNull();
-    // The objection reply: agent reported on each saved field.
-    const o = (await traceDetailAction(acc.slug, agentIds[2]))!.sections.find((s) => s.key === "objection")!;
-    expect(o.rows[0]).toMatchObject({ value: "Too expensive", basis: "agent reported" });
+    // The objection reply: the objection is grouped under the one reported label.
+    const o = (await traceDetailAction(acc.slug, agentIds[2]))!.sections.find((s) => s.key === "did")!;
+    expect(o.rows.filter((r) => r.reported).map((r) => r.value)).toEqual(["Too expensive · open", "Answered step 1"]);
+    expect(o.reported!.label).toBe("Reported by the agent");
     const g = (await traceDetailAction(acc.slug, agentIds[3]))!.sections.find((s) => s.key === "guards")!;
-    expect(g.rows[0].value).toBe("A price in the reply did not match the quote, so the reply was rewritten");
+    expect(g.rows[0]).toMatchObject({ value: "Price fixed by a check", note: "A price in the reply did not match the quote, so the reply was rewritten" });
+  });
+
+  it("the busy reply (lookup, objection, price check) as an account user: four sections, about eight rows, one label", async () => {
+    asSeller();
+    const d = (await traceDetailAction(acc.slug, agentIds[4]))!;
+    expect(d.sections.map((s) => s.key)).toEqual(["did", "guards", "sources", "parts"]);
+    const rows = d.sections.flatMap((s) => s.rows.map((r) => `${s.key}: ${[r.label, r.value].filter(Boolean).join(" = ")}${r.source ? ` [${r.source.label}${r.source.locator ? ` · ${r.source.locator}` : ""}]` : ""}${r.note ? ` (${r.note})` : ""}${r.reported ? " {reported}" : ""}`));
+    expect(rows).toEqual([
+      "did: Step = 2 · Understand",
+      "did: Still missing for the quote = Number of sites",
+      "did: Prices not allowed yet",
+      "did: Objection = Too expensive · open {reported}",
+      "did: Answered steps 1 and 2 {reported}",
+      "guards: Price fixed by a check (A price in the reply did not match the quote, so the reply was rewritten)",
+      "sources: Looked up \"installation included\"",
+      "sources: Installation is included in the first year. [Terms · p.5]",
+      "parts: Card = Too expensive · default (Offered steps 3, 4, 5 and 6; already took steps 1 and 2.)",
+    ]);
+    expect(d.version).toBe("Version 1 · draft");
+    const json = JSON.stringify(d);
+    expect(json.split("Reported by the agent").length - 1).toBe(1);
+    expect(json).not.toContain("agent reported");
   });
 
   it("platform staff also get the technical layer, the instructions and what the agent read", async () => {
     asStaff();
     const d = (await traceDetailAction(acc.slug, agentIds[1]))!;
-    expect(d.sections.map((s) => s.key)).toEqual(["governed", "step", "parts", "sources", "technical"]);
+    expect(d.sections.map((s) => s.key)).toEqual(["did", "sources", "technical"]);
     const tech = d.sections.find((s) => s.key === "technical")!;
     expect(tech.rows.find((r) => r.label === "Tools")!.value).toBe("lookup_knowledge");
     expect(tech.rows.find((r) => r.label === "Cost")!.value).toMatch(/^\$\d+\.\d{4}$|^No price for this model$/);
@@ -271,13 +298,22 @@ describe("details on demand: authorization and stripping on the server", () => {
     const chips = <TraceChips trace={[{ kind: "tool", label: "Deal details updated" }]} />;
     const open = (html: string) => html.replace('<details class="sas-trace"', '<details open="" class="sas-trace"');
     const chips4 = <TraceChips trace={[{ kind: "knowledge", label: "Looked up knowledge" }, { kind: "tool", label: "Deal details updated" }, { kind: "tool", label: "Reply figures checked", outcome: "refused" }]} />;
-    const a = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={seller}>{chips4}</TurnTrace>));
-    const p = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={plat} loadInstructions={async () => null}>{chips4}</TurnTrace>));
+    const del = `/app/${acc.slug}/leads/${leadId}?trace_delete=1#conversation`;
+    const a = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={seller} toolCount={3} deleteHref={del}>{chips4}</TurnTrace>));
+    const p = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={plat} toolCount={3} deleteHref={del} loadInstructions={async () => null}>{chips4}</TurnTrace>));
     void chips;
     const wrap = (html: string) => `<div style="max-width:720px;padding:16px"><div class="sas-chat" style="max-height:none;overflow:visible"><div class="sas-msg sas-msg--agent" style="max-width:100%"><div class="sas-msg__bubble">Installation is included in the first year. Would it help to start with one site?</div>${html}</div></div></div>`;
     save("reply-account", wrap(a));
     save("reply-platform", wrap(p));
-    expect(a).toContain('data-trace-section="objection"');
+    expect(a).toContain('data-trace-section="did"');
+    expect(a.split("Reported by the agent").length - 1).toBeGreaterThanOrEqual(1);
+    expect(a).toContain("data-trace-reported");
+    expect(a).not.toContain("agent reported");
+    // Tools: a closed fold with the count, after the version line; the delete link last.
+    expect(a).toMatch(/data-trace-version="">Version 1 · draft<\/p><details class="sas-trace__more" data-trace-section="tools"><summary>Tools used \(3\)<\/summary>/);
+    expect(a.indexOf("data-trace-delete")).toBeGreaterThan(a.indexOf("Tools used"));
+    // Neutral only: no success tone or check mark on anything the agent reported.
+    expect(a).not.toMatch(/success|lucide-check/);
     expect(a).toContain('data-trace-section="sources"');
     expect(a).toContain('data-trace-section="guards"');
     expect(a).toContain("Deal details updated");
@@ -292,14 +328,12 @@ describe("details on demand: authorization and stripping on the server", () => {
 describe("playbook edited since", () => {
   it("the version's playbook changes after the reply: the detail says so", async () => {
     asSeller();
-    const before = (await traceDetailAction(acc.slug, agentIds[1]))!.sections[0].rows;
-    expect(before).toContainEqual({ label: "Playbook", value: "Not edited since", tone: "muted" });
+    expect((await traceDetailAction(acc.slug, agentIds[1]))!.version).toBe("Version 1 · draft");
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
     const draft = await ensureDraftVersion(db, acc.id);
     expect(draft.id).toBe(conv.agentVersionId);
     await saveDraftPlaybook(db, acc.id, { ...draft.playbook, maxDiscountBp: 500 });
-    const after = (await traceDetailAction(acc.slug, agentIds[1]))!.sections[0].rows;
-    expect(after).toContainEqual({ label: "Playbook", value: "Edited since this reply", tone: "warn" });
+    expect((await traceDetailAction(acc.slug, agentIds[1]))!.version).toBe("Version 1 · draft · playbook edited since");
   });
 });
 
@@ -335,17 +369,27 @@ describe("Settings › Privacy: how long what the agent read is kept", () => {
 });
 
 describe("Delete what the agent read (lead page)", () => {
-  it("the quiet action and its confirm step show on the lead page while steps are on", async () => {
+  it("a small link at the bottom of each open trace panel (not beside the switch), and its confirm step", async () => {
     asSeller();
     stepsOn();
     const html = await leadPage();
-    expect(html).toContain('data-trace-delete=""');
-    expect(html).toContain(`href="/app/${acc.slug}/leads/${leadId}?trace_delete=1#conversation"`);
+    const link = `<a class="sas-trace__delete" href="/app/${acc.slug}/leads/${leadId}?trace_delete=1#conversation" data-trace-delete="">Delete what the agent read…</a>`;
+    expect(count(html, link)).toBe(5);
+    // Inside the trace panels only: never in the conversation header.
+    const head = html.slice(html.indexOf('id="conv-h"'), html.indexOf('class="sas-chat"'));
+    expect(head).not.toContain("data-trace-delete");
+    // Each one is the last thing in its trace panel.
+    for (const piece of html.split('<details class="sas-trace"').slice(1)) expect(piece).toMatch(/data-trace-delete="">Delete what the agent read…<\/a><\/div><\/details>/);
     expect(html).not.toContain("data-trace-delete-confirm");
+    // A role that may not delete does not get it.
+    holder.access = { account: acc, user: seller, actingAs: false, role: "viewer" };
+    expect(await leadPage()).not.toContain("data-trace-delete");
+    asSeller();
     const confirm = await leadPage({ trace_delete: "1" });
     save("lead-delete-confirm", confirm);
     expect(confirm).toContain("data-trace-delete-confirm");
-    expect(confirm).toContain(t("trace.delete.confirm"));
+    expect(confirm).toContain("Delete what the agent read for this conversation?");
+    expect(confirm).toContain("every reply in this conversation");
     // Conversations does not offer it.
     expect(await inbox()).not.toContain('data-trace-delete=""');
   });
