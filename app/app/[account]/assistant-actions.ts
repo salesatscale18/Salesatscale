@@ -5,6 +5,7 @@
  * who may confirm is decided here, on the server (canConfirm: the account's own members, not platform staff).
  * The turn itself streams from ./assistant/turn/route.ts.
  */
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { appDb, requireAccount } from "@/lib/auth/account";
 import { confirmChange, confirmChanges, discardChange, proposePublishAfter } from "@/lib/assistant/changes";
@@ -34,6 +35,8 @@ export async function confirmChangeAction(slug: string, conversationId: string, 
   const a = await requireAccount(slug);
   const r = await confirmChange(appDb, a, a.account.id, changeId);
   if (r.ok) revalidatePath(`/app/${a.account.slug}`, "layout");
+  // A confirmed website is read after the response, as on the Sources page.
+  if (r.ok && r.later) after(r.later);
   return view(slug, r.ok ? r.change.conversationId : r.change?.conversationId ?? conversationId, r.ok ? undefined : r.error);
 }
 
@@ -42,6 +45,7 @@ export async function confirmChangesAction(slug: string, conversationId: string,
   if (!(await getConversation(appDb, a.account.id, conversationId))) return { ok: false, error: RESULT_TEXT.notFound };
   const r = await confirmChanges(appDb, a, a.account.id, Array.isArray(changeIds) ? changeIds.filter((x) => typeof x === "string") : []);
   if (r.ok) revalidatePath(`/app/${a.account.slug}`, "layout");
+  if (r.ok) for (const x of r.results) if (x.ok && x.later) after(x.later);
   const failed = r.ok ? r.results.find((x) => !x.ok) : null;
   return view(slug, conversationId, !r.ok ? r.error : failed && !failed.ok ? failed.error : undefined);
 }

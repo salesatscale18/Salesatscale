@@ -258,7 +258,8 @@ export async function loadGuardedInstructions(
   const ctx = await loadClassicInstructions(db, switched ? { ...a, conv: { ...a.conv, language: opts.language! } } : a, { recap: opts.recap, resumed: opts.resumed, woke: opts.woke });
   // A call that starts the conversation (no agent message yet: the hand-over's "Talk now") speaks the opener the chat
   // would post, word for word (lib/voice-guarded/chat-opener.ts: lib/chat/start.ts writtenOpenerText), not Classic's
-  // own build of it. Unchanged when they are the same or the chat would post nothing (a test-lab chat: Classic's).
+  // own build of it; a simulated chat with "Simulate WhatsApp rules" on posts the WhatsApp template, but the call
+  // speaks the playbook opening. Unchanged when they are the same or the chat would post nothing (a test-lab chat: Classic's).
   let { opener, openerPrompt, instructions } = ctx;
   if (!ctx.continuing && !opts.resumed && !opts.woke && !switched) {
     const written = await chatOpenerText(db, a).catch(() => null);

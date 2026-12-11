@@ -5,7 +5,7 @@
  * - confirmChange / confirmChanges: the owner's Confirm (server action, role checked by the caller with
  *   canConfirm). A setting that changed since the proposal → `superseded` (ask again). Applied through the area's
  *   existing save function; a refusal → `failed` with the form's message. Audited with source "assistant".
- *   Money and legal changes are confirmed one by one; plain ones may be confirmed together.
+ *   Money, legal and removing changes are confirmed one by one; plain ones may be confirmed together.
  * - discardChange: the owner's Discard.
  * - proposePublishAfter: "Publish now?" on a confirmed draft change: the publish card for its draft, made by code.
  * Publish cards (owner decision 1 Dec) go through the same propose → confirm. Their "after" is the draft as it is;
@@ -82,6 +82,7 @@ export async function proposeChange(db: Db, accountId: string, conversationId: s
   const evidence = await verifiedEvidence(db, accountId, conversationId, input.evidence);
   // Principle 4: money (and legal) values only from the owner's own words or a quote in a source; never guessed.
   // A publish card sets no new value: it shows the draft the owner already confirmed (and is confirmed on its own).
+  // A card that only removes something sets no value either.
   if (prepared.risk !== "plain" && !prepared.noEvidence) {
     if (!evidence) return { ok: false, error: RESULT_TEXT.moneyNeedsEvidence };
     const said = numbersIn(evidence.quote);
@@ -101,8 +102,10 @@ export async function proposeChange(db: Db, accountId: string, conversationId: s
 }
 
 export type ConfirmResult =
-  | { ok: true; change: AssistantChange }
-  | { ok: false; reason: "not_allowed" | "not_found" | "not_open" | "one_by_one" | "stale" | "failed"; error: string; change?: AssistantChange };
+  /** `later`: work the change leaves for after the response (a website to read): the caller schedules it. */
+  | { ok: true; change: AssistantChange; later?: () => Promise<unknown> }
+  /** `blocked`: another card must be confirmed first (a new item's catalog card before its price); the card stays open. */
+  | { ok: false; reason: "not_allowed" | "not_found" | "not_open" | "one_by_one" | "stale" | "blocked" | "failed"; error: string; change?: AssistantChange };
 
 async function openChange(db: Db, accountId: string, changeId: string) {
   if (!isUuid(changeId)) return null;
@@ -140,6 +143,8 @@ export async function confirmChange(
     const row = await setStatus(db, c, { status: "superseded", error: RESULT_TEXT.stale }, now);
     return { ok: false, reason: "stale", error: RESULT_TEXT.stale, change: row };
   }
+  const wait = await adapter.blocked?.(db, account, c.change);
+  if (wait) return { ok: false, reason: "blocked", error: wait, change: c };
   const r = await adapter.apply(db, actor, account, c.change);
   if (!r.ok) {
     const row = await setStatus(db, c, { status: "failed", error: r.error }, now);
@@ -150,7 +155,7 @@ export async function confirmChange(
     accountId, action: "assistant.change_confirmed", targetType: `assistant:${c.area}`, targetId: c.targetRef,
     details: { source: "assistant", conversationId: c.conversationId, changeId: c.id, risk: c.risk, summary: c.summary, before: c.before, after: c.after, evidence: c.evidence },
   });
-  return { ok: true, change: row };
+  return { ok: true, change: row, ...(r.later ? { later: r.later } : {}) };
 }
 
 /**

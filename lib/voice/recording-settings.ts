@@ -21,8 +21,14 @@ export const DEFAULT_RECORDING_KEEP_DAYS: RecordingKeepDays = 180;
 
 export type ResolvedRecordingSettings = { recordCalls: boolean; recordingNotice: boolean; keepDays: RecordingKeepDays };
 
-const keepDaysOf = (v: unknown): RecordingKeepDays | null =>
-  v !== null && v !== undefined && v !== "" && (RECORDING_KEEP_DAYS as readonly number[]).includes(Number(v)) ? (Number(v) as RecordingKeepDays) : null;
+/**
+ * A keep period from a stored value or a form field: an integer, or a string of digits only; anything else (" ", [],
+ * "0.0", "30.0", " 30", true, NaN...) is null, so it never becomes 0 ("until deleted") through Number()'s coercion.
+ */
+const keepDaysOf = (v: unknown): RecordingKeepDays | null => {
+  const n = typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null;
+  return n !== null && (RECORDING_KEEP_DAYS as readonly number[]).includes(n) ? (n as RecordingKeepDays) : null;
+};
 
 /** The company's recording settings with the defaults filled in (both switches on, 180 days, when unset). */
 export function resolveRecordingSettings(s: AccountVoiceSettings | null | undefined): ResolvedRecordingSettings {

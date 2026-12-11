@@ -302,7 +302,7 @@ describe("assistant v2", () => {
     }, 180_000);
 
     it("returns counts and recent items with links, scoped to the account; no phone numbers or emails", async () => {
-      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "list_suggestions", "propose_change", "explain", "read_account", "app_guide"]);
+      expect(ASSISTANT_TOOL_NAMES).toEqual(["read_settings", "read_source", "list_suggestions", "propose_change", "explain", "read_account", "app_guide"]);
       const demoLeads = await db.select().from(leads).where(eq(leads.accountId, demo.id));
       expect(demoLeads.length).toBeGreaterThan(0);
       const conv = await talk(demo.id);

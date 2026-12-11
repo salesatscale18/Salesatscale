@@ -8,22 +8,32 @@
  * {"action": "publish"} and playbook {"kind": "publish"} show the draft against the live version and, on Confirm,
  * call the EXISTING publish function (publishPriceList, publishDraft, saveAndMakeLive) with its own checks
  * (entryProblems, an active product, a draft) and its own audit. The version live before is kept.
+ * Owner request, 10 Dec: the assistant keeps the settings up to date after go-live too, so the areas also cover the
+ * company's sources (add a note or a website, rename, delete, approve, read a website again), new and removed catalog
+ * items and their details, volume prices and removing an item from a price list, and editing or removing a fact.
+ * A change that removes something has the risk "remove": confirmed on its own, like money.
  */
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import {
-  PLAY_KEYS, type AssistantArea, type ChangeRisk, type ChangeView, type DeliveryLeadTime, type PlayCard, type PlayKey, type Playbook, type SellerAccount,
+  assistantChanges, PLAY_KEYS, type AssistantArea, type ChangeRisk, type ChangeView, type DeliveryLeadTime, type PlayCard, type PlayKey, type Playbook, type SellerAccount,
 } from "@/db/schema";
-import type { Actor } from "@/lib/accounts/audit";
+import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { parseCompany, saveCompany, saveDeliveryLeadTime } from "@/lib/accounts/company";
 import { parseMajorToMinor } from "@/lib/accounts/rules";
 import { getOrderFormSettings } from "@/lib/orders/settings";
 import { leadTimeOrNull, leadTimeText, parseLeadTime } from "@/lib/delivery/eta";
-import { addFact, ensureDraftVersion, getFact, listVersions, saveAndMakeLive, setFactStatus } from "@/lib/agent/service";
+import { addFact, ensureDraftVersion, getFact, listVersions, removeFact, saveAndMakeLive, setFactStatus, updateFact } from "@/lib/agent/service";
 import { parseFactInput } from "@/lib/agent/knowledge";
-import { openContradictions, resolveContradiction } from "@/lib/pipeline/service";
+import { approveSource, openContradictions, openFactConflicts, resolveContradiction, sourceDisplayStatus } from "@/lib/pipeline/service";
+import {
+  addNote, addWebsite, checkNote, deleteSource, getSource, listSourceFacts, listSources, markWebsiteForReread, readWebsite, renameSource, SourceInputError, UnsafeUrlError,
+} from "@/lib/sources/service";
+import { normalizePaths } from "@/lib/sources/website";
+import { parsePublicUrl } from "@/lib/sources/ssrf";
 import { formatMoney } from "@/lib/domain/money";
 import {
-  copyAndAdjust, entriesOf, entryProblems, listPriceLists, normalizeEntry, priceListVersion, publishPriceList, saveDraftMeta, setEntry, isIsoDate, type EntryInput,
+  copyAndAdjust, entriesOf, entryProblems, listPriceLists, normalizeEntry, priceListVersion, publishPriceList, removeEntry, saveDraftMeta, setEntry, isIsoDate, type EntryInput,
 } from "@/lib/pricing/price-lists";
 import { adjustMinor, adjustmentRatio, minorDigits, ROUNDINGS, type Rounding } from "@/lib/pricing/adjust";
 import { defaultPlaybook, isPlayKey, parsePlaybookRows, parsePlayRow, type PlayRowInput } from "@/lib/agent/playbook";
@@ -34,7 +44,8 @@ import { offerRowsOf, offersOf, type OfferRowInput } from "@/lib/agent/offer-set
 import { mergePricesQuoteSettings, salesSettingsOf, SALES_SETTINGS_IN_EFFECT } from "@/lib/agent/sales-settings";
 import { salesSettingDef, type SalesSettingDef } from "@/lib/sales-core";
 import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
-import { autoAddRulesOf, catalogState, draftItemIdFor, itemsOf, publishDraft, rulesOf, saveDraftItem } from "@/lib/catalog/service";
+import { autoAddRulesOf, catalogState, draftItemIdFor, itemsOf, publishDraft, removeDraftItem, rulesOf, saveDraftItem } from "@/lib/catalog/service";
+import { isUnitKey, UNIT_KEYS } from "@/lib/pricing/units";
 import { diffVersions, type ChangeRow, type Seg } from "@/lib/agent/version-diff";
 import { versionModelId } from "@/lib/voice/settings";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -55,7 +66,7 @@ export type Prepared = {
   moneyValues: number[];
   /** Notes for the card, e.g. "SENS-1: the recurring price is missing." (a draft may have them; Publish refuses). */
   notes?: string[];
-  /** A publish card: it sets no new value (it shows the draft the owner already confirmed), so no evidence is needed. */
+  /** A card that sets no new value (a publish card shows the draft the owner already confirmed; a removal only takes away), so no evidence is needed. */
   noEvidence?: true;
 };
 
@@ -64,13 +75,16 @@ export type AreaAdapter = {
   target(op: Op): string;
   view(db: Db, account: SellerAccount, op: Op): Promise<ChangeView | Fail>;
   prepare(db: Db, account: SellerAccount, op: Op, before: ChangeView): Promise<Prepared | Fail>;
-  apply(db: Db, actor: Actor, account: SellerAccount, op: Op): Promise<{ ok: true } | Fail>;
+  /** `later`: work to run after the response (reading a website); the caller schedules it, tests may skip it. */
+  apply(db: Db, actor: Actor, account: SellerAccount, op: Op): Promise<{ ok: true; later?: () => Promise<unknown> } | Fail>;
   /** The page with the form where the change lands (under /app/<slug>). */
   formPath(op: Op): string;
   /** A draft area: the page where it is published; null when the change is live at once (or is the publish itself). */
   publishPath(op: Op): string | null;
   /** A publish card: what it publishes. Its "after" (the draft) is checked again at Confirm, as its "before" is. */
   publishKind?(op: Op): PublishKind | null;
+  /** Why the card cannot be confirmed yet (another card comes first), or null. The card stays open. */
+  blocked?(db: Db, account: SellerAccount, op: Op): Promise<string | null>;
 };
 
 /** The publish card that makes a confirmed draft change live ("Publish now?"), or null when the change is not in a draft. */
@@ -235,8 +249,16 @@ function parseOp(op: Op) {
 }
 
 // ---------------------------------------------------------------------------
-// Knowledge (Setup › Knowledge): addFact, setFactStatus, resolveContradiction. Live at once (status only).
+// Knowledge (Setup › Knowledge): addFact, updateFact, setFactStatus, removeFact, resolveContradiction. Live at once.
 // ---------------------------------------------------------------------------
+
+/** An edit_fact change over the fact as it is: the Knowledge form's rules (parseFactInput) on the merged values. */
+function factEdit(op: Op, current: ChangeView) {
+  return parseFactInput({
+    topic: (op.topic as string | undefined) ?? current.Topic ?? "", statement: (op.statement as string | undefined) ?? current.Fact ?? "",
+    source: (op.source as string | undefined) ?? current.Source ?? "",
+  });
+}
 
 const knowledge: AreaAdapter = {
   parse(raw) {
@@ -254,21 +276,36 @@ const knowledge: AreaAdapter = {
         }
         return { ok: true, op: { action: "resolve_contradiction", runId: raw.runId, index: raw.index, choice, other: str(raw.other, 1000) ?? "" } };
       }
+      case "edit_fact": {
+        const topic = str(raw.topic, 100), statement = str(raw.statement), source = str(raw.source, 300);
+        if (!isUuid(raw.factId) || (topic === undefined && statement === undefined && source === undefined)) {
+          return fail('Send {"action": "edit_fact", "factId": "<id>", "topic"?, "statement"?, "source"?} with what changes.');
+        }
+        return { ok: true, op: { action: "edit_fact", factId: raw.factId, ...(topic !== undefined ? { topic } : {}), ...(statement !== undefined ? { statement } : {}), ...(source !== undefined ? { source } : {}) } };
+      }
+      case "remove_fact":
+        if (!isUuid(raw.factId)) return fail('Send {"action": "remove_fact", "factId": "<id>"}.');
+        return { ok: true, op: { action: "remove_fact", factId: raw.factId } };
       default:
-        return fail('Unknown knowledge action. Use "add_fact", "set_fact_status" or "resolve_contradiction".');
+        return fail('Unknown knowledge action. Use "add_fact", "edit_fact", "set_fact_status", "remove_fact" or "resolve_contradiction".');
     }
   },
   target(op) {
-    if (op.action === "set_fact_status") return `fact:${op.factId}`;
+    if (op.action === "set_fact_status" || op.action === "edit_fact" || op.action === "remove_fact") return `fact:${op.factId}`;
     if (op.action === "resolve_contradiction") return `contradiction:${op.runId}:${op.index}`;
     return `fact:new:${String(op.topic).toLowerCase()}:${String(op.statement).slice(0, 60).toLowerCase()}`;
   },
   async view(db, account, op) {
     if (op.action === "add_fact") return { Fact: null };
-    if (op.action === "set_fact_status") {
+    if (op.action === "set_fact_status" || op.action === "remove_fact") {
       const f = await getFact(db, account.id, op.factId as string);
       if (!f) return fail("This fact was not found.");
       return { Fact: f.statement, Topic: f.topic, Status: f.status };
+    }
+    if (op.action === "edit_fact") {
+      const f = await getFact(db, account.id, op.factId as string);
+      if (!f) return fail("This fact was not found.");
+      return { Fact: f.statement, Topic: f.topic, Source: f.sourceLabel ?? null };
     }
     const c = (await openContradictions(db, account.id)).find((x) => x.runId === op.runId && x.index === op.index);
     if (!c) return fail("This contradiction is not open (already resolved, or not found).");
@@ -283,6 +320,16 @@ const knowledge: AreaAdapter = {
     }
     if (op.action === "set_fact_status") {
       return { ok: true, after: { ...before, Status: op.status as string }, ...textsRisk([before.Fact]) };
+    }
+    if (op.action === "remove_fact") {
+      return { ok: true, after: { Fact: null, Topic: null, Status: null }, risk: "remove", moneyValues: [], noEvidence: true };
+    }
+    if (op.action === "edit_fact") {
+      const p = factEdit(op, before);
+      if (!p.ok) return fail(firstError(p.errors));
+      const after = { Fact: p.value.statement, Topic: p.value.topic, Source: p.value.sourceLabel };
+      // A new wording that states money needs evidence, as a new fact does; a new topic or source label does not.
+      return { ok: true, after, ...textsRisk(after.Fact === before.Fact ? [] : [after.Fact]) };
     }
     const c = (await openContradictions(db, account.id)).find((x) => x.runId === op.runId && x.index === op.index)!;
     if (op.choice === "other") {
@@ -305,6 +352,16 @@ const knowledge: AreaAdapter = {
     if (op.action === "set_fact_status") {
       return (await setFactStatus(db, account.id, op.factId as string, op.status as "approved" | "rejected")) ? { ok: true } : fail("This fact was not found.");
     }
+    if (op.action === "remove_fact") {
+      return (await removeFact(db, account.id, op.factId as string)) ? { ok: true } : fail("This fact was not found.");
+    }
+    if (op.action === "edit_fact") {
+      const f = await getFact(db, account.id, op.factId as string);
+      if (!f) return fail("This fact was not found.");
+      const p = factEdit(op, { Fact: f.statement, Topic: f.topic, Source: f.sourceLabel ?? null });
+      if (!p.ok) return fail(firstError(p.errors));
+      return (await updateFact(db, account.id, f.id, p.value)) ? { ok: true } : fail("This fact was not found.");
+    }
     const ok = await resolveContradiction(db, actor, account.id, { runId: op.runId as string, index: op.index as number, choice: op.choice as string, other: op.other as string });
     return ok ? { ok: true } : fail("This contradiction could not be resolved. It may have changed.");
   },
@@ -313,17 +370,27 @@ const knowledge: AreaAdapter = {
 };
 
 // ---------------------------------------------------------------------------
-// Prices (Setup › Prices): setEntry, saveDraftMeta (valid from), copyAndAdjust. Draft only; Publish on the page.
+// Prices (Setup › Prices): setEntry (volume prices included), removeEntry, saveDraftMeta (valid from), copyAndAdjust.
+// Draft only; it goes live through a publish card or Publish on the page.
 // ---------------------------------------------------------------------------
 
-type PartInput = { charged: boolean; price: string | null; period?: "month" | "year" };
+type TierInput = { minQty: number; price: string };
+type PartInput = { charged: boolean; price: string | null; period?: "month" | "year"; tiers?: TierInput[] };
+type Tier = { minQty: number; priceMinor: number };
 const readPart = (v: unknown, recurring: boolean): PartInput | null | Fail => {
   if (v === undefined) return null;
   if (!isObj(v) || typeof v.charged !== "boolean") return fail('Each part is {"charged": true, "price": "1200"} (major units, as the owner said it) or {"charged": false}.');
   const price = v.price === null || v.price === undefined ? null : typeof v.price === "string" || typeof v.price === "number" ? String(v.price) : undefined;
   if (price === undefined) return fail("The price must be text such as \"1200\" or \"1,200.50\".");
   const period = v.period === "year" ? "year" : v.period === "month" ? "month" : undefined;
-  return { charged: v.charged, price, ...(recurring && period ? { period } : {}) };
+  let tiers: TierInput[] | undefined;
+  if (v.tiers !== undefined) {
+    const ok = Array.isArray(v.tiers) && v.tiers.length <= 10
+      && v.tiers.every((x) => isObj(x) && typeof x.minQty === "number" && Number.isInteger(x.minQty) && (typeof x.price === "string" || typeof x.price === "number"));
+    if (!ok) return fail('"tiers" is a list of up to 10 volume prices: [{"minQty": 10, "price": "550"}] (from 10 units, 550 each), or [] for none.');
+    tiers = (v.tiers as { minQty: number; price: string | number }[]).map((x) => ({ minQty: x.minQty, price: String(x.price) }));
+  }
+  return { charged: v.charged, price, ...(recurring && period ? { period } : {}), ...(tiers ? { tiers } : {}) };
 };
 
 async function shownList(db: Db, accountId: string, lineageId: string) {
@@ -331,17 +398,25 @@ async function shownList(db: Db, accountId: string, lineageId: string) {
   return lists.find((l) => l.lineageId === lineageId) ?? null;
 }
 
-const partText = (charged: boolean, minor: number | null, currency: string, period?: "month" | "year" | null) =>
-  !charged ? "not charged" : minor === null ? "price missing" : formatMoney(minor, currency, period ? { period } : {});
+/** One part's price as the card shows it, volume prices included: "₪1,200.00; from 10: ₪1,100.00". */
+function partText(charged: boolean, minor: number | null, currency: string, period?: "month" | "year" | null, tiers: readonly Tier[] = []) {
+  if (!charged) return "not charged";
+  const base = minor === null ? "price missing" : formatMoney(minor, currency, period ? { period } : {});
+  const from = [...tiers].sort((a, b) => a.minQty - b.minQty).map((t) => `from ${t.minQty}: ${formatMoney(t.priceMinor, currency)}`);
+  return [base, ...from].join("; ");
+}
 
-type EntryShape = { oneTimeCharged: boolean; oneTimeMinor: number | null; recurringCharged: boolean; recurringMinor: number | null; recurringPeriod?: "month" | "year" | null };
+type EntryShape = {
+  oneTimeCharged: boolean; oneTimeMinor: number | null; recurringCharged: boolean; recurringMinor: number | null; recurringPeriod?: "month" | "year" | null;
+  oneTimeTiers?: Tier[]; recurringTiers?: Tier[];
+};
 
 /** One SKU's prices as card rows, one row per part: "SENS-1 · one-time" ₪1,200.00, "SENS-1 · recurring" not charged. */
 function entryView(sku: string, e: EntryShape | null, currency: string): ChangeView {
   if (!e) return { [`${sku} · one-time`]: "not sold", [`${sku} · recurring`]: "not sold" };
   return {
-    [`${sku} · one-time`]: partText(e.oneTimeCharged, e.oneTimeMinor, currency),
-    [`${sku} · recurring`]: partText(e.recurringCharged, e.recurringMinor, currency, e.recurringPeriod ?? "month"),
+    [`${sku} · one-time`]: partText(e.oneTimeCharged, e.oneTimeMinor, currency, null, e.oneTimeTiers),
+    [`${sku} · recurring`]: partText(e.recurringCharged, e.recurringMinor, currency, e.recurringPeriod ?? "month", e.recurringTiers),
   };
 }
 
@@ -391,32 +466,65 @@ async function pricePublish(db: Db, accountId: string, lineageId: string) {
   return { ok: true as const, ...sides, draftEntries };
 }
 
-async function entryInput(db: Db, accountId: string, op: Op): Promise<{ ok: true; input: EntryInput; currency: string; values: number[] } | Fail> {
+/** True when a card that adds this SKU to the catalog is waiting for the owner (the new item's price may be proposed with it). */
+async function addItemWaiting(db: Db, accountId: string, sku: string): Promise<boolean> {
+  const open = await db.select({ change: assistantChanges.change }).from(assistantChanges)
+    .where(and(eq(assistantChanges.accountId, accountId), eq(assistantChanges.area, "catalog"), eq(assistantChanges.targetRef, `catalog:${sku}`), eq(assistantChanges.status, "proposed")));
+  return open.some((c) => c.change.action === "add_item");
+}
+
+/** A price for an item that is not in the price list yet and not in the catalog: the SKU, else null. */
+async function notInCatalog(db: Db, accountId: string, op: Op): Promise<string | null> {
+  const list = await shownList(db, accountId, op.lineageId as string);
+  if (!list) return null;
+  const sku = String(op.sku).trim().toUpperCase();
+  if ((await entriesOf(db, accountId, list.shown.id)).some((e) => e.sku === sku)) return null;
+  return (await catalogState(db, accountId)).items.some((i) => i.sku === sku) ? null : sku;
+}
+
+async function entryInput(db: Db, accountId: string, op: Op, opts: { waitingItemOk?: boolean } = {}): Promise<{ ok: true; input: EntryInput; currency: string; values: number[] } | Fail> {
   const list = await shownList(db, accountId, op.lineageId as string);
   if (!list) return fail("This price list was not found.");
   const currency = list.shown.currency;
   const sku = String(op.sku).trim().toUpperCase();
   const cur = (await entriesOf(db, accountId, list.shown.id)).find((e) => e.sku === sku) ?? null;
+  // A new item in the list must be a catalog item (the page offers only those): a mistyped SKU is refused, not priced.
+  // The one exception, for a card only: the item's own "add to the catalog" card is waiting (it is confirmed first).
+  if (!cur && (await notInCatalog(db, accountId, op)) && !(opts.waitingItemOk && (await addItemWaiting(db, accountId, sku)))) return fail(RESULT_TEXT.skuNotInCatalog(sku));
   const values: number[] = [];
-  const part = (p: PartInput | null, charged: boolean, minor: number | null): { charged: boolean; minor: number | null } | Fail => {
-    if (!p) return { charged, minor };
-    if (!p.charged) return { charged: false, minor: null };
-    if (p.price === null) return { charged: true, minor: null };
-    const m = parseMajorToMinor(p.price, currency);
-    if (m === null) return fail(`"${p.price}" is not a price in ${currency}.`);
-    values.push(readNumber(p.price) ?? Number(p.price.replace(/,/g, "")));
-    return { charged: true, minor: m };
+  const price = (text: string): number | Fail => {
+    const m = parseMajorToMinor(text, currency);
+    if (m === null) return fail(`"${text}" is not a price in ${currency}.`);
+    values.push(readNumber(text) ?? Number(text.replace(/,/g, "")));
+    return m;
   };
-  const one = part(op.oneTime as PartInput | null, cur?.oneTimeCharged ?? false, cur?.oneTimeMinor ?? null);
+  const part = (p: PartInput | null, charged: boolean, minor: number | null, tiers: Tier[]): { charged: boolean; minor: number | null; tiers: Tier[] } | Fail => {
+    if (!p) return { charged, minor, tiers };
+    if (!p.charged) return { charged: false, minor: null, tiers: [] };
+    let next = tiers;
+    if (p.tiers) {
+      next = [];
+      for (const t of p.tiers) {
+        const m = price(t.price);
+        if (isFail(m)) return m;
+        next.push({ minQty: t.minQty, priceMinor: m });
+      }
+    }
+    // {"charged": true} with no price keeps the price the part has (the tiers alone may change).
+    if (p.price === null) return { charged: true, minor: charged ? minor : null, tiers: next };
+    const m = price(p.price);
+    return isFail(m) ? m : { charged: true, minor: m, tiers: next };
+  };
+  const one = part(op.oneTime as PartInput | null, cur?.oneTimeCharged ?? false, cur?.oneTimeMinor ?? null, cur?.oneTimeTiers ?? []);
   if (isFail(one)) return one;
-  const rec = part(op.recurring as PartInput | null, cur?.recurringCharged ?? false, cur?.recurringMinor ?? null);
+  const rec = part(op.recurring as PartInput | null, cur?.recurringCharged ?? false, cur?.recurringMinor ?? null, cur?.recurringTiers ?? []);
   if (isFail(rec)) return rec;
   const period = (op.recurring as PartInput | null)?.period ?? cur?.recurringPeriod ?? "month";
   return {
     ok: true, currency, values,
     input: {
-      sku, oneTimeCharged: one.charged, oneTimeMinor: one.minor, oneTimeTiers: one.charged ? cur?.oneTimeTiers ?? [] : [],
-      recurringCharged: rec.charged, recurringMinor: rec.minor, recurringPeriod: period, recurringTiers: rec.charged ? cur?.recurringTiers ?? [] : [],
+      sku, oneTimeCharged: one.charged, oneTimeMinor: one.minor, oneTimeTiers: one.tiers,
+      recurringCharged: rec.charged, recurringMinor: rec.minor, recurringPeriod: period, recurringTiers: rec.tiers,
       customPricingFromQty: cur?.customPricingFromQty ?? null,
     },
   };
@@ -438,6 +546,9 @@ const prices: AreaAdapter = {
         if (!oneTime && !recurring) return fail("Say which part changes: oneTime, recurring or both.");
         return { ok: true, op: { action: "set_entry", lineageId: raw.lineageId, sku: raw.sku.trim().toUpperCase().slice(0, 40), oneTime, recurring } };
       }
+      case "remove_entry":
+        if (!isUuid(raw.lineageId) || typeof raw.sku !== "string") return fail('Send {"action": "remove_entry", "lineageId": "<id>", "sku": "SKU"}.');
+        return { ok: true, op: { action: "remove_entry", lineageId: raw.lineageId, sku: raw.sku.trim().toUpperCase().slice(0, 40) } };
       case "adjust_entries": {
         const skus = Array.isArray(raw.skus) ? raw.skus.filter((x): x is string => typeof x === "string").map((x) => x.trim().toUpperCase().slice(0, 40)) : [];
         const rounding = String(raw.rounding ?? "minor");
@@ -468,12 +579,12 @@ const prices: AreaAdapter = {
         };
       }
       default:
-        return fail('Unknown price action. Use "set_entry", "adjust_entries", "set_valid_from", "copy_adjust" or "publish".');
+        return fail('Unknown price action. Use "set_entry", "remove_entry", "adjust_entries", "set_valid_from", "copy_adjust" or "publish".');
     }
   },
   target(op) {
     if (op.action === "publish") return `lineage:${op.lineageId}/publish`;
-    if (op.action === "set_entry") return `lineage:${op.lineageId}/sku:${op.sku}`;
+    if (op.action === "set_entry" || op.action === "remove_entry") return `lineage:${op.lineageId}/sku:${op.sku}`;
     if (op.action === "set_valid_from") return `lineage:${op.lineageId}/valid_from`;
     if (op.action === "adjust_entries") return `lineage:${op.lineageId}/skus:${(op.skus as string[]).join(",")}`;
     return `copy:${op.sourceListId}`;
@@ -496,6 +607,7 @@ const prices: AreaAdapter = {
       return Object.fromEntries((op.skus as string[]).flatMap((sku) => Object.entries(entryView(sku, entries.find((e) => e.sku === sku) ?? null, list.shown.currency))));
     }
     const e = (await entriesOf(db, account.id, list.shown.id)).find((x) => x.sku === op.sku) ?? null;
+    if (op.action === "remove_entry" && !e) return fail("This item is not in the price list.");
     return entryView(op.sku as string, e, list.shown.currency);
   },
   async prepare(db, account, op, before) {
@@ -509,6 +621,8 @@ const prices: AreaAdapter = {
       return { ok: true, after: r.after, risk: "money", moneyValues: [], noEvidence: true };
     }
     if (op.action === "set_valid_from") return { ok: true, after: Object.fromEntries(Object.keys(before).map((k) => [k, (op.validFrom as string | null) ?? null])), risk: "money", moneyValues: [] };
+    // Removing sets no price: the item is then "not sold" in this list. Money (confirmed on its own), no evidence to check.
+    if (op.action === "remove_entry") return { ok: true, after: entryView(op.sku as string, null, ""), risk: "money", moneyValues: [], noEvidence: true };
     if (op.action === "adjust_entries") {
       const r = await adjustedEntries(db, account.id, op);
       if (isFail(r)) return r;
@@ -528,13 +642,14 @@ const prices: AreaAdapter = {
       };
       return { ok: true, after, risk: "money", moneyValues: values };
     }
-    const r = await entryInput(db, account.id, op);
+    const r = await entryInput(db, account.id, op, { waitingItemOk: true });
     if (isFail(r)) return r;
     const n = normalizeEntry(r.input);
     if (!n.ok) return fail(n.error);
+    const first = await notInCatalog(db, account.id, op);
     return {
       ok: true, after: { ...before, ...entryView(n.value.sku, n.value, r.currency) }, risk: "money", moneyValues: r.values,
-      notes: entryProblems(n.value).map((p) => p.message),
+      notes: [...entryProblems(n.value).map((p) => p.message), ...(first ? [RESULT_TEXT.confirmItemFirst(first)] : [])],
     };
   },
   async apply(db, actor, account, op) {
@@ -553,6 +668,7 @@ const prices: AreaAdapter = {
       return { ok: true };
     }
     if (op.action === "set_valid_from") return saveDraftMeta(db, actor, account.id, op.lineageId as string, { validFrom: (op.validFrom as string | null) ?? null });
+    if (op.action === "remove_entry") return removeEntry(db, actor, account.id, op.lineageId as string, op.sku as string);
     if (op.action === "copy_adjust") {
       const r = await copyAndAdjust(db, actor, account.id, op.sourceListId as string, {
         name: op.name as string, rounding: op.rounding as Rounding, ...(op.percent ? { percent: op.percent as string } : {}), ...(op.factor ? { factor: op.factor as string } : {}),
@@ -567,6 +683,11 @@ const prices: AreaAdapter = {
   formPath: (op) => (op.action === "copy_adjust" ? "/setup/price-lists" : `/setup/price-lists/${op.lineageId}`),
   publishPath: (op) => (op.action === "publish" ? null : op.action === "copy_adjust" ? "/setup/price-lists" : `/setup/price-lists/${op.lineageId}`),
   publishKind: (op) => (op.action === "publish" ? "prices" : null),
+  async blocked(db, account, op) {
+    if (op.action !== "set_entry") return null;
+    const sku = await notInCatalog(db, account.id, op);
+    return sku ? RESULT_TEXT.confirmItemFirst(sku) : null;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -838,27 +959,62 @@ const plays: AreaAdapter = {
 };
 
 // ---------------------------------------------------------------------------
-// Catalog item texts (Setup › Catalog): saveDraftItem into the catalog draft. Publish on the Catalog page.
+// Catalog items (Setup › Catalog): saveDraftItem (a new item, or an item's texts and details) and removeDraftItem, in
+// the catalog draft. It goes live through a publish card or Publish on the Catalog page.
 // ---------------------------------------------------------------------------
 
 const ITEM_TEXTS = { name: "Name", description: "Description", plainName: "Name in chat", valueLine: "Value line" } as const;
 type ItemText = keyof typeof ITEM_TEXTS;
+const ITEM_DETAILS = { kind: "Kind", unit: "Charged per", active: "Active", availabilityNote: "Availability note" } as const;
+type ItemDetail = keyof typeof ITEM_DETAILS;
+const yesNo = (v: boolean) => (v ? "yes" : "no");
 
 async function shownItem(db: Db, accountId: string, sku: string) {
   const state = await catalogState(db, accountId);
   return state.items.find((i) => i.sku === sku) ?? null;
 }
 
+/** An item's texts and details as card rows; `keys` picks the rows (a change shows only what it touches). */
+function itemRows(i: Pick<CatalogItem, ItemText | ItemDetail>, keys: readonly string[]): ChangeView {
+  const all: Record<string, string | null> = {
+    name: i.name, description: i.description || null, plainName: i.plainName || null, valueLine: i.valueLine || null,
+    kind: i.kind ?? null, unit: i.unit, active: yesNo(i.active), availabilityNote: i.availabilityNote || null,
+  };
+  const label = (k: string) => (ITEM_TEXTS as Record<string, string>)[k] ?? (ITEM_DETAILS as Record<string, string>)[k];
+  return Object.fromEntries(keys.filter((k) => k in all).map((k) => [label(k), all[k]]));
+}
+const touched = (op: Op) => [...Object.keys((op.texts as object | undefined) ?? {}), ...Object.keys((op.details as object | undefined) ?? {})];
+
+/**
+ * The item with the change's texts and details applied, checked with the item form's rules (parseItemEdit). A custom
+ * unit (its names per language) stays as stored unless the change picks a unit from the list.
+ */
 async function itemEdit(db: Db, account: SellerAccount, op: Op) {
   const item = await shownItem(db, account.id, op.sku as string);
-  if (!item) return fail("No item with this SKU in the catalog.");
-  const texts = op.texts as Partial<Record<ItemText, string>>;
+  if (!item) return fail(RESULT_TEXT.noSuchItem);
+  const texts = (op.texts ?? {}) as Partial<Record<ItemText, string>>;
+  const details = (op.details ?? {}) as { kind?: string; unit?: string; active?: boolean; availabilityNote?: string };
   const next = { name: item.name, description: item.description ?? "", plainName: item.plainName ?? "", valueLine: item.valueLine ?? "", ...texts };
-  // The form's text rules (lengths, name required); the item's unit and kind stay as stored, so neutral values stand in for them.
-  const parsed = parseItemEdit({ sku: item.sku, kind: "product", unit: "item", ...next }, account.languages, { valueLine: item.valueLine });
+  // The unit as the form sends it: a new one from the list, else a stand-in for a stored custom or legacy unit (kept below).
+  const keepUnit = details.unit === undefined && !isUnitKey(item.unit);
+  const parsed = parseItemEdit({
+    sku: item.sku, kind: details.kind ?? item.kind ?? "product", unit: keepUnit ? "item" : details.unit ?? item.unit, ...next,
+    active: details.active ?? item.active, availabilityNote: details.availabilityNote ?? item.availabilityNote ?? "",
+  }, account.languages, { valueLine: item.valueLine });
   if (!parsed.ok) return fail(firstError(parsed.errors as Record<string, string>));
-  return { ok: true as const, item, value: parsed.value };
+  const value = {
+    ...parsed.value, kind: details.kind === undefined ? item.kind : parsed.value.kind,
+    ...(keepUnit ? { unit: item.unit, unitCustom: item.unitCustom } : {}),
+  };
+  return { ok: true as const, item, value };
 }
+
+/** A new item from an add_item change, checked with the item form's rules. */
+function newItem(account: SellerAccount, op: Op) {
+  const parsed = parseItemEdit(op.item as Record<string, unknown>, account.languages);
+  return parsed.ok ? { ok: true as const, value: parsed.value } : fail(firstError(parsed.errors as Record<string, string>));
+}
+const NEW_ITEM_ROWS = ["name", "kind", "unit", "description", "plainName", "valueLine", "active", "availabilityNote"] as const;
 
 const itemShown = (i: CatalogItem) => `${i.name}${i.active ? "" : " (inactive)"}`;
 const itemFull = (i: CatalogItem) => JSON.stringify([i.name, i.description, i.plainName, i.valueLine, i.unit, i.unitCustom, i.kind, i.active, i.availabilityNote, i.customPricingFromQty]);
@@ -894,14 +1050,50 @@ async function catalogPublish(db: Db, accountId: string) {
 const catalog: AreaAdapter = {
   parse(raw) {
     if (isObj(raw) && raw.action === "publish") return { ok: true, op: { action: "publish" } };
-    if (!isObj(raw) || typeof raw.sku !== "string" || !isObj(raw.texts)) return fail('Send {"sku": "SKU", "texts": {"name"?, "description"?, "plainName"?, "valueLine"?}}.');
-    const texts: Record<string, string> = {};
-    for (const k of Object.keys(ITEM_TEXTS)) {
-      const v = str(raw.texts[k], 600);
-      if (v !== undefined) texts[k] = v;
+    const sku = isObj(raw) && typeof raw.sku === "string" ? raw.sku.trim().toUpperCase().slice(0, 40) : "";
+    if (isObj(raw) && raw.action === "remove_item") {
+      return sku ? { ok: true, op: { action: "remove_item", sku } } : fail('Send {"action": "remove_item", "sku": "SKU"}.');
     }
-    if (!Object.keys(texts).length) return fail("No item text in the change.");
-    return { ok: true, op: { sku: raw.sku.trim().toUpperCase().slice(0, 40), texts } };
+    if (isObj(raw) && raw.action === "add_item") {
+      const unit = str(raw.unit, 20) ?? "";
+      if (!sku || typeof raw.name !== "string") return fail(RESULT_TEXT.addItemShape([...UNIT_KEYS]));
+      if (!isUnitKey(unit)) return fail(RESULT_TEXT.unitOptions([...UNIT_KEYS]));
+      const item: Record<string, unknown> = { sku, name: raw.name.slice(0, 200), kind: str(raw.kind, 20) ?? "", unit, active: raw.active !== false };
+      for (const k of ["description", "plainName", "valueLine", "availabilityNote"]) {
+        const v = str(raw[k], 600);
+        if (v !== undefined) item[k] = v;
+      }
+      return { ok: true, op: { action: "add_item", sku, item } };
+    }
+    const shape = 'Send {"sku": "SKU", "texts"?: {"name"?, "description"?, "plainName"?, "valueLine"?}, "details"?: {"kind"?, "unit"?, "active"?, "availabilityNote"?}}, or an action: "add_item", "remove_item", "publish".';
+    if (!sku || !isObj(raw) || (!isObj(raw.texts) && !isObj(raw.details))) return fail(shape);
+    const texts: Record<string, string> = {};
+    if (isObj(raw.texts)) {
+      for (const k of Object.keys(ITEM_TEXTS)) {
+        const v = str(raw.texts[k], 600);
+        if (v !== undefined) texts[k] = v;
+      }
+    }
+    const details: Record<string, string | boolean> = {};
+    if (isObj(raw.details)) {
+      const d = raw.details;
+      if (d.kind !== undefined) {
+        if (d.kind !== "product" && d.kind !== "service") return fail('"kind" is "product" or "service".');
+        details.kind = d.kind;
+      }
+      if (d.unit !== undefined) {
+        if (typeof d.unit !== "string" || !isUnitKey(d.unit)) return fail(RESULT_TEXT.unitOptions([...UNIT_KEYS]));
+        details.unit = d.unit;
+      }
+      if (d.active !== undefined) {
+        if (typeof d.active !== "boolean") return fail('"active" is true or false.');
+        details.active = d.active;
+      }
+      const note = str(d.availabilityNote, 200);
+      if (note !== undefined) details.availabilityNote = note;
+    }
+    if (!Object.keys(texts).length && !Object.keys(details).length) return fail("No item text or detail in the change.");
+    return { ok: true, op: { sku, ...(Object.keys(texts).length ? { texts } : {}), ...(Object.keys(details).length ? { details } : {}) } };
   },
   target: (op) => (op.action === "publish" ? "catalog:publish" : `catalog:${op.sku}`),
   async view(db, account, op) {
@@ -910,8 +1102,10 @@ const catalog: AreaAdapter = {
       return isFail(r) ? r : r.before;
     }
     const item = await shownItem(db, account.id, op.sku as string);
-    if (!item) return fail("No item with this SKU in the catalog.");
-    return Object.fromEntries(Object.keys(op.texts as object).map((k) => [ITEM_TEXTS[k as ItemText], (item[k as ItemText] as string | null) || null]));
+    if (op.action === "add_item") return item ? fail(RESULT_TEXT.itemExists) : { [`Item ${op.sku}`]: null };
+    if (!item) return fail(RESULT_TEXT.noSuchItem);
+    if (op.action === "remove_item") return { [`Item ${op.sku}`]: itemShown(item) };
+    return itemRows(item, touched(op));
   },
   async prepare(db, account, op, before) {
     if (op.action === "publish") {
@@ -920,15 +1114,35 @@ const catalog: AreaAdapter = {
       if (!p.active) return fail(RESULT_TEXT.noActiveItems);
       return { ok: true, after: p.after, risk: p.tax ? "money" : "plain", moneyValues: [], noEvidence: true };
     }
+    if (op.action === "remove_item") {
+      return { ok: true, after: { [`Item ${op.sku}`]: null }, risk: "remove", moneyValues: [], noEvidence: true, notes: [RESULT_TEXT.removedItemNote] };
+    }
+    if (op.action === "add_item") {
+      const n = newItem(account, op);
+      if (isFail(n)) return n;
+      const rows = itemRows(n.value, NEW_ITEM_ROWS);
+      const after = { [`Item ${op.sku}`]: n.value.name, ...Object.fromEntries(Object.entries(rows).filter(([k, v]) => k !== ITEM_TEXTS.name && v !== null)) };
+      return { ok: true, after, ...textsRisk([n.value.name, n.value.description, n.value.plainName, n.value.valueLine, n.value.availabilityNote]), notes: [RESULT_TEXT.newItemNote] };
+    }
     const r = await itemEdit(db, account, op);
     if (isFail(r)) return r;
-    const after = Object.fromEntries(Object.keys(op.texts as object).map((k) => [ITEM_TEXTS[k as ItemText], (r.value[k as ItemText] as string | null) || null]));
+    const after = itemRows(r.value, touched(op));
     return { ok: true, after, ...textsRisk(changedTexts(before, after)) };
   },
   async apply(db, actor, account, op) {
     if (op.action === "publish") {
       const p = await publishDraft(db, actor, account.id);
       return p.ok ? { ok: true } : fail(p.reason === "no_draft" ? RESULT_TEXT.noCatalogDraft : RESULT_TEXT.noActiveItems);
+    }
+    if (op.action === "add_item") {
+      const n = newItem(account, op);
+      if (isFail(n)) return n;
+      const saved = await saveDraftItem(db, account.id, n.value);
+      return saved.ok ? { ok: true } : fail(RESULT_TEXT.itemExists);
+    }
+    if (op.action === "remove_item") {
+      const item = await shownItem(db, account.id, op.sku as string);
+      return item && (await removeDraftItem(db, account.id, item.id)) ? { ok: true } : fail(RESULT_TEXT.noSuchItem);
     }
     const r = await itemEdit(db, account, op);
     if (isFail(r)) return r;
@@ -937,7 +1151,7 @@ const catalog: AreaAdapter = {
     const { item, value } = r;
     const saved = await saveDraftItem(db, account.id, {
       sku: item.sku, name: value.name, description: value.description, plainName: value.plainName, valueLine: value.valueLine,
-      unit: item.unit, kind: item.kind, unitCustom: item.unitCustom, active: item.active, availabilityNote: item.availabilityNote,
+      unit: value.unit, kind: value.kind, unitCustom: value.unitCustom, active: value.active, availabilityNote: value.availabilityNote,
     }, draftId);
     return saved.ok ? { ok: true } : fail(saved.reason === "sku_taken" ? "Another item has this SKU." : "No item with this SKU in the catalog draft.");
   },
@@ -946,4 +1160,181 @@ const catalog: AreaAdapter = {
   publishKind: (op) => (op.action === "publish" ? "catalog" : null),
 };
 
-export const AREAS: Record<AssistantArea, AreaAdapter> = { company, delivery, knowledge, prices, playbook, plays, catalog };
+// ---------------------------------------------------------------------------
+// Sources (Setup › Sources): addNote, addWebsite, renameSource, deleteSource, approveSource, markWebsiteForReread.
+// Saved at once (a source is not a draft): the card is the safety step. Files and call recordings are uploaded on the
+// page; the analysis that finds facts is started there too (a paid step with its own estimate and confirm).
+// ---------------------------------------------------------------------------
+
+/** The longest note the assistant adds: the card shows it in full. Longer text is added on the Sources page. */
+export const ASSISTANT_NOTE_MAX = 2000;
+/** "Approve source" shows every waiting fact on its card; with more than this, it is done on the source's page. */
+const WAITING_FACT_ROWS = 40;
+
+const SOURCE_KIND_TEXT = { website: "website", file: "file", text: "note", call: "call" } as const;
+const SOURCE_STATUS_TEXT: Record<string, string> = {
+  processing: "Being read", needs_input: "Needs input", failed: "Could not be read", partly_failed: "Partly read",
+  not_analyzed: "Not analyzed yet", ready: "Ready for review", approved: "Approved",
+};
+
+/** A source's status in the words the Sources page uses (sourceDisplayStatus over its facts). */
+export function sourceStatusText(
+  src: { status: string; textHash: string | null; reviewedAt: Date | null }, counts: { suggested: number; approved: number; total?: number } | undefined,
+): string {
+  const shown = sourceDisplayStatus(src.status, counts, { changed: src.textHash === null, reviewed: !!src.reviewedAt });
+  return SOURCE_STATUS_TEXT[shown] ?? shown;
+}
+
+async function sourceWithFacts(db: Db, accountId: string, id: string) {
+  const src = await getSource(db, accountId, id);
+  if (!src) return null;
+  const facts = await listSourceFacts(db, accountId, id);
+  const waiting = facts.filter((f) => f.status === "suggested");
+  const status = sourceStatusText(src, { suggested: waiting.length, approved: facts.filter((f) => f.status === "approved").length, total: facts.length });
+  return { src, facts, waiting, status };
+}
+
+const sameSite = (a: string, b: string) => { try { return new URL(a).toString() === new URL(b).toString(); } catch { return false; } };
+const waitingRows = (facts: { statement: string }[], suffix = "") => Object.fromEntries(facts.map((f, i) => [`Waiting fact ${i + 1}`, `${f.statement}${suffix}`]));
+const inputError = (e: unknown): Fail => {
+  if (e instanceof SourceInputError || e instanceof UnsafeUrlError) return fail(e.message);
+  throw e;
+};
+
+const sourcesArea: AreaAdapter = {
+  parse(raw) {
+    if (!isObj(raw)) return fail(RESULT_TEXT.sourceActions);
+    const id = raw.sourceId;
+    switch (raw.action) {
+      case "add_note": {
+        const title = (str(raw.title, 200) ?? "").replace(/\s+/g, " ").trim();
+        const body = typeof raw.body === "string" ? raw.body.replace(/\r\n?/g, "\n").trim() : "";
+        if (!title || !body) return fail('Send {"action": "add_note", "title": "...", "body": "..."}.');
+        if (body.length > ASSISTANT_NOTE_MAX) return fail(RESULT_TEXT.noteTooLong(ASSISTANT_NOTE_MAX));
+        return { ok: true, op: { action: "add_note", title, body } };
+      }
+      case "add_website": {
+        if (typeof raw.url !== "string") return fail('Send {"action": "add_website", "url": "https://...", "paths"?: ["/pricing", ...]}.');
+        try {
+          const paths = normalizePaths(Array.isArray(raw.paths) ? raw.paths.filter((x): x is string => typeof x === "string") : []);
+          return { ok: true, op: { action: "add_website", url: parsePublicUrl(raw.url.slice(0, 2000)).toString(), paths } };
+        } catch (e) { return inputError(e); }
+      }
+      case "rename": {
+        const title = (str(raw.title, 200) ?? "").replace(/\s+/g, " ").trim();
+        if (!isUuid(id) || !title) return fail('Send {"action": "rename", "sourceId": "<id>", "title": "..."}.');
+        return { ok: true, op: { action: "rename", sourceId: id, title } };
+      }
+      case "delete":
+        return isUuid(id) ? { ok: true, op: { action: "delete", sourceId: id } } : fail('Send {"action": "delete", "sourceId": "<id>"}.');
+      case "reread_website":
+        return isUuid(id) ? { ok: true, op: { action: "reread_website", sourceId: id } } : fail('Send {"action": "reread_website", "sourceId": "<id>"}.');
+      case "approve": {
+        const choice = raw.waitingFacts;
+        if (!isUuid(id) || (choice !== undefined && choice !== "approve" && choice !== "reject")) {
+          return fail('Send {"action": "approve", "sourceId": "<id>", "waitingFacts"?: "approve" | "reject"}.');
+        }
+        return { ok: true, op: { action: "approve", sourceId: id, ...(choice ? { waitingFacts: choice } : {}) } };
+      }
+      default:
+        return fail(RESULT_TEXT.sourceActions);
+    }
+  },
+  target(op) {
+    if (op.action === "add_note") return `source:new:note:${String(op.title).toLowerCase().slice(0, 60)}`;
+    if (op.action === "add_website") return `source:new:website:${op.url}`;
+    return `source:${op.sourceId}${op.action === "rename" ? "/name" : ""}`;
+  },
+  async view(db, account, op): Promise<ChangeView | Fail> {
+    if (op.action === "add_note") return { "New note": null };
+    if (op.action === "add_website") {
+      const has = (await listSources(db, account.id)).some((x) => x.kind === "website" && !!x.origin.url && sameSite(x.origin.url, op.url as string));
+      return has ? fail(RESULT_TEXT.websiteExists) : { "New website": null };
+    }
+    const s = await sourceWithFacts(db, account.id, op.sourceId as string);
+    if (!s) return fail(RESULT_TEXT.noSuchSource);
+    if (op.action === "rename") return { Name: s.src.title };
+    if (op.action === "delete") return { Source: `${s.src.title} (${SOURCE_KIND_TEXT[s.src.kind]})`, Status: s.status, "Facts found in it": String(s.facts.length) };
+    if (op.action === "reread_website") return { Website: s.src.origin.url ?? s.src.title, Status: s.status };
+    return { Source: s.src.title, Status: s.status, ...waitingRows(s.waiting.slice(0, WAITING_FACT_ROWS)) };
+  },
+  async prepare(db, account, op, before): Promise<Prepared | Fail> {
+    if (op.action === "add_note") {
+      try { checkNote(op.title as string, op.body as string); } catch (e) { return inputError(e); }
+      return { ok: true, after: { "New note": op.title as string, Text: op.body as string }, risk: "plain", moneyValues: [], notes: [RESULT_TEXT.newSourceNote] };
+    }
+    if (op.action === "add_website") {
+      const paths = op.paths as string[];
+      return {
+        ok: true, risk: "plain", moneyValues: [], notes: [RESULT_TEXT.newSourceNote],
+        after: { "New website": op.url as string, "Sections to read": paths.length ? paths.join(", ") : "the whole site" },
+      };
+    }
+    if (op.action === "rename") return { ok: true, after: { Name: op.title as string }, risk: "plain", moneyValues: [] };
+    const s = await sourceWithFacts(db, account.id, op.sourceId as string);
+    if (!s) return fail(RESULT_TEXT.noSuchSource);
+    if (op.action === "delete") {
+      const kept = s.facts.length ? `${s.facts.length} stay in Knowledge with their status, without the link to this source` : null;
+      return { ok: true, after: { Source: null, Status: null, "Facts found in it": kept }, risk: "remove", moneyValues: [], noEvidence: true };
+    }
+    if (op.action === "reread_website") {
+      if (s.src.kind !== "website") return fail(RESULT_TEXT.notWebsite);
+      if (s.src.status === "processing") return fail(RESULT_TEXT.beingRead);
+      return { ok: true, after: { ...before, Status: "Being read again" }, risk: "plain", moneyValues: [] };
+    }
+    // Approve source: the page's own conditions, checked before the card is made (and again by approveSource).
+    if (s.src.status !== "ready" || s.src.textHash === null) return fail(RESULT_TEXT.sourceNotReady);
+    const choice = (op.waitingFacts as "approve" | "reject" | undefined) ?? null;
+    if (s.waiting.length > WAITING_FACT_ROWS) return fail(RESULT_TEXT.tooManyWaiting(s.waiting.length));
+    if (s.waiting.length && !choice) return fail(RESULT_TEXT.waitingChoice(s.waiting.length));
+    if (s.waiting.length && choice === "approve") {
+      const held = new Set([...(await openContradictions(db, account.id)).flatMap((c) => c.facts.map((f) => f.id)), ...(await openFactConflicts(db, account.id)).keys()]);
+      if (s.waiting.some((f) => held.has(f.id))) return fail(RESULT_TEXT.waitingHeld);
+    }
+    const after = { Source: s.src.title, Status: SOURCE_STATUS_TEXT.approved, ...waitingRows(s.waiting, choice === "approve" ? " (approved)" : " (rejected)") };
+    // Approved facts are what the agent may state: when one states money, the card is confirmed on its own. The
+    // values are the source's own (each fact is on the card), not the assistant's, so there is no evidence to check.
+    const money = choice === "approve" && s.waiting.some((f) => mentionsMoney(f.statement));
+    return { ok: true, after, risk: money ? "money" : "plain", moneyValues: [], ...(money ? { noEvidence: true as const } : {}) };
+  },
+  async apply(db, actor, account, op) {
+    const audit = (action: string, targetId: string, details: Record<string, unknown> = {}) =>
+      writeAudit(db, actor, { accountId: account.id, action, targetType: "source", targetId, details: { ...details, via: "assistant" } });
+    try {
+      if (op.action === "add_note") {
+        const s = await addNote(db, actor, account.id, { title: op.title as string, body: op.body as string });
+        await audit("source.added", s.id, { kind: "text" });
+        return { ok: true };
+      }
+      if (op.action === "add_website") {
+        const s = await addWebsite(db, actor, account.id, { url: op.url as string, paths: op.paths as string[] });
+        await audit("source.added", s.id, { kind: "website" });
+        // Reading the pages takes a while: after the response, as the Sources page does.
+        return { ok: true, later: () => readWebsite(db, account.id, s.id) };
+      }
+      const id = op.sourceId as string;
+      if (op.action === "rename") {
+        if (!(await renameSource(db, account.id, id, op.title as string))) return fail(RESULT_TEXT.noSuchSource);
+        await audit("source.renamed", id);
+        return { ok: true };
+      }
+      if (op.action === "delete") {
+        if (!(await deleteSource(db, account.id, id))) return fail(RESULT_TEXT.noSuchSource);
+        await audit("source.deleted", id);
+        return { ok: true };
+      }
+      if (op.action === "reread_website") {
+        if (!(await markWebsiteForReread(db, account.id, id))) return fail(RESULT_TEXT.notWebsite);
+        await audit("source.reread", id);
+        return { ok: true, later: () => readWebsite(db, account.id, id) };
+      }
+      const r = await approveSource(db, actor, account.id, id, (op.waitingFacts as "approve" | "reject" | undefined) ?? null);
+      if (r.ok) return { ok: true };
+      return fail(r.reason === "missing" ? RESULT_TEXT.noSuchSource : r.reason === "not_ready" ? RESULT_TEXT.sourceNotReady : r.reason === "held" ? RESULT_TEXT.waitingHeld : RESULT_TEXT.waitingChoice(r.waiting ?? 0));
+    } catch (e) { return inputError(e); }
+  },
+  formPath: (op) => (isUuid(op.sourceId) && op.action !== "delete" ? `/setup/sources/${op.sourceId}` : "/setup/sources"),
+  publishPath: () => null,
+};
+
+export const AREAS: Record<AssistantArea, AreaAdapter> = { company, delivery, knowledge, prices, playbook, plays, catalog, sources: sourcesArea };

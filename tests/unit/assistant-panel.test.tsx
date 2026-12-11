@@ -56,6 +56,15 @@ describe("assistant panel", () => {
     for (const a of ["data-confirm=\"c1\"", "data-edit=\"c1\"", "data-discard=\"c1\""]) expect(h).toContain(a);
   });
 
+  it("a card that removes something is marked, on the Sources area too, and is not part of confirm all", () => {
+    const del = card({ id: "d1", area: "sources", risk: "remove", summary: "Delete the source Old FAQ", before: { Source: "Old FAQ (note)" }, after: { Source: null }, evidence: null, publishHref: null });
+    const h = html(props({ ...view, changes: [del, ...view.changes.filter((c) => c.risk === "plain")] }));
+    expect(h).toContain('data-risk-tag="remove"');
+    expect(h).toContain("Removes · confirm on its own");
+    expect(h).toContain(">Sources<");
+    expect(h).toContain("Confirm all 2 low-risk changes");
+  });
+
   it("confirm all covers only the low-risk cards; money stays one by one", () => {
     const h = html(props(view));
     expect(h).toContain("Confirm all 2 low-risk changes");

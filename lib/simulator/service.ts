@@ -41,7 +41,7 @@ import { pendingAfterCall } from "@/lib/voice/after-call";
 import type { QuoteCardView } from "@/lib/agent/quote-card";
 import { isLocale, t, type Locale } from "@/lib/i18n";
 import { buyerLocale } from "@/lib/conversations/current-language";
-import { openerText } from "@/lib/agent/core/opener";
+import { openerSource, openerText } from "@/lib/agent/core/opener";
 import { buyerNames, type BuyerNames } from "@/lib/agent/core/names";
 import { displaySeller, orderLabel } from "@/lib/orders/service";
 import { SMS_NUDGE_EVENTS } from "@/lib/sms/rules";
@@ -336,8 +336,9 @@ const gateStatus = (lead: { buyerRef?: string | null; phone: string }, status: s
 /**
  * Whether the agent may open a simulated conversation, and with what. With
  * "Simulate WhatsApp rules" on, every WhatsApp opener gate applies except the
- * provider ones (Twilio, number): an approved opening template is required and
- * contact hours count. Off: no template needed (the default opener is used) and no contact hours.
+ * provider ones (Twilio, number): an approved opening template is required (and
+ * is the opener) and contact hours count. Off: no template is looked up (the
+ * playbook opening is used) and no contact hours.
  */
 /**
  * `opts.existingConversation`: the opener goes into this already prepared web chat (a lead page hand-over left it
@@ -364,7 +365,8 @@ export async function simulatorOpenerFacts(db: Db, accountId: string, leadId: st
   const rules = simulated && account.simulateWhatsappRules;
   // Same as WhatsApp: the lead's market decides contact hours, time zone and fallback languages.
   const contact = marketContactSettings(account, market);
-  const template = await approvedTemplate(db, accountId, "opener", lead.language, contact.languages);
+  // Only WhatsApp requires the template (owner, 10 Dec 2026): without the rules it is neither needed nor used.
+  const template = rules ? await approvedTemplate(db, accountId, "opener", lead.language, contact.languages) : null;
   const blocked = simulatedBuyerGate(lead, account);
   let refusal: SimOpenerRefusal | OpenerRefusal | null = blocked ?? openerRefusal({
     twilioConfigured: true,
@@ -395,48 +397,65 @@ export type SimOpenerOptions = {
   language?: Locale;
   /** The first line in place of the opener (lib/chat/continuation.ts), built from the same names; null keeps the opener. */
   firstMessage?: (f: { names: BuyerNames; firstName: string; lang: Locale }) => string | null;
+  /**
+   * The written opener a call receives as its reference (lib/chat/start.ts writtenOpenerText): always the playbook
+   * opening (or the continuation line), never the WhatsApp template, even with "Simulate WhatsApp rules" on.
+   */
+  callReference?: boolean;
 };
 
 type PreparedOpener =
   | { ok: false; reason: SimOpenerRefusal | "not_found" }
-  | { ok: true; lead: Lead; liveId: string; channel: string; body: string; templateId: string | null; templateName: string | null; continued: boolean };
+  | { ok: true; lead: Lead; versionId: string; channel: string; body: string; templateId: string | null; templateName: string | null; continued: boolean };
 
-/** The opener's gates and text (the approved template or the fixed opener, or the continuation line). No writes. */
-async function prepareOpener(db: Db, accountId: string, leadId: string, now: Date, opts: SimOpenerOptions, existingConversation?: string): Promise<PreparedOpener> {
-  const facts = await simulatorOpenerFacts(db, accountId, leadId, now, { existingConversation });
+/**
+ * The opener's gates and text (the continuation line, the approved template with WhatsApp rules on, else the
+ * playbook opening). No writes. The text comes from one agent version: `existing`'s pinned version for an existing
+ * chat, else the live version, which the caller pins on the new conversation (`versionId`), so the two never differ.
+ */
+async function prepareOpener(
+  db: Db, accountId: string, leadId: string, now: Date, opts: SimOpenerOptions, existing?: { id: string; agentVersionId: string },
+): Promise<PreparedOpener> {
+  const facts = await simulatorOpenerFacts(db, accountId, leadId, now, { existingConversation: existing?.id });
   if (!facts) return { ok: false, reason: "not_found" };
   if (facts.refusal && !(opts.contactHours === false && facts.refusal === "outside_contact_hours")) return { ok: false, reason: facts.refusal };
-  const { lead, account, live, template } = facts;
+  const { lead, account, live, template, rules } = facts;
   if (!live) return { ok: false, reason: "no_agent" };
+  const version = existing
+    ? (await db.select().from(agentVersions).where(and(eq(agentVersions.id, existing.agentVersionId), eq(agentVersions.accountId, accountId))))[0]
+    : live;
+  if (!version) return { ok: false, reason: "no_agent" };
   const channel = webChatChannelOf(lead);
-  return { ok: true, lead, liveId: live.id, channel, ...openerBody(lead, account, live.playbook, template, opts) };
+  return { ok: true, lead, versionId: version.id, channel, ...openerBody(lead, account, version.playbook, template, rules && !opts.callReference, opts) };
 }
 
 /**
- * The opener's text from one agent version's playbook: the continuation line, else the approved opening template,
- * else the fixed opener (lib/agent/core/opener.ts). Shared by buyer web chats (the live version) and the test lab
- * (the version being tested, prepareTestLabOpener), so both start with the same words.
+ * The opener's text from one agent version's playbook, as lib/agent/core/opener.ts openerSource decides: the
+ * continuation line, else the approved opening template only when `whatsappTemplateRequired` (a simulated chat with
+ * "Simulate WhatsApp rules" on), else the playbook opening (openerText, with what the lead asked about). Shared by
+ * buyer web chats (the conversation's version) and the test lab (the version being tested, prepareTestLabOpener).
  */
 function openerBody(
-  lead: Lead, account: SellerAccount, playbook: AgentVersion["playbook"], template: { id: string; name: string; body: string } | null, opts: SimOpenerOptions,
+  lead: Lead, account: SellerAccount, playbook: AgentVersion["playbook"], template: { id: string; name: string; body: string } | null,
+  whatsappTemplateRequired: boolean, opts: SimOpenerOptions,
 ) {
   const lang: Locale = opts.language ?? (isLocale(lead.language) ? lead.language : "en");
   const vars = templateVariables(lead, account);
   // Names in the lead's language, and the intro's grammar in the agent's gender (decision 2).
   const names = buyerNames(playbook, account, lang);
   const continued = opts.firstMessage?.({ names, firstName: vars["1"], lang }) ?? null;
-  const body = continued ?? (template
-    ? renderTemplate(template.body, vars)
-    : openerText({ name: vars["1"], agent: names.agent, company: names.seller, gender: names.gender, language: lang, opener: playbook.opener, leadInterest: opts.leadInterest }));
-  return { body, continued: !!continued, templateId: continued ? null : template?.id ?? null, templateName: template && !continued ? template.name : null };
+  const source = openerSource({ continuation: continued !== null, whatsappTemplateRequired, hasApprovedTemplate: !!template });
+  if (source === "continuation") return { body: continued!, continued: true, templateId: null, templateName: null };
+  if (source === "whatsapp_template") return { body: renderTemplate(template!.body, vars), continued: false, templateId: template!.id, templateName: template!.name };
+  const body = openerText({ name: vars["1"], agent: names.agent, company: names.seller, gender: names.gender, language: lang, opener: playbook.opener, leadInterest: opts.leadInterest });
+  return { body, continued: false, templateId: null, templateName: null };
 }
 
 /**
  * Start conversation: the agent sends its opening message on the simulator
- * channel. The text is the approved opening template when there is one for the
- * lead's language (required with WhatsApp rules on), else the fixed opener
- * (lib/agent/core/opener.ts): the agent's name, what leads ask about and the
- * seller's opening question, from the playbook. No model call.
+ * channel. The text is the playbook opening (lib/agent/core/opener.ts): the
+ * agent's name, what the lead asked about and the seller's opening question;
+ * with WhatsApp rules on, the approved opening template (required then). No model call.
  *
  * `opts.withoutOpener` (the lead page hand-over, lib/chat/start.ts ensureChatPrepared): the same gates, the
  * conversation and the chat link, but no message yet; postSimulatorOpener writes it later (or a call speaks first).
@@ -447,18 +466,19 @@ export async function startSimulatorConversation(
 ): Promise<SimStartResult> {
   const p = await prepareOpener(db, accountId, leadId, now, opts);
   if (!p.ok) return p;
-  const { lead, liveId, channel } = p;
+  // The version the opener was written from is the one the conversation is pinned to.
+  const { lead, versionId, channel } = p;
   const deferred = !!opts.withoutOpener;
   const conversationId = randomUUID();
   const messageId = randomUUID();
   const language = opts.language ?? lead.language;
   await atomic(db, (q) => [
     q.insert(conversations).values({
-      id: conversationId, accountId, leadId, channel, agentVersionId: liveId, language, createdByUserId: actor.userId, createdAt: now, updatedAt: now,
+      id: conversationId, accountId, leadId, channel, agentVersionId: versionId, language, createdByUserId: actor.userId, createdAt: now, updatedAt: now,
     }),
     ...(deferred ? [] : [
       q.insert(messages).values({
-        id: messageId, accountId, conversationId, actor: "agent", body: p.body, language, agentVersionId: liveId,
+        id: messageId, accountId, conversationId, actor: "agent", body: p.body, language, agentVersionId: versionId,
         deliveryStatus: "delivered", templateId: p.templateId, createdAt: now,
       }),
       q.update(leads).set({ status: "waiting_for_reply", lastActivityAt: now })
@@ -495,15 +515,16 @@ export async function prepareConversationOpener(
   const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.accountId, accountId)));
   if (!conv || conv.isTest || !isWebChat(conv.channel)) return { ok: false, reason: "not_found" };
   const language: Locale | undefined = opts.language ?? (isLocale(conv.language) ? conv.language : undefined);
-  const p = await prepareOpener(db, accountId, conv.leadId, now, { ...opts, language }, conv.id);
+  // The opener of the version this chat runs on, not whichever is live now.
+  const p = await prepareOpener(db, accountId, conv.leadId, now, { ...opts, language }, { id: conv.id, agentVersionId: conv.agentVersionId });
   if (!p.ok) return p;
   return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: p.body, templateId: p.templateId, language: language ?? conv.language };
 }
 
 /**
  * The opener a new free test-lab chat starts with (owner, 29 Nov 2026: "start with the opening same as voice"): the
- * same text a buyer's web chat gets (openerBody: the approved opening template, else the fixed opener), from the
- * version being tested (`versionId`, the conversation's own: a draft or the live one), not always the live one.
+ * same text a buyer's web chat gets (openerBody: the playbook opening; the approved opening template only with
+ * "Simulate WhatsApp rules" on, as a simulated chat), from the version being tested (`versionId`, the conversation's own: a draft or the live one), not always the live one.
  * No buyer gates: the test lab's own gates (the spend cap, who may test) ran when the chat was started; a test
  * chat is never sent anywhere. Not found for anything but an open test-lab chat ("testlab") on that version.
  * No writes; postSimulatorOpener posts it.
@@ -520,9 +541,12 @@ export async function prepareTestLabOpener(
   ]);
   if (!lead || !account || !version) return { ok: false, reason: "not_found" };
   const language: Locale = opts.language ?? (isLocale(conv.language) ? conv.language : "en");
-  const contact = marketContactSettings(account, await marketOfLead(db, accountId, lead.marketId));
-  const template = await approvedTemplate(db, accountId, "opener", language, contact.languages);
-  const b = openerBody({ ...lead, language }, account, version.playbook, template ?? null, { ...opts, language });
+  // The WhatsApp template only where the WhatsApp rules are simulated (owner, 10 Dec 2026); else not even looked up.
+  const required = account.simulateWhatsappRules && !opts.callReference;
+  const template = required
+    ? await approvedTemplate(db, accountId, "opener", language, marketContactSettings(account, await marketOfLead(db, accountId, lead.marketId)).languages)
+    : null;
+  const b = openerBody({ ...lead, language }, account, version.playbook, template ?? null, required, { ...opts, language });
   return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: b.body, templateId: b.templateId, language };
 }
 

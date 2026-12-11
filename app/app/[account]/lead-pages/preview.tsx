@@ -25,14 +25,12 @@ export type LeadPagePreviewText = {
 };
 
 /**
- * The chat's first message for this draft: the account's approved opening template for the page's market and
- * language when there is one (the chat start sends it in place of the opener, whatever the topic), else the
- * opener for the chosen topic.
+ * The chat's first message for this draft: the playbook opening for the chosen topic, as the chat start writes it
+ * (owner, 10 Dec 2026: the approved WhatsApp opening template is used on WhatsApp only, never in the web chat).
  */
 export function previewFirstMessage(d: LeadPageDraft, data: LeadPagePreviewData): string {
-  const lang = d.language === "he" ? "he" : "en";
-  const T = data.texts[lang];
-  return data.openerTemplates[`${d.marketId}|${lang}`] ?? T.openers[d.topic] ?? T.openers[""] ?? "";
+  const T = data.texts[d.language === "he" ? "he" : "en"];
+  return T.openers[d.topic] ?? T.openers[""] ?? "";
 }
 
 /** What each tab shows (its visible inputs), so a change only marks the tabs it really changes. */
