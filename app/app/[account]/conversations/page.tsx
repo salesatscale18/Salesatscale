@@ -24,6 +24,7 @@ import { seesPlatformDetails } from "@/lib/auth/display";
 import { sendTemplateAction } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { ScrollThreadToEnd } from "./scroll-end";
+import { ConversationTabs } from "./tabs";
 import { SimulatedChip, TestLabChip } from "../leads/simulated-chip";
 import { loadDealPane, objectionLine } from "@/lib/leads/deal-pane";
 import { DealStatePane, ObjectionList } from "../leads/[leadId]/deal-pane";
@@ -142,6 +143,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
           <MarketSwitcher slug={account.slug} selection={selection} returnTo={switcherReturnTo(base, sp, ["page", "c", "notice", "template_error"])} />
         </div>
       </header>
+      <ConversationTabs slug={account.slug} current="inbox" />
 
       {!list ? (
         <section className="sas-panel sas-empty" role="alert">

@@ -11,7 +11,7 @@
  * - a manual delete nulls `heavy` and the stamped period (as a deleted recording: "deleted", not "kept N days").
  * Test conversations use the same company setting.
  */
-import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { sellerAccounts, turnRecords } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
@@ -70,11 +70,36 @@ export function traceHeavyExpiredWhere(now: Date): SQL {
 
 /**
  * The keep period ran out: `heavy` is set to null (the record stays, and the stamped period, so the UI can say "kept
- * N days"). For the daily cron (WP4). Returns how many rows.
+ * N days"). With `limit`, at most that many rows (oldest first). The daily cron uses sweepTraceHeavy. Returns how many rows.
  */
-export async function expireTraceHeavy(db: Db, now = new Date()): Promise<number> {
-  const rows = await db.update(turnRecords).set({ heavy: null }).where(traceHeavyExpiredWhere(now)).returning({ id: turnRecords.messageId });
+export async function expireTraceHeavy(db: Db, now = new Date(), limit?: number): Promise<number> {
+  // With a limit: at most that many rows in this statement (the oldest first), so one run's work is bounded.
+  const where = limit === undefined ? traceHeavyExpiredWhere(now)
+    : inArray(turnRecords.messageId, db.select({ id: turnRecords.messageId }).from(turnRecords).where(traceHeavyExpiredWhere(now))
+      .orderBy(asc(turnRecords.createdAt)).limit(Math.max(1, Math.floor(limit))));
+  const rows = await db.update(turnRecords).set({ heavy: null }).where(where).returning({ id: turnRecords.messageId });
   return rows.length;
+}
+
+/** One cron run's bound: batches of TRACE_EXPIRE_BATCH rows, at most TRACE_EXPIRE_MAX_BATCHES of them. */
+export const TRACE_EXPIRE_BATCH = 2000;
+export const TRACE_EXPIRE_MAX_BATCHES = 10;
+
+/**
+ * The daily sweep (app/api/cron/trace-retention): expireTraceHeavy in bounded batches until a batch comes back short
+ * or the run's bound is reached; what is left goes on the next run. Idempotent: a row already expired is not matched
+ * again. Returns counts only (rows expired, batches run, whether more may be waiting).
+ */
+export async function sweepTraceHeavy(db: Db, now = new Date(), opts: { batch?: number; maxBatches?: number } = {}): Promise<{ expired: number; batches: number; more: boolean }> {
+  const batch = Math.max(1, Math.floor(opts.batch ?? TRACE_EXPIRE_BATCH));
+  const maxBatches = Math.max(1, Math.floor(opts.maxBatches ?? TRACE_EXPIRE_MAX_BATCHES));
+  let expired = 0;
+  for (let batches = 1; batches <= maxBatches; batches++) {
+    const n = await expireTraceHeavy(db, now, batch);
+    expired += n;
+    if (n < batch) return { expired, batches, more: false };
+  }
+  return { expired, batches: maxBatches, more: true };
 }
 
 /**
