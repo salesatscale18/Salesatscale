@@ -28,7 +28,7 @@ export function PrivacySection({ account, saved, error }: { account: SellerAccou
           <div className="sas-stack-2" style={{ gap: 4 }}>
             <label className="sas-input-label" htmlFor="trace-keep-days">{t("trace.settings.keep")}</label>
             <span className="sas-small" id="trace-keep-hint">{t("trace.settings.keep_hint")}</span>
-            <select id="trace-keep-days" className="sas-select" name="traceKeepDays" defaultValue={String(keep)} aria-describedby="trace-keep-hint trace-keep-note" data-trace-keep-days="" style={{ width: "auto" }}>
+            <select id="trace-keep-days" className="sas-select" name="traceKeepDays" defaultValue={String(keep)} aria-describedby="trace-keep-hint trace-keep-note" data-trace-keep-days="" style={{ width: "auto", alignSelf: "flex-start" }}>
               {TRACE_KEEP_DAYS.map((d) => <option key={d} value={d}>{traceKeepLabel(d)}</option>)}
             </select>
             <span className="sas-small" id="trace-keep-note">{t("trace.settings.note")}</span>
