@@ -88,6 +88,18 @@ const SCRIPT = (): { buyer: string; rounds: Round[] }[] => [
       () => ({ content: [say("The price depends on how many sites you have. How many sites is it for?")] }),
     ],
   },
+  {
+    // One reply with all three: a lookup, an objection step, and a figure the check rewrites.
+    buyer: "Still too expensive. Is installation at least included?",
+    rounds: [
+      () => ({ content: [
+        use("ts-4a", "lookup_knowledge", { query: "installation included" }),
+        use("ts-4b", "update_deal_state", deal(true, { objection: { play: "too_expensive", buyer_words: "still too expensive", step: 2, attempt: true, status: "open" } })),
+      ] }),
+      () => ({ content: [say("Installation is included in the first year, and the kit is ₪9,999.")] }),
+      () => ({ content: [say("Installation is included in the first year. Would it help to start with one site?")] }),
+    ],
+  },
 ];
 
 const LINE = 'data-trace-line=""';
@@ -102,7 +114,7 @@ let seller: User;
 let staff: User;
 let convId = "";
 let leadId = "";
-/** Agent messages in order: opener, reply 1 (lookup), reply 2 (objection), reply 3 (figure rewrite), a reply without a record. */
+/** Agent messages in order: opener, reply 1 (lookup), reply 2 (objection), reply 3 (figure rewrite), reply 4 (all three), a reply without a record. */
 let agentIds: string[] = [];
 let bareId = "";
 
@@ -143,8 +155,8 @@ beforeAll(async () => {
   bareId = bare.id;
   await db.insert(toolCalls).values({ accountId: acc.id, conversationId: convId, messageId: bare.id, sequence: 99, name: "search_catalog", input: { query: "x" }, result: { items: [] }, outcome: "ok" });
   agentIds = (await db.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, convId), eq(messages.actor, "agent"))).orderBy(asc(messages.createdAt))).map((m) => m.id);
-  expect(agentIds).toHaveLength(5);
-  expect(agentIds[4]).toBe(bareId);
+  expect(agentIds).toHaveLength(6);
+  expect(agentIds[5]).toBe(bareId);
 }, 120_000);
 afterAll(async () => tdb.close());
 
@@ -154,12 +166,13 @@ const leadPage = (sp: Record<string, string> = {}) => page(LeadCardPage, { accou
 describe("the line per reply", () => {
   it("the thread's records load in one query: the line of each recorded reply", async () => {
     const { lines, anyHeld } = await turnLinesFor(db, acc.id, convId, t);
-    expect(Object.keys(lines).sort()).toEqual(agentIds.slice(0, 4).sort());
+    expect(Object.keys(lines).sort()).toEqual(agentIds.slice(0, 5).sort());
     expect(anyHeld).toBe(true);
     expect(lines[agentIds[0]].text).toMatch(/^Opening: (playbook question|default question)$/);
     expect(lines[agentIds[1]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · 2 facts$/);
     expect(lines[agentIds[2]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Objection: Too expensive, step 1 \(agent reported\)$/);
     expect(lines[agentIds[3]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · price corrected$/);
+    expect(lines[agentIds[4]].text).toMatch(/^Step \d+ · [A-Z][a-z]+ · Objection: Too expensive, step 2 \(agent reported\) · \d+ facts? · price corrected$/);
     // Another account sees none of them.
     expect((await turnLinesFor(db, other.id, convId, t)).lines).toEqual({});
   });
@@ -169,7 +182,7 @@ describe("the line per reply", () => {
     stepsOn();
     const html = await inbox();
     save("inbox-lines", html);
-    expect(count(html, LINE)).toBe(4);
+    expect(count(html, LINE)).toBe(5);
     expect(html).toContain("2 facts");
     expect(html).toContain("Objection: Too expensive, step 1");
     expect(html).toContain("(agent reported)");
@@ -198,7 +211,7 @@ describe("the line per reply", () => {
     stepsOn();
     const html = await leadPage();
     save("lead-lines", html);
-    expect(count(html, LINE)).toBe(4);
+    expect(count(html, LINE)).toBe(5);
   });
 });
 
@@ -251,18 +264,22 @@ describe("details on demand: authorization and stripping on the server", () => {
 
   it("the shared component, opened: the sections, the chips inside; staff see the technical layer (render check)", async () => {
     asSeller();
-    const seller = (await traceDetailAction(acc.slug, agentIds[2]))!;
+    const seller = (await traceDetailAction(acc.slug, agentIds[4]))!;
     asStaff();
-    const plat = (await traceDetailAction(acc.slug, agentIds[2]))!;
+    const plat = (await traceDetailAction(acc.slug, agentIds[4]))!;
     const { lines } = await turnLinesFor(db, acc.id, convId, t);
     const chips = <TraceChips trace={[{ kind: "tool", label: "Deal details updated" }]} />;
     const open = (html: string) => html.replace('<details class="sas-trace"', '<details open="" class="sas-trace"');
-    const a = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[2]]} detail={seller}>{chips}</TurnTrace>));
-    const p = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[2]]} detail={plat} loadInstructions={async () => null}>{chips}</TurnTrace>));
-    const wrap = (html: string) => `<div style="max-width:640px;padding:16px"><div class="sas-chat"><div class="sas-msg sas-msg--agent"><div class="sas-msg__bubble">I understand. Is it more than you planned to spend, or more than another offer you have?</div>${html}</div></div></div>`;
+    const chips4 = <TraceChips trace={[{ kind: "knowledge", label: "Looked up knowledge" }, { kind: "tool", label: "Deal details updated" }, { kind: "tool", label: "Reply figures checked", outcome: "refused" }]} />;
+    const a = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={seller}>{chips4}</TurnTrace>));
+    const p = open(renderToStaticMarkup(<TurnTrace line={lines[agentIds[4]]} detail={plat} loadInstructions={async () => null}>{chips4}</TurnTrace>));
+    void chips;
+    const wrap = (html: string) => `<div style="max-width:720px;padding:16px"><div class="sas-chat" style="max-height:none;overflow:visible"><div class="sas-msg sas-msg--agent" style="max-width:100%"><div class="sas-msg__bubble">Installation is included in the first year. Would it help to start with one site?</div>${html}</div></div></div>`;
     save("reply-account", wrap(a));
     save("reply-platform", wrap(p));
     expect(a).toContain('data-trace-section="objection"');
+    expect(a).toContain('data-trace-section="sources"');
+    expect(a).toContain('data-trace-section="guards"');
     expect(a).toContain("Deal details updated");
     expect(a).not.toContain('data-trace-section="technical"');
     expect(a).not.toContain("data-trace-instructions");
@@ -351,11 +368,11 @@ describe("Delete what the agent read (lead page)", () => {
     f.set("slug", acc.slug); f.set("conversationId", convId); f.set("back", `/app/${acc.slug}/leads/${leadId}#conversation`);
     expect(await redirectOf(deleteTraceReadAction(f))).toBe(`/app/${acc.slug}/leads/${leadId}?notice=trace_deleted#conversation`);
     const rows = await db.select({ heavy: turnRecords.heavy, keep: turnRecords.heavyKeepDays }).from(turnRecords).where(eq(turnRecords.conversationId, convId));
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows.every((r) => r.heavy === null)).toBe(true);
     const audits = await db.select().from(auditLog).where(and(eq(auditLog.accountId, acc.id), eq(auditLog.action, "trace.heavy_deleted")));
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ targetType: "conversation", targetId: convId, actorUserId: seller.id, details: { replies: 3 } });
+    expect(audits[0]).toMatchObject({ targetType: "conversation", targetId: convId, actorUserId: seller.id, details: { replies: 4 } });
     asStaff();
     expect((await traceDetailAction(acc.slug, agentIds[1]))!.read).toEqual({ state: "deleted", note: "Deleted." });
     // The opener never kept any.
@@ -365,6 +382,6 @@ describe("Delete what the agent read (lead page)", () => {
     const html = await leadPage({ notice: "trace_deleted" });
     expect(html).not.toContain('data-trace-delete=""');
     expect(html).toContain(t("trace.notice.trace_deleted"));
-    expect(count(html, LINE)).toBe(4);
+    expect(count(html, LINE)).toBe(5);
   });
 });
