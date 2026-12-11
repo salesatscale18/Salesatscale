@@ -9,7 +9,7 @@ import { defaultPlaybook } from "@/lib/agent/playbook";
 import { stableSystemPrompt } from "@/lib/agent/prompt";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { PRICE_ASKED_KEY } from "@/lib/agent/core/facts";
-import { chatStablePromptV2, ownObjectionCards, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER_CARD, CHAT_PRICE_EARLY_HEAD, CHAT_PRICES_LINE, OWN_CARD_FULL_MAX } from "@/lib/agent/v2/prompt";
+import { chatStablePromptV2, ownObjectionCards, stableSystemPromptV2, turnContextV2, CHAT_NO_ANSWER_CARD, CHAT_PRICE_EARLY_HEAD, CHAT_PRICES_LINE } from "@/lib/agent/v2/prompt";
 import { CARD_STEP_WHEN, cardOrder, withMethod } from "@/lib/agent/v2/card-steps";
 import { chatPriceAsks, chatPriceNext, chatPriceStep, priceQuestionBlock, recordThisLine, unitPricesOf, volumeAskOf, CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { quoteNext } from "@/lib/agent/v2/turn";
@@ -39,12 +39,19 @@ describe("chat lean: the V2 chat's stable prompt", () => {
   const { price_early: _pe, too_expensive: _te, proof: _pr, ...otherPlays } = REALISTIC.plays ?? {};
   const withoutNewSections = chatStablePromptV2({ ...REALISTIC, plays: otherPlays }, seller);
   /**
-   * The budget of the two seller sections for a playbook that edited price_early and two objection plays (REALISTIC):
-   * the approved price_early head line plus a card-sized allowance (OWN_CARD_FULL_MAX) for the seller's lines under it,
-   * the objection section's head and intro (300), and per own objection card its title line (60) plus OWN_CARD_FULL_MAX,
-   * the length above which an own card is shown in short form. 299 + 700 + 300 + 2 * 760 = 2,819 characters.
+   * What a realistic edited card adds, as rendered (its When, a few steps, an example, a not-this and a fact or two):
+   * about 700 characters. A budget for THIS fixture, fixed on purpose: an own card is never shortened for the agent
+   * (its limit is enforced at save, lib/agent/play-limits.ts; owner, 11 Dec 2026), so this checks that a realistic
+   * edited company does not add much, not what the largest allowed card would add.
    */
-  const SELLER_SECTIONS_BUDGET = CHAT_PRICE_EARLY_HEAD.length + OWN_CARD_FULL_MAX + 300 + 2 * (60 + OWN_CARD_FULL_MAX);
+  const REALISTIC_CARD_CHARS = 700;
+  /**
+   * The budget of the two seller sections for a playbook that edited price_early and two objection plays (REALISTIC):
+   * the approved price_early head line plus a realistic card's lines under it, the objection section's head and intro
+   * (300), and per own objection card its title line (60) plus a realistic card. 299 + 700 + 300 + 2 * 760 = 2,819
+   * characters; this fixture's two sections are 1,032.
+   */
+  const SELLER_SECTIONS_BUDGET = CHAT_PRICE_EARLY_HEAD.length + REALISTIC_CARD_CHARS + 300 + 2 * (60 + REALISTIC_CARD_CHARS);
 
   // Owner, 10 Dec 2026: an edited playbook now also shows its "Price asked early" lines and its own objection cards, so
   // the old "chatLean < v2Before and < 10,000" is checked on the prompt without those two seller sections, and the
@@ -66,11 +73,12 @@ describe("chat lean: the V2 chat's stable prompt", () => {
     // (a) Without the seller's two sections: still shorter than the V2 text before it, and under 10,000.
     expect(sizes.chatLeanWithoutSellerSections).toBeLessThan(sizes.v2Before);
     expect(sizes.chatLeanWithoutSellerSections).toBeLessThan(10_000);
-    // (b) The two sections together stay within their budget; each own objection card within its title and OWN_CARD_FULL_MAX.
+    // (b) The two sections together stay within their budget; each own objection card within its title and a realistic card.
+    expect(SELLER_SECTIONS_BUDGET).toBe(2_819);
     expect(sizes.priceEarly + 2 + sizes.ownObjectionCards).toBeLessThan(SELLER_SECTIONS_BUDGET);
     const cards = ownCards.split("\n\n### ").slice(1);
     expect(cards).toHaveLength(2);
-    for (const c of cards) expect(c.length, c).toBeLessThanOrEqual(60 + OWN_CARD_FULL_MAX);
+    for (const c of cards) expect(c.length, c).toBeLessThanOrEqual(60 + REALISTIC_CARD_CHARS);
     // Unedited: unchanged, and neither section.
     expect(sizes.chatLeanDefault).toBeLessThan(8_000);
     expect(ownObjectionCards(pb)).toBe("");

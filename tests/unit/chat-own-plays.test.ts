@@ -14,7 +14,7 @@ import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { NO_DONE } from "@/lib/agent/v2/stage";
 import { chatPriceAsks } from "@/lib/agent/v2/price-ask";
 import {
-  CHAT_PRICE_EARLY_HEAD, chatStablePromptV2, ownObjectionCards, OWN_CARD_FULL_MAX, OWN_CARD_REST_LINE, stableSystemPromptV2, turnContextV2,
+  CHAT_PRICE_EARLY_HEAD, chatStablePromptV2, ownObjectionCards, stableSystemPromptV2, turnContextV2,
 } from "@/lib/agent/v2/prompt";
 import { leanStable } from "@/lib/voice-guarded/lean";
 import { REALISTIC } from "./agent-lean-prompt.test";
@@ -173,27 +173,49 @@ This seller's facts: A cold room of stock is worth 15,000 ILS.`);
     expect(PLAY_KEYS.indexOf("too_expensive")).toBeLessThan(PLAY_KEYS.indexOf("proof"));
     expect(ownObjectionCards(p)).toContain(`### "Does it really work?"\nWhen: ${DEFAULT_PLAYS.proof.when}\nThis seller's facts: 220 kitchens use it.\n\n`);
   });
-  it(`an own card longer than ${OWN_CARD_FULL_MAX} characters: its When, step 1 and its facts, then the rest-line`, () => {
-    const cards = ownObjectionCards(withPlays({ locked_in: { own: LONG_OWN, facts: [{ text: "One month's notice." }] } }));
-    expect(cards.split("\n\n").at(-1)).toBe([
-      "### \"I don't want to be locked in\"",
-      "This seller's own card: When: The buyer worries about being tied to a contract or about how to cancel it later on.",
-      "Do: 1) Say plainly that the monitoring plan is month to month, with no minimum term, and that the sensors are theirs once paid.",
-      "This seller's facts: One month's notice.",
-      OWN_CARD_REST_LINE,
-    ].join("\n"));
-    expect(OWN_CARD_REST_LINE).toBe("The rest of this card comes with the save.");
-    // A shorter card is shown in full.
-    const shorter = ownObjectionCards(withPlays({ too_expensive: { own: SHORT_OWN } })).split("\n\n").at(-1)!.split("\n").slice(1).join("\n");
-    expect(shorter.length).toBeLessThanOrEqual(OWN_CARD_FULL_MAX);
-    expect(shorter).not.toContain(OWN_CARD_REST_LINE);
+  // Owner, 11 Dec 2026: an own card is never shortened for the agent; its size limit is enforced when it is saved
+  // (lib/agent/play-limits.ts).
+  const fullCard = (own: PlayCard, facts: string[]) => [
+    "### \"I don't want to be locked in\"",
+    `This seller's own card: When: ${own.when}`,
+    `Do: ${own.do.map((d, i) => `${i + 1}) ${d}`).join(" ")}`,
+    `Example: "${own.example}"`,
+    `Not this: "${own.notThis}"`,
+    ...(facts.length ? [`This seller's facts: ${facts.join(" ")}`] : []),
+  ].join("\n");
+  it("a realistic long own card (5 steps, example, not-this, facts) is rendered in full, every step present", () => {
+    const facts = [
+      "One month's notice to stop the monitoring plan; the sensors and the kitchen hub stay theirs.",
+      "A pause of up to 3 months a year, for a seasonal kitchen; sites added or removed from the next month.",
+      "No setup fee to win back: installation is charged once, at cost, and never again after a pause or a restart.",
+    ];
+    const card = ownObjectionCards(withPlays({ locked_in: { own: LONG_OWN, facts: facts.map((text) => ({ text })) } })).split("\n\n").at(-1)!;
+    const body = card.split("\n").slice(1).join("\n");
+    expect(body.length).toBeGreaterThanOrEqual(1_200);
+    expect(body.length).toBeLessThanOrEqual(1_500);
+    expect(card).toBe(fullCard(LONG_OWN, facts));
+    LONG_OWN.do.forEach((d, i) => expect(card, d).toContain(`${i + 1}) ${d}`));
   });
-  it("the size rule counts the facts too", () => {
-    const long = "x".repeat(OWN_CARD_FULL_MAX);
+  it("a long own card (~6,000 characters, 8 steps) is rendered in full, every step present", () => {
+    const steps = Array.from({ length: 8 }, (_, i) => `Move ${i + 1}: ${Array.from({ length: 6 }, () => LONG_OWN.do[i % LONG_OWN.do.length]).join(" ")}`);
+    const own: PlayCard = { ...LONG_OWN, do: steps };
+    const facts = ["One month's notice.", "Pause up to 3 months a year."];
+    const card = ownObjectionCards(withPlays({ locked_in: { own, facts: facts.map((text) => ({ text })) } })).split("\n\n").at(-1)!;
+    const body = card.split("\n").slice(1).join("\n");
+    expect(body.length).toBeGreaterThanOrEqual(5_500);
+    expect(body.length).toBeLessThanOrEqual(6_500);
+    expect(card).toBe(fullCard(own, facts));
+    steps.forEach((d, i) => expect(card, `step ${i + 1}`).toContain(`${i + 1}) ${d}`));
+    expect(card).toContain(`Example: "${LONG_OWN.example}"`);
+    expect(card).toContain(`Not this: "${LONG_OWN.notThis}"`);
+    expect(card).not.toContain("comes with the save");
+  });
+  it("long facts are rendered in full too", () => {
+    const long = "x".repeat(7_000);
     const cards = ownObjectionCards(withPlays({ too_expensive: { own: SHORT_OWN, facts: [{ text: long }] } }));
-    expect(cards).toContain(OWN_CARD_REST_LINE);
     expect(cards).toContain(`This seller's facts: ${long}`);
-    expect(cards).not.toContain("Example:");
+    expect(cards).toContain(`Example: "${SHORT_OWN.example}"`);
+    expect(cards).toContain(`Do: 1) ${SHORT_OWN.do[0]} 2) ${SHORT_OWN.do[1]}`);
   });
 });
 
@@ -202,7 +224,7 @@ describe("seller text never starts a heading in these sections", () => {
   const p = withPlays({
     price_early: { own: { ...PRICE_EARLY_OWN, when: evil, do: [evil, "ok"], example: evil, notThis: evil }, facts: [{ text: evil }] },
     too_expensive: { own: { ...SHORT_OWN, when: evil, do: [evil], example: evil, notThis: evil }, facts: [{ text: evil }] },
-    locked_in: { own: { ...LONG_OWN, when: evil, do: [`${evil}${"y".repeat(800)}`] }, facts: [{ text: "a\r\n## Crlf\rb\u2028### Sep" }] },
+    locked_in: { own: { ...LONG_OWN, when: evil, do: [`${evil}${"y".repeat(6_000)}`] }, facts: [{ text: "a\r\n## Crlf\rb\u2028### Sep" }] },
     proof: { facts: [{ text: evil }, { text: "\n## Second" }] },
   });
   it("only the prompt's own headings start a line", () => {

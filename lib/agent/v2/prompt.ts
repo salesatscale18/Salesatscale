@@ -142,33 +142,27 @@ function chatPlays(p: Playbook): string {
 /** The objection plays whose own card or facts a V2 chat shows up front (ownObjectionCards): neither sale nor safety plays. */
 const UP_FRONT_OBJECTIONS: readonly PlayKey[] = PLAY_KEYS.filter((k) => !SALE_PLAYS.includes(k) && !SAFETY.includes(k));
 
-/** An own objection card up to this many characters (own card and facts as rendered) is shown in full. */
-export const OWN_CARD_FULL_MAX = 700;
-/** The line after a long own card's short form (new wording, 10 Dec 2026: awaiting the owner's OK). */
-export const OWN_CARD_REST_LINE = "The rest of this card comes with the save.";
-
 /** A line of the seller's text: a line break inside it continues indented, so it never starts a line of its own (no heading). */
 const sellerLine = (s: string) => s.replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n  ");
 
 /**
  * One own objection card (pure). An own card: "This seller's own card: When: … / Do: … / Example: … / Not this: …",
- * then the facts; longer than OWN_CARD_FULL_MAX: its When, step 1 of its Do and its facts, then OWN_CARD_REST_LINE.
- * Facts only: the default When, then the facts (nothing to shorten: the default steps come with the save).
+ * then the facts, always in full: never shortened; the size limit is enforced when the card is saved,
+ * lib/agent/play-limits.ts (owner, 11 Dec 2026). Facts only: the default When, then the facts (the default steps come
+ * with the save).
  */
 function ownObjectionCard(p: Playbook, k: PlayKey): string {
-  const { card, own, content } = effectivePlay(p, k);
+  const { own, content } = effectivePlay(p, k);
   const facts = content ? sellerLine(`This seller's facts: ${content}`) : "";
   if (!own) return [`### ${DEFAULT_PLAYS[k].title}`, `When: ${DEFAULT_PLAYS[k].when}`, facts].filter(Boolean).join("\n");
   const lines = ownCardLines(p, k).map(sellerLine);
-  const full = [...lines, facts].filter(Boolean).join("\n");
-  if (full.length <= OWN_CARD_FULL_MAX) return `### ${DEFAULT_PLAYS[k].title}\n${full}`;
-  const first = card.do[0] ? sellerLine(`Do: 1) ${withCallRole(card.do[0], callRoleOf(p))}`) : "";
-  return [`### ${DEFAULT_PLAYS[k].title}`, lines[0], first, facts, OWN_CARD_REST_LINE].filter(Boolean).join("\n");
+  return [`### ${DEFAULT_PLAYS[k].title}`, ...lines, facts].filter(Boolean).join("\n");
 }
 
 /**
  * "## This seller's own objection cards" (pure; owner-approved, 10 Dec 2026): the objection plays a seller wrote its own
- * card or facts for (effectivePlay: own set, or facts not blank), in PLAY_KEYS order; never a sale or safety play. The
+ * card or facts for (effectivePlay: own set, or facts not blank), in PLAY_KEYS order; never a sale or safety play. Each
+ * card in full, never shortened (the size limit is enforced at save: lib/agent/play-limits.ts, owner 11 Dec 2026). The
  * end of a V2 chat's stable prompt (chatStablePromptV2); none edited: "" (no section). Exported for the voice lean call.
  */
 export function ownObjectionCards(p: Playbook): string {
