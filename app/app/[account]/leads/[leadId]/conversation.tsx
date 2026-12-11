@@ -554,7 +554,9 @@ export function ConversationPanel({
           const offers = offerCards.get(m.id);
           const chips = (actor === "agent" || m.actor === "system") && showSteps ? traceChips(calls, rawToolNames) : undefined;
           const lineNode = chips ? traceNode(m.id, chips) : null;
-          return [...noteNodes, day, ...(offers ? [<OfferCards key={`offers-${m.id}`} cards={offers} folded={!showSteps} quoteHref={quoteHref} testQuoteIds={testQuoteIds} />] : []), (
+          return [...noteNodes, day, ...(offers ? [<OfferCards key={`offers-${m.id}`} cards={offers} folded={!showSteps} quoteHref={quoteHref} testQuoteIds={testQuoteIds} />] : []),
+            // The message's anchor: Quality's "See the moment" opens the thread here (#m-<id>).
+            <span key={`m-${m.id}`} id={`m-${m.id}`} className="sas-msg-anchor" aria-hidden="true" />, (
             <ChatMessage
               key={m.id} actor={actor} who={who} timeTitle={full(m.createdAt)}
               // A line of a voice call shows the time in the call with a mic (or keyboard) mark; the clock time stays on hover.

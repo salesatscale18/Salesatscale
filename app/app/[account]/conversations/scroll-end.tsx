@@ -22,11 +22,18 @@ export function scrollThreadToEnd(chat: ChatBox | null): "pane" | "page" | null 
 }
 
 /**
- * The inbox thread opens at the latest message. Runs once per opened thread,
+ * The inbox thread opens at the latest message, or at the message the URL's
+ * `#m-<id>` names (Quality's "See the moment"). Runs once per opened thread,
  * so a background refresh never moves the seller away from what they are reading.
  */
 export function ScrollThreadToEnd() {
   useEffect(() => {
+    // Opened at a message ("See the moment", #m-<id>): show that message instead of the latest.
+    const moment = /^#m-[0-9a-f-]{36}$/i.test(window.location.hash) ? document.getElementById(window.location.hash.slice(1)) : null;
+    if (moment) {
+      moment.nextElementSibling?.scrollIntoView({ block: "center" });
+      return;
+    }
     scrollThreadToEnd(document.querySelector<HTMLElement>(".sas-inbox__chat .sas-chat"));
   }, []);
   return null;
