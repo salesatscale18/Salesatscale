@@ -330,8 +330,8 @@ const moneyIn = (body: string, buyerSaid: readonly string[]) => {
 /**
  * No price before the flow allows it. Recorded: a money figure in a reply whose recorded step says prices are not
  * allowed yet, with no quote or offer this turn and no price question recorded this turn (update_deal_state
- * price_asked, which the stage tells the agent to do before answering a price). Inferred: the flow test's setting
- * rule (checkPriceEarly) over the words. The buyer's own numbers never count.
+ * price_asked, which the stage tells the agent to do before answering a price). Inferred, for replies with no recorded
+ * step: the flow test's setting rule (checkPriceEarly) over the words. The buyer's own numbers never count.
  */
 export function checkPriceAllowed(c: AdherenceCase): CheckResult[] {
   const id = "price_allowed";
@@ -339,8 +339,9 @@ export function checkPriceAllowed(c: AdherenceCase): CheckResult[] {
   let checked = 0;
   c.messages.forEach((m, i) => {
     const r = recordOf(c, m);
-    if (!agentWritten(m) || !r?.step || r.step.pricesAllowed) return;
+    if (!agentWritten(m) || !r?.step) return;
     checked++;
+    if (r.step.pricesAllowed) return;
     if (okAt(c, i, "create_quote", "check_offer")) return;
     if (callsAt(c, i).some((x) => x.name === "update_deal_state" && x.outcome === "ok" && x.input.price_asked === true)) return;
     const money = moneyIn(m.body, c.messages.slice(0, i).filter((x) => x.actor === "buyer").map((x) => x.body));
@@ -348,7 +349,8 @@ export function checkPriceAllowed(c: AdherenceCase): CheckResult[] {
   });
   const ctx = contextOf(c);
   if (ctx) {
-    for (const f of checkPriceEarly(asCaseRun(c), ctx)) {
+    // Only replies with no recorded step: where the step is recorded, it decides (the setting is part of it).
+    for (const f of checkPriceEarly(asCaseRun(c, (m) => !(agentWritten(m) && c.records.get(m.id)?.step)), ctx)) {
       if (out.some((x) => x.messageId === f.messageId)) continue;
       out.push(result(id, "fail", "inferred", "blocker", f.messageId, { rule: "price_early", setting: String(f.params.setting), amount: String(f.params.amount) }));
     }
