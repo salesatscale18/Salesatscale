@@ -19,7 +19,7 @@ import { runBuyerTurn } from "@/lib/agent/turn";
 import { startTestLabChat } from "@/lib/chat/start";
 import { loadAdherenceCase, loadAdherenceCases } from "@/lib/adherence/load";
 import { runAdherence } from "@/lib/adherence/run";
-import { DEFAULT_QUALITY_FILTER, qualityReport, type QualityFilter, type QualityReport } from "@/lib/adherence/summary";
+import { DEFAULT_QUALITY_FILTER, qualityReport, type QualityFilter, type QualityReport, type QualityRow } from "@/lib/adherence/summary";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { deal, say, seedLeanAccount, use, type Round } from "../helpers/agent-lean";
 
@@ -127,13 +127,16 @@ describe("qualityReport", () => {
     expect(v(0, "figures_sourced")).toBe("pass/inferred");
     expect(v(1, "figures_sourced")).toBe("fail/recorded");
     expect(v(2, "question_budget")).toBe("fail/inferred");
-    const figures = q.rows.find((r) => r.id === "figures_sourced")!;
-    expect(figures).toMatchObject({ problems: 1, possible: 0 });
-    expect(figures.hits).toEqual([expect.objectContaining({ conversationId: ids.rewrite, possible: false })]);
+    // The guard rewrote the figure before it was sent: caught, not a problem.
+    expect(q.rows.find((r) => r.id === "figures_sourced")).toBeUndefined();
+    const figures = q.caught.find((r) => r.id === "figures_sourced")!;
+    expect(figures).toMatchObject({ problems: 0, possible: 0, caught: 1 });
+    expect(figures.caughtHits).toEqual([expect.objectContaining({ conversationId: ids.rewrite })]);
     const questions = q.rows.find((r) => r.id === "question_budget")!;
     expect(questions).toMatchObject({ problems: 0, possible: 1 });
     expect(questions.hits[0]).toMatchObject({ conversationId: ids.two, possible: true });
-    expect(q.withProblems).toBe(checks.filter((c) => Object.entries(c.verdicts).some(([id, x]) => id !== "playbook_changed" && x.status === "fail" && x.basis !== "inferred")).length);
+    expect(q.withProblems).toBe(0);
+    expect(q.beforeRecording).toBe(0);
     // Ranked by confirmed problems only.
     const ranked = q.rows.map((r) => r.problems);
     expect([...ranked].sort((a, b) => b - a)).toEqual(ranked);
@@ -197,7 +200,7 @@ describe("qualityReport", () => {
     // The other account sees only its own.
     const other = await report({}, {}, otherAccount);
     expect(other.counted).toBe(1);
-    expect(other.rows.flatMap((r) => r.hits.map((h) => h.conversationId))).toEqual([ids.other]);
+    expect(other.caught.flatMap((r) => r.caughtHits.map((h) => h.conversationId))).toEqual([ids.other]);
   });
 
   it("the playbook changed within the window: the day the later playbook first appears", async () => {
@@ -219,29 +222,33 @@ function save(name: string, html: string) {
   fs.writeFileSync(path.join(OUT, `${name}.html`), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}${css}</style></head><body><div class="sas-app"><div class="sas-shell" style="display:block">${html}</div></div></body></html>`);
 }
 const VERSIONS = [{ id: "11111111-2222-4333-8444-555555555551", version: 1, status: "retired" }, { id: "11111111-2222-4333-8444-555555555552", version: 2, status: "live" }];
-const screen = (q: QualityReport, platform = false, open = false) => {
+const screen = (q: QualityReport, platform = false, open: "" | "row" | "caught" | "all" = "") => {
   const html = renderToStaticMarkup(
     <QualityFrame slug="polar" filter={q.filter} versions={VERSIONS}>
       <QualityResults report={q} slug="polar" zone="UTC" platform={platform} fromHref={(day) => `/app/polar/conversations/quality?from=${day}`} />
     </QualityFrame>,
   );
-  return open ? html.replace(/<details class="sas-quality__row">/, '<details class="sas-quality__row" open="">') : html;
+  if (open === "row") return html.replace(/<details class="sas-quality__row">/, '<details class="sas-quality__row" open="">');
+  if (open === "all") return html.replace(/<details class="sas-quality__row">/, '<details class="sas-quality__row" open="">').replace(/<details class="sas-quality__all"/, '<details open="" class="sas-quality__all"');
+  if (open === "caught") return html.replace(/<details class="sas-quality__caught"/, '<details open="" class="sas-quality__caught"');
+  return html;
 };
 
 /** A busier report for the screens: 140 conversations, a few checks with problems, possible ones, a playbook change. */
 function busy(counted = 140): QualityReport {
   const hit = (i: number, possible = false) => ({
-    conversationId: `0000000${i}-aaaa-4bbb-8ccc-${String(i).padStart(12, "0")}`, messageId: `0000000${i}-dddd-4eee-8fff-${String(i).padStart(12, "0")}`, possible,
-    leadName: ["Dana Levi", "Yossi Cohen", "Maya Katz", "Noa Mizrahi", "Avi Peretz"][i % 5], company: i % 2 ? "Cafe Lev" : null, startedAt: new Date(Date.UTC(2026, 11, 2 + (i % 9))),
+    conversationId: `0000000${i % 10}-aaaa-4bbb-8ccc-${String(i).padStart(12, "0")}`, messageId: `0000000${i % 10}-dddd-4eee-8fff-${String(i).padStart(12, "0")}`, possible,
+    leadName: ["Dana Levi", "Yossi Cohen", "Maya Katz", "Noa Mizrahi", "Avi Peretz"][i % 5], company: i % 2 ? "Cafe Lev" : null, startedAt: new Date(Date.UTC(2026, 11, 10, 12) - i * 3_600_000),
   });
-  const row = (id: QualityReport["rows"][number]["id"], problems: number, possible: number) => ({
-    id, problems, possible, cantTell: 2, pass: counted - problems - possible - 2, na: 0, conversations: counted,
-    hits: [...Array.from({ length: Math.min(problems, 4) }, (_, i) => hit(i)), ...Array.from({ length: Math.min(possible, 2) }, (_, i) => hit(i + 5, true))],
+  const row = (id: QualityRow["id"], problems: number, possible: number, caught = 0) => ({
+    id, problems, possible, caught, cantTell: 2, pass: counted - problems - possible - 2, na: 0, conversations: counted,
+    hits: [...Array.from({ length: problems }, (_, i) => hit(i)), ...Array.from({ length: possible }, (_, i) => hit(i + 40, true))].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime()),
+    caughtHits: Array.from({ length: caught }, (_, i) => hit(i + 80)),
   });
-  const rows = [row("price_allowed", 12, 0), row("figures_sourced", 7, 3), row("card_steps", 4, 0), row("question_budget", 0, 9)];
+  const rows = [row("price_allowed", 12, 0), row("card_steps", 4, 0), row("opening", 3, 2), row("question_budget", 0, 9)];
   return {
-    filter: DEFAULT_QUALITY_FILTER, since: new Date("2026-11-11T00:00:00Z"), total: 140, counted, withProblems: 19, recorded: 60,
-    rows, quiet: ["opening_chat", "opening_call", "step_order", "objection_recorded", "lookup_before_claim", "handoff_rule"],
+    filter: DEFAULT_QUALITY_FILTER, since: new Date("2026-11-11T00:00:00Z"), total: 140, counted, withProblems: 17, recorded: 60, beforeRecording: 0,
+    rows, caught: [row("figures_sourced", 0, 0, 5)], quiet: ["step_order", "lookup_before_claim", "handoff_rule"],
     playbookChange: { at: new Date("2026-12-03T10:00:00Z"), conversations: 2 }, liveVersionId: VERSIONS[1].id,
   };
 }
@@ -250,37 +257,67 @@ describe("the Quality screen", () => {
   it("one summary line, ranked rows with shares, possible ones grey and apart, the playbook note, nothing green", () => {
     const html = screen(busy());
     save("quality-data", html);
-    save("quality-data-open", screen(busy(), false, true));
-    expect(html).toContain("140 conversations · 19 had at least one problem");
+    save("quality-data-open", screen(busy(), false, "row"));
+    save("quality-data-all", screen(busy(), false, "all"));
+    save("quality-caught-open", screen(busy(), false, "caught"));
+    expect(html).toContain("140 conversations · 17 had at least one problem");
     expect(html).toContain("The playbook changed on 3 Dec. Counts before and after are mixed.");
     expect(html).toContain('href="/app/polar/conversations/quality?from=2026-12-03"');
-    expect(html.match(/data-check="(\w+)"/g)).toEqual(['data-check="price_allowed"', 'data-check="figures_sourced"', 'data-check="card_steps"', 'data-check="question_budget"']);
+    expect(html.match(/data-check="(\w+)"/g)).toEqual(['data-check="price_allowed"', 'data-check="card_steps"', 'data-check="opening"', 'data-check="question_budget"']);
     expect(html).toContain("A price was given before your setting allows");
+    expect(html).toContain("Didn&#x27;t open with your opening question");
+    expect(html).toContain("Asked more questions than your playbook allows");
     expect(html).toMatch(/in <strong class="sas-num sas-quality__k" data-problems="">12<\/strong> of 140/);
-    expect(html).toContain("+3 possible");
+    expect(html).toContain("+2 possible");
     expect(html).toContain("+9 possible");
     // A row with only possible ones has no count and no share.
-    const qb = html.slice(html.indexOf('data-check="question_budget"'));
+    const qb = html.slice(html.indexOf('data-check="question_budget"'), html.indexOf("data-caught="));
     expect(qb).not.toContain("data-problems");
     expect(qb).not.toContain("data-share");
     expect(html).not.toContain("data-none");
-    expect(html).not.toMatch(/success|--success/);
+    expect(html).not.toMatch(/success|--success|danger|warning/);
     expect(html).not.toContain("Too few");
-    expect(html).toContain("6 other checks found nothing.");
-    expect(html).toContain("Up to the latest 200 conversations in this period are checked.");
-    // Account view: no technical ids.
+    // Caught before the buyer saw it: a closed fold after the list, not a ranked row.
+    expect(html).toContain("Caught before the buyer saw it (5)");
+    expect(html).toMatch(/<details class="sas-quality__caught" data-caught="">/);
+    expect(html.indexOf("data-caught=")).toBeGreaterThan(html.indexOf('data-check="question_budget"'));
+    expect(html).toContain("Checked the latest 140 conversations in this period, without AI. 3 other checks found nothing.");
+    // Recording began within the period's reach: no note unless older conversations are in it.
+    expect(html).not.toContain("data-not-recorded");
+    // Account view: no technical ids, no staff-only row.
     expect(html).not.toContain("data-tech");
     expect(html).not.toContain("<code>");
     expect(html).not.toContain("price_allowed ·");
-    // The tabs and the filter row (defaults).
+    expect(html).not.toContain("data-staff-only");
+    // The tabs in the title row and the filter row (defaults).
+    expect(html).toMatch(/<header class="sas-page-head"><h1 class="sas-title">Conversations<\/h1><nav [^>]*class="sas-tabs sas-conv-tabs"/);
     expect(html).toContain('aria-current="page" data-tab="quality"');
     expect(html).toMatch(/Live version.*Chats and calls.*Last 30 days.*Real conversations/s);
+    expect(html).toMatch(/With a call.*Chat only/s);
   });
 
-  it("platform staff also see each check's id, its full counts and the conversation ids", () => {
-    const html = screen(busy(), true);
-    expect(html).toContain("price_allowed · confirmed 12 · inferred 0 · can&#x27;t tell 2 · pass 126 · n/a 0");
+  it("the latest 10 conversations per row, then \"Show all {n}\" opens the rest in place; rows are links", () => {
+    const html = screen(busy(), false, "row");
+    const price = html.slice(html.indexOf('data-check="price_allowed"'), html.indexOf('data-check="card_steps"'));
+    const first = price.slice(0, price.indexOf("data-show-all"));
+    expect(first.match(/class="sas-quality__hit"/g)).toHaveLength(10);
+    expect(price).toContain("Show all 12");
+    expect(price.match(/class="sas-quality__hit"/g)).toHaveLength(12);
+    // Newest first: hit 0 started latest.
+    expect(first.indexOf("000000000000")).toBeLessThan(first.indexOf("000000000001"));
+    // Fewer than 10: no "Show all".
+    const cards = html.slice(html.indexOf('data-check="card_steps"'), html.indexOf('data-check="opening"'));
+    expect(cards).not.toContain("Show all");
+  });
+
+  it("platform staff also see each row's id, its full counts, the conversation ids and the staff-only row", () => {
+    const staff = { ...busy(), rows: [...busy().rows, { ...busy().rows[1], id: "objection_recorded" as const, problems: 1 }] };
+    const html = screen(staff, true);
+    save("quality-staff", html);
+    expect(html).toContain("price_allowed · confirmed 12 · inferred 0 · caught 0 · can&#x27;t tell 2 · pass 126 · n/a 0");
     expect(html).toContain("<code>00000000-aaaa-4bbb-8ccc-000000000000</code>");
+    expect(html).toContain("An objection wasn&#x27;t tracked, so its card may not have been used");
+    expect(html).toContain("data-staff-only");
   });
 
   it("\"See the moment\" opens the inbox thread at the reply with the steps shown", () => {
@@ -300,11 +337,13 @@ describe("the Quality screen", () => {
   });
 
   it("no problems: the one green line; nothing in the period: the empty state", async () => {
-    const clean: QualityReport = { ...busy(48), withProblems: 0, rows: [], quiet: busy().quiet.concat(["price_allowed", "figures_sourced", "card_steps", "question_budget"]), playbookChange: null, total: 48 };
+    const clean: QualityReport = { ...busy(48), withProblems: 0, rows: [], caught: [], quiet: ["opening", "step_order", "card_steps", "price_allowed", "figures_sourced", "lookup_before_claim", "handoff_rule", "question_budget"], playbookChange: null, total: 48 };
     const html = screen(clean);
     save("quality-none", html);
     expect(html).toContain("No problems found in 48 conversations.");
     expect(html).toContain("data-none");
+    expect(html).toContain("Checked the latest 48 conversations in this period, without AI.");
+    expect(html).not.toContain("other check");
     const empty = await report({ from: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) });
     const e = screen(empty);
     save("quality-empty", e);
@@ -314,16 +353,18 @@ describe("the Quality screen", () => {
     expect(noLive).toContain("There is no live version yet.");
   });
 
-  it("nothing recorded yet in the window: says so", () => {
-    const html = screen({ ...busy(), recorded: 0 });
-    expect(html).toContain("Agent replies are recorded from 11 Dec 2026.");
+  it("the 11 Dec note shows only when the period has conversations from before recording began", () => {
+    expect(screen({ ...busy(), beforeRecording: 4 })).toContain("Agent replies are recorded from 11 Dec 2026.");
+    expect(screen({ ...busy(), beforeRecording: 0, recorded: 0 })).not.toContain("Agent replies are recorded from");
   });
 
   it("renders a real report", async () => {
     const html = screen(await report());
     save("quality-real", html);
-    expect(html).toContain("3 conversations · ");
+    expect(html).toContain("3 conversations");
+    expect(html).toContain("No problems found in 3 conversations.");
     expect(html).toContain("Too few conversations to compare yet");
+    expect(html).toContain("Caught before the buyer saw it (1)");
     expect(html).toContain(`?c=${ids.rewrite}&amp;steps=1`);
   });
 });

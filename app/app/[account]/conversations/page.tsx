@@ -139,11 +139,11 @@ export default async function ConversationsPage({ params, searchParams }: { para
       <AutoRefresh />
       <header className="sas-page-head">
         <h1 className="sas-title">{t("inbox.title")}</h1>
+        <ConversationTabs slug={account.slug} current="inbox" />
         <div className="sas-page-head__actions">
           <MarketSwitcher slug={account.slug} selection={selection} returnTo={switcherReturnTo(base, sp, ["page", "c", "notice", "template_error"])} />
         </div>
       </header>
-      <ConversationTabs slug={account.slug} current="inbox" />
 
       {!list ? (
         <section className="sas-panel sas-empty" role="alert">

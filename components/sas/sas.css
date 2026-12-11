@@ -2271,9 +2271,12 @@ label.st-voice__row { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .sas-info__pop { animation: none; } }
 
 /* Conversations › Quality (WP4): one filter row, one summary line, one ranked list. Neutral colours; green only for "No problems found". */
-.sas-conv-tabs { margin-block-start: calc(-1 * var(--space-3)); }
-@media (min-width: 861px) {
-  .sas-inbox-page .sas-inbox { height: calc(100vh - 202px); }
+.sas-conv-tabs { margin-inline-start: auto; border-block-end: 0; gap: var(--space-4); }
+.sas-app .sas-conv-tabs a.sas-tab { height: 28px; margin-block-end: 0; }
+.sas-page-head__actions:empty { display: none; }
+.sas-conv-tabs + .sas-page-head__actions { margin-inline-start: 0; }
+@media (max-width: 600px) {
+  .sas-conv-tabs { margin-inline-start: 0; flex-basis: 100%; }
 }
 .sas-msg-anchor { display: contents; }
 .sas-msg-anchor:target + .sas-msg .sas-msg__bubble { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -2309,5 +2312,16 @@ label.st-voice__row { cursor: pointer; }
 .sas-quality__hits { padding-block-end: var(--space-3); padding-inline-start: 26px; }
 .sas-quality__tech { margin: 0 0 var(--space-2); }
 .sas-quality__tech, .sas-quality__hit code { font-family: var(--font-mono, monospace); font-size: 12px; }
-.sas-quality__hit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-3); padding-block: 6px; }
+.sas-app a.sas-quality__hit { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); min-height: 44px; padding-block: 6px; color: var(--ink); text-decoration: none; }
+.sas-app a.sas-quality__hit:hover .sas-quality__moment { text-decoration: underline; }
+.sas-quality__moment { font-size: 13px; color: var(--primary); }
+.sas-quality__all > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--primary); list-style: none; }
+.sas-quality__all > summary::-webkit-details-marker { display: none; }
+.sas-quality__all[open] > summary { display: none; }
+.sas-quality__all > .sas-list { border-block-start: 1px solid var(--line); }
+.sas-quality__caught { color: var(--ink-muted); }
+.sas-quality__caught-sum { grid-template-columns: 14px minmax(0, 1fr); color: var(--ink-muted); }
+.sas-quality__caught[open] > .sas-quality__caught-sum > .sas-ico { transform: none; }
+.sas-quality__caught > .sas-list { padding-inline-start: 26px; }
+.sas-quality__caught-name { margin: var(--space-2) 0 0; }
 .sas-quality__who { flex: 1 1 200px; min-width: 0; }
