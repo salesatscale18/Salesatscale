@@ -8,7 +8,7 @@ import {
   CallRecorder, chunkPath, Downsampler, MemoryRecordingStore, RECORDING_CHUNK_SEC, RECORDING_RATE, recordingPrefix, recordingStoreFor, wavHeader,
 } from "@/lib/voice/recording";
 import { parseRange, wavResponse } from "@/lib/voice/recording-playback";
-import { RECORDING_NOTICE, recordingNoticeText, resolveRecordingSettings, withRecordingNotice } from "@/lib/voice/recording-settings";
+import { parseRecordingSettings, RECORDING_NOTICE, recordingNoticeText, resolveRecordingSettings, withRecordingNotice } from "@/lib/voice/recording-settings";
 import { VOICE_SAMPLE_RATE } from "@/lib/voice/protocol";
 
 /** `ms` of a sine at `hz` (24 kHz PCM16), amplitude `amp` (0..1). */
@@ -161,6 +161,23 @@ describe("settings and the notice", () => {
     // 0 = until deleted; only 30, 90, 180, 365 or 0.
     expect(resolveRecordingSettings({ recordingKeepDays: 0 }).keepDays).toBe(0);
     expect(resolveRecordingSettings({ recordingKeepDays: 7 }).keepDays).toBe(180);
+  });
+
+  it("the keep period: only an integer or a digit string from the list; anything else is the default, never 0", () => {
+    const formOf = (v: unknown) => ({ get: (name: string) => (name === "recordingKeepDays" ? v : null) });
+    const parsed = (v: unknown) => parseRecordingSettings(formOf(v)).keepDays;
+    const stored = (v: unknown) => resolveRecordingSettings({ recordingKeepDays: v as number }).keepDays;
+    for (const d of [30, 90, 180, 365, 0] as const) {
+      expect(parsed(d)).toBe(d);
+      expect(parsed(String(d))).toBe(d);
+      expect(stored(d)).toBe(d);
+      expect(stored(String(d))).toBe(d);
+    }
+    // Number() turns each of these into 0 or a listed value; none may save "until deleted" or a period.
+    for (const bad of [" ", "", [], "0.0", "30.0", " 30", "30 ", "abc", "-0", "+30", "1e1", true, false, null, undefined, NaN, 31, 7, 30.5, [30], {}]) {
+      expect(parsed(bad)).toBe(180);
+      expect(stored(bad)).toBe(180);
+    }
   });
 
   it("the notice: owner wording; after the greeting and introduction on a new call, first on a pick-up; named language otherwise", () => {
