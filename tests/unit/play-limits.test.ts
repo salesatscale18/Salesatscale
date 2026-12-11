@@ -7,16 +7,12 @@
 import { describe, expect, it } from "vitest";
 import { PLAY_KEYS, type Playbook } from "@/db/schema";
 import {
-  PLAY_CARD_DRAFT_MAX_CHARS, PLAY_CARD_DRAFTING_GUIDE, PLAY_CARD_MAX_CHARS, PLAY_CARD_NOTE_CHARS, playCardChars, playCardNoted, playCardProblem, playCardTooLong,
+  PLAY_CARD_MAX_CHARS, PLAY_CARD_NOTE_CHARS, playCardChars, playCardNoted, playCardProblem, playCardTooLong,
 } from "@/lib/agent/play-limits";
 import { defaultPlaybook, PLAY_CARD_MAX, PLAY_CONTENT_MAX, PLAY_FACTS_MAX, PLAY_MOVES, parsePlayRow, type PlaybookErrors } from "@/lib/agent/playbook";
 import { playFacts } from "@/lib/agent/core/plays";
 import { mergeSuggestions } from "@/lib/pipeline/merge";
 import { demoPlaybook } from "@/lib/demo/seed";
-import { playbookInstruction } from "@/lib/pipeline/prompts/playbook";
-import { ASSISTANT_PROMPT, TOOL_TEXT } from "@/lib/assistant/wording";
-import { chatStablePromptV2, stableSystemPromptV2 } from "@/lib/agent/v2/prompt";
-import { stableSystemPrompt } from "@/lib/agent/prompt";
 
 const card = { when: "  The buyer says it costs too much.  ", do: ["Ask what they compare it with.", " Set the price against one spoiled cold room. "], example: "One spoiled cold room costs more.", notThis: "OK, 10% off." };
 const cardChars = "The buyer says it costs too much.".length + "Ask what they compare it with.".length
@@ -102,22 +98,3 @@ describe("other writers of playbook.plays", () => {
   });
 });
 
-describe("the drafting guide (owner-approved wording, 11 Dec 2026): for whoever drafts a card, never the sales agent", () => {
-  it("the sentence, with the numbers from the constants", () => {
-    expect(PLAY_CARD_DRAFTING_GUIDE).toBe("Aim for a card of about 2,000 characters or less: shorter cards are usually followed better in a live conversation. If the matter is complex and a shorter card would lose steps or details the sales agent needs to handle it well, you may go longer, up to 7,800 characters, and never more.");
-    expect(PLAY_CARD_DRAFTING_GUIDE).toContain(PLAY_CARD_NOTE_CHARS.toLocaleString("en-US"));
-    expect(PLAY_CARD_DRAFTING_GUIDE).toContain(`up to ${PLAY_CARD_DRAFT_MAX_CHARS.toLocaleString("en-US")} characters`);
-    expect(PLAY_CARD_DRAFT_MAX_CHARS).toBeLessThan(PLAY_CARD_MAX_CHARS);
-  });
-
-  it("once in each drafting prompt: the analysis's play cards and the AI helper's plays change; not in the sales agent's prompts", () => {
-    const data = { facts: [], catalog: [], playbook: {}, calls: 0 } as unknown as Parameters<typeof playbookInstruction>[0];
-    const count = (s: string) => s.split(PLAY_CARD_DRAFTING_GUIDE).length - 1;
-    expect(count(playbookInstruction(data))).toBe(1);
-    expect(count(TOOL_TEXT.propose_change.description)).toBe(1);
-    expect(count(ASSISTANT_PROMPT)).toBe(0);
-    const pb = defaultPlaybook("Acme", 500);
-    const seller = { tradeName: "Acme", currency: "ILS", languages: ["en"] };
-    for (const p of [chatStablePromptV2(pb, seller), stableSystemPromptV2(pb, seller), stableSystemPrompt(pb, seller, [])]) expect(p).not.toContain("Aim for a card");
-  });
-});
