@@ -1134,6 +1134,7 @@
   "playbook.publish.title": "Test and publish",
   "playbook.publish.body": "Try draft v{version} in the test lab. You save it and make it live from there.",
   "playbook.error_summary": "Fix {count} entries before saving.",
+  "playbook.error_summary_one": "Fix 1 entry before saving.",
   "knowledge.summary": "{total} facts · {approved} approved · {suggested} to review · {gaps} questions to answer.",
   "knowledge.topics": "Topics",
   "knowledge.all_topics": "All topics",

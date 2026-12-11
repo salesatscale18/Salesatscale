@@ -1,8 +1,10 @@
 /**
- * The play page's editor and the size limit at save (lib/agent/play-limits.ts; owner, 11 Dec 2026): the counter
- * ("1,240 / 8,000") once the play has content, one muted note past 2,000, and the save's refusal shown inline in the
- * page's error pattern. Server-rendered with the action's state set (no database, no model). With POLISH_RENDER_DIR
- * set, the three states are also written there as HTML (visual check).
+ * The play page's editor and the size limit at save (lib/agent/play-limits.ts; owner, 11 Dec 2026; UX sign-off): the
+ * counter ("1,240 / 8,000") at the bottom, end-aligned, once the play has content, muted up to the limit and red only
+ * over it; one muted note past 2,000; the save's refusal said once, inline under the counter, with the summary banner
+ * linking to it ("Fix 1 entry before saving."); aria-live on the note/error, not on the counter. Server-rendered with
+ * the action's state set (no database, no model); typing in a browser: tests/e2e/play-card-counter.spec.ts. With
+ * POLISH_RENDER_DIR set, the three states are also written there as HTML (visual check).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -17,19 +19,22 @@ vi.mock("react", async (importOriginal) => {
 });
 vi.mock("@/app/app/[account]/setup/playbook/plays/[play]/actions", () => ({ savePlayAction: async () => ({ status: "idle" }) }));
 
-const { PlayForm } = await import("@/app/app/[account]/setup/playbook/plays/[play]/play-form");
+const { PlayForm, errorSummary } = await import("@/app/app/[account]/setup/playbook/plays/[play]/play-form");
 const { DEFAULT_PLAYS } = await import("@/lib/agent/core/plays");
 const { playCardChars, playCardTooLong } = await import("@/lib/agent/play-limits");
 const { t } = await import("@/lib/i18n");
 
 const NOTE = "Long cards are harder for the agent to follow in a live conversation.";
-const render = (own: PlayCard | null, facts: PlayFact[], state: unknown = { status: "idle" }) => {
+const render = (own: PlayCard | null, facts: PlayFact[], state: unknown = { status: "idle" }, locale: "en" | "he" = "en") => {
   holder.state = state;
   return renderToStaticMarkup(
     <PlayForm slug="polar" playKey="locked_in" title={DEFAULT_PLAYS.locked_in.title} defaultCard={DEFAULT_PLAYS.locked_in}
-      initialFacts={facts} initialOwn={own} elsewhere={[]} labHref="/app/polar/setup/test-lab" suggestionNote={null} />,
+      initialFacts={facts} initialOwn={own} elsewhere={[]} labHref="/app/polar/setup/test-lab" suggestionNote={null} locale={locale} />,
   );
 };
+/** The counter's element, and the aria-live container (note and error). */
+const counter = (html: string) => html.match(/<span[^>]*data-card-count=""[^>]*>[^<]*<\/span>/)?.[0] ?? "";
+const live = (html: string) => html.match(/<div aria-live="polite"[^>]*data-card-messages="">(.*?)<\/div><\/div>/)?.[1] ?? null;
 const save = (name: string, html: string) => {
   const dir = process.env.POLISH_RENDER_DIR;
   if (!dir) return;
@@ -73,10 +78,13 @@ describe("the play editor: the card's size", () => {
     const html = render(SHORT, []);
     const n = playCardChars(SHORT, []);
     expect(n).toBeLessThan(2000);
-    expect(html).toContain(`<span class="sas-small" data-card-count="">${n} / 8,000</span>`);
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n} / 8,000</span>`);
     expect(html).not.toContain(NOTE);
+    // The counter is not announced; the (empty) note/error container is.
+    expect(counter(html)).not.toContain("aria-live");
+    expect(live(html)).toBe("");
     // Facts alone count too.
-    expect(render(null, [{ text: "One month's notice." }])).toContain(`data-card-count="">19 / 8,000<`);
+    expect(counter(render(null, [{ text: "One month's notice." }]))).toContain(">19 / 8,000<");
     save("1-short", html);
   });
 
@@ -85,10 +93,12 @@ describe("the play editor: the card's size", () => {
     expect(n).toBeGreaterThan(2000);
     expect(n).toBeLessThan(3000);
     const html = render(LONG, LONG_FACTS);
-    expect(html).toContain(`data-card-count="">${n.toLocaleString("en-US")} / 8,000<`);
+    // Still muted past 2,000: the note does the gentle part.
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n.toLocaleString("en-US")} / 8,000</span>`);
     expect(html.split(NOTE)).toHaveLength(2);
-    expect(html).toContain(`<span class="sas-small" data-card-note="">${NOTE}</span>`);
+    expect(live(html)).toBe(`<span class="sas-small" data-card-note="">${NOTE}</span>`);
     expect(html).not.toContain("sas-error");
+    expect(html).not.toContain("data-error-summary");
     expect(t("playbook.play.card_long_note")).toBe(NOTE);
     save("2-long", html);
   });
@@ -102,9 +112,40 @@ describe("the play editor: the card's size", () => {
     const msg = playCardTooLong(n);
     expect(msg).toBe(`This card is ${n.toLocaleString("en-US")} characters; the limit is 8,000. Shorten it and save again.`);
     const html = render(stored, facts, { status: "error", errors: { "play.locked_in.card": msg }, values: {} });
-    expect(html).toContain(`<span class="sas-error" id="pc-play.locked_in.card-error">${msg}</span>`);
-    expect(text(html)).toContain(`${n.toLocaleString("en-US")} / 8,000`);
-    expect(text(html)).toContain(`${t("playbook.error_summary", { count: 1 })} ${msg}`);
+    // Red only over the limit.
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums;color:var(--danger)" data-card-count="" data-over="">${n.toLocaleString("en-US")} / 8,000</span>`);
+    // The error once: inline under the counter, in the announced container, with the anchor the banner links to.
+    expect(live(html)).toBe(`<span class="sas-small" data-card-note="">${NOTE}</span><span class="sas-error" id="pc-play.locked_in.card-error">${msg}</span>`);
+    expect(html.split(msg)).toHaveLength(2);
+    expect(html).toContain('<div class="sas-alert sas-alert--danger" role="alert" data-error-summary="">');
+    expect(html).toContain(`<a href="#pc-play.locked_in.card-error">Fix 1 entry before saving.</a>`);
+    // Nothing is disabled over the limit: the save shows the error.
+    expect(html).toMatch(/<button type="submit" class="[^"]*">Save to draft<\/button>/);
+    // The counter sits at the bottom, just above the save.
+    expect(html.indexOf("data-card-size")).toBeLessThan(html.indexOf(">Save to draft<"));
+    expect(html.indexOf("data-card-size")).toBeGreaterThan(html.indexOf("Add fact"));
     save("3-over-limit", html);
+  });
+});
+
+describe("the editor's summary and numbers", () => {
+  it("plural forms: 1 entry, n entries (also on the playbook part editors, which use the same keys)", () => {
+    expect(errorSummary(1)).toBe("Fix 1 entry before saving.");
+    expect(errorSummary(2)).toBe("Fix 2 entries before saving.");
+    expect(t("playbook.error_summary_one")).toBe("Fix 1 entry before saving.");
+    const src = fs.readFileSync(path.join(process.cwd(), "app/app/[account]/setup/playbook/part-editors.tsx"), "utf8");
+    expect(src).toContain('count === 1 ? t("playbook.error_summary_one") : t("playbook.error_summary", { count })');
+  });
+
+  it("several errors: the banner links to the first one; an error with no field of its own is said in the banner", () => {
+    const html = render(SHORT, [], { status: "error", errors: { "play.locked_in.when": "Say when this play applies.", "play.locked_in.do": "Write 2 to 5 moves, one per line." }, values: {} });
+    expect(html).toContain('<a href="#pc-play.locked_in.when-error">Fix 2 entries before saving.</a>');
+    expect(html.split("Say when this play applies.")).toHaveLength(2);
+    expect(text(render(SHORT, [], { status: "error", errors: { play: "Unknown play." }, values: {} }))).toContain("Fix 1 entry before saving. Unknown play.");
+  });
+
+  it("numbers in the page's locale (Hebrew too)", () => {
+    const n = playCardChars(LONG, LONG_FACTS);
+    expect(counter(render(LONG, LONG_FACTS, { status: "idle" }, "he"))).toContain(`>${n.toLocaleString("he-IL")} / ${(8000).toLocaleString("he-IL")}<`);
   });
 });

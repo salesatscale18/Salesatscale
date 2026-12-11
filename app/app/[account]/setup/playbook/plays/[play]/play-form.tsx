@@ -4,7 +4,7 @@ import { useActionState, useRef, useState, type ReactNode } from "react";
 import type { PlayCard, PlayFact } from "@/db/schema";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
-import { t, type MessageKey } from "@/lib/i18n";
+import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
 import { PLAY_CARD_MAX_CHARS, playCardChars, playCardNoted } from "@/lib/agent/play-limits";
@@ -19,7 +19,10 @@ type OwnText = { when: string; do: string; example: string; notThis: string };
 /** `slot`: the named fact this row was added for (its label only; not saved). */
 type FactRow = { id: number; text: string; source: string; slot?: string };
 
-const num = (n: number) => n.toLocaleString("en-US");
+/** A count in the page's locale (as lib/pricing/units.ts formats quantities). */
+const num = (n: number, locale: Locale) => n.toLocaleString(locale === "he" ? "he-IL" : "en-US");
+/** The error summary over a refused save: "Fix 1 entry …" / "Fix 3 entries …". */
+export const errorSummary = (count: number) => (count === 1 ? t("playbook.error_summary_one") : t("playbook.error_summary", { count }));
 
 const cardText = (c: PlayCard): OwnText => ({ when: c.when, do: c.do.join("\n"), example: c.example, notThis: c.notThis });
 
@@ -61,13 +64,15 @@ export function CardView({ card }: { card: PlayCard }) {
  * first and saves (the facts stay). Inputs: `play.<key>.fact.<i>.text|source`,
  * `play.<key>.own` and the card parts; the server checks everything again.
  */
-export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "" }: {
+export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "", locale = "en" }: {
   slug: string; playKey: string; title: string; defaultCard: PlayCard; initialFacts: PlayFact[]; initialOwn: PlayCard | null;
   elsewhere: ElsewhereFact[]; labHref: string; suggestionNote: ReactNode;
   /** What the seller can add for this play (DefaultPlay.sellerContentHint): its parts are shown as named empty slots. */
   hint?: string;
   /** "Edit first": the suggestion this own card started from (saving accepts it with the changes). */
   fromSuggestion?: string | null;
+  /** The page's locale: the size counter's numbers. */
+  locale?: Locale;
 }) {
   const [state, action, pending] = useActionState<PlayFormState, FormData>(savePlayAction, { status: "idle" });
   const e = state.status === "error" ? state.errors : {};
@@ -88,11 +93,13 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
       {err(`${at}.${part}`)}
     </div>
   );
-  const firstError = Object.values(e)[0];
+  const errorCount = Object.keys(e).length;
+  const firstErrorKey = Object.keys(e)[0];
   // Named facts the play asks for that no fact covers yet (a row added from a slot covers it).
   const emptySlots = missingSlots(hint, facts).filter((s) => !facts.some((f) => f.slot === s));
   // The play's size as the save counts it (lib/agent/play-limits.ts): shown once there is content; the save refuses it past the limit.
   const chars = playCardChars(own, facts.map((f) => f.text));
+  const over = chars > PLAY_CARD_MAX_CHARS;
   const addFact = (slot?: string) => setFacts((rs) => [...rs, { id: ++lastId.current, text: "", source: "", slot }]);
 
   return (
@@ -196,20 +203,23 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
           </div>
         </div>
 
-        {chars > 0 || e[`${at}.card`] ? (
-          <div className="sas-stack-2" style={{ gap: 2, padding: "12px 20px 0" }} data-card-size="">
-            {chars > 0 ? <span className="sas-small" data-card-count="">{t("playbook.play.card_count", { n: num(chars), max: num(PLAY_CARD_MAX_CHARS) })}</span> : null}
+        {/* The play's size (the save's own count, lib/agent/play-limits.ts), live as it is typed: muted up to the limit, red
+            only over it; the note past 2,000 and the save's refusal are announced (the counter is not). Nothing is disabled. */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, textAlign: "end", padding: chars > 0 || e[`${at}.card`] ? "12px 20px 0" : 0 }} data-card-size="">
+          {chars > 0 ? <span className="sas-small" style={{ fontVariantNumeric: "tabular-nums", ...(over ? { color: "var(--danger)" } : {}) }} data-card-count="" data-over={over ? "" : undefined}>{t("playbook.play.card_count", { n: num(chars, locale), max: num(PLAY_CARD_MAX_CHARS, locale) })}</span> : null}
+          <div aria-live="polite" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }} data-card-messages="">
             {playCardNoted(chars) ? <span className="sas-small" data-card-note="">{t("playbook.play.card_long_note")}</span> : null}
             {err(`${at}.card`)}
           </div>
-        ) : null}
+        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "16px 20px", alignItems: "center" }}>
           <button type="submit" className={buttonClass("primary")} disabled={pending}>{pending ? t("playbook.saving") : t("playbook.save")}</button>
           <a className={buttonClass("secondary")} href={labHref}><Icon name="flask-conical" />{t("playbook.play.test")}</a>
           <span className="sas-small" style={{ flex: "1 1 200px" }}>{t("playbook.play.goes_live")}</span>
         </div>
       </section>
-      {firstError ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("playbook.error_summary", { count: Object.keys(e).length })} {firstError}</span></div> : null}
+      {/* Each error is said once, where it is; the summary links to the first one (an error with no field of its own, e.g. an unknown play, is said here). */}
+      {errorCount ? <div className="sas-alert sas-alert--danger" role="alert" data-error-summary=""><Icon name="alert-triangle" /><span>{firstErrorKey.startsWith(`${at}.`) ? <a href={`#pc-${firstErrorKey}-error`}>{errorSummary(errorCount)}</a> : <>{errorSummary(errorCount)} {e[firstErrorKey]}</>}</span></div> : null}
     </form>
   );
 }

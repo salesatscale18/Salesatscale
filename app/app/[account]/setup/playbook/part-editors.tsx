@@ -34,7 +34,7 @@ function PartForm({ slug, part, state, action, pending, blocked, hrefs, children
       {count ? (
         <div className="sas-alert sas-alert--danger" role="alert">
           <Icon name="alert-triangle" />
-          <span>{t("playbook.error_summary", { count })} {first} <OtherPartLinks errors={e} part={part} hrefs={hrefs} /></span>
+          <span>{count === 1 ? t("playbook.error_summary_one") : t("playbook.error_summary", { count })} {first} <OtherPartLinks errors={e} part={part} hrefs={hrefs} /></span>
         </div>
       ) : null}
       <div><button type="submit" className={buttonClass("primary")} disabled={pending || blocked}>{pending ? t("playbook.saving") : t("playbook.save")}</button></div>
