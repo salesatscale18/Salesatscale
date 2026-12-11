@@ -5867,5 +5867,6 @@
   "trace.settings.save": "Save",
   "trace.settings.saved": "Saved.",
   "trace.settings.invalid": "Choose one of the periods in the list.",
-  "settings.section.privacy": "Privacy"
+  "settings.section.privacy": "Privacy",
+  "trace.line.empty": "Details"
 }
