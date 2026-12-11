@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_QUALITY_FILTER, QUALITY_CHECKS, countQuality, parseQualityFilter, qualityParams, qualitySince, startOfLocalDay,
+  DEFAULT_QUALITY_FILTER, QUALITY_ROWS, STAFF_ONLY_ROWS, TRACE_RECORDING_SINCE, caughtBeforeBuyer, countQuality, parseQualityFilter, qualityParams,
+  qualitySince, startOfLocalDay, visibleRows,
 } from "@/lib/adherence/summary";
 import type { CheckResult, ConversationChecks } from "@/lib/adherence/types";
 import { CHECK_IDS } from "@/lib/adherence/types";
@@ -89,29 +90,72 @@ describe("countQuality", () => {
       ["question_budget", 0, 2],
       ["lookup_before_claim", 0, 1],
     ]);
-    expect(q.rows.some((x) => (x.id as string) === "playbook_changed")).toBe(false);
-    expect(q.quiet).not.toContain("playbook_changed");
-    expect(q.quiet.length + q.rows.length).toBe(QUALITY_CHECKS.length);
+    expect(q.caught).toEqual([]);
+    expect(q.quiet).toEqual(["opening", "step_order", "figures_sourced", "handoff_rule"]);
+    expect(q.quiet.length + q.rows.length).toBe(visibleRows(false).length);
     const price = q.rows[0];
-    expect(price).toMatchObject({ conversations: 5, cantTell: 0, pass: 0, na: 3 });
-    expect(price.hits.map((h) => [h.conversationId, h.messageId, h.possible])).toEqual([["a", "m1", false], ["d", "m6", false]]);
-    expect(price.hits[0]).toMatchObject({ leadName: "Lead 0" });
-    const opening = [...q.rows, ...q.quiet.map((id) => ({ id }))].find((x) => x.id === "opening_chat");
-    expect(opening).toEqual({ id: "opening_chat" }); // quiet: a can't tell and a pass are not problems
+    expect(price).toMatchObject({ conversations: 5, cantTell: 0, pass: 0, na: 3, caught: 0 });
+    // Newest first (d started after a).
+    expect(price.hits.map((h) => [h.conversationId, h.messageId, h.possible])).toEqual([["d", "m6", false], ["a", "m1", false]]);
     const lookups = q.rows.find((x) => x.id === "lookup_before_claim")!;
     expect(lookups.hits).toEqual([expect.objectContaining({ conversationId: "c", messageId: "m4", possible: true })]);
   });
 
-  it("confirmed hits come before possible ones", () => {
+  it("the two opening checks are one row: a conversation failing either (or both) counts once", () => {
     const q = countQuality([
-      conv("p", [r("step_order", "fail", "inferred", "x1")]),
-      conv("q", [r("step_order", "fail", "recorded", "x2")]),
-    ], meta(["p", "q"]));
-    expect(q.rows[0].hits.map((h) => h.conversationId)).toEqual(["q", "p"]);
+      conv("a", [r("opening_chat", "fail", "recorded", "o1"), r("opening_call", "fail", "inferred", "o2")]),
+      conv("b", [r("opening_call", "fail", "inferred", "o3")]),
+      conv("c", [r("opening_chat", "pass"), r("opening_call", "na")]),
+    ], meta(["a", "b", "c"]));
+    expect(q.rows.map((x) => [x.id, x.problems, x.possible])).toEqual([["opening", 1, 1]]);
+    expect(q.rows[0].hits.map((h) => [h.conversationId, h.messageId, h.possible])).toEqual([["b", "o3", true], ["a", "o1", false]]);
+    expect(q.rows[0]).toMatchObject({ conversations: 3, pass: 1 });
   });
 
-  it("nothing checked: no rows, every check quiet", () => {
+  it("objection_recorded is staff only: not a row for account users, not in their problem count", () => {
+    const list = [conv("a", [r("objection_recorded", "fail", "recorded", "x")])];
+    const user = countQuality(list, meta(["a"]));
+    expect(user.withProblems).toBe(0);
+    expect(user.rows).toEqual([]);
+    expect([...user.quiet, ...user.rows.map((x) => x.id)]).not.toContain("objection_recorded");
+    const staff = countQuality(list, meta(["a"]), { staff: true });
+    expect(staff.withProblems).toBe(1);
+    expect(staff.rows.map((x) => x.id)).toEqual(["objection_recorded"]);
+    expect(STAFF_ONLY_ROWS.has("objection_recorded")).toBe(true);
+  });
+
+  it("a figure the guard fixed before sending is caught, not a problem; an unsourced amount in a sent reply still counts", () => {
+    const guard = (g: string, m: string): CheckResult => ({ ...r("figures_sourced", "fail", "recorded", m), level: "info", detail: { guard: g, figures: 1 } });
+    expect(caughtBeforeBuyer(guard("figures_rewrite", "x"))).toBe(true);
+    expect(caughtBeforeBuyer(r("figures_sourced", "fail", "inferred", "x"))).toBe(false);
+    expect(caughtBeforeBuyer({ ...r("question_budget", "fail", "agent_reported"), level: "info", detail: { rule: "asked_over_twice" } })).toBe(false);
+    const q = countQuality([
+      conv("a", [guard("figures_rewrite", "g1")]),
+      conv("b", [guard("figures_removed", "g2"), r("figures_sourced", "fail", "inferred", "f2")]),
+      conv("c", [guard("figures_handoff", "g3")]),
+      conv("d", [{ ...r("question_budget", "fail", "agent_reported"), level: "info", detail: { rule: "asked_over_twice" } }]),
+    ], meta(["a", "b", "c", "d"]));
+    // Only d's (it reached the buyer) is a problem.
+    expect(q.withProblems).toBe(1);
+    expect(q.rows.map((x) => [x.id, x.problems, x.possible])).toEqual([["question_budget", 1, 0], ["figures_sourced", 0, 1]]);
+    expect(q.caught.map((x) => [x.id, x.caught])).toEqual([["figures_sourced", 3]]);
+    expect(q.caught[0].caughtHits.map((h) => [h.conversationId, h.messageId])).toEqual([["c", "g3"], ["b", "g2"], ["a", "g1"]]);
+    expect(q.quiet).not.toContain("figures_sourced");
+  });
+
+  it("counts conversations that started before replies were recorded", () => {
+    const m = new Map([
+      ["old", { id: "old", createdAt: new Date("2026-12-01T10:00:00Z"), leadName: "A", company: null }],
+      ["new", { id: "new", createdAt: new Date("2026-12-11T09:00:00Z"), leadName: "B", company: null }],
+    ]);
+    expect(TRACE_RECORDING_SINCE.toISOString()).toBe("2026-12-11T00:00:00.000Z");
+    expect(countQuality([conv("old", []), conv("new", [])], m).beforeRecording).toBe(1);
+  });
+
+  it("nothing checked: no rows, every visible row quiet", () => {
     const q = countQuality([], new Map());
-    expect(q).toEqual({ withProblems: 0, recorded: 0, rows: [], quiet: QUALITY_CHECKS });
+    expect(q).toEqual({ withProblems: 0, recorded: 0, beforeRecording: 0, rows: [], caught: [], quiet: visibleRows(false) });
+    expect(visibleRows(false)).not.toContain("objection_recorded");
+    expect(visibleRows(true)).toEqual([...QUALITY_ROWS]);
   });
 });

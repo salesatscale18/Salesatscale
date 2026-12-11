@@ -3,7 +3,7 @@
  * summary line, a grey note when the playbook changed in the window, then one ranked list of checks. Each check row
  * opens to the conversations that failed it, each with "See the moment" (the inbox thread at that reply, the agent's
  * steps shown). Inferred failures are a grey "+m possible" with an (i), never added to the count or the ranking, never
- * green. Under QUALITY_MIN_SAMPLE conversations the shares are left out. Green only for "No problems found". Platform
+ * green. Failures caught before the buyer saw them go in a closed grey fold at the bottom. Under QUALITY_MIN_SAMPLE conversations the shares are left out. Green only for "No problems found". Platform
  * staff also see each check's id and its full counts, and the conversation ids.
  */
 import type { ReactNode } from "react";
@@ -13,7 +13,7 @@ import { MenuEnhancer } from "@/components/sas/list-kit-client";
 import { formatDayIn, formatDayMonthIn } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
-  QUALITY_CHANNELS, QUALITY_HITS_SHOWN, QUALITY_KINDS, QUALITY_MIN_SAMPLE, QUALITY_PERIODS, QUALITY_WINDOW, changeDayOf, qualityParams,
+  QUALITY_CHANNELS, QUALITY_HITS_SHOWN, QUALITY_KINDS, QUALITY_MIN_SAMPLE, QUALITY_PERIODS, STAFF_ONLY_ROWS, changeDayOf, qualityParams,
   type QualityFilter, type QualityHit, type QualityReport, type QualityRow,
 } from "@/lib/adherence/summary";
 import { ConversationTabs } from "../tabs";
@@ -77,8 +77,8 @@ export function QualityFrame({ slug, filter, versions, children }: { slug: strin
     <main className="sas-shell__content sas-quality-page">
       <header className="sas-page-head">
         <h1 className="sas-title">{t("inbox.title")}</h1>
+        <ConversationTabs slug={slug} current="quality" />
       </header>
-      <ConversationTabs slug={slug} current="quality" />
       <section className="sas-panel sas-quality" aria-labelledby="quality-h">
         <h2 id="quality-h" className="sas-sr">{t("quality.tab.quality")}</h2>
         <QualityFilters filter={filter} versions={versions} href={(patch) => qualityHref(base, { ...filter, ...patch })} />
@@ -96,15 +96,50 @@ function shareParts(k: number, n: number) {
   return <span className="sas-small">{before}<strong className="sas-num sas-quality__k" data-problems="">{k}</strong>{after}</span>;
 }
 
+/** Conversations as rows that are links (44px): the latest QUALITY_HITS_SHOWN, then "Show all {n}" opens the rest in place. */
+function HitList({ hits, slug, zone, platform }: { hits: QualityHit[]; slug: string; zone: string | null; platform: boolean }) {
+  const item = (h: QualityHit) => (
+    <li key={h.conversationId}>
+      <a className="sas-quality__hit" href={momentHref(slug, h)} data-hit={h.possible ? "possible" : "problem"} data-see-moment="">
+        <span className="sas-quality__who" dir="ltr">
+          <bdi dir="auto">{h.leadName}</bdi>{h.company ? <span className="sas-small"> · <bdi dir="auto">{h.company}</bdi></span> : null}
+        </span>
+        <span className="sas-small">
+          {formatDayMonthIn(h.startedAt, zone)}
+          {h.possible ? <> · {t("quality.hit_possible")}</> : null}
+          {platform ? <> · <code>{h.conversationId}</code></> : null}
+        </span>
+        <span className="sas-quality__moment">{t("flowtest.see_moment")}</span>
+      </a>
+    </li>
+  );
+  const first = hits.slice(0, QUALITY_HITS_SHOWN);
+  const rest = hits.slice(QUALITY_HITS_SHOWN);
+  return (
+    <>
+      <ul className="sas-list" aria-label={t("quality.hits")}>{first.map(item)}</ul>
+      {rest.length ? (
+        <details className="sas-quality__all" data-show-all="">
+          <summary className="sas-small">{t("quality.show_all", { n: hits.length })}</summary>
+          <ul className="sas-list" aria-label={t("quality.hits")}>{rest.map(item)}</ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+const techLine = (row: QualityRow) => t("quality.tech", { id: row.id, p: row.problems, m: row.possible, caught: row.caught, c: row.cantTell, pass: row.pass, na: row.na });
+
 function CheckRow({ row, counted, compare, slug, zone, platform }: { row: QualityRow; counted: number; compare: boolean; slug: string; zone: string | null; platform: boolean }) {
-  const name = t(`quality.check.${row.id}`);
-  const shown = row.hits.slice(0, QUALITY_HITS_SHOWN);
   return (
     <li data-check={row.id} className="sas-quality__item">
       <details className="sas-quality__row">
         <summary className="sas-quality__sum">
           <Icon name="chevron-down" />
-          <span className="sas-quality__name">{name}</span>
+          <span className="sas-quality__name">
+            {t(`quality.check.${row.id}`)}
+            {STAFF_ONLY_ROWS.has(row.id) ? <span className="sas-small" data-staff-only=""> · {t("quality.staff_only")}</span> : null}
+          </span>
           {row.problems > 0 ? (
             <span className="sas-quality__count">
               {compare ? (
@@ -117,27 +152,8 @@ function CheckRow({ row, counted, compare, slug, zone, platform }: { row: Qualit
           ) : null}
         </summary>
         <div className="sas-quality__hits">
-          {platform ? (
-            <p className="sas-small sas-quality__tech" data-tech="">
-              {t("quality.tech", { id: row.id, p: row.problems, m: row.possible, c: row.cantTell, pass: row.pass, na: row.na })}
-            </p>
-          ) : null}
-          <ul className="sas-list" aria-label={t("quality.hits")}>
-            {shown.map((h) => (
-              <li key={h.conversationId} className="sas-quality__hit" data-hit={h.possible ? "possible" : "problem"}>
-                <span className="sas-quality__who" dir="ltr">
-                  <bdi dir="auto">{h.leadName}</bdi>{h.company ? <span className="sas-small"> · <bdi dir="auto">{h.company}</bdi></span> : null}
-                </span>
-                <span className="sas-small">
-                  {formatDayMonthIn(h.startedAt, zone)}
-                  {h.possible ? <> · {t("quality.hit_possible")}</> : null}
-                  {platform ? <> · <code>{h.conversationId}</code></> : null}
-                </span>
-                <a className="sas-small" href={momentHref(slug, h)} data-see-moment="">{t("flowtest.see_moment")}</a>
-              </li>
-            ))}
-          </ul>
-          {row.hits.length > shown.length ? <p className="sas-small sas-quality__more">{t("quality.hits_more", { n: row.hits.length - shown.length })}</p> : null}
+          {platform ? <p className="sas-small sas-quality__tech" data-tech="">{techLine(row)}</p> : null}
+          <HitList hits={row.hits} slug={slug} zone={zone} platform={platform} />
         </div>
       </details>
       {/* Outside the summary (a button can't sit inside it), on the same line by the grid. */}
@@ -151,10 +167,32 @@ function CheckRow({ row, counted, compare, slug, zone, platform }: { row: Qualit
   );
 }
 
+/** Failures the buyer never saw (the figure guard fixed the reply before it was sent): a closed, grey fold at the bottom. */
+function CaughtFold({ rows, slug, zone, platform }: { rows: QualityRow[]; slug: string; zone: string | null; platform: boolean }) {
+  const n = rows.reduce((s, r) => s + r.caught, 0);
+  return (
+    <details className="sas-quality__caught" data-caught="">
+      <summary className="sas-quality__sum sas-quality__caught-sum">
+        <Icon name="chevron-down" />
+        <span className="sas-quality__name">{t("quality.caught", { n })}</span>
+      </summary>
+      <ul className="sas-list">
+        {rows.map((r) => (
+          <li key={r.id} data-caught-check={r.id} className="sas-quality__caught-row">
+            <p className="sas-small sas-quality__caught-name">{t(`quality.check.${r.id}`)} · <span className="sas-num">{r.caught}</span></p>
+            {platform ? <p className="sas-small sas-quality__tech">{techLine(r)}</p> : null}
+            <HitList hits={r.caughtHits} slug={slug} zone={zone} platform={platform} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function QualityResults({ report, slug, zone, platform, fromHref }: {
   report: QualityReport; slug: string; zone: string | null; platform: boolean; fromHref: (day: string) => string;
 }) {
-  const { counted, total, withProblems, rows, quiet, playbookChange } = report;
+  const { counted, withProblems, rows, caught, quiet, playbookChange } = report;
   if (counted === 0) {
     return (
       <div className="sas-empty" style={{ border: 0 }} data-quality-empty="">
@@ -165,15 +203,16 @@ export function QualityResults({ report, slug, zone, platform, fromHref }: {
     );
   }
   const compare = counted >= QUALITY_MIN_SAMPLE;
-  const problemRows = rows.filter((r) => r.problems > 0 || r.possible > 0);
   const day = playbookChange ? changeDayOf(playbookChange.at, zone) : null;
+  const foundSomething = rows.length > 0 || caught.length > 0;
   return (
     <div className="sas-quality__body">
       <p className="sas-quality__summary" data-summary="">
         {counted === 1 ? t("quality.summary.conversation_one") : t("quality.summary.conversations", { n: counted })}
         {withProblems > 0 ? <>{" · "}{t("quality.summary.problems", { k: withProblems })}</> : null}
       </p>
-      {report.recorded === 0 ? <p className="sas-small sas-quality__note" data-not-recorded="">{t("quality.not_recorded")}</p> : null}
+      {/* Only when the period reaches back before replies were recorded. */}
+      {report.beforeRecording > 0 ? <p className="sas-small sas-quality__note" data-not-recorded="">{t("quality.not_recorded")}</p> : null}
       {playbookChange && day ? (
         <p className="sas-small sas-quality__note" data-playbook-changed="">
           {t("quality.changed", { day: formatDayMonthIn(playbookChange.at, zone) })}{" "}
@@ -187,14 +226,15 @@ export function QualityResults({ report, slug, zone, platform, fromHref }: {
           <span>{counted === 1 ? t("quality.none_one") : t("quality.none", { n: counted })}</span>
         </p>
       ) : null}
-      {problemRows.length ? (
+      {rows.length ? (
         <ul className="sas-list sas-quality__list">
-          {problemRows.map((r) => <CheckRow key={r.id} row={r} counted={counted} compare={compare} slug={slug} zone={zone} platform={platform} />)}
+          {rows.map((r) => <CheckRow key={r.id} row={r} counted={counted} compare={compare} slug={slug} zone={zone} platform={platform} />)}
         </ul>
       ) : null}
-      <p className="sas-small sas-quality__foot">
-        {quiet.length && problemRows.length ? <>{quiet.length === 1 ? t("quality.quiet_one") : t("quality.quiet", { n: quiet.length })} </> : null}
-        {total > counted ? t("quality.window.capped", { counted, total }) : t("quality.window.all", { window: QUALITY_WINDOW })}
+      {caught.length ? <CaughtFold rows={caught} slug={slug} zone={zone} platform={platform} /> : null}
+      <p className="sas-small sas-quality__foot" data-foot="">
+        {counted === 1 ? t("quality.foot_one") : t("quality.foot", { n: counted })}
+        {foundSomething && quiet.length ? <> {quiet.length === 1 ? t("quality.foot_quiet_one") : t("quality.foot_quiet", { k: quiet.length })}</> : null}
       </p>
     </div>
   );

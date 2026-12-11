@@ -41,7 +41,7 @@ async function QualityBody({ accountId, slug, filter, zone, platform, base }: {
   accountId: string; slug: string; filter: QualityFilter; zone: string | null; platform: boolean; base: string;
 }) {
   try {
-    const report = await qualityReport(appDb, accountId, filter, { zone });
+    const report = await qualityReport(appDb, accountId, filter, { zone, staff: platform });
     return <QualityResults report={report} slug={slug} zone={zone} platform={platform} fromHref={(day) => qualityHref(base, { ...filter, from: day })} />;
   } catch (e) {
     console.error("[quality] report failed", e instanceof Error ? e.name : "error");

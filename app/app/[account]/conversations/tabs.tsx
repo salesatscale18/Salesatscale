@@ -1,6 +1,9 @@
 import { t } from "@/lib/i18n";
 
-/** The two views of Conversations: the inbox and the Quality summary (WP4). Plain links, the Orders tabs' pattern. */
+/**
+ * The two views of Conversations: the inbox and the Quality summary (WP4). Plain links in the title row, end-aligned and
+ * as tall as the title (UX ruling: they take no height from the inbox); on a phone they wrap under the title.
+ */
 export function ConversationTabs({ slug, current }: { slug: string; current: "inbox" | "quality" }) {
   const base = `/app/${slug}/conversations`;
   return (
