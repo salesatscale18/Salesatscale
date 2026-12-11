@@ -23,6 +23,7 @@
  * (lib/ai/usage.ts setupBudget, SETUP_MONTHLY_BUDGET_USD a month), never in
  * its spend cap for seller traffic, and in the platform's budget.
  */
+import { PLAY_CARD_FIELD_MAX, PLAY_CONTENT_MAX } from "@/lib/agent/play-limits";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -1218,9 +1219,9 @@ export const EDITABLE: Record<SuggestionPayload["kind"], { name: string; max: nu
   // P11. At least one opener input and one item text is required (checked in editSuggestion).
   // The topics (one per line) are checked in editSuggestion.
   opener: [{ name: "openingQuestion", max: 200, required: false }, { name: "openingQuestionHe", max: 200, required: false }],
-  play_content: [{ name: "content", max: 600, required: true }],
+  play_content: [{ name: "content", max: PLAY_CONTENT_MAX, required: true }],
   // The moves ("do", one per line) are checked with parsePlayCard.
-  play_card: [{ name: "when", max: 200, required: true }, { name: "example", max: 300, required: true }, { name: "notThis", max: 300, required: true }],
+  play_card: [{ name: "when", max: PLAY_CARD_FIELD_MAX.when, required: true }, { name: "example", max: PLAY_CARD_FIELD_MAX.example, required: true }, { name: "notThis", max: PLAY_CARD_FIELD_MAX.notThis, required: true }],
   catalog_item: [{ name: "plainName", max: 60, required: false }, { name: "valueLine", max: VALUE_LINE_INPUT_MAX, required: false }],
 };
 

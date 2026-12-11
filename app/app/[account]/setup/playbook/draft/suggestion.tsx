@@ -4,6 +4,7 @@
  * Shared by the playbook draft page and a call's "Suggested from this call"
  * panel. Server component.
  */
+import { PLAY_CARD_FIELD_MAX, PLAY_CONTENT_MAX, PLAY_MOVES } from "@/lib/agent/play-limits";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass, StatusPill } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -177,17 +178,17 @@ function EditForm({ s, slug, back, cancelHref, limit }: Pick<ItemProps, "s" | "s
           {field("openingQuestionHe", "draft.f.opening_question_he", 200)}
         </>
       ) : null}
-      {s.payload.kind === "play_content" ? field("content", "draft.f.play_content", 600, true) : null}
+      {s.payload.kind === "play_content" ? field("content", "draft.f.play_content", PLAY_CONTENT_MAX, true) : null}
       {s.payload.kind === "play_card" ? (
         <>
-          {field("when", "draft.f.play_when", 200)}
+          {field("when", "draft.f.play_when", PLAY_CARD_FIELD_MAX.when)}
           <div className="sas-input-group">
             <label className="sas-input-label" htmlFor={`sg-e-${s.id}-do`}>{t("draft.f.play_do")}</label>
-            <textarea className="sas-textarea" id={`sg-e-${s.id}-do`} name="do" rows={4} maxLength={1100} defaultValue={s.payload.do.join("\n")} aria-describedby={`sg-e-${s.id}-do-h`} />
+            <textarea className="sas-textarea" id={`sg-e-${s.id}-do`} name="do" rows={4} maxLength={PLAY_MOVES.max * PLAY_CARD_FIELD_MAX.move + 100} defaultValue={s.payload.do.join("\n")} aria-describedby={`sg-e-${s.id}-do-h`} />
             <span className="sas-hint" id={`sg-e-${s.id}-do-h`}>{t("playbook.play.do_hint")}</span>
           </div>
-          {field("example", "draft.f.play_example", 300, true)}
-          {field("notThis", "draft.f.play_not_this", 300, true)}
+          {field("example", "draft.f.play_example", PLAY_CARD_FIELD_MAX.example, true)}
+          {field("notThis", "draft.f.play_not_this", PLAY_CARD_FIELD_MAX.notThis, true)}
         </>
       ) : null}
       {s.payload.kind === "catalog_item" ? <>{field("plainName", "catalog.edit.plain_name", 60)}{field("valueLine", "catalog.edit.value_line", VALUE_LINE_INPUT_MAX, true)}</> : null}

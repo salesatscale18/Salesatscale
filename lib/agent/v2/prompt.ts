@@ -13,8 +13,10 @@
  * - chatStablePromptV2: what a V2 chat reads. The shared sales rules of lib/sales-core (price before the quote, price
  *   asked again, callback when stuck, "too expensive": the value case first) as their own lines, each rule said once
  *   (the voice lean call's cuts that hold for chat too), and the sales plays without the objection list (the
- *   objection.play enum names them) and without "Price asked early" (the shared price rules replace it). The
- *   per-turn context adds the server's price-question step (lib/agent/v2/price-ask.ts).
+ *   objection.play enum names them); "Price asked early" only with the seller's own card or facts for it, under a
+ *   head line that leaves when a price is said to the shared price rules (owner, 10 Dec 2026). A seller's own
+ *   objection cards close it (ownObjectionCards; none edited: nothing). The per-turn context adds the server's
+ *   price-question step (lib/agent/v2/price-ask.ts).
  * - stableSystemPromptV2: the V2 text as it was, kept byte-identical because the voice lean call prompt
  *   (lib/voice-guarded/lean.ts, owned by the Voice session) is built from it with exact-match swaps.
  */
@@ -50,17 +52,22 @@ const SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "price_early", "
 /** The objection cards that stay up front: they need the right reaction at once. Same three as calls (lib/voice-guarded/objection-card.ts SAFETY_PLAYS). */
 const SAFETY: readonly PlayKey[] = ["asks_for_person", "handoff", "no_answer"];
 
-/** A seller's own card, as written (a default card is never shown here: its content is in the stage or the safety text). */
-function ownCard(p: Playbook, key: PlayKey): string {
+/** A seller's own card, line by line (When, Do, Example, Not this); none for a default card. */
+function ownCardLines(p: Playbook, key: PlayKey): string[] {
   const { card, own } = effectivePlay(p, key);
-  if (!own) return "";
+  if (!own) return [];
   const role = callRoleOf(p);
   return [
     `This seller's own card: When: ${withCallRole(card.when, role)}`,
     `Do: ${card.do.map((s, i) => `${i + 1}) ${withCallRole(s, role)}`).join(" ")}`,
     `Example: "${withCallRole(card.example, role)}"`,
     `Not this: ${card.notThis.startsWith('"') ? card.notThis : `"${card.notThis}"`}`,
-  ].join("\n");
+  ];
+}
+
+/** A seller's own card, as written (a default card is never shown here: its content is in the stage or the safety text). */
+function ownCard(p: Playbook, key: PlayKey): string {
+  return ownCardLines(p, key).join("\n");
 }
 
 const factsLine = (p: Playbook, key: PlayKey) => {
@@ -106,21 +113,68 @@ ${lines.join("\n")}`;
 }
 
 /** The sale plays a V2 chat lists: their detail is in the stage block, so a line only says what the stage does not. */
-const CHAT_SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "right_size"];
+const CHAT_SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "price_early", "right_size"];
+
+/**
+ * The head line of "Price asked early" on a V2 chat (owner-approved wording, 10 Dec 2026), shown only above the
+ * seller's own card or facts for it: the shared price rules still decide when a price may be said, and which.
+ */
+export const CHAT_PRICE_EARLY_HEAD = "- Price asked early: The buyer asks the price before you have recommended a set. This seller's card below says how to answer; when a price may be said, and which, stays as \"Price before the quote\", \"Price asked again\" and \"Price question\" say, and an amount is said only once a tool result gives it.";
 
 /**
  * The "## Sales plays" section of a V2 chat (pure): "Buyer wants more or less than they need" always (the stage block
  * does not say it); another sale play only with the seller's own card or facts under it, as written; "Price asked
- * early" never (the shared price rules replace it, as on a call); no objection list (update_deal_state's
- * objection.play names them, and the card comes with the save). Nothing to list: no section.
+ * early" only then too, under its own head line (CHAT_PRICE_EARLY_HEAD: the shared price rules still decide when a
+ * price is said; owner, 10 Dec 2026); no objection list (update_deal_state's objection.play names them, and the card
+ * comes with the save; a seller's own objection cards: ownObjectionCards). Nothing to list: no section. The seller's
+ * lines are indented, so none of them can start a heading.
  */
 function chatPlays(p: Playbook): string {
   const lines = CHAT_SALE_PLAYS.flatMap((k) => {
     const extra = [ownCard(p, k), factsLine(p, k)].filter(Boolean).map((t) => t.replace(/^/gm, "  "));
     if (k === "right_size") return [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when} Say honestly what is enough and why, then quote what they decide.`, ...extra];
+    if (k === "price_early") return extra.length ? [CHAT_PRICE_EARLY_HEAD, ...extra] : [];
     return extra.length ? [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when}`, ...extra] : [];
   });
   return lines.length ? `## Sales plays\n${lines.join("\n")}` : "";
+}
+
+/** The objection plays whose own card or facts a V2 chat shows up front (ownObjectionCards): neither sale nor safety plays. */
+const UP_FRONT_OBJECTIONS: readonly PlayKey[] = PLAY_KEYS.filter((k) => !SALE_PLAYS.includes(k) && !SAFETY.includes(k));
+
+/** A line of the seller's text: a line break inside it continues indented, so it never starts a line of its own (no heading). */
+const sellerLine = (s: string) => s.replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n  ");
+
+/**
+ * One own objection card (pure). An own card: "This seller's own card: When: … / Do: … / Example: … / Not this: …",
+ * then the facts, always in full: never shortened; the size limit is enforced when the card is saved,
+ * lib/agent/play-limits.ts (owner, 11 Dec 2026). Facts only: the default When, then the facts (the default steps come
+ * with the save).
+ */
+function ownObjectionCard(p: Playbook, k: PlayKey): string {
+  const { own, content } = effectivePlay(p, k);
+  const facts = content ? sellerLine(`This seller's facts: ${content}`) : "";
+  if (!own) return [`### ${DEFAULT_PLAYS[k].title}`, `When: ${DEFAULT_PLAYS[k].when}`, facts].filter(Boolean).join("\n");
+  const lines = ownCardLines(p, k).map(sellerLine);
+  return [`### ${DEFAULT_PLAYS[k].title}`, ...lines, facts].filter(Boolean).join("\n");
+}
+
+/**
+ * "## This seller's own objection cards" (pure; owner-approved, 10 Dec 2026): the objection plays a seller wrote its own
+ * card or facts for (effectivePlay: own set, or facts not blank), in PLAY_KEYS order; never a sale or safety play. Each
+ * card in full, never shortened (the size limit is enforced at save: lib/agent/play-limits.ts, owner 11 Dec 2026). The
+ * end of a V2 chat's stable prompt (chatStablePromptV2); none edited: "" (no section). Exported for the voice lean call.
+ */
+export function ownObjectionCards(p: Playbook): string {
+  const cards = UP_FRONT_OBJECTIONS.filter((k) => {
+    const e = effectivePlay(p, k);
+    return e.own || !!e.content;
+  }).map((k) => ownObjectionCard(p, k));
+  if (!cards.length) return "";
+  return `## This seller's own objection cards
+This seller wrote its own card or facts for these objections. Save the objection first, as "Objections" says (the result adds the steps already taken and the answers left); whatever you reply, these are the words and facts to use for it.
+
+${cards.join("\n\n")}`;
 }
 
 /** The prices line of a V2 chat's "Before you act": where a price may come from (the shared price rules follow it). */
@@ -183,6 +237,7 @@ ${objections}`;
  */
 export function chatStablePromptV2(p: Playbook, seller: Seller): string {
   const plays = chatPlays(p);
+  const ownCards = ownObjectionCards(p);
   const pb = p as Playbook & { flow?: unknown; stages?: unknown };
   const map = flowMapSentence(resolveSteps(resolveFlow(pb.flow), pb.stages));
   // The sales settings of the version (absent: the defaults, today's text): the VAT settings (the prices line and the
@@ -218,7 +273,7 @@ ${ruleLine(CALLBACK_WHEN_STUCK)}
 ${sellerPlaybook(p, seller, true)}
 
 ## Three situations that need the right reaction at once
-${safetyCards(p, true)}${plays ? `\n\n${plays}` : ""}`;
+${safetyCards(p, true)}${plays ? `\n\n${plays}` : ""}${ownCards ? `\n\n${ownCards}` : ""}`;
 }
 
 /**
