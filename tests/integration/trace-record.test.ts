@@ -357,9 +357,9 @@ describe("call helper (lib/trace/call.ts) against the store", () => {
     trace.guard("price_cut", 42);
     const line = async (body: string) => (await db.insert(messages).values({ accountId, conversationId: c.conversationId, actor: "agent", body, agentVersionId: version.id }).returning())[0].id;
     const m1 = await line("Hi, this is the assistant. What do you keep cold?");
-    expect(await trace.row(m1, { step: null, tools: [{ name: "update_deal_state", input: {}, outcome: "refused", rule: "Invalid objection", result: { ok: false } }] })).toBe(true);
+    expect(await trace.rowSettled(m1, { step: null, tools: [{ name: "update_deal_state", input: {}, outcome: "refused", rule: "Invalid objection", result: { ok: false } }] })).toBe(true);
     const m2 = await line("Got it.");
-    expect(await trace.row(m2)).toBe(true);
+    expect(await trace.rowSettled(m2)).toBe(true);
     const rows = (await turnRecordsOf(db, accountId, c.conversationId)).filter((r) => r.record.channel === "call");
     expect(rows.map((r) => r.messageId)).toEqual([m1, m2]);
     expect(rows[0].record).toMatchObject({
@@ -375,13 +375,40 @@ describe("call helper (lib/trace/call.ts) against the store", () => {
     expect(await traceTextOf(db, accountId, sha256("CALL INSTRUCTIONS v1"))).toEqual({ kind: "instructions", body: "CALL INSTRUCTIONS v1" });
     // A failing writer: the line stays, row() says false.
     const failing = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", recorder: async () => { throw new Error("x"); } });
-    expect(await failing.row(await line("Third."))).toBe(false);
+    expect(await failing.rowSettled(await line("Third."))).toBe(false);
     // A continuing call.
     const cont = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", recorder: writeTurnRecord });
     cont.opening({ continuing: true, language: "en" });
     const m4 = await line("Picking up where we left off.");
-    await cont.row(m4);
+    await cont.rowSettled(m4);
     expect((await turnRecordsOf(db, accountId, c.conversationId)).find((r) => r.messageId === m4)!.record.parts.opening).toEqual({ source: "continuing", language: "en" });
+  });
+});
+
+describe("call helper: late tools (addTools) against the store", () => {
+  it("merges the late tools into the stored line; the objection column follows; another account's message is never touched", async () => {
+    const c = (await startTestLabChat(db, accountId, admin, { language: "en" }))!;
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, c.conversationId));
+    const [version] = await db.select().from(agentVersions).where(eq(agentVersions.id, conv.agentVersionId));
+    const trace = newCallTrace(db, { accountId, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", waitUntil: null });
+    trace.guard("price_cut", 3);
+    const [m] = await db.insert(messages).values({ accountId, conversationId: c.conversationId, actor: "agent", body: "Sure.", agentVersionId: version.id }).returning();
+    expect(await trace.rowSettled(m.id)).toBe(true);
+    expect(await trace.addToolsSettled(m.id, [
+      { name: "update_deal_state", input: { objection: { play: "too_expensive", step: 1, attempt: false, status: "open" } }, outcome: "ok", result: { objection_recorded: { play: "too_expensive", status: "open", steps_used: [], attempts: 0 } } },
+      { name: "create_quote", input: {}, outcome: "refused", rule: "Missing details", result: { ok: false } },
+    ])).toBe(true);
+    const [row] = await db.select().from(turnRecords).where(eq(turnRecords.messageId, m.id));
+    expect(row.objectionPlay).toBe("too_expensive");
+    expect(row.record.guards).toEqual([{ kind: "voice", code: "price_cut", detail: "3" }, { kind: "tool_refused", tool: "create_quote", rule: "Missing details" }]);
+    expect(row.record.objection).toMatchObject({ play: "too_expensive", step: 1 });
+    // The same message id under another account: no record there, nothing written.
+    const other = newCallTrace(db, { accountId: otherAccount, conversationId: c.conversationId, sessionId: null, isTest: true, version: traceVersionOf(version), model: "gpt-realtime-x", waitUntil: null });
+    const warn = (await import("vitest")).vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await other.addToolsSettled(m.id, [{ name: "create_quote", input: {}, outcome: "refused", rule: "x", result: {} }])).toBe(false);
+    warn.mockRestore();
+    const [again] = await db.select().from(turnRecords).where(eq(turnRecords.messageId, m.id));
+    expect(again.record.guards).toHaveLength(2);
   });
 });
 

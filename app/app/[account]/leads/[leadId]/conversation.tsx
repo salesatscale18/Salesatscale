@@ -28,6 +28,10 @@ import { TOOL_ICON } from "@/components/sas/tool-chip";
 import { callLength } from "@/lib/voice/client/buyer-ui";
 import { callClock } from "@/lib/voice/lab";
 import { CallBlockEntry, isCallBlock, type CallCardSource, type CallLineSource } from "./call-block-entry";
+import { TurnTrace } from "@/components/sas/trace/turn-trace";
+import { ConfirmDelete } from "@/components/sas/list-kit";
+import type { TurnLineView } from "@/lib/trace/view";
+import { deleteTraceReadAction, traceDetailAction, traceInstructionsAction } from "../../trace-actions";
 
 /** "18h 20m" until the window closes. */
 export function remainingText(closesAt: Date, now: Date): string {
@@ -343,8 +347,8 @@ export function ConversationControls({
       <input type="hidden" name="from" value={from} />
     </>
   );
-  const noticeText = notice ? maybe(`conv.notice.${notice}`) : null;
-  const success = notice === "sent" || notice === "started" || notice === "sent_sim" || notice === "sent_chat" || notice === "started_sim" || notice === "quote_approved" || notice === "quote_in_limit" || notice === "quote_declined";
+  const noticeText = notice ? maybe(`conv.notice.${notice}`) ?? maybe(`trace.notice.${notice}`) : null;
+  const success = notice === "trace_deleted" || notice === "sent" || notice === "started" || notice === "sent_sim" || notice === "sent_chat" || notice === "started_sim" || notice === "quote_approved" || notice === "quote_in_limit" || notice === "quote_declined";
   const status = conversationStatusText(view, leadOptedOut, leadStatus);
   const ended = dealEnded(leadStatus);
   const replyId = `reply-${from}`;
@@ -405,8 +409,15 @@ export function ConversationControls({
 /** The lead's latest conversation as a chat thread with trace chips, a status line and the hand-off controls. */
 export function ConversationPanel({
   slug, view, me, buyerName, leadOptedOut, notice, chatWindow, from = "lead", timezone, takeOverInHeader = false,
-  leadStatus = null, notes = [], rawToolNames = false, steps, viewerZone = null, canDeleteRecordings = false,
+  leadStatus = null, notes = [], rawToolNames = false, steps, viewerZone = null, canDeleteRecordings = false, traces,
 }: {
+  /**
+   * Agent traces (WP2), loaded by the page only while the steps are shown: the collapsed line of each reply that has
+   * a record (by message id), which then replaces the reply's chips; the chips move inside its details. A reply
+   * without a record keeps its chips. `deletable`: "Delete what the agent read…" at the bottom of each open trace
+   * panel (lead page, a role that may delete, while a reply still keeps it); `confirm` shows the confirm step.
+   */
+  traces?: { lines: Record<string, TurnLineView>; deletable?: { confirm: boolean; href: string; cancelHref: string; back: string } | null };
   /** Account admins: "Delete recording…" on a recorded call's player (lib/voice/recording-playback.ts mayDeleteRecordings). */
   canDeleteRecordings?: boolean;
   /**
@@ -456,6 +467,19 @@ export function ConversationPanel({
     return <div key={`day-${day}`} className="sas-day" role="separator" aria-label={t("conv.day", { day: formatDayIn(d, zone) })}><span>{formatDayIn(d, zone)}</span></div>;
   };
   const showSteps = steps?.show ?? true;
+  // A reply with a record: its quiet line, details on demand (re-checked on the server), the chips inside.
+  const traceNode = (id: string, chips: TraceItem[] | undefined) => {
+    const line = showSteps ? traces?.lines[id] : undefined;
+    if (!line) return null;
+    return (
+      <TurnTrace
+        line={line} loadDetail={traceDetailAction.bind(null, slug, id)} loadInstructions={rawToolNames ? traceInstructionsAction.bind(null, slug, id) : undefined}
+        toolCount={chips?.length ?? 0} deleteHref={traces?.deletable ? traces.deletable.href : undefined}
+      >
+        {chips?.length ? <TraceChips trace={chips} /> : null}
+      </TurnTrace>
+    );
+  };
   // The seller-only offer cards (board OfferTool), above the reply whose check_offer made them; a chip when steps are hidden.
   const offerCards = offerCardsByMessage(thread);
   // A test conversation's quotes open over Test quotes (T-n).
@@ -528,6 +552,8 @@ export function ConversationPanel({
             ), ...noteAfter(m.id), ...afterNodes(m.id)];
           }
           const offers = offerCards.get(m.id);
+          const chips = (actor === "agent" || m.actor === "system") && showSteps ? traceChips(calls, rawToolNames) : undefined;
+          const lineNode = chips ? traceNode(m.id, chips) : null;
           return [...noteNodes, day, ...(offers ? [<OfferCards key={`offers-${m.id}`} cards={offers} folded={!showSteps} quoteHref={quoteHref} testQuoteIds={testQuoteIds} />] : []), (
             <ChatMessage
               key={m.id} actor={actor} who={who} timeTitle={full(m.createdAt)}
@@ -541,7 +567,8 @@ export function ConversationPanel({
               locale={m.language && isLocale(m.language) ? m.language : "en"}
               textDir={messageTextDir(m, kind)}
               // A system line carries steps when a turn failed after its tools ran (lib/agent/turn.ts).
-              trace={(actor === "agent" || m.actor === "system") && showSteps ? traceChips(calls, rawToolNames) : undefined}
+              trace={lineNode ? undefined : chips}
+              after={lineNode ?? undefined}
             >
               {/* Each message takes its own direction (R5-2): an English reply in a Hebrew chat stays left to right. */}
               <div dir={messageTextDir(m, kind)} data-msg-dir="">
@@ -558,6 +585,16 @@ export function ConversationPanel({
         {chatWindow ? <WindowTimer {...windowTimerProps(chatWindow, new Date())} /> : null}
         {steps ? <span className="sas-steps-switch__slot"><AgentStepsSwitch slug={slug} scope="workspace" show={steps.show} back={steps.back} /></span> : null}
       </div>
+      {showSteps && traces?.deletable?.confirm ? (
+        <div style={{ padding: "0 16px 8px" }} data-trace-delete-confirm="">
+          <ConfirmDelete
+            title={t("trace.delete.confirm")} action={deleteTraceReadAction} cancelHref={traces.deletable.cancelHref} confirmLabel={t("trace.delete.confirm_button")}
+            fields={{ slug, conversationId: c.id, back: traces.deletable.back }}
+          >
+            {t("trace.delete.confirm_body")}
+          </ConfirmDelete>
+        </div>
+      ) : null}
       <ChatThread label={t("conv.label")}>
         {thread.length === 0 && notes.length === 0 ? <p className="sas-small" style={{ margin: 0 }}>{t("conv.empty")}</p> : null}
         {thread.flatMap(({ message: m, calls }) => {
@@ -569,7 +606,8 @@ export function ConversationPanel({
           const blockSid = m.voiceSessionId && blockCalls.has(m.voiceSessionId) ? m.voiceSessionId : callAt(m.createdAt, m.actor);
           if (blockSid) {
             if (m.voiceSessionId) {
-              const stepsNode = m.actor === "agent" && showSteps ? <TraceChips trace={traceChips(calls, rawToolNames)} /> : undefined;
+              const chips = m.actor === "agent" && showSteps ? traceChips(calls, rawToolNames) : undefined;
+              const stepsNode = m.actor === "agent" && showSteps ? (traceNode(m.id, chips) ?? <TraceChips trace={chips} />) : undefined;
               callLines.set(blockSid, [...(callLines.get(blockSid) ?? []), { ...m, steps: stepsNode, seq: blockSeq++ }]);
             } else {
               callCards.set(blockSid, [...(callCards.get(blockSid) ?? []), { id: m.id, at: m.createdAt, node: <>{messageNodes(m, calls, [], null)}</>, seq: blockSeq++ }]);
