@@ -12,7 +12,7 @@
  */
 import type { PlayKey, Playbook, PlaybookField } from "@/db/schema";
 import { fieldKey, PLAY_FACTS_MAX } from "@/lib/agent/playbook";
-import { playCardChars, playCardProblem } from "@/lib/agent/play-limits";
+import { PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, playCardChars, playCardProblem } from "@/lib/agent/play-limits";
 import { MAX_OPENER_TOPICS, readOpener } from "@/lib/agent/core/opener";
 import { playFacts } from "@/lib/agent/core/plays";
 import { normalizeStatement, openerPayloadTopics, type SuggestionPayload } from "./validate";
@@ -96,12 +96,12 @@ export function mergeSuggestions(p: Playbook, items: MergeItem[]): Playbook {
       }
       // A suggested fact is added to the play's facts (with where it came from), unless it is there already.
       case "play_content": {
-        const text = x.content.trim().slice(0, 600);
+        const text = x.content.trim().slice(0, PLAY_CONTENT_MAX);
         if (!text) break;
         const p = play(x.play);
         const facts = playFacts(p);
         // Never past the size limit at save (lib/agent/play-limits.ts): a fact that would take the play over it is not added.
-        if (!facts.some((f) => same(f.text, text)) && facts.length < PLAY_FACTS_MAX && !playCardProblem(playCardChars(p.own, [...facts, { text }]))) facts.push({ text, ...(source ? { source: source.slice(0, 120) } : {}) });
+        if (!facts.some((f) => same(f.text, text)) && facts.length < PLAY_FACTS_MAX && !playCardProblem(playCardChars(p.own, [...facts, { text }]))) facts.push({ text, ...(source ? { source: source.slice(0, PLAY_FACT_SOURCE_MAX) } : {}) });
         delete p.content;
         p.facts = facts;
         break;

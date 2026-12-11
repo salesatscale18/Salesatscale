@@ -210,6 +210,13 @@ This seller's facts: A cold room of stock is worth 15,000 ILS.`);
     expect(card).toContain(`Not this: "${LONG_OWN.notThis}"`);
     expect(card).not.toContain("comes with the save");
   });
+  it("a 7-move own card (the most a save accepts) is rendered in full", () => {
+    const own: PlayCard = { ...LONG_OWN, do: [...LONG_OWN.do, "Offer to send the terms in writing after the call.", "Agree what happens next, and when."] };
+    expect(own.do).toHaveLength(7);
+    const card = ownObjectionCards(withPlays({ locked_in: { own } })).split("\n\n").at(-1)!;
+    expect(card).toBe(fullCard(own, []));
+    own.do.forEach((d, i) => expect(card, `step ${i + 1}`).toContain(`${i + 1}) ${d}`));
+  });
   it("long facts are rendered in full too", () => {
     const long = "x".repeat(7_000);
     const cards = ownObjectionCards(withPlays({ too_expensive: { own: SHORT_OWN, facts: [{ text: long }] } }));

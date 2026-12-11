@@ -11,7 +11,7 @@ import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type Playb
 import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
 import { parsePlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
-import { playCardChars, playCardProblem } from "./play-limits";
+import { PLAY_CARD_FIELD_MAX, PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, PLAY_FACTS_MAX, PLAY_MOVES, playCardChars, playCardProblem } from "./play-limits";
 
 export function defaultPlaybook(tradeName: string, maxDiscountBp: number): Playbook {
   return {
@@ -124,13 +124,10 @@ export type PlayRowInput = {
 
 /** Lengths of the seller inputs added in P11 (editor, validation and the knowledge analysis). */
 export const OPENER_MAX = { leadsAskAbout: 120, openingQuestion: 200 } as const;
-/** Longest fact for a play (an older `content` text had the same limit, so it always fits as one fact). */
-export const PLAY_CONTENT_MAX = 600;
-export const PLAY_FACT_SOURCE_MAX = 120;
-export const PLAY_FACTS_MAX = 10;
 export { MAX_OPENER_TOPICS };
-export const PLAY_CARD_MAX = { when: 200, move: 200, example: 300, notThis: 300 } as const;
-export const PLAY_MOVES = { min: 2, max: 5 } as const;
+/** A play's limits, from their one source (lib/agent/play-limits.ts). */
+export { PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, PLAY_FACTS_MAX, PLAY_MOVES } from "./play-limits";
+export const PLAY_CARD_MAX = PLAY_CARD_FIELD_MAX;
 
 export const isPlayKey = (k: string): k is PlayKey => (PLAY_KEYS as readonly string[]).includes(k);
 

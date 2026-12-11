@@ -67,20 +67,20 @@ describe("playbook: opener and sales plays", () => {
     [{ plays: { need: { content: "x".repeat(601) } } }, "play.need.content"],
     [{ plays: { fit: { own: { ...card, when: "" } } } }, "play.fit.when"],
     [{ plays: { fit: { own: { ...card, do: "Only one move" } } } }, "play.fit.do"],
-    [{ plays: { fit: { own: { ...card, do: "1\n2\n3\n4\n5\n6" } } } }, "play.fit.do"],
-    [{ plays: { fit: { own: { ...card, do: `ok\n${"x".repeat(201)}` } } } }, "play.fit.do"],
+    [{ plays: { fit: { own: { ...card, do: "1\n2\n3\n4\n5\n6\n7\n8" } } } }, "play.fit.do"],
+    [{ plays: { fit: { own: { ...card, do: `ok\n${"x".repeat(301)}` } } } }, "play.fit.do"],
     [{ plays: { fit: { own: { ...card, example: "" } } } }, "play.fit.example"],
     [{ plays: { fit: { own: { ...card, notThis: "x".repeat(301) } } } }, "play.fit.notThis"],
   ] as [Partial<PlaybookRowsInput>, string][])("rejects %j with an error keyed by input name", (patch, key) => {
     expect(errorsOf(rows(patch))).toHaveProperty(key);
   });
 
-  it("accepts the limits exactly: 120/200 opener, 600 content, 2 and 5 moves", () => {
+  it("accepts the limits exactly: 120/200 opener, 600 content, 2 and 7 moves", () => {
     const v = ok(rows({
       opener: { topics: [{ en: "x".repeat(120), he: "א".repeat(120) }], defaultTopic: "0", question: { en: "y".repeat(200), he: "ש".repeat(200) } },
-      plays: { need: { content: "z".repeat(600) }, fit: { own: { ...card, do: "1\n2\n3\n4\n5" } }, value: { own: card } },
+      plays: { need: { content: "z".repeat(600) }, fit: { own: { ...card, do: "1\n2\n3\n4\n5\n6\n7" } }, value: { own: card } },
     }));
-    expect(v.plays?.fit?.own?.do).toHaveLength(5);
+    expect(v.plays?.fit?.own?.do).toHaveLength(7);
     expect(v.plays?.value?.own?.do).toHaveLength(2);
     expect(parsePlayCard({ ...card, do: ["a", " ", "b"] })).toMatchObject({ ok: true, value: { do: ["a", "b"] } });
   });

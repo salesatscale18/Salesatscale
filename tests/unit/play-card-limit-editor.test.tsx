@@ -1,6 +1,6 @@
 /**
  * The play page's editor and the size limit at save (lib/agent/play-limits.ts; owner, 11 Dec 2026; UX sign-off): the
- * counter ("1,240 / 8,000") at the bottom, end-aligned, once the play has content, muted up to the limit and red only
+ * counter ("1,240 / 4,000") at the bottom, end-aligned, once the play has content, muted up to the limit and red only
  * over it; one muted note past 2,000; the save's refusal said once, inline under the counter, with the summary banner
  * linking to it ("Fix 1 entry before saving."); aria-live on the note/error, not on the counter. Server-rendered with
  * the action's state set (no database, no model); typing in a browser: tests/e2e/play-card-counter.spec.ts. With
@@ -74,17 +74,21 @@ describe("the play editor: the card's size", () => {
     expect(render(null, [])).not.toContain("data-card-count");
   });
 
+  it("the Do hint says the move count from the shared limit", () => {
+    expect(render(SHORT, [])).toContain("One move per line, 2 to 7 moves, in order.");
+  });
+
   it("a short card: the counter in the muted helper style, no note", () => {
     const html = render(SHORT, []);
     const n = playCardChars(SHORT, []);
     expect(n).toBeLessThan(2000);
-    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n} / 8,000</span>`);
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n} / 4,000</span>`);
     expect(html).not.toContain(NOTE);
     // The counter is not announced; the (empty) note/error container is.
     expect(counter(html)).not.toContain("aria-live");
     expect(live(html)).toBe("");
     // Facts alone count too.
-    expect(counter(render(null, [{ text: "One month's notice." }]))).toContain(">19 / 8,000<");
+    expect(counter(render(null, [{ text: "One month's notice." }]))).toContain(">19 / 4,000<");
     save("1-short", html);
   });
 
@@ -94,7 +98,7 @@ describe("the play editor: the card's size", () => {
     expect(n).toBeLessThan(3000);
     const html = render(LONG, LONG_FACTS);
     // Still muted past 2,000: the note does the gentle part.
-    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n.toLocaleString("en-US")} / 8,000</span>`);
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums" data-card-count="">${n.toLocaleString("en-US")} / 4,000</span>`);
     expect(html.split(NOTE)).toHaveLength(2);
     expect(live(html)).toBe(`<span class="sas-small" data-card-note="">${NOTE}</span>`);
     expect(html).not.toContain("sas-error");
@@ -104,16 +108,16 @@ describe("the play editor: the card's size", () => {
   });
 
   it("over the limit: the server's refusal inline (sas-error) and in the page's error summary", () => {
-    // A play stored before the limit (or written elsewhere) opened and saved again: 8 long moves and two facts.
-    const stored: PlayCard = { ...LONG, do: [...LONG.do, ...LONG.do.slice(0, 3)].map((m, i) => `${m} ${"More detail on this step. ".repeat(10 + i)}`.trim()) };
-    const facts = [...LONG_FACTS, ...LONG_FACTS, ...LONG_FACTS, ...LONG_FACTS];
+    // A play stored before the limit (or written elsewhere) opened and saved again: 7 moves and six facts.
+    const stored: PlayCard = { ...LONG, do: [...LONG.do, ...LONG.do.slice(0, 2)] };
+    const facts = [...LONG_FACTS, ...LONG_FACTS, ...LONG_FACTS];
     const n = playCardChars(stored, facts);
-    expect(n).toBeGreaterThan(8000);
+    expect(n).toBeGreaterThan(4000);
     const msg = playCardTooLong(n);
-    expect(msg).toBe(`This card is ${n.toLocaleString("en-US")} characters; the limit is 8,000. Shorten it and save again.`);
+    expect(msg).toBe(`This card is ${n.toLocaleString("en-US")} characters; the limit is 4,000. Shorten it and save again.`);
     const html = render(stored, facts, { status: "error", errors: { "play.locked_in.card": msg }, values: {} });
     // Red only over the limit.
-    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums;color:var(--danger)" data-card-count="" data-over="">${n.toLocaleString("en-US")} / 8,000</span>`);
+    expect(counter(html)).toBe(`<span class="sas-small" style="font-variant-numeric:tabular-nums;color:var(--danger)" data-card-count="" data-over="">${n.toLocaleString("en-US")} / 4,000</span>`);
     // The error once: inline under the counter, in the announced container, with the anchor the banner links to.
     expect(live(html)).toBe(`<span class="sas-small" data-card-note="">${NOTE}</span><span class="sas-error" id="pc-play.locked_in.card-error">${msg}</span>`);
     expect(html.split(msg)).toHaveLength(2);
@@ -138,7 +142,7 @@ describe("the editor's summary and numbers", () => {
   });
 
   it("several errors: the banner links to the first one; an error with no field of its own is said in the banner", () => {
-    const html = render(SHORT, [], { status: "error", errors: { "play.locked_in.when": "Say when this play applies.", "play.locked_in.do": "Write 2 to 5 moves, one per line." }, values: {} });
+    const html = render(SHORT, [], { status: "error", errors: { "play.locked_in.when": "Say when this play applies.", "play.locked_in.do": "Write 2 to 7 moves, one per line." }, values: {} });
     expect(html).toContain('<a href="#pc-play.locked_in.when-error">Fix 2 entries before saving.</a>');
     expect(html.split("Say when this play applies.")).toHaveLength(2);
     expect(text(render(SHORT, [], { status: "error", errors: { play: "Unknown play." }, values: {} }))).toContain("Fix 1 entry before saving. Unknown play.");
@@ -146,6 +150,6 @@ describe("the editor's summary and numbers", () => {
 
   it("numbers in the page's locale (Hebrew too)", () => {
     const n = playCardChars(LONG, LONG_FACTS);
-    expect(counter(render(LONG, LONG_FACTS, { status: "idle" }, "he"))).toContain(`>${n.toLocaleString("he-IL")} / ${(8000).toLocaleString("he-IL")}<`);
+    expect(counter(render(LONG, LONG_FACTS, { status: "idle" }, "he"))).toContain(`>${n.toLocaleString("he-IL")} / ${(4000).toLocaleString("he-IL")}<`);
   });
 });

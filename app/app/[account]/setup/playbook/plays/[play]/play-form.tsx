@@ -7,13 +7,13 @@ import { buttonClass } from "@/components/sas/primitives";
 import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
-import { PLAY_CARD_MAX_CHARS, playCardChars, playCardNoted } from "@/lib/agent/play-limits";
+import { PLAY_CARD_FIELD_MAX, PLAY_CARD_MAX_CHARS, PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, PLAY_FACTS_MAX, PLAY_MOVES, playCardChars, playCardNoted } from "@/lib/agent/play-limits";
 
-/** Limits mirrored from lib/agent/playbook.ts (the server checks them again). */
-const FACT_MAX = 600;
-const SOURCE_MAX = 120;
-const FACTS_MAX = 10;
-const MAX = { when: 200, do: 1100, example: 300, notThis: 300 } as const;
+/** Limits from their one source (lib/agent/play-limits.ts; the server checks them again). Do: every move, one per line. */
+const FACT_MAX = PLAY_CONTENT_MAX;
+const SOURCE_MAX = PLAY_FACT_SOURCE_MAX;
+const FACTS_MAX = PLAY_FACTS_MAX;
+const MAX = { when: PLAY_CARD_FIELD_MAX.when, do: PLAY_MOVES.max * PLAY_CARD_FIELD_MAX.move + 100, example: PLAY_CARD_FIELD_MAX.example, notThis: PLAY_CARD_FIELD_MAX.notThis } as const;
 
 type OwnText = { when: string; do: string; example: string; notThis: string };
 /** `slot`: the named fact this row was added for (its label only; not saved). */

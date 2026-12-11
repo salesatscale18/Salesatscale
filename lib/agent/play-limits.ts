@@ -1,6 +1,7 @@
 /**
- * The size limit of one sales play, checked when a play is saved (owner, 11 Dec 2026: "go ahead with 8,000 and
- * 2,000"). A card is never shortened for the agent (lib/agent/v2/prompt.ts ownObjectionCards renders it in full), so
+ * The size limits of one sales play, checked when a play is saved: the whole play (owner, 11 Dec 2026: 4,000, a note
+ * past 2,000) and each of its parts (owner, 11 Dec 2026: up to 7 moves of 300 characters, When 300, Example 500, Not
+ * this 300; facts up to 10 of 600). The one source for the save, the editors and the analysis merge. A card is never shortened for the agent (lib/agent/v2/prompt.ts ownObjectionCards renders it in full), so
  * the limit lives here, at save: a play over PLAY_CARD_MAX_CHARS is refused with playCardTooLong, never cut; past
  * PLAY_CARD_NOTE_CHARS the editor shows a gentle note and the save goes ahead. It applies to every play (sale,
  * objection and safety plays all reach the agent). Cards stored before the limit are read and used as they are; only
@@ -8,9 +9,18 @@
  */
 
 /** The ceiling of one play at save: more than this many characters (playCardChars) is refused. */
-export const PLAY_CARD_MAX_CHARS = 8000;
+export const PLAY_CARD_MAX_CHARS = 4000;
 /** Past this many characters (playCardChars) the editor adds a note; nothing is refused. */
 export const PLAY_CARD_NOTE_CHARS = 2000;
+
+/** The longest part of an own card a save accepts (characters, trimmed): When, each move of Do, Example, Not this. */
+export const PLAY_CARD_FIELD_MAX = { when: 300, move: 300, example: 500, notThis: 300 } as const;
+/** How many moves an own card's Do has. */
+export const PLAY_MOVES = { min: 2, max: 7 } as const;
+/** Longest fact for a play (an older `content` text had the same limit, so it always fits as one fact). */
+export const PLAY_CONTENT_MAX = 600;
+export const PLAY_FACT_SOURCE_MAX = 120;
+export const PLAY_FACTS_MAX = 10;
 
 /** One play as written: the own card (moves as a list, or as the editor's text with one move per line) and the facts. */
 export type PlayCardText = { when: string; do: string | readonly string[]; example: string; notThis: string };

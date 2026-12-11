@@ -21,7 +21,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await harness?.close(); });
 
 const NOTE = "Long cards are harder for the agent to follow in a live conversation.";
-const fmt = (n: number) => `${n.toLocaleString("en-US")} / 8,000`;
+const fmt = (n: number) => `${n.toLocaleString("en-US")} / 4,000`;
 
 test("the counter follows typing, added and removed facts; the note past 2,000", async ({ page }) => {
   await page.goto(harness.url);
@@ -59,7 +59,7 @@ test("a stored play over the limit: the counter red; nothing disabled", async ({
   const count = page.locator("[data-card-count]");
   await expect(count).toHaveAttribute("data-over", "");
   const n = Number((await count.textContent())!.split(" / ")[0].replace(/,/g, ""));
-  expect(n).toBeGreaterThan(8000);
+  expect(n).toBeGreaterThan(4000);
   const red = await count.evaluate((el) => getComputedStyle(el).color);
   const danger = await page.evaluate(() => { const s = document.createElement("span"); s.className = "sas-error"; document.querySelector(".sas-app")!.append(s); return getComputedStyle(s).color; });
   expect(red).toBe(danger);
