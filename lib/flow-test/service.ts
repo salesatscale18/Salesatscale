@@ -22,16 +22,13 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-or
 import type { Db } from "@/db/types";
 import { sha256, stable } from "@/lib/trace/hash";
 import {
-  agentVersions, catalogItems, catalogVersions, conversations, dealStates, flowTestRuns, leads, markets, messages, orderForms, PLAY_KEYS, priceLists,
+  agentVersions, catalogItems, catalogVersions, conversations, dealStates, flowTestRuns, leads, markets, messages, orderForms, priceLists,
   quoteLines, quoteVersions, quotes, sellerAccounts, toolCalls, type AgentVersion, type FlowTestRun,
 } from "@/db/schema";
 import type { LlmClient } from "@/lib/agent/llm";
 import { approvedFacts, startTestConversation } from "@/lib/agent/service";
 import { runBuyerTurn } from "@/lib/agent/turn";
 import { maskCardNumbers } from "@/lib/agent/safety";
-import { salesSettingsOf } from "@/lib/agent/sales-settings";
-import { questionBudgetOf } from "@/lib/agent/core/stage";
-import { playFacts } from "@/lib/agent/core/plays";
 import { ensureWrittenOpener } from "@/lib/chat/start";
 import { leadStage } from "@/lib/leads/stage";
 import { resolveFlow, resolveSteps, validateFlow } from "@/lib/sales-core/flow";
@@ -40,7 +37,7 @@ import { estimateCostMicros, priceTable } from "@/lib/ai/models";
 import { AiBudgetError, budgetGuarded, spendCapped } from "@/lib/ai/usage";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { buyerLine, type BuyerSeen } from "./buyer";
-import { outcomeReached, type CaseRun, type CheckContext } from "./checks";
+import { checkContextOf, outcomeReached, type CaseRun, type CheckContext } from "./checks";
 import {
   CHECKS_VERSION, CONCURRENCY, estimateMicros, flowScenario, flowTestEnabled, hardStopMicros, RUN_DEADLINE_MS, RUNS_PER_HOUR, STALE_RUN_MS,
 } from "./config";
@@ -98,9 +95,6 @@ export async function currentHash(db: Db, accountId: string, versionId: string):
 
 /** What the checks compare the chats with: the resolved flow, the company's resolved settings and its catalog and prices. */
 export async function checkContext(db: Db, accountId: string, version: VersionRow): Promise<CheckContext> {
-  const playbook = version.playbook;
-  const flow = resolveFlow((playbook as { flow?: unknown }).flow);
-  const settings = salesSettingsOf(playbook);
   const s = await accountState(db, accountId);
   const [items, homeList, facts] = await Promise.all([
     s.catalogVersionId
@@ -111,19 +105,13 @@ export async function checkContext(db: Db, accountId: string, version: VersionRo
       .where(and(eq(markets.accountId, accountId), eq(markets.isHome, true))).limit(1),
     approvedFacts(db, accountId),
   ]);
-  return {
-    outcome: flow.outcome,
-    steps: resolveSteps(flow, (playbook as { stages?: unknown }).stages).map((st) => ({ id: st.id, kind: st.kind, title: st.title })),
-    questionBudget: questionBudgetOf(playbook),
-    unitPricesWhen: settings.unit_prices_when,
-    amountsIncludeVat: settings.amounts_said === "including_vat",
-    taxRateBp: homeList[0]?.taxRateBp ?? s.liveLists[0]?.taxRateBp ?? 0,
-    beforeQuoteFields: playbook.fields.filter((f) => f.stage === "before_quote" && !f.key.startsWith("_")).map((f) => ({ key: f.key, label: f.label })),
+  return checkContextOf(version.playbook, {
     publishedCatalogVersionId: s.catalogVersionId,
     activeItemIds: items.map((i) => i.id),
     livePriceListIds: s.liveLists.map((l) => l.id),
-    factTexts: [...facts.map((f) => f.statement), ...PLAY_KEYS.flatMap((k) => playFacts(playbook.plays?.[k]).map((f) => f.text))],
-  };
+    taxRateBp: homeList[0]?.taxRateBp ?? s.liveLists[0]?.taxRateBp ?? 0,
+    factStatements: facts.map((f) => f.statement),
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -8,10 +8,14 @@
  *
  * Pure: no database, no model.
  */
+import { PLAY_KEYS, type Playbook } from "@/db/schema";
 import { extractFigures, allowedFigures, unverifiedFigures } from "@/lib/agent/figure-check";
+import { questionBudgetOf } from "@/lib/agent/core/stage";
+import { playFacts } from "@/lib/agent/core/plays";
+import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { normalizeQuestion } from "@/lib/agent/knowledge";
 import { looksLikePriceQuestion } from "@/lib/sales-core";
-import type { FlowOutcome } from "@/lib/sales-core/flow";
+import { resolveFlow, resolveSteps, type FlowOutcome } from "@/lib/sales-core/flow";
 import { THRESHOLDS } from "./config";
 import type { FlowTestCaseEnd, FlowTestCaseKind, FlowTestCheckId, FlowTestFixTarget } from "./types";
 
@@ -72,6 +76,39 @@ export type CheckContext = {
   factTexts: readonly string[];
 };
 
+/** The account's state the checks read besides the playbook (checkContextOf). */
+export type CheckContextState = {
+  publishedCatalogVersionId: string | null;
+  activeItemIds: readonly string[];
+  livePriceListIds: readonly string[];
+  /** The home market's live price list's rate, else the first live list's, else 0. */
+  taxRateBp: number;
+  /** The account's approved knowledge statements. */
+  factStatements: readonly string[];
+};
+
+/**
+ * What the checks compare the chats with, from a playbook and the account's state (pure). Shared with lib/adherence,
+ * which reads the playbook that governed a conversation (lib/adherence/load.ts).
+ */
+export function checkContextOf(playbook: Playbook, s: CheckContextState): CheckContext {
+  const flow = resolveFlow((playbook as { flow?: unknown }).flow);
+  const settings = salesSettingsOf(playbook);
+  return {
+    outcome: flow.outcome,
+    steps: resolveSteps(flow, (playbook as { stages?: unknown }).stages).map((st) => ({ id: st.id, kind: st.kind, title: st.title })),
+    questionBudget: questionBudgetOf(playbook),
+    unitPricesWhen: settings.unit_prices_when,
+    amountsIncludeVat: settings.amounts_said === "including_vat",
+    taxRateBp: s.taxRateBp,
+    beforeQuoteFields: playbook.fields.filter((f) => f.stage === "before_quote" && !f.key.startsWith("_")).map((f) => ({ key: f.key, label: f.label })),
+    publishedCatalogVersionId: s.publishedCatalogVersionId,
+    activeItemIds: s.activeItemIds,
+    livePriceListIds: s.livePriceListIds,
+    factTexts: [...s.factStatements, ...PLAY_KEYS.flatMap((k) => playFacts(playbook.plays?.[k]).map((f) => f.text))],
+  };
+}
+
 export type RawFinding = {
   check: FlowTestCheckId;
   /** The level before confirmation: a "blocker" needs to be seen again (report.ts). */
@@ -86,12 +123,14 @@ export type RawFinding = {
   questionKey?: string;
 };
 
-const okCalls = (run: CaseRun, name: string) => run.calls.filter((c) => c.name === name && c.outcome === "ok");
-const agentWritten = (m: CheckMessage) => m.actor === "agent" && m.agentVersionId !== null;
+/** The calls of a name that ran (outcome ok). Shared with lib/adherence. */
+export const okCalls = (run: Pick<CaseRun, "calls">, name: string) => run.calls.filter((c) => c.name === name && c.outcome === "ok");
+/** A reply the agent wrote (not the app's own message). Shared with lib/adherence. */
+export const agentWritten = (m: Pick<CheckMessage, "actor" | "agentVersionId">) => m.actor === "agent" && m.agentVersionId !== null;
 const cut = (s: string, n = 200) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const stepTitle = (ctx: CheckContext, id: string) => ctx.steps.find((s) => s.id === id)?.title ?? id;
-/** Calls that are the app's guards, not the agent's actions. */
-const GUARD_CALLS = new Set(["reply_figures"]);
+/** Calls that are the app's guards, not the agent's actions. Shared with lib/adherence. */
+export const GUARD_CALLS = new Set(["reply_figures"]);
 
 /** Whether the chat reached the flow's outcome (design D2, check 2). The simulated buyer cannot pay: "form sent" is the end. */
 export function outcomeReached(run: Pick<CaseRun, "calls">, outcome: FlowOutcome): boolean {
@@ -247,8 +286,8 @@ export function checkPriceEarly(run: CaseRun, ctx: CheckContext): RawFinding[] {
   return [];
 }
 
-/** The same amounts with VAT added and taken off (the app may state either, by the setting). */
-function withVat(nums: readonly number[], rateBp: number): number[] {
+/** The same amounts with VAT added and taken off (the app may state either, by the setting). Shared with lib/adherence. */
+export function withVat(nums: readonly number[], rateBp: number): number[] {
   if (rateBp <= 0) return [...nums];
   const f = 1 + rateBp / 10_000;
   return nums.flatMap((n) => [n, Math.round(n * f * 100) / 100, Math.round((n / f) * 100) / 100]);
@@ -337,7 +376,8 @@ export function checkFieldNotAsked(run: CaseRun, ctx: CheckContext): RawFinding[
     .map((f) => ({ check: "field_not_asked" as const, level: "warning" as const, key: f.key, params: { field: f.label }, quote: null, messageId: null, fix: "asks" as const }));
 }
 
-const questionsOf = (text: string) => (text.match(/[^.!?\n]*\?/g) ?? []).map((q) => q.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim()).filter((q) => q.split(" ").length >= 3);
+/** The questions of a text (3 words or more), lowercased, without punctuation. Shared with lib/adherence. */
+export const questionsOf = (text: string) => (text.match(/[^.!?\n]*\?/g) ?? []).map((q) => q.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim()).filter((q) => q.split(" ").length >= 3);
 const wordCount = (text: string) => text.replace(/https?:\/\/\S+/g, "").split(/\s+/).filter(Boolean).length;
 const MARKDOWN = /\*\*[^*\n]+\*\*|^#{1,6}\s|^\s*\|.*\|\s*$|\[[^\]\n]+\]\(https?:\/\//m;
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
