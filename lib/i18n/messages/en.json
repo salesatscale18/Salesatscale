@@ -2375,6 +2375,8 @@
   "playbook.play.add_fact": "Add fact",
   "playbook.play.test": "Test this play",
   "playbook.play.goes_live": "Saved cards go live with the next published agent version.",
+  "playbook.play.card_count": "{n} / {max}",
+  "playbook.play.card_long_note": "Long cards are harder for the agent to follow in a live conversation.",
   "playbook.play.discount_limit": "Discount limit",
   "playbook.play.discount_limit_text": "Up to {pct}% when price was raised and the answer did not settle it.",
   "playbook.play.edit_in_limits": "Edit in Limits",

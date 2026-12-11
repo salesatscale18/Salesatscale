@@ -913,6 +913,12 @@ function playView(facts: { text: string }[], own: PlayCard | null, key: PlayKey)
   };
 }
 
+/** A play's refusal: one over the size limit at save (lib/agent/play-limits.ts) names the play; others as the form says them. */
+const playError = (key: PlayKey, errors: Record<string, string>) => {
+  const tooLong = errors[`play.${key}.card`];
+  return tooLong ? `${DEFAULT_PLAYS[key].title}: ${tooLong}` : firstError(errors);
+};
+
 const plays: AreaAdapter = {
   parse(raw) {
     if (!isObj(raw) || typeof raw.play !== "string" || !isPlayKey(raw.play)) return fail(`Send {"play": "<key>", "facts": [...], "own": {...} | null}. Keys: ${PLAY_KEYS.join(", ")}.`);
@@ -944,7 +950,7 @@ const plays: AreaAdapter = {
     const { row } = playRow(current, op as unknown as PlayOp);
     const errors: Record<string, string> = {};
     const parsed = parsePlayRow(key, row, errors);
-    if (Object.keys(errors).length) return fail(firstError(errors));
+    if (Object.keys(errors).length) return fail(playError(key, errors));
     const after = playView(parsed?.facts ?? [], parsed?.own ?? null, key);
     return { ok: true, after, ...textsRisk(changedTexts(before, after)) };
   },
@@ -952,7 +958,7 @@ const plays: AreaAdapter = {
     const current = await shownPlaybook(db, account);
     const { entries } = playRow(current, op as unknown as PlayOp);
     const r = await savePlayForm(db, account.id, op.play as string, entries);
-    return r.ok ? { ok: true } : fail(firstError(r.errors));
+    return r.ok ? { ok: true } : fail(playError(op.play as PlayKey, r.errors));
   },
   formPath: (op) => `/setup/playbook/plays/${op.play}`,
   publishPath: () => "/setup/test-lab",

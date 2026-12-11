@@ -12,6 +12,7 @@
  */
 import type { PlayKey, Playbook, PlaybookField } from "@/db/schema";
 import { fieldKey, PLAY_FACTS_MAX } from "@/lib/agent/playbook";
+import { playCardChars, playCardProblem } from "@/lib/agent/play-limits";
 import { MAX_OPENER_TOPICS, readOpener } from "@/lib/agent/core/opener";
 import { playFacts } from "@/lib/agent/core/plays";
 import { normalizeStatement, openerPayloadTopics, type SuggestionPayload } from "./validate";
@@ -99,14 +100,19 @@ export function mergeSuggestions(p: Playbook, items: MergeItem[]): Playbook {
         if (!text) break;
         const p = play(x.play);
         const facts = playFacts(p);
-        if (!facts.some((f) => same(f.text, text)) && facts.length < PLAY_FACTS_MAX) facts.push({ text, ...(source ? { source: source.slice(0, 120) } : {}) });
+        // Never past the size limit at save (lib/agent/play-limits.ts): a fact that would take the play over it is not added.
+        if (!facts.some((f) => same(f.text, text)) && facts.length < PLAY_FACTS_MAX && !playCardProblem(playCardChars(p.own, [...facts, { text }]))) facts.push({ text, ...(source ? { source: source.slice(0, 120) } : {}) });
         delete p.content;
         p.facts = facts;
         break;
       }
-      case "play_card":
-        play(x.play).own = { when: x.when, do: [...x.do], example: x.example, notThis: x.notThis };
+      case "play_card": {
+        const own = { when: x.when, do: [...x.do], example: x.example, notThis: x.notThis };
+        // Never past the size limit at save (lib/agent/play-limits.ts): a card that would take the play over it is not merged.
+        if (playCardProblem(playCardChars(own, playFacts(out.plays?.[x.play])))) break;
+        play(x.play).own = own;
         break;
+      }
       case "catalog_item":
         // Applied to the catalog draft on approval (lib/pipeline/service.ts), not part of the playbook.
         break;

@@ -7,6 +7,7 @@ import { buttonClass } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
+import { PLAY_CARD_MAX_CHARS, playCardChars, playCardNoted } from "@/lib/agent/play-limits";
 
 /** Limits mirrored from lib/agent/playbook.ts (the server checks them again). */
 const FACT_MAX = 600;
@@ -17,6 +18,8 @@ const MAX = { when: 200, do: 1100, example: 300, notThis: 300 } as const;
 type OwnText = { when: string; do: string; example: string; notThis: string };
 /** `slot`: the named fact this row was added for (its label only; not saved). */
 type FactRow = { id: number; text: string; source: string; slot?: string };
+
+const num = (n: number) => n.toLocaleString("en-US");
 
 const cardText = (c: PlayCard): OwnText => ({ when: c.when, do: c.do.join("\n"), example: c.example, notThis: c.notThis });
 
@@ -88,6 +91,8 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
   const firstError = Object.values(e)[0];
   // Named facts the play asks for that no fact covers yet (a row added from a slot covers it).
   const emptySlots = missingSlots(hint, facts).filter((s) => !facts.some((f) => f.slot === s));
+  // The play's size as the save counts it (lib/agent/play-limits.ts): shown once there is content; the save refuses it past the limit.
+  const chars = playCardChars(own, facts.map((f) => f.text));
   const addFact = (slot?: string) => setFacts((rs) => [...rs, { id: ++lastId.current, text: "", source: "", slot }]);
 
   return (
@@ -191,6 +196,13 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
           </div>
         </div>
 
+        {chars > 0 || e[`${at}.card`] ? (
+          <div className="sas-stack-2" style={{ gap: 2, padding: "12px 20px 0" }} data-card-size="">
+            {chars > 0 ? <span className="sas-small" data-card-count="">{t("playbook.play.card_count", { n: num(chars), max: num(PLAY_CARD_MAX_CHARS) })}</span> : null}
+            {playCardNoted(chars) ? <span className="sas-small" data-card-note="">{t("playbook.play.card_long_note")}</span> : null}
+            {err(`${at}.card`)}
+          </div>
+        ) : null}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "16px 20px", alignItems: "center" }}>
           <button type="submit" className={buttonClass("primary")} disabled={pending}>{pending ? t("playbook.saving") : t("playbook.save")}</button>
           <a className={buttonClass("secondary")} href={labHref}><Icon name="flask-conical" />{t("playbook.play.test")}</a>

@@ -11,6 +11,7 @@ import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type Playb
 import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
 import { parsePlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
+import { playCardChars, playCardProblem } from "./play-limits";
 
 export function defaultPlaybook(tradeName: string, maxDiscountBp: number): Playbook {
   return {
@@ -308,7 +309,9 @@ export function parseOpenerRows(input: OpenerRowsInput, errors: PlaybookErrors):
  * Validates one play: the facts (blank ones skipped; an older single
  * `content` text is one fact) and the own card. Returns what to store (the
  * new shape), or undefined when the play has neither. Errors are keyed
- * `play.<key>.fact.<i>.text`, `play.<key>.facts`, `play.<key>.<card part>`.
+ * `play.<key>.fact.<i>.text`, `play.<key>.facts`, `play.<key>.<card part>`, and
+ * `play.<key>.card` for a play over PLAY_CARD_MAX_CHARS as sent (playCardChars:
+ * refused, never cut; lib/agent/play-limits.ts, owner 11 Dec 2026).
  */
 export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErrors): NonNullable<Playbook["plays"]>[PlayKey] {
   const at = `play.${key}`;
@@ -331,6 +334,8 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
     if (card.ok) own = card.value;
     else for (const [part, msg] of Object.entries(card.errors)) errors[`${at}.${part}`] = msg;
   }
+  const tooLong = playCardProblem(playCardChars(r.own ?? null, rows.map((f) => f.text)));
+  if (tooLong) errors[`${at}.card`] = tooLong;
   if (!facts.length && !own) return undefined;
   return { ...(facts.length ? { facts } : {}), ...(own ? { own } : {}) };
 }
