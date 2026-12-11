@@ -101,3 +101,18 @@ export async function traceTextOf(db: Db, accountId: string, hash: string): Prom
     .where(and(eq(traceTexts.accountId, accountId), eq(traceTexts.hash, hash)));
   return row ?? null;
 }
+
+/** The record of one of this account's messages (null: none). */
+export async function turnRecordOf(db: Db, accountId: string, messageId: string): Promise<TurnRecord | null> {
+  const [row] = await db.select({ record: turnRecords.record }).from(turnRecords)
+    .where(and(eq(turnRecords.accountId, accountId), eq(turnRecords.messageId, messageId)));
+  return row?.record ?? null;
+}
+
+/** Replaces the record of one of this account's messages (a call line's late tools, lib/trace/call.ts), and its objection column. */
+export async function updateTurnRecord(db: Db, accountId: string, messageId: string, record: TurnRecord): Promise<boolean> {
+  const rows = await db.update(turnRecords).set({ record, objectionPlay: record.objection?.play ?? null })
+    .where(and(eq(turnRecords.accountId, accountId), eq(turnRecords.messageId, messageId)))
+    .returning({ id: turnRecords.messageId });
+  return rows.length > 0;
+}
