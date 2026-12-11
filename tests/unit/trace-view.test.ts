@@ -153,7 +153,7 @@ describe("turnDetail for account users: the plain view", () => {
     const rows = section("objection")!.rows;
     expect(rows.slice(0, 5).every((r) => r.basis === "agent reported")).toBe(true);
     expect(rows.map((r) => [r.label, r.value])).toEqual([
-      ["Objection", "Too expensive"], ["Step used", "2"], ["Answered it", "Yes"], ["Status", "Open"], ["So far", "steps 1, 2, 1 answers"], ["Open when the reply started", "Too expensive"],
+      ["Objection", "Too expensive"], ["Step used", "2"], ["Answered it", "Yes"], ["Status", "Open"], ["So far", "steps 1, 2 · answers given: 1"], ["Open when the reply started", "Too expensive"],
     ]);
     expect(rows[5].basis).toBeUndefined();
   });
