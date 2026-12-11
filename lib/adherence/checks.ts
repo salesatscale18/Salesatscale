@@ -530,8 +530,9 @@ export function checkQuestionBudget(c: AdherenceCase): CheckResult[] {
   }
   if (pb) {
     const budget = contextOf(c)?.questionBudget ?? null;
-    const beforeQuote = new Set(pb.fields.filter((f) => f.stage === "before_quote").map((f) => f.key));
-    const pitch = askedKeys.filter((k) => !beforeQuote.has(k)).reduce((s, k) => s + askedCount(c.fields, k), 0);
+    // Questions that only help the pitch: the playbook's optional fields (before_quote and before_order_form ones are needed).
+    const optional = new Set(pb.fields.filter((f) => f.stage === "optional").map((f) => f.key));
+    const pitch = askedKeys.filter((k) => optional.has(k)).reduce((s, k) => s + askedCount(c.fields, k), 0);
     if (budget !== null && pitch > budget) out.push(result(id, "fail", "agent_reported", "warning", null, { rule: "over_budget", asked: pitch, budget }));
   }
   if (out.length) return out;
