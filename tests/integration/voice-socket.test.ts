@@ -466,8 +466,12 @@ describe("voice relay socket (fake socket, scripted model)", () => {
       c.ws.emit("close", 1001, Buffer.from(""));
       await c.settle();
       await c.done;
-      // The final row ("ok"), then the agent's cut line (its transaction) and the end line.
-      expect(c.attempts.slice(before)).toEqual(["ok", "tx", "insert:messages"]);
+      // The final row ("ok"), then the agent's cut line (its transaction) and the end line. The cut line's trace record
+      // (lib/trace/call.ts, WP5) is one more transaction of its own, started off the call's path after the line.
+      const after = c.attempts.slice(before);
+      expect(after.slice(0, 2)).toEqual(["ok", "tx"]);
+      expect(after.filter((x) => x !== "tx")).toEqual(["ok", "insert:messages"]);
+      expect(after.filter((x) => x === "tx")).toHaveLength(2);
       const said = await db.select().from(messages).where(and(eq(messages.conversationId, c.s.conversationId), eq(messages.actor, "agent")));
       expect(said.at(-1)?.body.endsWith("…")).toBe(true);
     });
