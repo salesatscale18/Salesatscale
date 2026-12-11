@@ -25,7 +25,6 @@ import { consentLine } from "@/lib/leads/consent-line";
 import { SimulationSection } from "./simulation";
 import { PracticeRoomSection } from "./practice";
 import { VoiceSection } from "./voice";
-import { PrivacySection } from "./privacy";
 import { voiceMode } from "@/lib/voice/settings";
 import { setupBudgetForRequest, spendStateForRequest, spendTexts, usdText } from "@/lib/ai/usage";
 
@@ -62,7 +61,7 @@ const EXAMPLE = `{
 const INTAKE_REQUIRED = ["full_name", "phone"] as const;
 const INTAKE_OPTIONAL = ["language", "business", "source_id", "email", "country", "source", "consent.given", "consent.source", "consent.text", "consent.at", "consent.page_url"] as const;
 
-const SECTIONS = ["channels", "whatsapp", "simulation", "practice", "voice", "payments", "users", "notifications", "hours", "privacy", "intake"] as const;
+const SECTIONS = ["channels", "whatsapp", "simulation", "practice", "voice", "payments", "users", "notifications", "hours", "intake"] as const;
 type Section = (typeof SECTIONS)[number];
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -116,7 +115,6 @@ export default async function SettingsPage({ params, searchParams }: { params: P
             {section === "users" ? await UsersSection({ access, sp }) : null}
             {section === "notifications" ? <NotificationsSection account={account} saved={!!sp.saved} /> : null}
             {section === "hours" ? <HoursSection account={account} saved={!!sp.saved} error={one(sp.error)} /> : null}
-            {section === "privacy" ? <PrivacySection account={account} saved={one(sp.saved) === "privacy"} error={one(sp.error) === "invalid"} /> : null}
           </div>
         )}
       </div>

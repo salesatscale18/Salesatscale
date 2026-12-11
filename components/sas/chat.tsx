@@ -22,11 +22,8 @@ export function ChatMessage({
   trace,
   spoken,
   textDir = "auto",
-  after,
   children,
 }: {
-  /** Shown under the bubble after the trace chips (an agent reply's trace line, components/sas/trace). */
-  after?: ReactNode;
   actor: Actor;
   who: string;
   time?: string;
@@ -52,7 +49,6 @@ export function ChatMessage({
         {children}
       </div>
       <TraceChips trace={trace} />
-      {after}
     </div>
   );
 }
