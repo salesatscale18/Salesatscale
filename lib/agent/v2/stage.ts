@@ -5,13 +5,14 @@
  * not in the V2 prompt: each step's detail is here, shown only while it applies. Pure. The same block goes into the
  * per-turn context and into update_deal_state's result (the stage as it is after the save).
  */
-import type { DealFieldValue } from "@/db/schema";
+import type { DealFieldValue, Playbook, PlayKey } from "@/db/schema";
 import { withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
 import { priceGateStep } from "../core/flow-engine";
 import { resolveFlow, resolveSteps, stepOn, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
+import { salePlayLines } from "./sale-cards";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
@@ -159,6 +160,18 @@ function stepLines(d: Detail, kind: StepKind): string[] {
   }
 }
 
+/**
+ * The sale plays whose seller lines this step prints (owner, 12 Dec 2026, cards on demand D; lib/agent/v2/sale-cards.ts
+ * salePlayLines): "Finding the real need" while the agent is still asking (Understand, not once the price was asked
+ * or the recommendation given), "Fitting the solution" while a recommendation can be given (Understand until it was
+ * given, and Recommend). A flow with Recommend off (Understand's recommend_off variant) prints both while asking.
+ */
+function stageSalePlays(d: Detail, kind: StepKind): PlayKey[] {
+  if (kind === "recommend") return ["fit"];
+  if (kind !== "understand" || d.asked || (d.variant !== "recommend_off" && d.done.recommendationGiven)) return [];
+  return ["need", "fit"];
+}
+
 const recommendationText = (d: Detail) => (recommendationConfirmed(d.fields) ? "confirmed the recommendation" : "asked the price and nothing is missing for a quote");
 /** Why the conversation is at the quote: W3 ("The questions are done") when reached with no confirmation and no price question. */
 const quoteReason = (d: Detail) => (d.variant === "questions_done" ? "The questions are done" : `The buyer ${recommendationText(d)}`);
@@ -176,7 +189,7 @@ export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show
  * `stages`, lib/sales-core/stages.ts) are applied last: a renamed title, an edited goal, extra questions; with none
  * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages).
  */
-export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen }): { block: string; missingForQuote: string[] } {
+export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen; hideCards?: ReadonlySet<PlayKey> }): { block: string; missingForQuote: string[]; cards: PlayKey[] } {
   const s = deriveStage(input);
   const questionsAsked = agentQuestionsAsked(input.fields);
   const asked = priceAsked(input.fields);
@@ -189,6 +202,15 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   // company's title is applied last (withStageDefinitions, below).
   const kind = s.step.kind;
   const lines = [`## Stage now: ${defaultLabelOf(s.step)}`, ...stepLines(d, kind)];
+  // The seller's own card and facts for the sale plays of this step, right after its "Moves on when:" line, exactly as
+  // the "## Sales plays" section printed them; none written: nothing (`hideCards`: already given in this turn).
+  const cards: PlayKey[] = [];
+  for (const k of stageSalePlays(d, kind)) {
+    const text = input.hideCards?.has(k) ? "" : salePlayLines(input.playbook as Pick<Playbook, "plays" | "callRole">, k);
+    if (!text) continue;
+    lines.push(text);
+    cards.push(k);
+  }
   if (kind !== "order_form" && kind !== "after" && !(kind === "quote_close" && input.quote !== "none")) {
     if (s.missingForQuote.length) lines.push(missingLine(d));
     else lines.push("Missing for the quote: nothing.");
@@ -206,5 +228,5 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   // The company's stage texts, applied through the flow's steps (numbered by position: a header "3 Quote and close"
   // in a flow with Recommend off is the Quote step). For the default flow: resolveStages' six, the same bytes.
   const steps = resolveSteps(flow, (input.playbook as { stages?: unknown }).stages);
-  return { block: withStageDefinitions(lines.join("\n"), steps), missingForQuote: s.missingForQuote };
+  return { block: withStageDefinitions(lines.join("\n"), steps), missingForQuote: s.missingForQuote, cards };
 }
