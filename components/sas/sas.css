@@ -2196,6 +2196,8 @@ label.st-voice__row { cursor: pointer; }
 .lab-trace__when { flex: none; }
 .lab-trace__said { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
 .lab-trace .sas-trace > summary { margin-inline-start: 0; min-height: 32px; }
+/* The panel is used by touch at phone width (UX, 12 Dec 2026): 44px rows here only; the shared trace component is not changed. */
+@media (pointer: coarse) { .lab-trace .sas-trace > summary { min-height: 44px; } }
 .lab-trace .sas-trace__row { grid-template-columns: 1fr; gap: 0; }
 /* This version: groups with uppercase labels over a label / value grid; a value that differs from live has a dot. */
 .lab-facts { display: flex; flex-direction: column; gap: 6px; }
