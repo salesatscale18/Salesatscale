@@ -125,7 +125,10 @@ export async function saveParse(
       ...(unchanged ? {} : { extractedText: text, textHash: null, ...NOT_REVIEWED }),
     }).where(where(accountId, sourceId)),
   ]);
-  if (!unchanged && current.extractedText !== "") await flagForChangedSource(db, accountId, sourceId);
+  // Best effort: marking is never a reason for a source save to fail (the next change of the source marks again).
+  if (!unchanged && current.extractedText !== "") {
+    await flagForChangedSource(db, accountId, sourceId).catch((e) => console.error("[sources] could not mark what came from a changed source", { sourceId, error: e instanceof Error ? e.message : String(e) }));
+  }
   return getSource(db, accountId, sourceId);
 }
 
