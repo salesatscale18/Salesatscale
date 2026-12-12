@@ -66,8 +66,9 @@ describe("chat lean: the V2 chat's stable prompt", () => {
       "\"I already have something\": The buyer names", // objection index: objection.play names them
       "An approved exception is not in the price until", // said once, in the exceptions line
     ]) expect(chat, gone).not.toContain(gone);
-    // The seller's own words for a sale play stay, as written.
-    expect(chat).toContain("This seller's facts: Most kitchens have 1 fridge sensor per fridge and 1 gateway per site.");
+    // The seller's own words for "Finding the real need" are in the Understand step's stage block, as written (owner,
+    // 12 Dec 2026, cards on demand D: tests/unit/chat-stage-cards.test.ts), no longer here.
+    expect(chat).not.toContain("This seller's facts: Most kitchens have 1 fridge sensor per fridge and 1 gateway per site.");
     expect(chat).toContain("Buyer wants more or less than they need");
     expect(chat).toContain("never say the price already includes it");
   });

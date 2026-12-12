@@ -19,12 +19,12 @@
  *   (lib/voice-guarded/lean.ts, owned by the Voice session) is built from it with exact-match swaps.
  */
 import type { DealState, Playbook, PlaybookField, PlayKey } from "@/db/schema";
-import { DEFAULT_PLAYS, effectivePlay } from "../core/plays";
+import { DEFAULT_PLAYS } from "../core/plays";
 import { isReservedFieldKey } from "../core/facts";
 import { NO_STAGE_FACTS, questionBudgetOf } from "../core/stage";
 import { namesInstruction } from "../core/names";
 import { readObjections } from "../core/objections";
-import { callRoleOf, withCallRole } from "../core/call-role";
+import { callRoleOf } from "../core/call-role";
 import { PLAY_KEYS } from "@/db/schema";
 import { chatObjectionCard, type LatestQuote } from "@/lib/voice-guarded/objection-card";
 import type { TurnExtra } from "../prompt";
@@ -34,6 +34,7 @@ import { salesSettingsOf } from "../sales-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "./stage";
+import { factsLine, ownCard, sellerPlayLines } from "./sale-cards";
 
 const FIELD_STAGE: Record<PlaybookField["stage"], string> = {
   before_quote: "needed for the quote",
@@ -49,24 +50,6 @@ const playbookFields = (p: Playbook) => p.fields.filter((f) => !isReservedFieldK
 const SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "price_early", "right_size"];
 /** The objection cards that stay up front: they need the right reaction at once. Same three as calls (lib/voice-guarded/objection-card.ts SAFETY_PLAYS). */
 const SAFETY: readonly PlayKey[] = ["asks_for_person", "handoff", "no_answer"];
-
-/** A seller's own card, as written (a default card is never shown here: its content is in the stage or the safety text). */
-function ownCard(p: Playbook, key: PlayKey): string {
-  const { card, own } = effectivePlay(p, key);
-  if (!own) return "";
-  const role = callRoleOf(p);
-  return [
-    `This seller's own card: When: ${withCallRole(card.when, role)}`,
-    `Do: ${card.do.map((s, i) => `${i + 1}) ${withCallRole(s, role)}`).join(" ")}`,
-    `Example: "${withCallRole(card.example, role)}"`,
-    `Not this: ${card.notThis.startsWith('"') ? card.notThis : `"${card.notThis}"`}`,
-  ].join("\n");
-}
-
-const factsLine = (p: Playbook, key: PlayKey) => {
-  const { content } = effectivePlay(p, key);
-  return content ? `This seller's facts: ${content}` : "";
-};
 
 /** The "A question with no approved answer" card on a V2 chat: the shared callback_when_stuck rule says when to offer a call. */
 export const CHAT_NO_ANSWER_CARD = "Look it up with lookup_knowledge first; never guess. Nothing found: say in one line that you do not have that detail, ask what they need it for and whether it is a must-have, send it to the team with ask_team, promise in one short line that they will get an exact answer, and move the sale forward. Never pause the chat for one open question; offer a call only as \"Callback when stuck\" says.";
@@ -105,18 +88,23 @@ The situations a sale meets. The first five run the sale itself. For an objectio
 ${lines.join("\n")}`;
 }
 
-/** The sale plays a V2 chat lists: their detail is in the stage block, so a line only says what the stage does not. */
-const CHAT_SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "right_size"];
+/**
+ * The sale plays a V2 chat lists: their detail is in the stage block, so a line only says what the stage does not.
+ * "Finding the real need" and "Fitting the solution" are printed in the stage block of their step (lib/agent/v2/stage.ts).
+ */
+const CHAT_SALE_PLAYS: readonly PlayKey[] = ["value", "right_size"];
 
 /**
  * The "## Sales plays" section of a V2 chat (pure): "Buyer wants more or less than they need" always (the stage block
- * does not say it); another sale play only with the seller's own card or facts under it, as written; "Price asked
- * early" never (the shared price rules replace it, as on a call); no objection list (update_deal_state's
- * objection.play names them, and the card comes with the save). Nothing to list: no section.
+ * does not say it); "Explaining value" only with the seller's own card or facts under it, as written; "Price asked
+ * early" never (the shared price rules replace it, as on a call; the seller's card comes with a recorded price
+ * question: lib/agent/v2/price-ask.ts chatPriceCard); no objection list (update_deal_state's objection.play names them,
+ * and the card comes with the save). "Finding the real need" and "Fitting the solution" are not here (owner, 12 Dec
+ * 2026, cards on demand D): their lines are printed in the "Stage now" block of their step. Nothing to list: no section.
  */
 function chatPlays(p: Playbook): string {
   const lines = CHAT_SALE_PLAYS.flatMap((k) => {
-    const extra = [ownCard(p, k), factsLine(p, k)].filter(Boolean).map((t) => t.replace(/^/gm, "  "));
+    const extra = sellerPlayLines(p, k);
     if (k === "right_size") return [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when} Say honestly what is enough and why, then quote what they decide.`, ...extra];
     return extra.length ? [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when}`, ...extra] : [];
   });
@@ -279,8 +267,12 @@ function openObjectionV2(raw: DealState["objections"] | null | undefined, p: Pla
   return lines.join("\n");
 }
 
-/** `priceAsks`: the buyer's price questions, counted by the app this turn (lib/agent/v2/price-ask.ts). */
-export type TurnExtraV2 = TurnExtra & { done?: DoneFlags; quote?: LatestQuote; priceAsks?: PriceAsks };
+/**
+ * `priceAsks`: the buyer's price questions, counted by the app this turn (lib/agent/v2/price-ask.ts). `stageCards`:
+ * the turn's record of the sale plays whose seller lines the stage block printed (stageBlockV2 `cards`); the per-turn
+ * block adds its own, so update_deal_state results of the same turn do not print them again (lib/agent/v2/turn.ts).
+ */
+export type TurnExtraV2 = TurnExtra & { done?: DoneFlags; quote?: LatestQuote; priceAsks?: PriceAsks; stageCards?: Set<PlayKey> };
 
 export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "objections" | "nextStep"> | null, extra: TurnExtraV2 = {}): string {
   const fields = deal?.fields ?? {};
@@ -288,10 +280,11 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
     .filter((f) => fields[f.key]?.value)
     .map((f) => `- ${f.label}: ${fields[f.key].value} (${fields[f.key].provenance})`)
     .join("\n") || "- nothing yet";
-  const { block } = stageBlockV2({
+  const { block, cards } = stageBlockV2({
     ...(extra.stage ?? NO_STAGE_FACTS), playbook: p, fields, objections: deal?.objections, agentMessages: extra.agentMessages ?? 0, done: extra.done ?? NO_DONE,
     unitPricesWhen: salesSettingsOf(p).unit_prices_when,
   });
+  for (const k of cards) extra.stageCards?.add(k);
   const plain = (extra.catalog ?? []).filter((i) => i.plainName?.trim()).slice(0, MAX_PLAIN_ITEMS);
   const role = callRoleOf(p);
   // The price step: only while there is no quote (a quote answers every price question).

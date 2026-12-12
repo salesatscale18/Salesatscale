@@ -198,8 +198,15 @@ export function quoteNext(result: Record<string, unknown>, s?: VatSettings): str
   return null;
 }
 
-/** A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step). */
-export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null): Promise<Record<string, unknown>> {
+/**
+ * A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step).
+ * `stageCards`: the sale plays whose seller lines a stage block already printed this turn (the per-turn block first,
+ * lib/agent/v2/prompt.ts turnContextV2): update_deal_state's stage prints only the others (a step reached in the turn
+ * that brings a card not given yet), and records them.
+ */
+export async function liveResult(
+  db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null, stageCards?: Set<PlayKey>,
+): Promise<Record<string, unknown>> {
   const extras: Record<string, unknown> = {};
   const sales = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
   if (name === "create_quote") {
@@ -222,7 +229,12 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
       latestQuoteOf(db, ctx.accountId, ctx.leadId),
     ]);
     const done = await doneFlagsOf(db, ctx.accountId, ctx.leadId, deal?.fields, facts);
-    extras.stage = stageBlockV2({ ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done, unitPricesWhen: ctx.salesSettings?.unit_prices_when }).block;
+    const now = stageBlockV2({
+      ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done,
+      unitPricesWhen: ctx.salesSettings?.unit_prices_when, ...(stageCards ? { hideCards: stageCards } : {}),
+    });
+    extras.stage = now.block;
+    for (const k of now.cards) stageCards?.add(k);
     const card = cardOf(r.result, input, ctx.playbook, quote);
     if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
     const price = await priceQuestionV2(db, ctx, input, r, asks);

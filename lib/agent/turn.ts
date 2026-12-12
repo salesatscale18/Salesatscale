@@ -8,7 +8,7 @@ import { and, desc, eq, exists } from "drizzle-orm";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
-import { agentVersions, conversations, leads, markets, messages, PLAY_KEYS, sellerAccounts, toolCalls, users, voiceSessions } from "@/db/schema";
+import { agentVersions, conversations, leads, markets, messages, PLAY_KEYS, sellerAccounts, toolCalls, users, voiceSessions, type PlayKey } from "@/db/schema";
 import { optOutLead } from "@/lib/leads/service";
 import { isPracticeChannel } from "@/lib/practice/channel";
 import { AiBudgetError, budgetGuarded } from "@/lib/ai/usage";
@@ -250,7 +250,11 @@ export async function runBuyerTurn(
   // V2: an objection is saved once per turn (lib/agent/v2/objection-once.ts).
   const objectionSaves = v2 ? new TurnObjectionSaves() : null;
   const v2Extra = v2
-    ? { done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId), priceAsks: priceAsks! }
+    ? {
+      done: await doneFlagsOf(db, args.accountId, conv.leadId, deal?.fields, facts), quote: await latestQuoteOf(db, args.accountId, conv.leadId), priceAsks: priceAsks!,
+      // The sale plays whose seller lines a stage block printed this turn (lib/agent/v2/stage.ts): not printed twice.
+      stageCards: new Set<PlayKey>(),
+    }
     : null;
   const sellerOf = { tradeName: account.tradeName, currency: account.currency, languages: contact.languages };
   const perTurn = (p: typeof version.playbook, d: typeof deal, e: TurnExtra) => (v2Extra ? turnContextV2(p, d, { ...e, ...v2Extra }) : turnContext(p, d, e));
@@ -500,7 +504,7 @@ export async function runBuyerTurn(
           if (!needsRound && bookkeepingNeedsRound(u.name, r, stageBefore)) needsRound = true;
           if (u.name === "update_deal_state" && typeof r.result.stage === "string") seenStage = r.result.stage;
         }
-        const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts, priceAsks)) : JSON.stringify(resultForModel(r.result));
+        const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts, priceAsks, v2Extra?.stageCards)) : JSON.stringify(resultForModel(r.result));
         if (v2) pending[pending.length - 1].v2View = content;
         else pending[pending.length - 1].read = content;
         results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r.outcome === "failed" ? { is_error: true } : {}) });
