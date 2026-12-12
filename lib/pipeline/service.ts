@@ -49,7 +49,8 @@ import {
   type AnalysisEstimate, type CorpusSource,
 } from "./corpus";
 import type { PipelineLlm, PipelineRequest, PipelineUsage } from "./llm";
-import { mergeSuggestions } from "./merge";
+import { mergeSuggestionsReport, notMerged, type MergeDefaults, type MergeItem, type MergeOutcome } from "./merge";
+import { contentKey, targetKey } from "./identity";
 import { differs, nearDuplicate, subjectSimilarity, wordsKey } from "./dedup";
 import { DOCUMENT_PAGE_TOKENS, documentRefs, loadDocuments, type DocumentRef } from "./documents";
 import { fileStore, type FileStore } from "@/lib/sources/blob";
@@ -105,6 +106,8 @@ export type PlaybookRunResult = {
   evidenceCheck?: EvidenceCheck;
   /** Play facts and objections dropped as one customer's material (validate.ts guardCustomerSpecific); up to 50 listed. Missing on older runs. */
   customerGuard?: { dropped: number; items: CustomerGuardDrop[] };
+  /** Suggestions that arrived as removed: the owner removed one with the same content before (identity.ts). Missing on older runs. */
+  removedBefore?: number;
 };
 
 /** pipeline_runs.usage: token counts at the top level (the usage roll-up reads them), results under `result`. */
@@ -735,17 +738,22 @@ export async function executeAnalysis(
         // One customer's material (stage 1's customer_specific) never reaches plays or objections.
         const guard = guardCustomerSpecific(raw.suggestions, await customerNotesOf(db, accountId, plan.sources.map((s) => s.id)), index);
         const parsed = { ...raw, suggestions: guard.suggestions, dropped: raw.dropped + guard.dropped.length };
+        // What the owner removed before stays removed: the same content arrives as removed (undo is on the review page).
+        const removed = await removedContentKeys(db, accountId);
+        const isRemoved = (s: { payload: SuggestionPayload }) => removed.has(contentKey(s.payload));
         if (parsed.suggestions.length) {
           // created_at one millisecond apart keeps the model's order (lists sort by it).
           const at = Date.now();
           await db.insert(playbookSuggestions).values(parsed.suggestions.map((s, i) => ({
             id: randomUUID(), accountId, runId: id, kind: storedKind(s.payload.kind), payload: s.payload as unknown as Record<string, unknown>, evidence: s.evidence,
             createdAt: new Date(at + i),
+            ...(isRemoved(s) ? { status: "rejected" as const, decidedAt: new Date(at) } : {}),
           })));
         }
         await finishRun(db, accountId, id, plan.model, usage, 1, {
           suggestions: parsed.suggestions.length, dropped: parsed.dropped, callsInCorpus: calls, evidenceCheck: raw.evidenceCheck,
           customerGuard: { dropped: guard.dropped.length, items: guard.dropped.slice(0, 50) },
+          removedBefore: parsed.suggestions.filter(isRemoved).length,
         }, null);
         result.playbook = { reused: false, suggestions: parsed.suggestions.length };
       } catch (e) {
@@ -1079,16 +1087,68 @@ const asSuggestion = (row: PlaybookSuggestion): Suggestion => ({ ...row, kind: s
 /** Kinds applied the moment they are approved (and final then): limits, and catalog item texts (into the catalog draft). */
 export const APPLIED_ON_APPROVAL: ReadonlySet<SuggestionKind> = new Set(["limit", "catalog_item"]);
 
-/** The latest finished playbook run and its suggestions (rejected ones included), in kind order. */
-export async function latestSuggestions(db: Db, accountId: string): Promise<{ run: PipelineRun | null; items: Suggestion[] }> {
+/** How far back an undecided suggestion of an earlier analysis is still shown. */
+export const CARRY_DAYS = 90;
+
+/** The content of every suggestion the owner removed (any run): a new one with the same content arrives as removed. */
+async function removedContentKeys(db: Db, accountId: string): Promise<Set<string>> {
+  const rows = await db.select().from(playbookSuggestions)
+    .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.status, "rejected")));
+  return new Set(rows.map((r) => contentKey(asSuggestion(r).payload)));
+}
+
+/** An accepted (or edited) suggestion that a save still has to merge into the draft. */
+export function waitsForSave(s: Pick<Suggestion, "status" | "kind" | "inDraft">): boolean {
+  return (s.status === "accepted" || s.status === "edited") && !APPLIED_ON_APPROVAL.has(s.kind) && s.inDraft !== true;
+}
+
+/**
+ * The suggestions under review: those of the latest finished playbook run
+ * (removed ones included), and what earlier runs left open, so a new analysis
+ * never drops the owner's work (`carried`: their ids):
+ * - accepted or edited items not yet saved to the draft (in_draft false);
+ * - undecided items of the last CARRY_DAYS days whose source still exists,
+ *   unless a newer suggestion has the same target (identity.ts) or the
+ *   playbook already says it.
+ * In the order they were made.
+ */
+export async function latestSuggestions(db: Db, accountId: string, now = new Date()): Promise<{ run: PipelineRun | null; items: Suggestion[]; carried: Set<string> }> {
   const [run] = await db.select().from(pipelineRuns)
     .where(and(eq(pipelineRuns.accountId, accountId), eq(pipelineRuns.kind, "playbook"), eq(pipelineRuns.status, "done")))
     .orderBy(desc(pipelineRuns.createdAt), desc(pipelineRuns.id)).limit(1);
-  if (!run) return { run: null, items: [] };
-  const items = await db.select().from(playbookSuggestions)
+  if (!run) return { run: null, items: [], carried: new Set() };
+  const order = [asc(playbookSuggestions.createdAt), asc(playbookSuggestions.id)] as const;
+  const own = (await db.select().from(playbookSuggestions)
     .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.runId, run.id)))
-    .orderBy(asc(playbookSuggestions.createdAt), asc(playbookSuggestions.id));
-  return { run, items: items.map(asSuggestion) };
+    .orderBy(...order)).map(asSuggestion);
+  const earlier = (await db.select().from(playbookSuggestions)
+    .where(and(eq(playbookSuggestions.accountId, accountId), inArray(playbookSuggestions.status, ["suggested", "accepted", "edited"]), lt(playbookSuggestions.createdAt, run.createdAt)))
+    .orderBy(...order)).map(asSuggestion).filter((s) => s.runId !== run.id);
+  const waiting = earlier.filter((s) => s.inDraft === false && waitsForSave(s));
+  const since = now.getTime() - CARRY_DAYS * 86_400_000;
+  let open = earlier.filter((s) => s.status === "suggested" && s.createdAt.getTime() >= since);
+  if (open.length) {
+    // A source that was deleted takes its undecided suggestions with it.
+    const ids = [...new Set(open.flatMap((s) => s.evidence.map((e) => e.sourceId)))].filter(isUuid);
+    const alive = new Set(ids.length
+      ? (await db.select({ id: sources.id }).from(sources).where(and(eq(sources.accountId, accountId), inArray(sources.id, ids)))).map((r) => r.id)
+      : []);
+    const playbook = await workingPlaybook(db, accountId);
+    const taken = new Set([...own, ...waiting].map((s) => targetKey(s.payload)));
+    const kept: Suggestion[] = [];
+    // Newest first: of two undecided versions of one target the newer stays.
+    for (const s of [...open].reverse()) {
+      const key = targetKey(s.payload);
+      if (taken.has(key) || !s.evidence.some((e) => alive.has(e.sourceId))) continue;
+      if (playbook && mergeSuggestionsReport(playbook, [{ payload: s.payload }]).outcomes[0].result === "same") continue;
+      taken.add(key);
+      kept.push(s);
+    }
+    open = kept.reverse();
+  }
+  const carried = [...waiting, ...open];
+  const items = [...own, ...carried].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  return { run, items, carried: new Set(carried.map((s) => s.id)) };
 }
 
 /** Suggestions of the latest run whose evidence comes from one source (a call's suggestions panel). */
@@ -1136,7 +1196,7 @@ export async function acceptCatalogSuggestionFromItem(db: Db, actor: Actor, acco
   if (!raw) return false;
   const s = asSuggestion(raw);
   if (s.status !== "suggested" || s.payload.kind !== "catalog_item" || s.payload.sku !== sku.toUpperCase()) return false;
-  await db.update(playbookSuggestions).set({ status: "edited", decidedByUserId: actor.userId, decidedAt: now }).where(suggestionWhere(accountId, id));
+  await db.update(playbookSuggestions).set({ status: "edited", decidedByUserId: actor.userId, decidedAt: now, inDraft: false }).where(suggestionWhere(accountId, id));
   await writeAudit(db, actor, { accountId, action: "playbook.suggestion_edited", targetType: "playbook_suggestion", targetId: id, details: { kind: s.kind, from: "catalog_item" } });
   return true;
 }
@@ -1174,7 +1234,7 @@ export async function decideSuggestion(db: Db, actor: Actor, accountId: string, 
     if (status === "accepted" && before.kind === "catalog_item" && !(await applyCatalogItem(db, actor, accountId, before))) return null;
   }
   const [row] = await db.update(playbookSuggestions)
-    .set({ status, decidedByUserId: status === "suggested" ? null : actor.userId, decidedAt: status === "suggested" ? null : now })
+    .set({ status, decidedByUserId: status === "suggested" ? null : actor.userId, decidedAt: status === "suggested" ? null : now, inDraft: status === "accepted" ? false : null })
     .where(suggestionWhere(accountId, id)).returning();
   if (row) await writeAudit(db, actor, { accountId, action: `playbook.suggestion_${status}`, targetType: "playbook_suggestion", targetId: id, details: { kind: before.kind } });
   return row ? asSuggestion(row) : null;
@@ -1191,17 +1251,19 @@ export async function acceptAllSuggestions(db: Db, actor: Actor, accountId: stri
   const allowed = kinds.filter((k) => k !== "limit");
   if (!run || allowed.length === 0) return 0;
   const only = opts.onlyIds ? new Set(opts.onlyIds) : null;
+  // An item that would replace text the company has is decided alone, with that text shown (merge.ts).
+  const preview = await mergePreview(db, accountId, items);
   const ids: string[] = [];
   for (const s of items) {
     if (s.status !== "suggested" || !(allowed as SuggestionKind[]).includes(s.kind)) continue;
-    if (suggestionRisk(s) !== "low" || (only && !only.has(s.id))) continue;
+    if (suggestionRisk(s, preview.get(s.id)) !== "low" || (only && !only.has(s.id))) continue;
     if (s.kind === "catalog_item" && !(await applyCatalogItem(db, actor, accountId, s))) continue;
     ids.push(s.id);
   }
   if (ids.length === 0) return 0;
   const rows = await db.update(playbookSuggestions)
-    .set({ status: "accepted", decidedByUserId: actor.userId, decidedAt: now })
-    .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.runId, run.id), eq(playbookSuggestions.status, "suggested"), inArray(playbookSuggestions.id, ids)))
+    .set({ status: "accepted", decidedByUserId: actor.userId, decidedAt: now, inDraft: false })
+    .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.status, "suggested"), inArray(playbookSuggestions.id, ids)))
     .returning({ id: playbookSuggestions.id });
   if (rows.length) await writeAudit(db, actor, { accountId, action: "playbook.suggestions_accepted", targetType: "pipeline_run", targetId: run.id, details: { n: rows.length, kinds: allowed, ...(only ? { lowRisk: true } : {}) } });
   return rows.length;
@@ -1287,34 +1349,84 @@ export async function editSuggestion(db: Db, actor: Actor, accountId: string, id
   }
   if (kind === "limit") await applyLimit(db, actor, accountId, { ...row, payload } as Suggestion, now);
   if (kind === "catalog_item" && !(await applyCatalogItem(db, actor, accountId, { ...row, payload } as Suggestion))) return { ok: false, error: "missing" };
-  await db.update(playbookSuggestions).set({ payload, status: "edited", decidedByUserId: actor.userId, decidedAt: now }).where(suggestionWhere(accountId, id));
+  await db.update(playbookSuggestions).set({ payload, status: "edited", decidedByUserId: actor.userId, decidedAt: now, inDraft: false }).where(suggestionWhere(accountId, id));
   await writeAudit(db, actor, { accountId, action: "playbook.suggestion_edited", targetType: "playbook_suggestion", targetId: id, details: { kind } });
   return { ok: true };
 }
 
-/**
- * "Save as agent draft vN": merges the accepted and edited suggestions of the
- * latest run into the draft playbook (created from the live one when
- * missing). Returns the draft version and how many items were merged.
- */
-export async function saveSuggestionsToDraft(db: Db, actor: Actor, accountId: string): Promise<{ version: number; merged: number }> {
-  const { items } = await latestSuggestions(db, accountId);
-  // Limits and catalog item texts were applied when approved; everything else merges here.
-  const chosen = items.filter((s) => (s.status === "accepted" || s.status === "edited") && !APPLIED_ON_APPROVAL.has(s.kind));
-  const draft = await ensureDraftVersion(db, accountId);
-  if (chosen.length === 0) return { version: draft.version, merged: 0 };
+/** The playbook a new account starts with (what a first draft is made from). */
+async function startingPlaybook(db: Db, accountId: string): Promise<Playbook | null> {
+  const [account] = await db.select({ tradeName: sellerAccounts.tradeName, maxDiscountBp: sellerAccounts.maxDiscountBp }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
+  return account ? defaultPlaybook(account.tradeName, account.maxDiscountBp) : null;
+}
+
+/** The texts a new account starts with: replacing them is not replacing the company's own words (merge.ts). */
+async function mergeDefaults(db: Db, accountId: string): Promise<MergeDefaults> {
+  const d = await startingPlaybook(db, accountId);
+  return d ? { goal: d.goal, tone: d.tone } : {};
+}
+
+/** The suggestions a save merges, in order, as merge items (each with its first evidence as the source line). */
+async function mergeItems(db: Db, accountId: string, chosen: Suggestion[]): Promise<MergeItem[]> {
   const ids = [...new Set(chosen.flatMap((s) => s.evidence.map((e) => e.sourceId)))].filter(isUuid);
   const links = ids.length
     ? await db.select({ id: sources.id, title: sources.title }).from(sources).where(and(eq(sources.accountId, accountId), inArray(sources.id, ids)))
     : [];
   const title = new Map(links.map((l) => [l.id, l.title]));
-  const playbook = mergeSuggestions(draft.playbook, chosen.map((s) => {
+  return chosen.map((s) => {
     const e = s.evidence[0];
     return { payload: { ...s.payload, kind: s.kind } as SuggestionPayload, source: e ? `${title.get(e.sourceId) ?? "Source"} ${e.locator}` : undefined };
-  }));
-  await saveDraftPlaybook(db, accountId, playbook, "Suggestions from your sources");
-  await writeAudit(db, actor, { accountId, action: "playbook.suggestions_saved", targetType: "agent_version", targetId: draft.id, details: { version: draft.version, merged: chosen.length } });
-  return { version: draft.version, merged: chosen.length };
+  });
+}
+
+/**
+ * What saving would do with each open item, by suggestion id (the review page
+ * and "Accept all" use it; pure merge, nothing is written): the accepted items
+ * waiting for a save are merged in order into the working playbook, as the
+ * save does, and each undecided item is then tried alone on top of that. So
+ * the page can show the text an item replaces and say that an item will not
+ * fit before the owner saves. Decided items already in the draft are left out.
+ */
+export async function mergePreview(db: Db, accountId: string, items: Suggestion[]): Promise<Map<string, MergeOutcome>> {
+  const out = new Map<string, MergeOutcome>();
+  // No draft or live version yet: a save starts the draft from the starting playbook.
+  const playbook = (await workingPlaybook(db, accountId)) ?? (await startingPlaybook(db, accountId));
+  if (!playbook) return out;
+  const defaults = await mergeDefaults(db, accountId);
+  const waiting = items.filter(waitsForSave);
+  const merged = mergeSuggestionsReport(playbook, waiting.map((s) => ({ payload: s.payload })), defaults);
+  waiting.forEach((s, i) => out.set(s.id, merged.outcomes[i]));
+  for (const s of items) {
+    if (s.status === "suggested") out.set(s.id, mergeSuggestionsReport(merged.playbook, [{ payload: s.payload }], defaults).outcomes[0]);
+  }
+  return out;
+}
+
+/**
+ * "Save as agent draft vN": merges the accepted and edited suggestions that
+ * wait for a save (latestSuggestions: the latest run's and those earlier runs
+ * left open) into the draft playbook (created from the live one when
+ * missing), each once: a merged item is marked in_draft and never merged
+ * again. Returns the draft version, how many items are now in the draft and
+ * how many did not fit (a full list, a play at its size limit): those stay
+ * accepted and waiting, and the review page says why.
+ */
+export async function saveSuggestionsToDraft(db: Db, actor: Actor, accountId: string): Promise<{ version: number; merged: number; notMerged: number }> {
+  const { items } = await latestSuggestions(db, accountId);
+  // Limits and catalog item texts were applied when approved; everything else merges here.
+  const chosen = items.filter(waitsForSave);
+  const draft = await ensureDraftVersion(db, accountId);
+  if (chosen.length === 0) return { version: draft.version, merged: 0, notMerged: 0 };
+  const report = mergeSuggestionsReport(draft.playbook, await mergeItems(db, accountId, chosen), await mergeDefaults(db, accountId));
+  const done = chosen.filter((_, i) => !notMerged(report.outcomes[i]));
+  const left = chosen.length - done.length;
+  if (done.length) {
+    await saveDraftPlaybook(db, accountId, report.playbook, "Suggestions from your sources");
+    await db.update(playbookSuggestions).set({ inDraft: true })
+      .where(and(eq(playbookSuggestions.accountId, accountId), inArray(playbookSuggestions.id, done.map((s) => s.id))));
+  }
+  await writeAudit(db, actor, { accountId, action: "playbook.suggestions_saved", targetType: "agent_version", targetId: draft.id, details: { version: draft.version, merged: done.length, ...(left ? { notMerged: left } : {}) } });
+  return { version: draft.version, merged: done.length, notMerged: left };
 }
 
 // ---------------------------------------------------------------------------

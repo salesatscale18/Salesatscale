@@ -10,6 +10,7 @@ import { buttonClass, StatusPill } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { EvidenceLink, Suggestion } from "@/lib/pipeline/service";
 import type { LimitPreview } from "@/lib/pipeline/limits";
+import type { MergeOutcome } from "@/lib/pipeline/merge";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { APPLIED_ON_APPROVAL } from "@/lib/pipeline/service";
 import { limitSetting, openerPayloadTopics } from "@/lib/pipeline/validate";
@@ -92,7 +93,34 @@ type ItemProps = {
   s: Suggestion; slug: string; back: string; editing: boolean; links: Map<string, EvidenceLink>; calls: number; editHref: string; cancelHref: string;
   /** Limits: what approving changes. */
   limit?: LimitPreview;
+  /** What merging it into the draft does or would do (lib/pipeline/merge.ts); missing once it is in the draft. */
+  outcome?: MergeOutcome;
+  /** Left open by an earlier analysis. */
+  carried?: boolean;
 };
+
+/**
+ * What merging does to the playbook, said on the item: the text it replaces
+ * (so nothing the company wrote is overwritten unseen), or why it will not
+ * fit. Nothing for an item that is simply added.
+ */
+export function MergeNote({ s, outcome }: { s: Suggestion; outcome?: MergeOutcome }) {
+  if (!outcome || s.status === "rejected") return null;
+  const line = { display: "block", color: "var(--ink)", overflowWrap: "anywhere" } as const;
+  if (outcome.result === "replaces") {
+    return (
+      <span className="sas-small" style={line} data-merge="replaces">
+        {outcome.target ? t("draft.replaces.objection", { objection: outcome.target }) : t("draft.replaces.label")}{" "}
+        <span dir="auto">&ldquo;{outcome.before}&rdquo;</span>
+        {s.status === "suggested" && s.kind !== "play_card" ? <span style={{ display: "block" }}>{t("draft.replaces.alone")}</span> : null}
+      </span>
+    );
+  }
+  if (outcome.result === "full") return <span className="sas-small" style={line} data-merge="full"><Icon name="alert-triangle" /> {t("draft.fit.full", { limit: outcome.limit })}</span>;
+  if (outcome.result === "too_big") return <span className="sas-small" style={line} data-merge="too_big"><Icon name="alert-triangle" /> {t("draft.fit.too_big")}</span>;
+  if (outcome.result === "same" && s.status === "suggested") return <span className="sas-small" style={{ display: "block" }} data-merge="same">{t("draft.fit.same")}</span>;
+  return null;
+}
 
 const SETTING_LABEL: Record<string, MessageKey> = {
   discount: "draft.limit.setting.discount", custom_pricing: "draft.limit.setting.custom_pricing",
@@ -217,7 +245,7 @@ function EditForm({ s, slug, back, cancelHref, limit }: Pick<ItemProps, "s" | "s
 }
 
 /** One suggestion row: text, status, evidence and actions. Limits use the warning style and "Approve rule". */
-export function SuggestionItem({ s, slug, back, editing, links, calls, editHref, cancelHref, limit: preview }: ItemProps) {
+export function SuggestionItem({ s, slug, back, editing, links, calls, editHref, cancelHref, limit: preview, outcome, carried }: ItemProps) {
   const { title, sub, he } = suggestionText(s);
   const decided = s.status === "accepted" || s.status === "edited";
   const limit = s.kind === "limit";
@@ -232,7 +260,8 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
   );
   const p = s.payload;
   // A text that names money or a legal promise: approved alone, like a limit (lib/pipeline/risk.ts).
-  const moneyText = !limit && s.status === "suggested" && suggestionRisk(s) === "money_legal";
+  const moneyText = !limit && s.status === "suggested" && suggestionRisk(s, outcome) === "money_legal";
+  const earlier = carried ? <span className="sas-small" style={{ display: "block" }} data-carried="">{t("draft.carried")}</span> : null;
   const pill = <StatusPill object="generated_suggestion" state={decided ? "accepted" : s.status === "rejected" ? "rejected" : "suggested"} />;
   // A suggested own card (canvas: DraftPlays): the default next to the suggested card, with its own three actions.
   if (p.kind === "play_card" && !editing) {
@@ -243,9 +272,11 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
       <li id={`sg-i-${s.id}`} style={{ padding: "14px 20px", background: s.status === "suggested" ? "var(--agent-soft)" : undefined }} className="sas-stack-2" data-suggestion="play_card">
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "flex-start" }}>
           <div className="sas-stack-2" style={{ flex: "999 1 420px", minWidth: 0, gap: 4 }}>
+            {earlier}
             <span className="sas-small">{t("draft.play.kicker_card", { play: d?.title ?? p.play })}</span>
             <span><strong>{t("draft.play.suggested_card")}</strong> {pill}{s.status === "edited" ? <span className="sas-small"> · {t("draft.edited")}</span> : null}</span>
             <span className="sas-small" style={{ color: "var(--ink)" }}>{t("draft.play.replaces")}</span>
+            <MergeNote s={s} outcome={outcome} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 12, marginTop: 8, alignItems: "start" }}>
               <div className="sas-stack-2" style={{ gap: 6, padding: 12, borderRadius: 10, background: "var(--surface-raised)", border: "1px solid var(--line)", fontSize: 13, lineHeight: "18px", minWidth: 0 }}>
                 <span className="sas-label">{t("playbook.play.default_card")}</span>
@@ -290,10 +321,11 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
     );
   }
   return (
-    <li id={`sg-i-${s.id}`} style={{ padding: "12px 20px", background: (limit || moneyText) && !decided ? "var(--warning-soft)" : undefined }} className="sas-stack-2" data-suggestion={p.kind} data-risk={suggestionRisk(s)}>
+    <li id={`sg-i-${s.id}`} style={{ padding: "12px 20px", background: (limit || moneyText) && !decided ? "var(--warning-soft)" : undefined }} className="sas-stack-2" data-suggestion={p.kind} data-risk={suggestionRisk(s, outcome)}>
       {editing && !(final && decided) ? <EditForm s={s} slug={slug} back={back} cancelHref={cancelHref} limit={preview} /> : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "center" }}>
           <span style={{ flex: "1 1 280px", minWidth: 0, overflowWrap: "anywhere" }}>
+            {earlier}
             {p.kind === "play_content" ? <span className="sas-small" style={{ display: "block" }}>{t("draft.play.kicker_fact", { play: DEFAULT_PLAYS[p.play]?.title ?? p.play })}</span> : null}
             <strong dir="auto">{title}</strong>{" "}
             {pill}
@@ -306,6 +338,7 @@ export function SuggestionItem({ s, slug, back, editing, links, calls, editHref,
               </span>
             ) : null}
             {he ? <span className="sas-small" style={{ display: "block" }}><span>{t("draft.hebrew")}: </span><span lang="he" dir="rtl">{he}</span></span> : null}
+            <MergeNote s={s} outcome={outcome} />
             {limit && preview ? <LimitNote preview={preview} applied={decided} /> : null}
             {limit && !decided ? <span className="sas-small" style={{ display: "block", color: "var(--ink)" }}><Icon name="alert-triangle" /> {t("draft.limit.warning")}</span> : null}
             {moneyText ? <span className="sas-small" style={{ display: "block", color: "var(--ink)" }} data-money-text=""><Icon name="alert-triangle" /> {t("draft.risk.item_alone")}</span> : null}
