@@ -195,7 +195,7 @@ describe("merge into the draft playbook", () => {
     objections: [{ objection: "Too expensive", answer: "Seller answer" }], maxDiscountBp: 500, offerMeetingWhen: "", handOffWhen: "", neverDo: ["promise dates"],
   };
 
-  it("keeps existing keys, labels, stages and answers; adds new items; limits are never merged; idempotent", () => {
+  it("keeps existing keys, labels and stages; an accepted answer replaces the answer of an objection it already has; adds new items; limits are never merged; idempotent", () => {
     const items = [
       { payload: { kind: "goal" as const, text: "New goal", textHe: "" } },
       { payload: { kind: "field" as const, key: "sites", label: "Locations", labelHe: "", stage: "optional" as const, example: "How many sites?", exampleHe: "", askedInCalls: 3 } },
@@ -213,7 +213,7 @@ describe("merge into the draft playbook", () => {
       { key: "company_id", label: "Company ID", stage: "before_order_form" },
       { key: "last_failure", label: "Last failure", stage: "optional", example: "What did it cost?" },
     ]);
-    expect(once.objections).toEqual([{ objection: "Too expensive", answer: "Seller answer" }, { objection: "We have an alarm", answer: "Doors, not temperature.", source: "Call 06:12" }]);
+    expect(once.objections).toEqual([{ objection: "Too expensive", answer: "Other" }, { objection: "We have an alarm", answer: "Doors, not temperature.", source: "Call 06:12" }]);
     expect(once.neverDo).toEqual(["promise dates"]);
     expect(once.maxDiscountBp).toBe(500);
     expect(mergeSuggestions(once, items)).toEqual(once);
