@@ -3,9 +3,9 @@
  * section shows, as plain data. Pure: no database, no React. The page (page.tsx) loads the rows and lab-panel.tsx
  * draws them; tests/unit/lab-panel.test.tsx checks both.
  *
- * Sections, in order: This version, Test this agent (only when the page passes it), This call, Deal state, Recent test
- * calls / chats, Versions. Before a conversation is shown ("before"), This call and Deal state are not shown at all;
- * once one is ("during"), they open.
+ * Sections, in order: This version, Test this agent (only when the page passes it), This call, Deal state, Agent steps,
+ * Recent test calls / chats, Versions. Before a conversation is shown ("before"), This call, Deal state and Agent steps
+ * are not shown at all; once one is ("during"), This call and Deal state open (Agent steps starts closed).
  */
 import { PLAY_KEYS, type AgentVersion, type Playbook } from "@/db/schema";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -17,7 +17,7 @@ import { resolveVoiceSettings, voiceCapabilities, voiceModelLabel, type VoiceSet
 import type { AgentPicture } from "@/lib/voice/agent-picture";
 import { DEFAULT_ELEVEN_MODEL, DEFAULT_ELEVEN_VOICE, elevenChoiceText } from "@/lib/voice-rt-eleven/catalog";
 
-export const LAB_SECTIONS = ["version", "test", "call", "deal", "recent", "versions"] as const;
+export const LAB_SECTIONS = ["version", "test", "call", "deal", "trace", "recent", "versions"] as const;
 export type LabSectionId = (typeof LAB_SECTIONS)[number];
 /** "before": no conversation on screen (before a call); "during": a conversation or call is shown (during or after). */
 export type LabPhase = "before" | "during";
@@ -25,21 +25,22 @@ export type OpenState = Record<LabSectionId, boolean>;
 
 /**
  * The sections shown in a phase, in order. Before a call, This call and Deal state are hidden (UX sign-off, item 1).
- * Test this agent (lib/flow-test) shows, right after This version, only when `has.test` (FLOW_TEST_ENABLED).
+ * Test this agent (lib/flow-test) shows, right after This version, only when `has.test` (FLOW_TEST_ENABLED). Agent
+ * steps (the open test chat or call's per-reply trace, WP6) shows after Deal state while a conversation is on screen.
  */
-export function sectionsFor(phase: LabPhase, has: { call: boolean; deal: boolean; test: boolean }): LabSectionId[] {
-  return LAB_SECTIONS.filter((s) => (s === "call" ? phase === "during" && has.call : s === "deal" ? phase === "during" && has.deal : s === "test" ? has.test : true));
+export function sectionsFor(phase: LabPhase, has: { call: boolean; deal: boolean; test: boolean; trace?: boolean }): LabSectionId[] {
+  return LAB_SECTIONS.filter((s) => (s === "call" ? phase === "during" && has.call : s === "deal" ? phase === "during" && has.deal : s === "trace" ? phase === "during" && !!has.trace : s === "test" ? has.test : true));
 }
 
 /**
  * The default open sections. Before a call: This version and Recent. A conversation or call shown: This call and Deal
- * state. Versions and Test this agent are always closed. At phone width every section starts closed.
+ * state. Versions, Test this agent and Agent steps are always closed. At phone width every section starts closed.
  */
 export function defaultOpen(phase: LabPhase, phone = false): OpenState {
-  if (phone) return { version: false, test: false, call: false, deal: false, recent: false, versions: false };
+  if (phone) return { version: false, test: false, call: false, deal: false, trace: false, recent: false, versions: false };
   return phase === "before"
-    ? { version: true, test: false, call: false, deal: false, recent: true, versions: false }
-    : { version: false, test: false, call: true, deal: true, recent: false, versions: false };
+    ? { version: true, test: false, call: false, deal: false, trace: false, recent: true, versions: false }
+    : { version: false, test: false, call: true, deal: true, trace: false, recent: false, versions: false };
 }
 
 /** The version fields the panel reads (an agent_versions row). */
@@ -193,6 +194,32 @@ export function recentLength(x: { durationSec?: number | null; messages?: number
   if (typeof x.durationSec === "number") return callClock(x.durationSec);
   if (typeof x.messages === "number") return x.messages === 1 ? t("lab.panel.recent.messages_one") : t("lab.panel.recent.messages", { n: x.messages });
   return null;
+}
+
+/** One agent reply (or spoken agent line of a call) of the open conversation with its trace line (lib/trace/view.ts). */
+export type TraceItem<L> = { id: string; when: string; text: string; line: L };
+
+/** The thread's messages the Agent steps section reads (the page's conversation view). */
+export type TraceThreadMessage = { id: string; actor: string; body: string; createdAt: Date; voiceSessionId?: string | null; spokenAtMs?: number | null };
+
+/**
+ * Agent steps' rows: each agent message of the thread that has a trace record (`lines`, lib/trace/show.ts
+ * turnLinesFor), in the thread's order, with when it was said (a call's line: its time in the call, "0:12"; a chat
+ * reply: `time(createdAt)`) and its text. Messages without a record (older replies, buyer lines) are left out.
+ */
+export function traceItems<L>(thread: readonly TraceThreadMessage[], lines: Record<string, L>, time: (at: Date) => string): TraceItem<L>[] {
+  return thread.flatMap((m) => {
+    const line = m.actor === "agent" ? lines[m.id] : undefined;
+    if (!line) return [];
+    const when = m.voiceSessionId && typeof m.spokenAtMs === "number" ? callClock(m.spokenAtMs / 1000) : time(m.createdAt);
+    return [{ id: m.id, when, text: m.body.replace(/\s+/g, " ").trim(), line }];
+  });
+}
+
+/** Agent steps' closed line: "3 replies", "1 reply", or the empty text. */
+export function traceSummary(n: number): string {
+  if (n === 0) return t("lab.panel.trace.none");
+  return n === 1 ? t("lab.panel.trace.replies_one") : t("lab.panel.trace.replies", { n });
 }
 
 /** Recent's closed line: "Last: 12 min ago · v5 · 1:15", or the empty text. */
