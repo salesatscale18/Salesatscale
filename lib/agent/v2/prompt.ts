@@ -34,7 +34,7 @@ import { salesSettingsOf } from "../sales-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "./stage";
-import { factsLine, ownCard, sellerPlayLines } from "./sale-cards";
+import { factsLine, ownCard, sellerPlayLines, stageShowsPlay } from "./sale-cards";
 
 const FIELD_STAGE: Record<PlaybookField["stage"], string> = {
   before_quote: "needed for the quote",
@@ -88,22 +88,20 @@ The situations a sale meets. The first five run the sale itself. For an objectio
 ${lines.join("\n")}`;
 }
 
-/**
- * The sale plays a V2 chat lists: their detail is in the stage block, so a line only says what the stage does not.
- * "Finding the real need" and "Fitting the solution" are printed in the stage block of their step (lib/agent/v2/stage.ts).
- */
-const CHAT_SALE_PLAYS: readonly PlayKey[] = ["value", "right_size"];
+/** The sale plays a V2 chat lists: their detail is in the stage block, so a line only says what the stage does not. */
+const CHAT_SALE_PLAYS: readonly PlayKey[] = ["need", "fit", "value", "right_size"];
 
 /**
  * The "## Sales plays" section of a V2 chat (pure): "Buyer wants more or less than they need" always (the stage block
- * does not say it); "Explaining value" only with the seller's own card or facts under it, as written; "Price asked
+ * does not say it); another sale play only with the seller's own card or facts under it, as written; "Price asked
  * early" never (the shared price rules replace it, as on a call; the seller's card comes with a recorded price
  * question: lib/agent/v2/price-ask.ts chatPriceCard); no objection list (update_deal_state's objection.play names them,
- * and the card comes with the save). "Finding the real need" and "Fitting the solution" are not here (owner, 12 Dec
- * 2026, cards on demand D): their lines are printed in the "Stage now" block of their step. Nothing to list: no section.
+ * and the card comes with the save). "Finding the real need" and "Fitting the solution" are here only when the
+ * company's flow has no step whose stage block prints them (owner, 12 Dec 2026, cards on demand D; sale-cards.ts
+ * stageShowsPlay): otherwise their lines are in the "Stage now" block of their step. Nothing to list: no section.
  */
 function chatPlays(p: Playbook): string {
-  const lines = CHAT_SALE_PLAYS.flatMap((k) => {
+  const lines = CHAT_SALE_PLAYS.filter((k) => !stageShowsPlay(p as { flow?: unknown }, k)).flatMap((k) => {
     const extra = sellerPlayLines(p, k);
     if (k === "right_size") return [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when} Say honestly what is enough and why, then quote what they decide.`, ...extra];
     return extra.length ? [`- ${DEFAULT_PLAYS[k].title}: ${DEFAULT_PLAYS[k].when}`, ...extra] : [];

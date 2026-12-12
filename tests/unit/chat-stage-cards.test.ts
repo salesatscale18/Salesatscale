@@ -148,3 +148,37 @@ describe("trace: the sale cards given in a stage block (stageCardsOf)", () => {
     expect(stageCardsOf(null, [], EDITED)).toEqual([]);
   });
 });
+
+describe("fallback: a flow with no step that prints a card keeps it up front, as before (coordinator, 12 Dec 2026)", () => {
+  const flowOf = (off: string[]) => ({ v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(off.includes(id) ? { on: false } : {}) })) });
+  const withFlow = (off: string[]) => ({ ...EDITED, flow: flowOf(off) }) as unknown as Playbook;
+  /** Every stage block a conversation can show, in these states. */
+  const blocks = (p: Playbook) => [
+    block(p, { agentMessages: 0 }), block(p), block(p, { fields: KNOWN }), block(p, { fields: KNOWN }, { ...NO_DONE, recommendationGiven: true }),
+    block(p, {}, { ...NO_DONE, recommendationGiven: true }), block(p, { fields: { [PRICE_ASKED_KEY]: val("yes") } }),
+  ];
+  it("Understand off: need stays in \"## Sales plays\" (before value); fit moves to Recommend", () => {
+    const p = withFlow(["understand"]);
+    const stable = chatStablePromptV2(p, seller);
+    expect(stable).toContain(`## Sales plays\n${NEED}\n${VALUE}\n- Buyer wants more or less than they need: `);
+    expect(stable).not.toContain("Fitting the solution");
+    expect(blocks(p).flatMap((b) => b.cards)).not.toContain("need");
+    expect(blocks(p).flatMap((b) => b.cards)).toContain("fit");
+  });
+  it("Understand and Recommend off: both stay in \"## Sales plays\", in the order of before; no stage block prints them", () => {
+    const p = withFlow(["understand", "recommend"]);
+    expect(chatStablePromptV2(p, seller)).toContain(`## Sales plays\n${NEED}\n${FIT}\n${VALUE}\n- Buyer wants more or less than they need: `);
+    for (const b of blocks(p)) {
+      expect(b.cards).toEqual([]);
+      expect(b.block).not.toContain("Finding the real need");
+      expect(b.block).not.toContain("Fitting the solution");
+    }
+  });
+  it("Recommend off: both are printed while asking, none up front", () => {
+    const p = withFlow(["recommend"]);
+    const stable = chatStablePromptV2(p, seller);
+    expect(stable).not.toContain("Finding the real need");
+    expect(stable).not.toContain("Fitting the solution");
+    expect(block(p).cards).toEqual(["need", "fit"]);
+  });
+});
