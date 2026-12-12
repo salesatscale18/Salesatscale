@@ -17,6 +17,7 @@ import { chatStablePromptV2, stableSystemPromptV2, turnContextV2 } from "@/lib/a
 import { cardOrder, stepWhen, withMethod } from "@/lib/agent/v2/card-steps";
 import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { chatCardForSave } from "@/lib/voice-guarded/objection-card";
+import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { leanStable } from "@/lib/voice-guarded/lean";
 import { REALISTIC } from "./agent-lean-prompt.test";
 
@@ -149,6 +150,9 @@ describe("a seller's own objection card comes with the save, in full", () => {
   };
   it("every move (7, the most a save accepts), the example, the not-this and the facts, as written", () => {
     const c = saved([]) as unknown as Record<string, unknown> & { steps: { step: number; move: string }[] };
+    // Owner, 12 Dec 2026: the card's "When" line too, right after the concern.
+    expect(c.when).toBe(own.when);
+    expect(Object.keys(c).slice(0, 4)).toEqual(["method", "concern", "when", "buyer_words"]);
     expect(c.steps.map((s) => s.move)).toEqual(own.do);
     expect(c.example).toBe(own.example);
     expect(c.not_this).toBe(own.notThis);
@@ -157,5 +161,39 @@ describe("a seller's own objection card comes with the save, in full", () => {
   it("a move already taken stays in the card (taken), never dropped", () => {
     const c = saved([1, 2]) as unknown as { steps: { move: string }[]; taken: { move: string }[] };
     expect([...c.taken, ...c.steps].map((s) => s.move)).toEqual(own.do);
+  });
+});
+
+describe("an own card keeps the default's sentences as written (owner, 12 Dec 2026): never our description of them", () => {
+  const def = DEFAULT_PLAYS.too_expensive;
+  const own: PlayCard = { when: "The buyer says it costs too much.", do: ["Ask what they compare it with.", def.do[2], "Set the price against one spoiled cold room."], example: def.example, notThis: def.notThis };
+  const p = withPlays({ too_expensive: { own, facts: [{ text: "A cold room of stock is worth 15,000-40,000 ILS." }] } });
+  const card = (playbook: Playbook) => {
+    const result = { objection_recorded: { play: "too_expensive", status: "open", steps_used: [], attempts: 0 } };
+    return chatCardForSave(result, { step: null, words: "that's a lot of money" }, playbook, null, stepWhen) as unknown as Record<string, unknown> & { steps: { move: string; when: string | null }[] };
+  };
+  it("own card: its when, every move (one copied from the default), its example and not-this as saved", () => {
+    const c = card(p);
+    expect(c.when).toBe("The buyer says it costs too much.");
+    expect(c.steps.map((x) => x.move)).toEqual(own.do);
+    expect(c.steps.every((x) => x.when === null)).toBe(true);
+    expect(c.example).toBe(def.example);
+    expect(c.not_this).toBe(def.notThis);
+    expect(c).not.toHaveProperty("good_move");
+    expect(c).not.toHaveProperty("avoid");
+  });
+  it("the per-turn \"Open objection\" block shows the same card", () => {
+    const deal = { fields: {}, nextStep: null, objections: [{ play: "too_expensive", words: "that's a lot of money", status: "open", steps: [], attempts: 0 }] } as never;
+    const ctx = turnContextV2(p, deal, { agentMessages: 2, done: NO_DONE, stage: NO_STAGE_FACTS });
+    expect(ctx).toContain('"concern":"\\"Too expensive\\"","when":"The buyer says it costs too much.","buyer_words":"that\'s a lot of money"');
+    expect(ctx).toContain(JSON.stringify(def.do[2]));
+  });
+  it("a default card: as before (no when, its quoted question described, good_move and avoid)", () => {
+    const c = card(pb);
+    expect(c).not.toHaveProperty("when");
+    expect(c.steps.map((x) => x.move)).not.toContain(def.do[2]);
+    expect(c).toHaveProperty("good_move");
+    expect(c).toHaveProperty("avoid");
+    expect(c).not.toHaveProperty("example");
   });
 });
