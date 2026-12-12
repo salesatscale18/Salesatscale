@@ -27,6 +27,8 @@ import {
 } from "@/lib/sales-core";
 import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
+import { effectivePlay } from "../core/plays";
+import { callRoleOf, withCallRole } from "../core/call-role";
 import { missingForQuote } from "../core/stage";
 
 /** The buyer's price questions of this chat: the server's count, and whether this turn's buyer line is in it. */
@@ -110,6 +112,31 @@ export function priceEarlyFiguresOpen(quoteExists: boolean, asks: number, missin
   if (quoteExists) return true;
   return asks >= 1 && chatPriceStep(asks, missing, when).kind === "unit_prices";
 }
+
+/**
+ * The seller's "Price asked early" card on a V2 chat (owner, 12 Dec 2026, cards on demand A): it comes with every
+ * recorded price question, in the live view of update_deal_state's result only (`price_card`, lib/agent/v2/turn.ts
+ * liveResult; never on the stored result, so its amounts are not allowed figures and it is not replayed). The company's
+ * own card (as the "Sales plays" lines write it: withCallRole on when, moves and example) and its facts, as written;
+ * `amounts`: whether the facts' amounts may be said now (priceEarlyFiguresOpen, the figure gate of lib/agent/turn.ts),
+ * in the stage block's words ("Prices: allowed" / "Prices: not yet"). Null when the company wrote neither: a company
+ * with no own card and no facts gets nothing new.
+ */
+export type ChatPriceCard = { when?: string; do?: string[]; example?: string; not_this?: string; seller_facts?: string; amounts: "allowed" | "not yet" };
+
+export function chatPriceCard(playbook: Pick<Playbook, "plays" | "callRole">, open: boolean): ChatPriceCard | null {
+  const { card, own, content } = effectivePlay(playbook, "price_early");
+  if (!own && !content) return null;
+  const role = callRoleOf(playbook);
+  return {
+    ...(own ? { when: withCallRole(card.when, role), do: card.do.map((s) => withCallRole(s, role)), example: withCallRole(card.example, role), not_this: card.notThis } : {}),
+    ...(content ? { seller_facts: content } : {}),
+    amounts: open ? "allowed" : "not yet",
+  };
+}
+
+/** The clause appended to a recorded price question's `next` when the result carries the seller's price_card. */
+export const PRICE_CARD_NEXT = "this seller's card for a price question: price_card";
 
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 

@@ -81,6 +81,57 @@ describe("price_early facts and the reply figure check (V2 chat)", () => {
     expect(llm.requests[0].system[0]).not.toContain(RULE);
   });
 
+  /** This turn's update_deal_state result as the model read it in a request (the last tool_result block). */
+  const toolView = (req: LlmRequest): Record<string, unknown> => {
+    const m = req.messages.at(-1)!;
+    const b = (m.content as { type: string; content?: unknown }[]).find((x) => x.type === "tool_result");
+    if (!b || typeof b.content !== "string") throw new Error("no tool result");
+    return JSON.parse(b.content) as Record<string, unknown>;
+  };
+  const CLAUSE = "; this seller's card for a price question: price_card";
+
+  // Owner, 12 Dec 2026 (cards on demand A): the seller's card and facts come with every recorded price question, in the
+  // live view only; `amounts` follows the same gate as the figure check.
+  it("the price-question save's live result carries price_card (amounts not yet, then allowed); never the stored result or the replay", async () => {
+    const { acc, c } = await account(null);
+    const first = new ScriptedLlm([priceAsked("t0"), say(FIXED)]);
+    await runBuyerTurn(db, first, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
+    const v1 = toolView(first.requests[1]);
+    expect(v1.price_card).toEqual({
+      when: "The buyer asks the price first.", do: [`${RULE}.`, "Ask how many fridges they have."], example: REPLY, not_this: "I can't say yet.",
+      seller_facts: `${RULE}.`, amounts: "not yet",
+    });
+    expect(Object.keys(v1).slice(-2)).toEqual(["price_card", "next"]);
+    expect(String(v1.next).endsWith(CLAUSE)).toBe(true);
+    const rows = async () => db.select().from(toolCalls).where(and(eq(toolCalls.conversationId, c.conversationId), eq(toolCalls.name, "update_deal_state")));
+    expect(JSON.stringify((await rows()).map((r) => r.result))).not.toContain("price_card");
+
+    const second = new ScriptedLlm([priceAsked("t1"), say(FIXED)]);
+    await runBuyerTurn(db, second, { accountId: acc, conversationId: c.conversationId, text: "Just tell me the price please." });
+    const v2 = toolView(second.requests[1]);
+    expect(v2.price_card).toMatchObject({ amounts: "allowed", seller_facts: `${RULE}.` });
+    expect(String(v2.next)).toMatch(/^give the unit prices .*; this seller's card for a price question: price_card$/);
+    // The earlier save, replayed in this turn's history: no card.
+    expect(JSON.stringify(second.requests[0].messages)).not.toContain("price_card");
+    expect(JSON.stringify((await rows()).map((r) => r.result))).not.toContain("price_card");
+  });
+
+  it("up_front: amounts allowed from the first ask; facts only: the card is the facts and amounts", async () => {
+    const { acc, c } = await account({ unit_prices_when: "up_front" }, { price_early: { facts: [{ text: `${RULE}.` }] } });
+    const llm = new ScriptedLlm([priceAsked("t0"), say(FIXED)]);
+    await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
+    expect(toolView(llm.requests[1]).price_card).toEqual({ seller_facts: `${RULE}.`, amounts: "allowed" });
+  });
+
+  it("a company with no price_early card or facts: no price_card, next as before", async () => {
+    const { acc, c } = await account(null, { value: { facts: [{ text: "A spoiled cold room costs about 4,200 ILS." }] } });
+    const llm = new ScriptedLlm([priceAsked("t0"), say(FIXED)]);
+    await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
+    const v = toolView(llm.requests[1]);
+    expect(v).not.toHaveProperty("price_card");
+    expect(String(v.next)).toBe("ask for Number of fridges in your own words, saying it is so you can give the price");
+  });
+
   it("second_ask (default): the first ask's 590 is caught; on the second ask, 590 from the tool's unit prices passes", async () => {
     const { acc, c } = await account(null);
     const first = new ScriptedLlm([say(REPLY), say(FIXED)]);
