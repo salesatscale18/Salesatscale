@@ -100,6 +100,17 @@ export function chatPriceStep(asks: number, missing: readonly MissingField[], wh
   return step;
 }
 
+/**
+ * Whether a V2 chat reply may state the figures of the seller's "Price asked early" facts (owner, 10 Dec 2026: an
+ * amount written there is said only when the unit-price setting allows): once a quote exists, or when the buyer's price
+ * question opens the unit prices (chatPriceStep "unit_prices", by `unit_prices_when`). Otherwise the reply figure
+ * check (lib/agent/turn.ts) counts them as figures no tool gave. `asks`: the buyer's price questions so far.
+ */
+export function priceEarlyFiguresOpen(quoteExists: boolean, asks: number, missing: readonly MissingField[], when?: UnitPricesWhen): boolean {
+  if (quoteExists) return true;
+  return asks >= 1 && chatPriceStep(asks, missing, when).kind === "unit_prices";
+}
+
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /**
