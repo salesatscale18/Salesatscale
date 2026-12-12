@@ -164,7 +164,7 @@ export function corpusIndex(list: CorpusSource[], documentIds: ReadonlySet<strin
 }
 
 /** The playbook suggestions build on: the draft, else the live version, else none. */
-async function workingPlaybook(db: Db, accountId: string): Promise<Playbook | null> {
+export async function workingPlaybook(db: Db, accountId: string): Promise<Playbook | null> {
   const [v] = await db
     .select({ playbook: agentVersions.playbook })
     .from(agentVersions)
@@ -618,6 +618,9 @@ async function storeFacts(
     rows.push({
       id, accountId, topic: f.topic.slice(0, 60), statement: f.statement.slice(0, 1000), sourceLabel: factLabel(index, f),
       sourceId, sourceLocator: f.evidence[0].locator.slice(0, 120), language: f.language, status: "suggested",
+      // Kept so a later change of the source can tell whether the fact is still in it (source-flags.ts);
+      // a PDF page quote not found in the text (unverified) is not kept: the locator is checked instead.
+      sourceQuote: f.evidence[0].unverified ? null : f.evidence[0].quote.slice(0, 200) || null,
     });
     return id;
   };
