@@ -31,6 +31,7 @@ import { ScrollLeadToHash, ScrollLeadToLatest } from "./scroll-latest";
 import { isolate } from "@/lib/leads/bidi";
 import { seesPlatformDetails } from "@/lib/auth/display";
 import { agentStepsFor } from "@/lib/conversations/agent-steps-server";
+import { mayDeleteTraceRead, turnLinesFor } from "@/lib/trace/show";
 import { dealPaneView, scheduledNextStep } from "@/lib/leads/deal-pane";
 import { DealStatePane } from "./deal-pane";
 import { formatMoney } from "@/lib/domain/money";
@@ -111,6 +112,9 @@ export default async function LeadCardPage({
   // UX: an agent-chosen follow-up goes inside contact hours; one the buyer named goes at that time.
   const followUpByBuyer = followUp && followUp.status === "scheduled" ? (await followUpBuyerNamed(appDb, followUp)).buyerNamedTime : false;
   if (!row) notFound();
+  // "Show agent steps": the agent traces' lines load only while it is on (one query, the small records only).
+  const showSteps = await agentStepsFor("workspace", me.id, sp.steps);
+  const traceLines = conversation && showSteps ? await turnLinesFor(appDb, account.id, conversation.conversation.id, t) : null;
   // WhatsApp, and simulated chats with "Simulate WhatsApp rules" on, show the 24-hour window.
   const windowed = conversation?.conversation.channel === "whatsapp" || (conversation?.conversation.channel === SIMULATOR_CHANNEL && account.simulateWhatsappRules);
   const waWindow = conversation && windowed && conversation.conversation.status !== "closed"
@@ -407,7 +411,15 @@ export default async function LeadCardPage({
                 slug={account.slug} view={conversation} me={me} buyerName={lead.fullName} timezone={tz} viewerZone={viewerZone} takeOverInHeader={takeOverHere}
                 leadOptedOut={lead.status === "opted_out"} notice={typeof sp.notice === "string" ? sp.notice : undefined}
                 leadStatus={lead.status} notes={notes} rawToolNames={seesPlatformDetails(access)}
-                steps={{ show: await agentStepsFor("workspace", me.id, sp.steps), back: `/app/${account.slug}/leads/${lead.id}#conversation` }}
+                steps={{ show: showSteps, back: `/app/${account.slug}/leads/${lead.id}#conversation` }}
+                traces={traceLines ? {
+                  lines: traceLines.lines,
+                  // "Delete what the agent read": the gate of deleting a call recording, while a reply still keeps it.
+                  deletable: mayDeleteTraceRead(access) && traceLines.anyHeld ? {
+                    confirm: sp.trace_delete === "1", href: `/app/${account.slug}/leads/${lead.id}?trace_delete=1#conversation`,
+                    cancelHref: `/app/${account.slug}/leads/${lead.id}#conversation`, back: `/app/${account.slug}/leads/${lead.id}#conversation`,
+                  } : null,
+                } : undefined}
               />
             ) : null}
             {conversation ? (

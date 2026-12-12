@@ -42,6 +42,9 @@ import type { QuoteCardView } from "@/lib/agent/quote-card";
 import { isLocale, t, type Locale } from "@/lib/i18n";
 import { buyerLocale } from "@/lib/conversations/current-language";
 import { openerSource, openerText } from "@/lib/agent/core/opener";
+import { openingOf } from "@/lib/trace/build";
+import { recordOpener } from "@/lib/trace/record";
+import type { TurnRecord } from "@/lib/trace/types";
 import { buyerNames, type BuyerNames } from "@/lib/agent/core/names";
 import { displaySeller, orderLabel } from "@/lib/orders/service";
 import { SMS_NUDGE_EVENTS } from "@/lib/sms/rules";
@@ -50,6 +53,9 @@ import {
   agentTyping, chatLinkExpiresAt, isSimulatedLead, isWebChat, nextBuyerRef, orderFormLinks, safeBrand, simulatedPhone, SIMULATOR_CHANNEL, WEB_CHAT_CHANNELS, webChatChannelOf,
 } from "./rules";
 import { chatTokenFor, hashToken, linkIdFromChatToken, shortCodeMatches, shortCodeRange } from "./token";
+
+/** Where an opener's question came from, for its trace record (lib/trace/build.ts openingOf). */
+type OpenerOpening = NonNullable<TurnRecord["parts"]["opening"]>;
 
 export const SIM_CONSENT = "Simulated buyer for testing";
 export const SIM_SOURCE_LABEL = "Simulated buyer";
@@ -406,7 +412,7 @@ export type SimOpenerOptions = {
 
 type PreparedOpener =
   | { ok: false; reason: SimOpenerRefusal | "not_found" }
-  | { ok: true; lead: Lead; versionId: string; channel: string; body: string; templateId: string | null; templateName: string | null; continued: boolean };
+  | { ok: true; lead: Lead; versionId: string; channel: string; body: string; templateId: string | null; templateName: string | null; continued: boolean; opening: OpenerOpening };
 
 /**
  * The opener's gates and text (the continuation line, the approved template with WhatsApp rules on, else the
@@ -445,10 +451,12 @@ function openerBody(
   const names = buyerNames(playbook, account, lang);
   const continued = opts.firstMessage?.({ names, firstName: vars["1"], lang }) ?? null;
   const source = openerSource({ continuation: continued !== null, whatsappTemplateRequired, hasApprovedTemplate: !!template });
-  if (source === "continuation") return { body: continued!, continued: true, templateId: null, templateName: null };
-  if (source === "whatsapp_template") return { body: renderTemplate(template!.body, vars), continued: false, templateId: template!.id, templateName: template!.name };
+  // For the trace (lib/trace): where the opener's question came from and the question used.
+  const opening = openingOf(source, playbook.opener, lang);
+  if (source === "continuation") return { body: continued!, continued: true, templateId: null, templateName: null, opening };
+  if (source === "whatsapp_template") return { body: renderTemplate(template!.body, vars), continued: false, templateId: template!.id, templateName: template!.name, opening };
   const body = openerText({ name: vars["1"], agent: names.agent, company: names.seller, gender: names.gender, language: lang, opener: playbook.opener, leadInterest: opts.leadInterest });
-  return { body, continued: false, templateId: null, templateName: null };
+  return { body, continued: false, templateId: null, templateName: null, opening };
 }
 
 /**
@@ -493,6 +501,8 @@ export async function startSimulatorConversation(
       },
     }),
   ]);
+  // The opener's trace record (lib/trace): after the write, never failing the start.
+  if (!deferred) await recordOpener(db, { accountId, conversationId, messageId, opening: p.opening });
   if (actor.actingAs) await writeAudit(db, actor, { accountId, action: "conversation.started", targetType: "lead", targetId: leadId, details: { conversationId, channel } });
   // The chat link is created at the first outreach (for a real lead, every SMS points to it).
   await ensureChatLink(db, actor, accountId, leadId);
@@ -501,7 +511,7 @@ export async function startSimulatorConversation(
 
 /** The opener for an existing web chat (its text and template), from prepareConversationOpener. */
 export type ConversationOpener =
-  | { ok: true; conversationId: string; leadId: string; body: string; templateId: string | null; language: string }
+  | { ok: true; conversationId: string; leadId: string; body: string; templateId: string | null; language: string; opening: OpenerOpening }
   | { ok: false; reason: SimOpenerRefusal | "not_found" };
 
 /**
@@ -518,7 +528,7 @@ export async function prepareConversationOpener(
   // The opener of the version this chat runs on, not whichever is live now.
   const p = await prepareOpener(db, accountId, conv.leadId, now, { ...opts, language }, { id: conv.id, agentVersionId: conv.agentVersionId });
   if (!p.ok) return p;
-  return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: p.body, templateId: p.templateId, language: language ?? conv.language };
+  return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: p.body, templateId: p.templateId, language: language ?? conv.language, opening: p.opening };
 }
 
 /**
@@ -547,7 +557,7 @@ export async function prepareTestLabOpener(
     ? await approvedTemplate(db, accountId, "opener", language, marketContactSettings(account, await marketOfLead(db, accountId, lead.marketId)).languages)
     : null;
   const b = openerBody({ ...lead, language }, account, version.playbook, template ?? null, required, { ...opts, language });
-  return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: b.body, templateId: b.templateId, language };
+  return { ok: true, conversationId: conv.id, leadId: conv.leadId, body: b.body, templateId: b.templateId, language, opening: b.opening };
 }
 
 export type SimOpenerPostResult = { ok: true; messageId: string } | { ok: false; reason: "not_empty" };
@@ -598,7 +608,10 @@ export async function postSimulatorOpener(
     q.update(leads).set({ lastActivityAt: now }).where(and(eq(leads.id, conv.leadId), eq(leads.accountId, accountId), posted)),
   ]);
   const [row] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.id, messageId), eq(messages.accountId, accountId)));
-  return row ? { ok: true, messageId } : { ok: false, reason: "not_empty" };
+  if (!row) return { ok: false, reason: "not_empty" };
+  // The opener's trace record (lib/trace): after the write, never failing the post.
+  await recordOpener(db, { accountId, conversationId: conv.id, messageId, opening: p.opening });
+  return { ok: true, messageId };
 }
 
 // ---------------------------------------------------------------------------

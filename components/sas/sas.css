@@ -137,6 +137,42 @@
 .sas-msg--agent .sas-msg__who { color: var(--agent); }
 .sas-msg--human .sas-msg__who { color: var(--human); }
 .sas-msg__trace { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Agent trace (components/sas/trace): one quiet line under a reply, details on demand (native details/summary). */
+.sas-trace { align-self: stretch; max-width: 100%; text-align: start; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.sas-trace > summary { list-style: none; display: flex; align-items: center; gap: 4px; cursor: pointer; width: fit-content; max-width: 100%; min-width: 0; margin-inline-start: auto; padding: 2px 4px; border-radius: var(--radius-sm); }
+.sas-trace > summary::-webkit-details-marker { display: none; }
+.sas-trace > summary:hover { color: var(--ink); background: var(--surface-sunken); }
+.sas-trace > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sas-trace > summary .sas-ico { width: 12px; height: 12px; flex: none; transition: transform 120ms; }
+.sas-trace:not([open]) > summary .sas-ico { transform: rotate(-90deg); }
+[dir="rtl"] .sas-trace:not([open]) > summary .sas-ico { transform: rotate(90deg); }
+/* One line: cut with an ellipsis; the whole line is the summary's title. */
+.sas-trace__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sas-trace__basis { font-style: italic; }
+.sas-trace__body { margin-top: 6px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); display: flex; flex-direction: column; gap: var(--space-3); }
+.sas-trace__body:empty { display: none; }
+.sas-trace__section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sas-trace__title { margin: 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-muted); }
+.sas-trace__rows { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.sas-trace__row { display: grid; grid-template-columns: minmax(96px, 34%) 1fr; gap: 8px; }
+.sas-trace__row dt { color: var(--ink-muted); }
+.sas-trace__row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sas-trace__row--wide { grid-template-columns: 1fr; }
+/* What the agent reported about its own reply: neutral text under one grey label (never green, never a check mark). */
+.sas-trace__reported { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); }
+.sas-trace__reported-label { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-muted); font-size: 11px; }
+.sas-trace__version { margin: 0; color: var(--ink-muted); }
+.sas-trace__chips { margin-top: 4px; }
+.sas-trace__delete { align-self: flex-start; color: var(--ink-muted); font-size: 12px; }
+.sas-trace__row[data-tone="warn"] dd { color: var(--warning); }
+.sas-trace__row[data-tone="muted"] dd { color: var(--ink-muted); }
+.sas-trace__note { display: block; color: var(--ink-muted); }
+.sas-trace__code { font-family: var(--font-mono); font-size: 11px; }
+.sas-trace__status { margin: 0; }
+.sas-trace__more > summary { cursor: pointer; color: var(--ink-muted); width: fit-content; }
+.sas-trace__pre { margin: 4px 0 0; max-height: 320px; overflow: auto; padding: var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-sm); font: 400 11px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sas-trace .sas-msg__trace { justify-content: flex-start; }
+@media (max-width: 767px) { .sas-trace__row { grid-template-columns: 1fr; gap: 0; } }
 .sas-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding-inline: 6px; border-radius: var(--radius-sm); font: 500 11px/16px var(--font-mono); background: var(--surface-raised); color: var(--ink-muted); border: 1px solid var(--line); }
 .sas-chip .sas-ico { width: 12px; height: 12px; }
 .sas-channel-pill .sas-ico { width: 12px; height: 12px; }
@@ -2233,3 +2269,59 @@ label.st-voice__row { cursor: pointer; }
 .sas-info__pop .sas-small { font-size: 13px; line-height: 19px; }
 @keyframes sas-info-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sas-info__pop { animation: none; } }
+
+/* Conversations › Quality (WP4): one filter row, one summary line, one ranked list. Neutral colours; green only for "No problems found". */
+.sas-conv-tabs { margin-inline-start: auto; border-block-end: 0; gap: var(--space-4); }
+.sas-app .sas-conv-tabs a.sas-tab { height: 28px; margin-block-end: 0; }
+.sas-page-head__actions:empty { display: none; }
+.sas-conv-tabs + .sas-page-head__actions { margin-inline-start: 0; }
+@media (max-width: 600px) {
+  .sas-conv-tabs { margin-inline-start: 0; flex-basis: 100%; }
+}
+.sas-msg-anchor { display: contents; }
+.sas-msg-anchor:target + .sas-msg .sas-msg__bubble { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sas-quality__filters { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
+.sas-quality__filters .sas-inbox__menu { flex: 0 1 auto; }
+.sas-quality__filters .sas-inbox__menu .sas-rowmenu__list { width: auto; min-width: 100%; }
+.sas-quality__loading { margin: 0; padding: var(--space-4); }
+.sas-quality__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
+.sas-quality__summary { margin: 0; font-weight: 600; }
+.sas-quality__note, .sas-quality__foot, .sas-quality__more { margin: 0; }
+.sas-quality__foot { padding-block-start: var(--space-2); }
+.sas-quality__none { margin: 0; display: flex; align-items: center; gap: 6px; }
+.sas-quality__none .sas-ico { width: 16px; height: 16px; color: var(--success); flex: none; }
+.sas-quality__list { border-block: 1px solid var(--line); }
+.sas-quality__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-3); }
+.sas-quality__row { min-width: 0; }
+.sas-quality__sum { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 4px var(--space-3); min-height: 44px; padding-block: 8px; cursor: pointer; list-style: none; }
+@media (max-width: 600px) {
+  .sas-quality__sum { grid-template-columns: 14px minmax(0, 1fr); }
+  .sas-quality__count { grid-column: 2; }
+}
+.sas-quality__sum::-webkit-details-marker { display: none; }
+.sas-quality__sum > .sas-ico { width: 14px; height: 14px; color: var(--ink-muted); flex: none; }
+.sas-quality__sum > .sas-ico { transform: rotate(-90deg); }
+[dir="rtl"] .sas-quality__sum > .sas-ico { transform: rotate(90deg); }
+.sas-quality__row[open] > .sas-quality__sum > .sas-ico { transform: none; }
+.sas-quality__k { color: var(--ink); font-size: 14px; font-weight: 600; }
+.sas-quality__name { min-width: 0; }
+.sas-quality__count { display: inline-flex; align-items: center; gap: var(--space-2); }
+.sas-quality__bar { display: inline-block; inline-size: 64px; block-size: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.sas-quality__bar > span { display: block; block-size: 100%; background: var(--ink-muted); }
+.sas-quality__possible { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; white-space: nowrap; }
+.sas-quality__hits { padding-block-end: var(--space-3); padding-inline-start: 26px; }
+.sas-quality__tech { margin: 0 0 var(--space-2); }
+.sas-quality__tech, .sas-quality__hit code { font-family: var(--font-mono, monospace); font-size: 12px; }
+.sas-app a.sas-quality__hit { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); min-height: 44px; padding-block: 6px; color: var(--ink); text-decoration: none; }
+.sas-app a.sas-quality__hit:hover .sas-quality__moment { text-decoration: underline; }
+.sas-quality__moment { font-size: 13px; color: var(--primary); }
+.sas-quality__all > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--primary); list-style: none; }
+.sas-quality__all > summary::-webkit-details-marker { display: none; }
+.sas-quality__all[open] > summary { display: none; }
+.sas-quality__all > .sas-list { border-block-start: 1px solid var(--line); }
+.sas-quality__caught { color: var(--ink-muted); }
+.sas-quality__caught-sum { grid-template-columns: 14px minmax(0, 1fr); color: var(--ink-muted); }
+.sas-quality__caught[open] > .sas-quality__caught-sum > .sas-ico { transform: none; }
+.sas-quality__caught > .sas-list { padding-inline-start: 26px; }
+.sas-quality__caught-name { margin: var(--space-2) 0 0; }
+.sas-quality__who { flex: 1 1 200px; min-width: 0; }

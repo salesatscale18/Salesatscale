@@ -42,13 +42,17 @@ import { joinRoundTexts, ROUND_TEXT_KEY } from "./round-text";
 import { BOOKKEEPING_TOOLS, bookkeepingNeedsRound, callContextLineOf, callReplyArgDescriptionOf, splitSpokenReply, toolDefsWithSpokenReply } from "./call-reply";
 import { chatRunsPromptV2 } from "./v2/switch";
 import { chatStablePromptV2, turnContextV2 } from "./v2/prompt";
-import { chatPriceAsks, missingFieldsOf, priceEarlyFiguresOpen } from "./v2/price-ask";
+import { chatPriceAsks } from "./v2/price-ask";
 import { salesSettingsOf } from "./sales-settings";
 import { splitDone, toolDefsV2 } from "./v2/tools";
 import { OBJECTION_ALREADY_SAVED, TurnObjectionSaves } from "./v2/objection-once";
 import { afterReplyV2, afterToolV2, doneFlagsOf, liveResult, replayHistory } from "./v2/turn";
 import { storeV2View } from "./v2/trace";
 import { latestQuoteOf } from "@/lib/voice-guarded/objection-card";
+import { buildId, buildTurnRecord, type TraceCall, type TurnInputs } from "@/lib/trace/build";
+import { recordSafely, traceVersionOf } from "@/lib/trace/record";
+import { resolveTraceKeepDays } from "@/lib/trace/retention";
+import { writeTurnRecord, type TraceRecorder } from "@/lib/trace/store";
 
 export const MAX_TOOL_ROUNDS = 8;
 /** Wait before the one retry of a model call that failed after a tool round. */
@@ -88,10 +92,20 @@ class EmptyReplyError extends Error {
  * optional `spoken_reply` argument for the turn, and a response of update_deal_state calls only, with no text,
  * finishes the turn with that reply on the same guards. Without a valid call session all of this is off: a chat
  * turn is unchanged.
+ * Every agent message this turn writes (a reply, a fixed reply, a failed turn's system line) gets its trace record
+ * (lib/trace), built right after it is stored from what the turn already had: nothing the model reads changes, and a
+ * failure to build or record only logs. The write does not hold up the return (and so the reply's delivery): with a
+ * host request context it runs under the host's waitUntil, else it is awaited (lib/trace/defer.ts).
+ * `traceRecorder`: tests only (a no-op writer, or one that throws).
  */
 export async function runBuyerTurn(
-  db: Db, llm: LlmClient, args: { accountId: string; conversationId: string; text: string; buyerMessageStored?: boolean; trigger?: string; callSessionId?: string; callContextLine?: string; callReplyArgDescription?: string },
+  db: Db, llm: LlmClient,
+  args: {
+    accountId: string; conversationId: string; text: string; buyerMessageStored?: boolean; trigger?: string; callSessionId?: string; callContextLine?: string; callReplyArgDescription?: string;
+    traceRecorder?: TraceRecorder;
+  },
 ): Promise<TurnResult> {
+  const startedAt = Date.now();
   const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, args.conversationId), eq(conversations.accountId, args.accountId)));
   if (!conv) return { status: "not_found" };
   // A Simulation room conversation (lib/practice): a person sells to an AI buyer there; the agent never runs on it.
@@ -142,6 +156,15 @@ export async function runBuyerTurn(
     const [m] = await db.insert(messages).values({ accountId: args.accountId, conversationId: conv.id, actor: "agent", body, language: lang, agentVersionId: version.id, ...callStamp }).returning();
     return m;
   };
+  // The trace (lib/trace): one record per agent message this turn stores, after it. `inputs` is called inside the
+  // guard, now (the record holds this moment's values); the write runs off the reply's path; a failure only logs.
+  const trace = (messageId: string, inputs: () => Omit<TurnInputs, "channel" | "version" | "build">) => recordSafely(db, () => {
+    const b = buildTurnRecord({ ...inputs(), channel: callTurn ? "call" : "chat", version: traceVersionOf(version), build: buildId() });
+    return {
+      messageId, accountId: args.accountId, conversationId: conv.id, voiceSessionId: callStamp.voiceSessionId ?? null, isTest: conv.isTest,
+      record: b.record, heavy: b.heavy, heavyKeepDays: resolveTraceKeepDays(account.traceKeepDays), texts: b.texts,
+    };
+  }, args.traceRecorder ?? writeTurnRecord);
 
   if (lead.status === "opted_out") return { status: "opted_out" };
   if (conv.status === "closed") return { status: "closed" };
@@ -150,6 +173,7 @@ export async function runBuyerTurn(
     await optOutLead(db, { userId: null, actingAs: false }, args.accountId, lead.id);
     const m = await say(pick(OPT_OUT_REPLY, lang));
     await db.update(conversations).set({ status: "closed" }).where(eq(conversations.id, conv.id));
+    await trace(m.id, () => ({ kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "opt_out" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } }));
     return { status: "replied", messageId: m.id, text: m.body, calls: 0 };
   }
   if (conv.status === "human") return { status: "human" };
@@ -157,6 +181,7 @@ export async function runBuyerTurn(
   if (account.status === "paused") return { status: "paused" };
   if (masked.found) {
     const m = await say(pick(CARD_REPLY, lang));
+    await trace(m.id, () => ({ kind: "fixed", promptCode: "fixed", objectionsAtStart: deal?.objections, flags: { fixedReply: "card_number" }, ms: { total: Date.now() - startedAt, model: 0, tools: 0 } }));
     return { status: "replied", messageId: m.id, text: m.body, calls: 0 };
   }
 
@@ -254,7 +279,8 @@ export async function runBuyerTurn(
   });
   // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
   // v2View: V2 turns, what the model read for this call (its result's V2 view; lib/agent/v2/trace.ts).
-  const pending: { name: string; input: unknown; r: ToolResult; roundText?: string; v2View?: string }[] = [];
+  // read: the old path, the result as the model read it (for the trace's `heavy`; lib/trace).
+  const pending: { name: string; input: unknown; r: ToolResult; roundText?: string; v2View?: string; read?: string }[] = [];
   const toolCallRows = (calls: typeof pending, messageId: string) => calls.map((p, i) => ({
     accountId: args.accountId, conversationId: conv.id, messageId, sequence: i + 1, name: p.name,
     input: (p.input && typeof p.input === "object" ? p.input : {}) as Record<string, unknown>,
@@ -271,24 +297,20 @@ export async function runBuyerTurn(
   let optedOut = false;
   // Reply figure check (owner, 23 Nov): one regeneration per turn; a second failure removes the sentences or hands off.
   let figuresRetried = false;
+  // For the trace (lib/trace): model calls made and retried, time in the model and in tools, the round cap, a model refusal.
+  let modelRounds = 0;
+  let modelRetries = 0;
+  let modelMs = 0;
+  let toolsMs = 0;
+  let maxRoundsHit = false;
+  let modelRefused = false;
   // What a reply may state besides this turn's tool results: the buyer's own numbers and the quotes the app already showed.
   // Approved 25 Nov: also the seller's approved play facts the agent is given (facts lookup_knowledge returns this turn
   // are tool results, so they count already).
-  // V2 chats (owner, 10 Dec 2026): the "Price asked early" facts' figures only once a quote exists or the price step
-  // gives the unit prices (priceEarlyFiguresOpen); the other plays' facts as before. The old path keeps every play's.
   const chatFigures = [
     ...recent.filter(({ m }) => m.actor === "buyer" || (m.actor === "agent" && m.agentVersionId === null)).map(({ m }) => m.body),
-    ...PLAY_KEYS.filter((k) => !v2 || k !== "price_early").flatMap((k) => playFacts(version.playbook.plays?.[k]).map((f) => f.text)),
+    ...PLAY_KEYS.flatMap((k) => playFacts(version.playbook.plays?.[k]).map((f) => f.text)),
   ];
-  const priceEarlyFacts = v2 ? playFacts(version.playbook.plays?.price_early).map((f) => f.text) : [];
-  const priceEarlyOpen = async (): Promise<boolean> => {
-    const quoteExists = stageFacts.quote !== "none" || pending.some((p) => p.name === "create_quote" && p.r.outcome === "ok");
-    const asks = priceAsks?.counter.count ?? 0;
-    if (quoteExists || asks < 1) return quoteExists;
-    // The deal state as this turn's saves left it (what is still missing for the quote).
-    const now = await readDealState(db, args.accountId, conv.leadId);
-    return priceEarlyFiguresOpen(false, asks, missingFieldsOf(version.playbook, now?.fields), salesSettings.unit_prices_when);
-  };
   // Owner, 26 Nov: the results of earlier tool calls in this conversation are in the history, so the agent knows
   // their figures (as the model read them). A held quote's pricing stays withheld (below).
   const earlierOk = replayed.filter((c) => c.outcome === "ok").map((c) => ({ name: c.name, result: resultForModel(c.result) }));
@@ -305,15 +327,30 @@ export async function runBuyerTurn(
   // A call after a tool round is retried once on an error that can pass on a retry: the tools
   // that already ran are not run again, and the buyer is not left with a tool's message and no reply.
   const callModel = async (req: LlmRequest, afterTools: boolean): Promise<LlmResponse> => {
+    const at = Date.now();
     try {
       return await model.create(req);
     } catch (e) {
       if (!afterTools || e instanceof AiBudgetError || !isRetryableModelError(e)) throw e;
       console.warn("[agent] model call failed after a tool round; retrying once", e);
+      modelRetries++;
       await new Promise((r) => setTimeout(r, MODEL_RETRY_DELAY_MS));
-      return model.create(req);
+      return await model.create(req);
+    } finally {
+      modelMs += Date.now() - at;
     }
   };
+  const promptCode = callTurn ? "call-turn" : v2 ? "chat-v2" : "chat-v1";
+  // What the turn did, for its trace record (built after the reply is stored; nothing here reaches the model).
+  const traceOf = (): Omit<TurnInputs, "channel" | "version" | "build" | "kind" | "flags"> => ({
+    promptCode, system, tools,
+    stage: { ...stageFacts, playbook: version.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages },
+    objectionsAtStart: deal?.objections,
+    calls: pending.map((p): TraceCall => ({ name: p.name, input: p.input, outcome: p.r.outcome, rule: p.r.rule ?? null, result: p.r.result, view: p.v2View ?? p.read ?? null })),
+    factHits: memo.factHits, usage, rounds: modelRounds,
+    ms: { total: Date.now() - startedAt, model: modelMs, tools: toolsMs },
+  });
+  const flagsOf = () => ({ modelRefusal: modelRefused, emptyRetried, modelRetries, maxRounds: maxRoundsHit });
 
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -323,6 +360,7 @@ export async function runBuyerTurn(
         ...(strictTools === undefined ? {} : { strictTools }),
       }, round > 0);
       strictTools ??= res.strictTools;
+      modelRounds++;
       usage.inputTokens += res.usage.inputTokens;
       usage.outputTokens += res.usage.outputTokens;
       usage.cacheReadTokens += res.usage.cacheReadTokens;
@@ -330,6 +368,7 @@ export async function runBuyerTurn(
       usage.model = res.model;
 
       if (res.stopReason === "refusal") {
+        modelRefused = true;
         text = pick(HANDOFF_REPLY, lang);
         const r = await runTool("hand_off_to_human", { reason: "The model declined to continue", summary: "", suggested_reply: "" }, ctx("refusal"));
         pending.push({ name: "hand_off_to_human", input: { reason: "model refusal" }, r });
@@ -338,6 +377,7 @@ export async function runBuyerTurn(
       const uses = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use" && typeof (b as { id?: unknown }).id === "string");
       history.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
       if (uses.length === 0 || round === MAX_TOOL_ROUNDS) {
+        if (uses.length) maxRoundsHit = true;
         const draft = textOf(res.content);
         // Chat turns (owner, 28 Nov): no text in this final round nor in any earlier one: the same request once more.
         if (!callTurn && !optedOut && !draft && !rounds.length && !emptyRetried) {
@@ -356,8 +396,7 @@ export async function runBuyerTurn(
         // Chat turns: the reply is every round's text in order (lib/agent/round-text.ts); the guards check all of it.
         text = joinRoundTexts([...rounds.map((r) => r.text), draft]).joined;
         if (optedOut || round === MAX_TOOL_ROUNDS || !text) break;
-        const early = priceEarlyFacts.length && (await priceEarlyOpen()) ? priceEarlyFacts : [];
-        const allowed = allowedFigures([...chatFigures, ...early, ...factFigures.allowed, masked.text, ...earlierOk.map((c) => c.result), ...pending.filter((p) => p.r.outcome === "ok").map((p) => p.r.result)]);
+        const allowed = allowedFigures([...chatFigures, ...factFigures.allowed, masked.text, ...earlierOk.map((c) => c.result), ...pending.filter((p) => p.r.outcome === "ok").map((p) => p.r.result)]);
         // A quote waiting for the seller's approval (made this turn, or the lead's latest when no quote was made this turn):
         // the totals of this turn's pricing (check_fit, check_offer, create_quote) may not be stated.
         const quotesNow = pending.filter((p) => p.name === "create_quote" && p.r.outcome === "ok");
@@ -433,6 +472,7 @@ export async function runBuyerTurn(
         const v2Done = v2 && u.name === "update_deal_state" ? splitDone(input) : null;
         const once = v2Done && objectionSaves ? objectionSaves.check(v2Done.input) : null;
         let r: ToolResult;
+        const toolAt = Date.now();
         try {
           r = await runTool(u.name, once ? once.input : v2Done ? v2Done.input : input, ctx(u.id));
           if (once?.repeat && r.outcome === "ok") r.result.objection_already_saved = OBJECTION_ALREADY_SAVED;
@@ -442,6 +482,7 @@ export async function runBuyerTurn(
           r = { outcome: "failed", result: { ok: false, error: "The tool failed. Tell the buyer you will check and get back to them." } };
           console.error(`[agent] tool ${u.name} failed`, e);
         }
+        toolsMs += Date.now() - toolAt;
         pending.push({ name: u.name, input, r });
         if (callTurn) {
           if (!needsRound && bookkeepingNeedsRound(u.name, r, stageBefore)) needsRound = true;
@@ -449,6 +490,7 @@ export async function runBuyerTurn(
         }
         const content = v2 ? JSON.stringify(await liveResult(db, ctx(u.id), u.name, input, r, leadFacts, priceAsks)) : JSON.stringify(resultForModel(r.result));
         if (v2) pending[pending.length - 1].v2View = content;
+        else pending[pending.length - 1].read = content;
         results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r.outcome === "failed" ? { is_error: true } : {}) });
       }
       if (!needsRound) {
@@ -472,7 +514,9 @@ export async function runBuyerTurn(
       // No model call was made: a person takes over and the buyer gets no automated reply.
       console.error("[agent] " + e.message);
       await runTool("hand_off_to_human", { reason: "The platform's monthly AI budget is used up", summary: "", suggested_reply: "" }, ctx("budget"));
-      await db.insert(messages).values({ accountId: args.accountId, conversationId: conv.id, actor: "system", body: "The agent did not reply: the platform's monthly AI budget is used up. A person needs to reply.", language: "en" });
+      const budgetId = randomUUID();
+      await db.insert(messages).values({ id: budgetId, accountId: args.accountId, conversationId: conv.id, actor: "system", body: "The agent did not reply: the platform's monthly AI budget is used up. A person needs to reply.", language: "en" });
+      await trace(budgetId, () => ({ kind: "failed", ...traceOf(), flags: flagsOf(), error: e.name }));
       return { status: "human" };
     }
     console.error("[agent] turn failed", e);
@@ -486,17 +530,26 @@ export async function runBuyerTurn(
       q.insert(messages).values({ id: systemId, accountId: args.accountId, conversationId: conv.id, actor: "system", body: "The agent could not reply (model error). Try again.", language: "en", ...spent }),
       ...(pending.length ? [q.insert(toolCalls).values(toolCallRows(pending, systemId))] : []),
     ]);
+    await trace(systemId, () => ({ kind: "failed", ...traceOf(), flags: flagsOf(), error: e instanceof Error ? e.name : "error" }));
     return { status: "error", error: e instanceof Error ? e.name : "error" };
   }
 
   // After an opt-out the buyer gets the fixed reply, whatever the model wrote.
-  if (optedOut) text = pick(OPT_OUT_REPLY, lang);
+  let fixedReply: string | undefined;
+  if (optedOut) {
+    text = pick(OPT_OUT_REPLY, lang);
+    fixedReply = "opt_out";
+  }
   // No text: a call turn (as before), or a chat turn that handed off (a chat turn without a hand-off failed above).
-  if (!text) text = pick(HANDOFF_REPLY, lang);
+  if (!text) {
+    text = pick(HANDOFF_REPLY, lang);
+    fixedReply = "handoff";
+  }
   // An order-form link the agent got this turn goes out on its own line (WhatsApp previews it), even if the model left it out.
   const formLinks = optedOut ? [] : pending
     .filter((p) => p.name === "send_order_form" && p.r.outcome === "ok" && typeof p.r.result.link === "string")
     .map((p) => p.r.result.link as string);
+  const beforeLinks = text;
   if (formLinks.length) text = linksOnOwnLine(text, formLinks);
   const messageId = randomUUID();
   const now = new Date();
@@ -530,5 +583,8 @@ export async function runBuyerTurn(
       console.error("[agent] V2 after-reply bookkeeping failed", e);
     }
   }
+  // The reply's trace record, for every conversation (real and test). On a test-lab chat the hidden V2 view above is
+  // still written (the test lab reads it, lib/agent/v2/trace.ts v2ViewsOf) until it reads the record's `heavy` (WP6).
+  await trace(messageId, () => ({ kind: "reply", ...traceOf(), flags: { ...flagsOf(), fixedReply, linkAppended: text !== beforeLinks } }));
   return { status: "replied", messageId, text, calls: pending.length };
 }

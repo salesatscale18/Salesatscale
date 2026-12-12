@@ -101,6 +101,13 @@ import { loadNextTierSpoken, withSpokenTier } from "@/lib/voice-guarded/next-tie
 import { offerRecordOf } from "@/lib/agent/offer-records";
 import { latestQuoteLine, type LatestQuoteLines } from "@/lib/voice-guarded/stage-hints";
 import { HISTORY_HEAD } from "@/lib/voice-guarded/history";
+import { newCallTrace, type CallTrace, type CallTraceInit } from "@/lib/trace/call";
+import { openingOf, stepFromResult, type TraceCall } from "@/lib/trace/build";
+import { traceVersionOf } from "@/lib/trace/record";
+import type { TraceRecorder } from "@/lib/trace/store";
+import type { WaitUntil } from "@/lib/trace/defer";
+import type { TurnStep } from "@/lib/trace/types";
+import { stepOfStageText } from "./trace-step";
 
 /** Timings of a call. Defaults are the product's; tests shorten them. */
 export type VoiceLimits = {
@@ -222,6 +229,12 @@ export type VoiceEngineDeps = {
    * default lib/chat/start.ts ensureWrittenOpenerUnlessCall). Tests stub it.
    */
   writtenOpener?: WrittenOpenerFn;
+  /**
+   * The per-line trace (lib/trace/call.ts, WP5): one record per stored agent line, written off the call's path. Tests
+   * pass a recorder, the host's waitUntil (null: none, the write just runs) or their own factory. Absent: newCallTrace
+   * with the app's writer.
+   */
+  trace?: { create?: typeof newCallTrace; recorder?: TraceRecorder; waitUntil?: WaitUntil | null; build?: string };
 };
 
 /**
@@ -327,6 +340,9 @@ const BY_REASON: Record<VoiceEndReason, VoiceEndBy> = {
 };
 
 type ToolRun = { name: string; input: unknown; r: ToolResult };
+
+/** A tool call as the trace takes it (lib/trace/build.ts TraceCall): as stored in tool_calls. */
+const traceCallOf = (p: ToolRun): TraceCall => ({ name: p.name, input: p.input, outcome: p.r.outcome, rule: p.r.rule ?? null, result: p.r.result });
 
 /** A tool call the run-once guard remembers: its id, tool and canonical arguments, when it came, its result once sent. */
 type RecentToolCall = { id: string; key: string; at: number; result: Record<string, unknown> | null };
@@ -1089,6 +1105,14 @@ export class VoiceEngine {
   private lines: TranscriptLine[] = [];
   /** The last agent line stored in this call (see finalizeAgentTurn). */
   private lastLine: StoredLine | null = null;
+  /**
+   * The per-line trace (lib/trace/call.ts, WP5): created once the call is loaded; null before, on a practice call
+   * (the model's lines are the AI buyer's) and when it could not be made. Never read by the call itself.
+   */
+  private callTrace: CallTrace | null = null;
+  private readonly traceDeps: VoiceEngineDeps["trace"];
+  /** The trace: the step of the last stage block sent to the model (instructions or a tool result); null: none yet. */
+  private traceStep: TurnStep | null = null;
   /** The buyer's last spoken line stored in THIS call (its row), while a later transcript of it may still come. */
   private lastBuyerLine: { messageId: string; turnId: string; text: string; startMs: number; at: number } | null = null;
   /** The stage the voice model last saw (stageKey of its instructions or of the last full update_deal_state result). */
@@ -1246,6 +1270,7 @@ export class VoiceEngine {
     this.log = deps.log ?? consoleVoiceLog;
     this.onEnding = deps.onEnding;
     this.writtenOpener = deps.writtenOpener;
+    this.traceDeps = deps.trace;
     this.recordingChoice = deps.recording;
     this.profile = deps.profile ?? null;
     this.speaker = deps.speaker ?? null;
@@ -1735,6 +1760,7 @@ export class VoiceEngine {
     // title, goal and questions show in the stage block. Logged only when not the defaults.
     const steps = callStepsOf(version.playbook);
     this.loaded = { session, conv, lead, version, account, sales, steps };
+    this.startTrace();
     this.log.info(voiceLine(this.sessionId, `sales settings: ${salesSettingsSummary(sales)}`));
     if (!defaultNumbering(steps)) this.log.info(voiceLine(this.sessionId, `flow: ${stepsSummary(steps)}`));
     if (stagesOverridden(steps)) this.log.info(voiceLine(this.sessionId, `stages: ${stagesSummary(steps)}`));
@@ -1811,6 +1837,7 @@ export class VoiceEngine {
       return this.fail("error", "model_unavailable");
     }
     this.log.info(voiceLine(this.sessionId, `model connected in ${Math.round(this.clock.now() - t0)}ms (${this.model.modelId}${this.model.mode === "live" && !isProvenVoiceModel(this.model.modelId) ? ", not tried live before" : ""}) ${configSummary(cfg, this.turnLogFamily())}`));
+    this.traceInstructions(cfg.instructions, !!ctx.lean);
     // SEND_GEMINI_TURN_TAKING off: the block is never sent; said once per call.
     if (this.turnLogFamily() === "gemini") this.log.info(voiceLine(this.sessionId, SEND_GEMINI_TURN_TAKING ? geminiTurnLine(cfg) : GEMINI_TURN_NOT_SENT_LINE));
     this.logVoiceSent();
@@ -1834,6 +1861,7 @@ export class VoiceEngine {
         languageName: /^(en|he)\b/i.test(this.spokenLanguage) ? null : languageNameEn(this.spokenLanguage),
       })
       : ctx.openerPrompt;
+    this.traceOpening(ctx.continuing);
     const checkNotice = !!notice && !!ctx.welcome && this.wiringV2() && /^(en|he)\b/i.test(this.spokenLanguage);
     this.noticeCheck = checkNotice ? { notice: notice!, messageId: null, said: false, free, language: this.spokenLanguage, ask: null, afterId: null, saidAfter: false } : null;
     this.modelUp(conn);
@@ -1930,10 +1958,99 @@ export class VoiceEngine {
     return rows.map((l) => ({ item: l.name, qty: l.qty, unit: l.unit, unit_price: money(l.unitPriceMinor, l.period), line_total: money(l.lineTotalMinor, l.period) }));
   }
 
+  // -------------------------------------------------------------------------
+  // The per-line trace (lib/trace/call.ts, WP5): what governed each stored agent line. Built from values the call
+  // already has; nothing here changes what the model reads, and a failure never touches a line (it only logs).
+  // -------------------------------------------------------------------------
+
+  /** One trace per call, once it is loaded (none on a practice call: its model lines are the AI buyer's). */
+  private startTrace() {
+    const l = this.loaded;
+    if (!l || this.rolePlay) return;
+    try {
+      const d = this.traceDeps ?? {};
+      const init: CallTraceInit = {
+        accountId: l.account.id, conversationId: l.conv.id, sessionId: this.sessionId, isTest: l.session.isTest,
+        version: traceVersionOf(l.version), model: this.model.modelId, traceKeepDays: l.account.traceKeepDays ?? null,
+        ...(d.build !== undefined ? { build: d.build } : {}), ...(d.recorder ? { recorder: d.recorder } : {}), ...(d.waitUntil !== undefined ? { waitUntil: d.waitUntil } : {}),
+      };
+      this.callTrace = (d.create ?? newCallTrace)(this.db, init);
+    } catch (e) {
+      this.callTrace = null;
+      this.log.warn(voiceLine(this.sessionId, `trace: off for this call (${errorSummary(e)})`));
+    }
+  }
+
+  /** Runs `fn` on the call's trace, if any; a throw is logged and dropped. */
+  private traced(what: string, fn: (t: CallTrace) => void) {
+    const t = this.callTrace;
+    if (!t) return;
+    try {
+      fn(t);
+    } catch (e) {
+      this.log.warn(voiceLine(this.sessionId, `trace: ${what} not recorded (${errorSummary(e)})`));
+    }
+  }
+
+  /** The instructions a connection got (as sent: the session config's), and the stage they carry. */
+  private traceInstructions(text: string, lean: boolean) {
+    this.traced("instructions", (t) => {
+      t.instructions(text, { promptCode: lean ? "call-lean" : "call-classic" });
+      const step = stepOfStageText(text, this.steps);
+      if (step) this.traceStep = step;
+    });
+  }
+
+  /**
+   * The opening the first line answers: a call that continues a chat (the pick-up line), or a fresh call's welcome,
+   * whose required question is the written opener's (lib/trace/build.ts openingOf: the playbook's question in the
+   * call's language, else the platform's general question, as the written opener has it).
+   */
+  private traceOpening(continuing: boolean) {
+    this.traced("opening", (t) => {
+      const language = this.spokenLanguage;
+      const expected = continuing ? null : openingOf("playbook", this.loaded?.version.playbook.opener, isLocale(language) ? language : "en").expected ?? null;
+      t.opening({ continuing, expected, language });
+    });
+  }
+
+  /** A guard that changed what the agent says or may do: a code and at most a number or code, never words. */
+  private traceGuard(code: string, detail?: number | string) {
+    this.traced("guard", (t) => t.guard(code, detail));
+  }
+
+  /** A line just stored (fire-and-forget: never awaited) with its turn's tools and the step last sent to the model. */
+  private traceRow(messageId: string, tools: readonly ToolRun[]) {
+    const step = this.traceStep;
+    this.traced("line", (t) => t.row(messageId, { step, tools: tools.map(traceCallOf) }));
+  }
+
+  /** Tools stored with an earlier line (the late-tools branch): merged into that line's record. */
+  private traceLateTools(messageId: string, tools: readonly ToolRun[]) {
+    this.traced("late tools", (t) => t.addTools(messageId, tools.map(traceCallOf)));
+  }
+
+  /**
+   * The step of the stage block a tool result carries to the model: the one derived for it (call wiring v2), else
+   * update_deal_state's own block as the tool wrote it, when the result still carries a stage (not shortened away).
+   * Null: the result carries no stage block. Never throws.
+   */
+  private resultStep(derived: TurnStep | undefined, forModel: Record<string, unknown>, r: ToolResult): TurnStep | null {
+    try {
+      if (derived) return derived;
+      if (typeof forModel.stage !== "string" || typeof r.result.stage !== "string") return null;
+      const missing = Array.isArray(r.result.still_needed_before_quote) ? r.result.still_needed_before_quote : null;
+      return stepOfStageText(r.result.stage, this.steps, { anchored: true, missing });
+    } catch {
+      return null;
+    }
+  }
+
   /** "Protect the opening line" starts (the call went live): see openerGuard. */
   private protectOpener() {
     this.openerGuard = { since: this.clock.now(), playEnd: null };
     this.log.info(voiceLine(this.sessionId, "opener protected: on"));
+    this.traceGuard("opener.protected");
     this.timer("opener", OPENER_PROTECT_CAP_MS, () => this.releaseOpener());
   }
 
@@ -2744,6 +2861,7 @@ export class VoiceEngine {
     this.afterQDrop = null;
     this.afterQDrops++;
     this.log.info(voiceLine(this.sessionId, `after-question continuation dropped len=${d.text.trim().length} audioMs=${d.audio ? Math.round(d.audioMs) : "-"} tools=${d.tools.join(",")}`));
+    this.traceGuard("after_question.dropped", d.text.trim().length);
     // Gemini's transcript is the whole turn so far: once the turn goes on (a tool call), the dropped words are cut from it.
     if (by === "tool" && d.turnId && d.raw && d.raw.startsWith(d.turnText)) this.afterQSkip = { turnId: d.turnId, keep: d.turnText, from: d.raw };
     // Ended before its response did: that response's turn-done, for the same turn, still ends the agent's line as said.
@@ -2830,6 +2948,7 @@ export class VoiceEngine {
     if (!drift || !this.conn) return false;
     this.langRetry = { from: drift };
     this.log.info(voiceLine(this.sessionId, `language drift: reply in ${drift} not spoken; the same answer asked for in ${call}`));
+    this.traceGuard("language.retry", drift);
     const conn = this.conn;
     const name = languageNameEn(this.spokenLanguage);
     this.outNote("language retry", () => {
@@ -2939,6 +3058,7 @@ export class VoiceEngine {
     this.quoteFraming = null;
     const check = checkQuoteFraming(text, { allowed: f.allowed, required: f.required });
     this.log.info(voiceLine(this.sessionId, `quote framing: ${check.ok ? "ok" : `fallback (${check.reason})`}`));
+    if (!check.ok) this.traceGuard("quote_framing.fallback");
     return check.ok ? text : fallbackLine(text, f.sayThis);
   }
 
@@ -3389,6 +3509,8 @@ export class VoiceEngine {
     let sent = `config=${this.safeConfig ? "safe" : "full"}`;
     let geminiLine: string | null = null;
     let leanLine: string | null = null;
+    // The trace: the instructions this connection got (recorded once it is up).
+    const traced: { sent: { instructions: string; lean: boolean } | null } = { sent: null };
     let timedOut = false;
     const timeout = new Promise<null>((resolve) => this.timer("reconnect", ms, () => { timedOut = true; resolve(null); }));
     const attempt = (async () => {
@@ -3408,6 +3530,7 @@ export class VoiceEngine {
       if (ctx.lean) leanLine = `${what}: lean instructions (V2) chars=${ctx.instructions.length}${ctx.instructions.includes(`\n${HISTORY_HEAD}`) ? " with the conversation so far" : ""}`;
       const cfg = this.sessionConfig(ctx.instructions, ctx);
       this.stageDelivered = stageKey(ctx.instructions);
+      traced.sent = { instructions: cfg.instructions, lean: !!ctx.lean };
       sent = configSummary(cfg, this.turnLogFamily());
       geminiLine = this.turnLogFamily() === "gemini" && SEND_GEMINI_TURN_TAKING ? geminiTurnLine(cfg) : null;
       return this.model.connect(cfg, (e) => this.onModelEvent(e, gen));
@@ -3427,6 +3550,7 @@ export class VoiceEngine {
     if (geminiLine) this.log.info(voiceLine(this.sessionId, geminiLine));
     if (leanLine) this.log.info(voiceLine(this.sessionId, leanLine));
     this.logVoiceSent();
+    if (traced.sent) this.traceInstructions(traced.sent.instructions, traced.sent.lean);
     return { conn, openerPrompt };
   }
 
@@ -3555,6 +3679,7 @@ export class VoiceEngine {
     } else if (masked.found && !this.rolePlay) {
       // Card details never belong in a call: the fixed security reply, as in chat.
       this.noteSent("card number", true);
+      this.traceGuard("fixed_reply.card_number");
       // (Call wiring v2, B3: the same fixed reply, worded for a call.)
       const reply = this.profile && this.wiringV2() ? CALL_CARD_REPLY[this.spokenLanguage] ?? CALL_CARD_REPLY.en : CARD_REPLY[this.spokenLanguage] ?? CARD_REPLY.en;
       const conn = this.conn;
@@ -3620,6 +3745,7 @@ export class VoiceEngine {
       return;
     }
     this.noteSent("opt-out reply", true);
+    this.traceGuard("fixed_reply.opt_out");
     const conn = this.conn;
     this.outNote("opt-out reply", () => conn?.requestResponse(`The buyer asked not to be contacted again and is now opted out. Say exactly this and nothing else: "${reply}"`));
   }
@@ -3978,6 +4104,7 @@ export class VoiceEngine {
     this.noteSent("price question");
     this.conn.sendNote(priceQuestionNote(p.facts, p.next));
     this.log.info(voiceLine(this.sessionId, `price question by the buyer's words (#${p.facts.asks}): sent in a note`));
+    this.traceGuard("price_question.note", p.facts.asks);
   }
 
   /** The deal's stage now, by its title ("5 Order form"), as update_deal_state derives it. */
@@ -4093,6 +4220,7 @@ export class VoiceEngine {
       ? await this.quoteQuantities(args).catch(() => null) : null;
     const qtyRefused = qtyCheck?.refused ?? null;
     if (qtyCheck) this.log.info(voiceLine(this.sessionId, quantityLogLine(qtyRefused)));
+    if (qtyRefused) this.traceGuard("quote.quantity_not_given");
     // The result contract pilot (test calls, RESULT_CONTRACT_PILOT): while an open objection on a default card has its
     // concessions closed, request_callback and schedule_follow_up do not run (any model: the same tool-side check on
     // Gemini and GPT-Realtime), unless one of the buyer's last lines asked for a call or a time to come back.
@@ -4118,12 +4246,17 @@ export class VoiceEngine {
                 ? await this.refuseRecorded(turn, callId, name, args, { rule: CONTRACT_CLOSED_RULE, why: contractBlock.why })
                 : optOutDone ?? await this.runRecorded(turn, callId, name, args);
     if (optOutDone) this.log.info(voiceLine(this.sessionId, "tool record_opt_out not run again: the app already recorded the buyer's opt-out"));
-    if (quoteHeld) this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the quote waits for the team's approval"));
+    if (quoteHeld) {
+      this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the quote waits for the team's approval"));
+      this.traceGuard("order_form.held_for_approval");
+    }
+    if (contractBlock) this.traceGuard("contract.closed", name);
     // The conversation's latest quote: held for approval (the order form waits), or ready (the hold is lifted).
     const heldNow = name === "create_quote" && r.outcome === "ok" && isHeldQuoteResult(r.result);
     if (heldNow) {
       this.heldQuote = { id: typeof r.result.quote_id === "string" ? r.result.quote_id : null };
       this.log.info(voiceLine(this.sessionId, "tool create_quote held for approval: totals withheld from the model"));
+      this.traceGuard("quote.held_for_approval");
     } else if (name === "create_quote" && r.outcome === "ok" && r.result.status === "ready") {
       this.heldQuote = null;
     }
@@ -4131,13 +4264,23 @@ export class VoiceEngine {
     if (name === "create_quote" && r.outcome === "refused" && this.leanPriceOn() && (r.result.rule === "Before-quote fields missing" || r.result.rule === "Assumption needed")) {
       this.quoteFieldsRefusedLine = this.priceLineNow();
     }
-    if (smallerGate === "no") this.log.info(voiceLine(this.sessionId, "tool create_quote held: a smaller quote the buyer did not ask for"));
-    if (formGate === "no") this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the buyer has not agreed to it yet"));
+    if (smallerGate === "no") {
+      this.log.info(voiceLine(this.sessionId, "tool create_quote held: a smaller quote the buyer did not ask for"));
+      this.traceGuard("quote.smaller_held");
+    }
+    if (formGate === "no") {
+      this.log.info(voiceLine(this.sessionId, "tool send_order_form held: the buyer has not agreed to it yet"));
+      this.traceGuard("order_form.not_agreed");
+    }
     if (kept.length) {
       this.log.info(voiceLine(this.sessionId, `tool update_deal_state: ${kept.length} lowered number(s) kept as the buyer said`));
+      this.traceGuard("deal.lowered_kept", kept.length);
       r.result = data ? { ...r.result, kept_as_buyer_said: kept, ...KEPT_DATA } : { ...r.result, kept_as_buyer_said: kept, kept_message: keptMessage(kept) };
     }
-    if (removeGate === "no") this.log.info(voiceLine(this.sessionId, "tool create_quote held: removes a line the buyer did not ask to remove"));
+    if (removeGate === "no") {
+      this.log.info(voiceLine(this.sessionId, "tool create_quote held: removes a line the buyer did not ask to remove"));
+      this.traceGuard("quote.removal_held");
+    }
     // One line per tool call: its name, outcome and time (never its arguments or result).
     this.log.info(voiceLine(this.sessionId, `tool ${clip(name, 40)} ${r.outcome} ${Math.round(this.clock.now() - t0)}ms`));
     // The model's view (lib/agent/tools.ts resultForModel, as in chat): the app's own record (check_offer's binding
@@ -4181,6 +4324,8 @@ export class VoiceEngine {
     // Without call wiring v2 (update_deal_state's own block only): the stage with the call's stage definitions, here
     // after the call wording (callStage applies them itself, last).
     else if (typeof forModel.stage === "string") forModel = { ...forModel, stage: this.stageText(forModel.stage) };
+    // The trace: the step of the stage block this result carries (derived here, or read from the tool's own block).
+    const sentStep = this.callTrace ? this.resultStep(staged?.step, forModel, r) : null;
     // Call wiring v2 (test calls): one next-action line from the offer data fields (standing_offer on a check_offer
     // with nothing more, matching_offer on a create_quote "Discount not from an offer"), built from the tool's own result.
     if (this.profile && this.wiringV2()) {
@@ -4299,6 +4444,7 @@ export class VoiceEngine {
       // Test calls: a block cut short next to words to say is not the block received (the next result, update_deal_state's
       // included, carries it whole).
       if (staged && this.conn && stageWhole && !(staged.trimmed && this.testCallFixes())) this.stageSentConn = staged.key;
+      if (sentStep && this.conn) this.traceStep = sentStep;
     }
     this.traceCallAt.delete(callId);
     turn.awaitingContinuation = true;
@@ -4420,7 +4566,7 @@ export class VoiceEngine {
    * update_deal_state already carries its own block (the tool derived it); any other tool: the stage derived here
    * exactly as update_deal_state derives it (loadStageFacts + deriveStage on the deal state now), in call wording.
    */
-  private async callStage(name: string, forModel: Record<string, unknown>): Promise<{ forModel: Record<string, unknown>; key: string; trimmed: boolean } | null> {
+  private async callStage(name: string, forModel: Record<string, unknown>): Promise<{ forModel: Record<string, unknown>; key: string; trimmed: boolean; step?: TurnStep } | null> {
     const profile = this.profile!;
     const { account, conv, version } = this.loaded!;
     // The block as the profile words it for a call (guarded: the quote flow, what a quote needs); on a test call, the
@@ -4445,7 +4591,9 @@ export class VoiceEngine {
     const st = deriveStage({
       ...facts, playbook: version.playbook, fields: deal?.fields ?? null, objections: deal?.objections ?? null, agentMessages: this.effectiveAgentMessages(),
     });
-    return callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction), st.step.kind), title: stepLabelOf(this.steps, st.step), own: false, last: this.stageSentConn });
+    const staged = callStageResult({ forModel, block: await hinted(profile.stageText(st.instruction), st.step.kind), title: stepLabelOf(this.steps, st.step), own: false, last: this.stageSentConn });
+    // The trace: the step this block is for, as derived (the call's label); never sent.
+    return this.callTrace ? { ...staged, step: { ...stepFromResult(st), label: stepLabelOf(this.steps, st.step) } } : staged;
   }
 
   /**
@@ -5012,6 +5160,7 @@ export class VoiceEngine {
     this.noticeHeld = false;
     check.ask = "sent";
     this.log.info(voiceLine(this.sessionId, "recording notice: asked after the first line (missing)"));
+    this.traceGuard("recording_notice.asked");
     this.noteSent("recording notice", true);
     this.conn.requestResponse(noticeAfterPrompt(this.sayIn()));
   }
@@ -5052,6 +5201,8 @@ export class VoiceEngine {
         result: p.r.result, outcome: p.r.outcome, rule: p.r.rule ?? null,
       })));
       this.lastLine = { ...last, tools: last.tools + turn.tools.length };
+      // The trace: these tools belong to that line's record (fire-and-forget).
+      this.traceLateTools(last.messageId, turn.tools);
       return;
     }
     const toolRows = (messageId: string, from: number) => turn.tools.map((p, i) => ({
@@ -5075,6 +5226,8 @@ export class VoiceEngine {
         exists(q.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, conv.id), eq(conversations.status, "open")))),
       ))]),
     ]);
+    // The trace: this line's record, written off the call's path (never awaited; a failure leaves the line as stored).
+    this.traceRow(messageId, turn.tools);
     this.agentMessages++;
     this.firstLineStored = true;
     // B3 (c): the first line said the recording notice (whole, before any cut): marked on the session now.

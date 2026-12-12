@@ -32,6 +32,7 @@ import { hasDialablePhone, isUnverifiedLead } from "@/lib/leads/unverified";
 import { SMS_EVENTS } from "@/lib/sms/rules";
 import { SPEND_CAP_HANDOFF_EVENT } from "@/lib/agent/thread-markers";
 import type { Conversation, Lead } from "@/db/schema";
+import { recordOpener } from "@/lib/trace/record";
 
 export type Delivery = { delivered: true } | { delivered: false; reason: string };
 
@@ -287,6 +288,8 @@ export async function startWhatsAppConversation(
     }),
     q.update(channelConnections).set({ lastOutboundAt: now, lastError: null }).where(eq(channelConnections.id, connection.id)),
   ]);
+  // The opener's trace record (lib/trace): the approved template, no playbook question. After the send, never failing it.
+  await recordOpener(db, { accountId, conversationId, messageId, opening: { source: "whatsapp_template", language: lead.language } });
   if (actor.actingAs) await writeAudit(db, actor, { accountId, action: "conversation.started", targetType: "lead", targetId: leadId, details: { conversationId } });
   return { ok: true, conversationId, messageId };
 }

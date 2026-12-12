@@ -24,6 +24,7 @@ import { seesPlatformDetails } from "@/lib/auth/display";
 import { sendTemplateAction } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { ScrollThreadToEnd } from "./scroll-end";
+import { ConversationTabs } from "./tabs";
 import { SimulatedChip, TestLabChip } from "../leads/simulated-chip";
 import { loadDealPane, objectionLine } from "@/lib/leads/deal-pane";
 import { DealStatePane, ObjectionList } from "../leads/[leadId]/deal-pane";
@@ -32,6 +33,7 @@ import { chatPath } from "@/lib/simulator/token";
 import { publicUrl } from "@/lib/orders/token";
 import { isWebChat, SIMULATOR_CHANNEL } from "@/lib/simulator/rules";
 import { agentStepsFor } from "@/lib/conversations/agent-steps-server";
+import { turnLinesFor } from "@/lib/trace/show";
 import { listLineText, listPreview, needsYouLine, type PreviewFacts } from "@/lib/conversations/preview";
 import { previewFacts } from "@/lib/conversations/preview-data";
 
@@ -124,6 +126,8 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const notice = one(sp.notice) || undefined;
   // "Show agent steps" in the thread header: the URL wins, else this person's workspace choice (off by default).
   const showSteps = await agentStepsFor("workspace", me.id, sp.steps);
+  // The agent traces' lines (WP2), only while the steps are shown: one query, the small records only.
+  const traceLines = thread && selected && showSteps ? await turnLinesFor(appDb, account.id, selected.conv.id, t) : null;
   const templateError = one(sp.template_error) || undefined;
   const rows = list?.rows ?? [];
   const groups = filter === "all"
@@ -135,6 +139,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
       <AutoRefresh />
       <header className="sas-page-head">
         <h1 className="sas-title">{t("inbox.title")}</h1>
+        <ConversationTabs slug={account.slug} current="inbox" />
         <div className="sas-page-head__actions">
           <MarketSwitcher slug={account.slug} selection={selection} returnTo={switcherReturnTo(base, sp, ["page", "c", "notice", "template_error"])} />
         </div>
@@ -329,6 +334,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
                       leadOptedOut={selected.lead.status === "opted_out"} notice={notice === "template_sent" ? undefined : notice}
                       leadStatus={selected.lead.status} notes={thread.notes} rawToolNames={seesPlatformDetails(access)}
                       steps={{ show: showSteps, back: `${qs({})}#thread` }}
+                      traces={traceLines ? { lines: traceLines.lines } : undefined}
                     />
                     {thread.chatWindow && !thread.chatWindow.open && selected.lead.status !== "opted_out" ? (
                       <section className="sas-stack-2 sas-inbox__templates" aria-labelledby="tpl-h">
