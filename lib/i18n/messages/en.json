@@ -2368,6 +2368,7 @@
   "playbook.play.restore_title": "Restore the default card?",
   "playbook.play.restore_body": "The agent goes back to the platform's card for {play}. Your card is kept in the version history, and your facts stay.",
   "playbook.play.own_note": "Your facts for this play stay as they are. The core rules still apply to your card: no invented numbers, no invented urgency, a discount only within your limit.",
+  "playbook.play.amount_hint": "The agent says an amount only when it is in your price list or in this card's facts. Put prices there.",
   "playbook.play.facts_hint": "The agent uses only these. Without them it still follows the card, using general wording.",
   "playbook.play.facts_empty": "No facts yet.",
   "playbook.play.fact_n": "Fact {n}",
