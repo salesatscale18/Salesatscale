@@ -169,12 +169,24 @@ export function knowledgeOf(calls: readonly TraceCall[], hits: readonly FactHit[
   });
 }
 
-/** The objection cards the model was given this turn: update_deal_state results whose view (what the model read) carries one. */
+/**
+ * The cards the model was given this turn: update_deal_state results whose view (what the model read) carries an
+ * objection card, or the seller's "Price asked early" card (price_card, V2 chat: its moves as the steps offered).
+ */
 export function cardsOf(calls: readonly TraceCall[], playbook: Playbook): TurnCard[] {
   const out: TurnCard[] = [];
   for (const c of calls) {
     if (c.name !== "update_deal_state" || c.outcome !== "ok" || !c.view) continue;
-    const card = obj(obj(parsed(c.view))?.objection_card);
+    const view = obj(parsed(c.view));
+    const price = obj(view?.price_card);
+    if (price) {
+      out.push({
+        play: "price_early", own: effectivePlay(playbook, "price_early").own,
+        stepsOffered: Array.isArray(price.do) ? price.do.map((_, n) => n + 1) : [], stepsTaken: [],
+        approvedAnswers: 0, playFacts: playFacts(playbook.plays?.price_early).length,
+      });
+    }
+    const card = obj(view?.objection_card);
     const play = obj(c.result.objection_recorded)?.play;
     if (!card || !isPlay(play)) continue;
     const steps = (v: unknown) => (Array.isArray(v) ? v.map((s) => Number(obj(s)?.step)).filter(Number.isInteger) : []);
