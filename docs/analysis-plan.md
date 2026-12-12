@@ -78,6 +78,20 @@ No labelled corpus, no grader, no real-model output on record, no measured token
 analysed playbook into a conversation. The handover's row "not validated on a real customer's sources" still
 stands. Every prompt change so far has been judged by reading.
 
+### F. Found by the free tests (WP0, 12 Dec), not fixed
+
+`tests/integration/analysis-contract.test.ts` pins every analysis output that is dropped or never read
+(`KNOWN_LOSSES`, `KNOWN_LIMIT_MISMATCHES`). Beyond the gaps above it found:
+
+| # | Gap |
+|---|---|
+| F1 | **Discount conditions are lost.** A discount limit keeps only the percentage; "yearly plans, first year only" becomes a cap on every deal. The same holds for the rule text of meeting, hand-over and custom-pricing limits. |
+| F2 | **Hebrew speaker labels.** Only English labels map to Rep / Buyer, so the rep's own words in a Hebrew call count as a buyer's and play facts drawn from them are dropped. |
+| F3 | **"Price asked early" never reaches a chat.** Its facts only feed the figure check; its own card is not shown. An objection's own card also loses its "when". |
+| F4 | **Same-meaning questions duplicate at merge** (deduplicated only by key or identical label). |
+| F5 | **Bulk approval is keyword-based**: an innocent word that matches a money or legal pattern keeps an item out of "approve all low-risk". |
+| F6 | **The analysis tool states tighter card limits than the save accepts** (moves 5 against 7, lengths 200 / 300 against 300 / 500), and over-length text is cut, dropped or refused depending on the kind. |
+
 ### E. Housekeeping
 
 Stale docs (`docs/ai.md` on spend cap and the light model; the implementation-plan tracker), `partly_failed` sources
@@ -87,6 +101,15 @@ masking only on transcripts.
 ---
 
 ## 3. Design: a layered process
+
+Owner ruling, 11 Dec (`50d6757`): cards, objection handling and evidence are reached by the agent on demand, not
+pushed into the prompt up front. Every new output below (what is behind an objection, pains, frequency) therefore
+lands on the objection card and tool results, not in the stable prompt.
+
+Owner decisions, 12 Dec: approved to build now are four parts only: mark-only flags for what a changed or deleted
+source left behind (C3), the owner's earlier decisions given to the model (L6), the model naming the item a
+suggestion updates, and the playbook step told which sources are new or changed. The three prompt-side parts wait
+for a measured baseline (WP0). Everything else in this section stays proposed.
 
 Seven layers. Each has one job, its own inputs and outputs, its own prompt version where a model is involved, and its
 own tests. Layers 1, 3 and the split of 4 are new; the others exist and are improved.
