@@ -1,17 +1,19 @@
 import type { ReactNode } from "react";
 import { AgentPictureView } from "@/components/sas/voice/agent-picture";
+import { TurnTrace } from "@/components/sas/trace/turn-trace";
 import { t } from "@/lib/i18n";
+import type { TurnDetailView, TurnLineView } from "@/lib/trace/view";
 import { LabFold } from "./lab-fold";
-import { defaultOpen, sectionsFor, type FactGroup, type LabPhase, type LabSectionId } from "./panel-facts";
+import { defaultOpen, sectionsFor, type FactGroup, type LabPhase, type LabSectionId, type TraceItem } from "./panel-facts";
 
 type Section = { summary: ReactNode; body: ReactNode };
 
 /**
- * The test lab's side panel (owner-approved design, 4 Dec 2026): five foldable sections in a fixed order. This call
- * and Deal state show only while a conversation or call is on screen ("during"); each section opens by its phase's
+ * The test lab's side panel (owner-approved design, 4 Dec 2026): foldable sections in a fixed order. This call, Deal
+ * state and Agent steps show only while a conversation or call is on screen ("during"); each section opens by its phase's
  * default (panel-facts.ts defaultOpen) and then by the viewer's remembered choice for that phase (lab-fold.tsx).
  */
-export function LabPanel({ phase, version, call, deal, recent, versions, test }: {
+export function LabPanel({ phase, version, call, deal, recent, versions, test, trace }: {
   phase: LabPhase;
   version: (Section & { pill: string }) | null;
   call: Section | null;
@@ -20,9 +22,11 @@ export function LabPanel({ phase, version, call, deal, recent, versions, test }:
   versions: Section;
   /** "Test this agent" (lib/flow-test; FLOW_TEST_ENABLED): its own section after This version, closed by default. */
   test?: Section | null;
+  /** Agent steps: the open test chat or call's per-reply trace (LabTraceList), after Deal state, closed by default. */
+  trace?: Section | null;
 }) {
   const open = defaultOpen(phase);
-  const shown = sectionsFor(phase, { call: !!call, deal: !!deal, test: !!test }).filter((s) => s !== "version" || version);
+  const shown = sectionsFor(phase, { call: !!call, deal: !!deal, test: !!test, trace: !!trace }).filter((s) => s !== "version" || version);
   const fold = (id: LabSectionId) => {
     // The key carries the phase: a new phase starts from its own defaults and remembered choices.
     const common = { key: `${phase}:${id}`, id, phase, defaultOpen: open[id] };
@@ -35,6 +39,8 @@ export function LabPanel({ phase, version, call, deal, recent, versions, test }:
         return <LabFold {...common} title={t("voice.stats.title")} summary={call!.summary}>{call!.body}</LabFold>;
       case "deal":
         return <LabFold {...common} title={t("lab.deal_state")} summary={deal!.summary} className={deal!.className} data={deal!.data}>{deal!.body}</LabFold>;
+      case "trace":
+        return <LabFold {...common} title={t("lab.panel.trace.title")} summary={trace!.summary} data={{ "data-lab-trace": "" }}>{trace!.body}</LabFold>;
       case "recent":
         return <LabFold {...common} title={recent.title} summary={recent.summary}>{recent.body}</LabFold>;
       case "versions":
@@ -92,5 +98,36 @@ export function VersionFacts({ groups, initials, brandColor }: { groups: FactGro
         </div>
       ))}
     </>
+  );
+}
+
+/** One row of Agent steps: the reply's trace line, with the loaders the page bound for it (server actions). */
+export type LabTraceRow = TraceItem<TurnLineView> & {
+  loadDetail: () => Promise<TurnDetailView | null>;
+  /** Platform staff only: the instructions text, on demand. */
+  loadInstructions?: () => Promise<string | null>;
+};
+
+/**
+ * Agent steps' body (WP6): each agent reply or spoken line of the open conversation, in order, with when it was said
+ * and its first words, then the shared trace line (components/sas/trace/turn-trace.tsx), which loads its details on
+ * first open through the same server actions as the Conversations page. No records: the empty text.
+ */
+export function LabTraceList({ rows }: { rows: LabTraceRow[] }) {
+  if (!rows.length) return <div className="lab-fold__inner"><span className="sas-small" data-lab-trace-empty="">{t("lab.panel.trace.none")}</span></div>;
+  return (
+    <div className="lab-fold__inner">
+      <ol className="lab-trace" aria-label={t("lab.panel.trace.label")}>
+        {rows.map((r) => (
+          <li key={r.id} className="lab-trace__item" data-lab-trace-row={r.id}>
+            <span className="sas-small lab-trace__head">
+              <span className="sas-num lab-trace__when">{r.when}</span>
+              <span className="lab-trace__said" dir="auto" title={r.text}>{r.text}</span>
+            </span>
+            <TurnTrace line={r.line} loadDetail={r.loadDetail} loadInstructions={r.loadInstructions} />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
