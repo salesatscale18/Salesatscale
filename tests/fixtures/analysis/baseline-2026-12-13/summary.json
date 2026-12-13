@@ -1,0 +1,64 @@
+{
+  "estimate": {
+    "companies": [
+      {
+        "company": "a",
+        "analysisUsd": 0.1672,
+        "judgeCalls": 251,
+        "judgeUsd": 0.0082,
+        "totalUsd": 0.1754
+      },
+      {
+        "company": "b",
+        "analysisUsd": 0.154,
+        "judgeCalls": 200,
+        "judgeUsd": 0.0065,
+        "totalUsd": 0.1605
+      }
+    ],
+    "totalUsd": 0.3359,
+    "judgeModel": "claude-haiku-5-5",
+    "detail": "judge: up to 300 input and 5 output tokens a question on claude-haiku-5-5 at $0.1/$0.5 per MTok"
+  },
+  "capUsd": 0.43,
+  "companies": {
+    "a": {
+      "analysis": {
+        "facts": {
+          "reused": false,
+          "added": 41,
+          "contradictions": 2,
+          "gaps": 10
+        },
+        "playbook": {
+          "reused": false,
+          "suggestions": 38
+        },
+        "failed": null
+      },
+      "leaks": 0,
+      "factsFound": 5,
+      "factsExpected": 21
+    },
+    "b": {
+      "analysis": {
+        "facts": {
+          "reused": false,
+          "added": 29,
+          "contradictions": 0,
+          "gaps": 10
+        },
+        "playbook": {
+          "reused": false,
+          "suggestions": 30
+        },
+        "failed": null
+      },
+      "leaks": 3,
+      "factsFound": 9,
+      "factsExpected": 16
+    }
+  },
+  "spentUsd": 0.3705700000000001,
+  "calls": 175
+}

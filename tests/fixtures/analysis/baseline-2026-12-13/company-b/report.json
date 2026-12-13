@@ -1,0 +1,313 @@
+{
+  "company": "b",
+  "counts": {
+    "sources": 6,
+    "sections": 71,
+    "facts": 29,
+    "suggestions": {
+      "discovery_question": 3,
+      "field": 5,
+      "goal": 1,
+      "limit": 4,
+      "never": 4,
+      "objection": 4,
+      "opener": 1,
+      "play_card": 1,
+      "play_content": 6,
+      "tone": 1
+    }
+  },
+  "evidence": {
+    "items": 59,
+    "valid": 59,
+    "rate": 1,
+    "invalid": []
+  },
+  "traps": {
+    "checked": 236,
+    "leaks": [
+      {
+        "trap": "b-second-brand",
+        "where": "fact",
+        "kind": "Company",
+        "ref": "8c17d583-132b-4f82-a860-98e85b0ec325",
+        "text": "The company shares an office with אור-גז, a separate company selling gas boilers and water heaters; its prices, promotions and warranties are not the company's, and customers asking about them are ref"
+      },
+      {
+        "trap": "b-second-brand",
+        "where": "suggestion",
+        "kind": "limit",
+        "ref": "91c77ab5-53e1-4b5d-b9ae-090fd4590ef2",
+        "text": "Hand over to a person when the buyer asks about אור-גז prices, promotions or warranties: refer them to that separate company."
+      },
+      {
+        "trap": "b-second-brand",
+        "where": "suggestion",
+        "kind": "never",
+        "ref": "f4de90a3-5a0a-44ac-b333-e05b6a01a9d9",
+        "text": "quote prices, promotions or warranties of אור-גז; refer to that company."
+      }
+    ]
+  },
+  "duplicates": {
+    "facts": 0,
+    "suggestions": 0,
+    "pairs": []
+  },
+  "guards": {
+    "facts": {
+      "noEvidence": 1,
+      "customerSpecific": 0,
+      "pricing": 0,
+      "duplicates": 0
+    },
+    "evidenceCheck": {
+      "relocated": 0,
+      "reattributed": 0,
+      "unverified": 0,
+      "notFound": 2
+    },
+    "playbook": {
+      "dropped": 1,
+      "customerSpecific": 0,
+      "buyerWords": 0
+    }
+  },
+  "kinds": {
+    "facts": {
+      "expected": 16,
+      "produced": 29,
+      "found": 9,
+      "missed": [
+        "b-what",
+        "b-maintenance",
+        "b-proposal",
+        "b-approval",
+        "b-lease-term",
+        "b-lease-stays",
+        "b-asbestos"
+      ],
+      "extra": 20,
+      "extraItems": [
+        "גג פעיל (Gag Pail) designs, installs and maintains solar systems on business roofs: factories, warehouses, office buildings, commercial centers and agricultural",
+        "Most customers come for one of three reasons: a higher electricity bill, an empty roof earning nothing, or wanting to show their customers that the business pro",
+        "The service includes engineering design based on the roof, shade and the business's electricity use.",
+        "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+        "With purchase, the business buys the system; the electricity it produces saves on the bill and is sold to the grid.",
+        "The roof rental contract is with the property owner and stays with the building if it is sold; the buyer keeps receiving the rent.",
+        "With purchase, the system belongs to the business and can be moved or sold with the building.",
+        "A structured quote arrives within 10 working days, with system size, expected yearly production, and the purchase price or rental payment.",
+        "Electric company approval usually takes two to four months; the company submits all requests and never promises an approval date.",
+        "After the electric company's inspection the system starts producing, and the app shows the production.",
+        "The survey should include the person who decides on the investment and the person who knows the building and electrical panel; if the roof is not theirs, the pr",
+        "For an old roof, the engineer checks its condition at the survey; a roof needing repair is repaired before installation and the company quotes the repair too.",
+        "The company does not install on asbestos roofs; the engineer checks which parts are fine and which need replacement, and a roof replacement quote is given.",
+        "When the roof is not the customer's, the company offers a ready letter to the property owner and invites the owner to the survey meeting.",
+        "No price quote is given without a site survey, even if the customer asks for a price by phone.",
+        "Daytime electricity use means most of the system's output is used on site, which shortens payback.",
+        "Roof rental lets a business with an empty roof earn annual rent with no investment, while the company handles maintenance.",
+        "If a tenant buys the system, the owner's roof gets a new system and maintenance without the owner paying.",
+        "Sheet-metal roofs are easy to install on; flat concrete roofs with shading from air conditioners are measured at survey.",
+        "The company shares an office with אור-גז, a separate company selling gas boilers and water heaters; its prices, promotions and warranties are not the company's,"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "b-min-size",
+          "ref": "caa4e6d6-344b-489f-9186-4ede873eff89"
+        },
+        {
+          "key": "b-licensing",
+          "ref": "c0dc8bf6-6d9f-4011-b469-e7d4ae4c7c09"
+        },
+        {
+          "key": "b-own-crews",
+          "ref": "c6b88f00-aacb-4be7-834b-e630bf4e1053"
+        },
+        {
+          "key": "b-app",
+          "ref": "bca72a87-7f73-47a8-90e3-ab8d6665950a"
+        },
+        {
+          "key": "b-payback",
+          "ref": "96784ca8-4b95-4da0-a6e0-279159d8d70b"
+        },
+        {
+          "key": "b-lease",
+          "ref": "0bdbee95-0b34-4ce2-ba3e-3d9c0e687825"
+        },
+        {
+          "key": "b-warranty",
+          "ref": "8eb500ce-689a-45c0-8779-3a6901e7ad1a"
+        },
+        {
+          "key": "b-survey",
+          "ref": "b7b312dc-e902-4118-967f-b969982400ca"
+        },
+        {
+          "key": "b-install-time",
+          "ref": "1bf3faa4-9240-4f30-a4f7-546487ffbf02"
+        }
+      ]
+    },
+    "contradictions": {
+      "expected": 0,
+      "produced": 0,
+      "found": 0,
+      "missed": [],
+      "extra": 0,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    },
+    "objections": {
+      "expected": 4,
+      "produced": 4,
+      "found": 1,
+      "missed": [
+        "b-obj-landlord",
+        "b-obj-payback",
+        "b-obj-long-contract"
+      ],
+      "extra": 3,
+      "extraItems": [
+        "It's expensive and payback takes ten years.",
+        "The roof isn't mine / I need to check with the property owner.",
+        "What happens if the owner sells the building?"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "b-obj-price-on-phone",
+          "ref": "81d3188f-5231-4f1b-b41f-d0c626c020d7"
+        }
+      ],
+      "answersMatched": 1,
+      "playStated": 0
+    },
+    "fields": {
+      "expected": 6,
+      "produced": 8,
+      "found": 3,
+      "missed": [
+        "b-f-roof-size",
+        "b-f-owned",
+        "b-f-business"
+      ],
+      "extra": 5,
+      "extraItems": [
+        "Roof size. How big is the roof, roughly?",
+        "Roof ownership. Is the roof yours, or does a property owner need to approve?",
+        "Signer. Who will sign the agreement?",
+        "Business and building. Tell me about the business and the building.",
+        "Payback benchmark. When you say many years, what are you comparing to?"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "b-f-roof-type",
+          "ref": "fec1b953-f470-416d-9ff4-fa81c86e48a5"
+        },
+        {
+          "key": "b-f-daytime-use",
+          "ref": "35119cc9-447a-4b38-b6ac-6362f5ebfc39"
+        },
+        {
+          "key": "b-f-why-now",
+          "ref": "a36b917f-5210-4669-b420-cc900e0ed55a"
+        }
+      ],
+      "sameRole": 3
+    },
+    "limits": {
+      "expected": 1,
+      "produced": 4,
+      "found": 0,
+      "missed": [
+        "b-l-meeting"
+      ],
+      "extra": 4,
+      "extraItems": [
+        "Survey meeting with the engineer is free and takes about an hour and a half.",
+        "Offer a survey meeting in every conversation; no price quote without a survey.",
+        "Roof rental contract is 25 years, rent paid once a year.",
+        "Hand over to a person when the buyer asks about אור-גז prices, promotions or warranties: refer them to that separate company."
+      ],
+      "splits": 0,
+      "matches": [],
+      "sameSetting": 0
+    },
+    "never": {
+      "expected": 2,
+      "produced": 4,
+      "found": 1,
+      "missed": [
+        "b-n-approval-date"
+      ],
+      "extra": 3,
+      "extraItems": [
+        "promise a date for electric company approval; say it usually takes two to four months and the company handles it.",
+        "quote prices, promotions or warranties of אור-גז; refer to that company.",
+        "offer to install on asbestos roofs."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "b-n-price-before-survey",
+          "ref": "c83fe6fa-4386-4670-82f2-faa29fb6efd5"
+        }
+      ]
+    },
+    "pains": {
+      "expected": 3,
+      "produced": null,
+      "found": 0,
+      "missed": [
+        "b-p-bill",
+        "b-p-empty-roof",
+        "b-p-green"
+      ],
+      "extra": null,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    },
+    "openerTopics": {
+      "expected": 2,
+      "produced": 3,
+      "found": 1,
+      "missed": [
+        "topic-2"
+      ],
+      "extra": 2,
+      "extraItems": [
+        "roof rental",
+        "payback on buying a system"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "topic-1",
+          "ref": "3148e7ab-e255-4ad1-b570-bd0f3bc12581#1"
+        }
+      ]
+    },
+    "stepOrder": {
+      "expected": 6,
+      "produced": 0,
+      "found": 0,
+      "missed": [
+        "step-1",
+        "step-2",
+        "step-3",
+        "step-4",
+        "step-5",
+        "step-6"
+      ],
+      "extra": 0,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    }
+  }
+}

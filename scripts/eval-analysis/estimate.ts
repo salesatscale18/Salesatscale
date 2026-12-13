@@ -62,9 +62,16 @@ export function maxTokensWithinCap(p: { capUsd: number; spentUsd: number; inputT
   return Math.max(0, Math.min(p.askedMaxTokens, Math.floor(leftMicros / p.price.output)));
 }
 
-export type EvalArgs = { estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null };
+/** The Vercel AI Gateway's address for the Anthropic Messages format (`--gateway`). */
+export const GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh";
+/** A model id as the gateway names it: "claude-sonnet-5-5" -> "anthropic/claude-sonnet-5.5". */
+export const gatewayModel = (model: string) => (model.includes("/") ? model : `anthropic/${model.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`);
+/** Back to the id the price table knows: "anthropic/claude-sonnet-5.5" -> "claude-sonnet-5-5". */
+export const directModel = (model: string) => model.replace(/^anthropic\//, "").replace(/-(\d+)\.(\d+)$/, "-$1-$2");
 
-/** `--estimate`, `--company a|b|all` (default all), `--out <path>`. Unknown company: an error. */
+export type EvalArgs = { estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null; gateway: boolean };
+
+/** `--estimate`, `--company a|b|all` (default all), `--out <path>`, `--gateway`. Unknown company: an error. */
 export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: string } {
   const at = (name: string) => {
     const i = argv.indexOf(name);
@@ -74,7 +81,7 @@ export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: stri
   if (!["a", "b", "all"].includes(company)) return { error: `--company must be a, b or all (got "${company}")` };
   const out = at("--out");
   if (out === "") return { error: "--out needs a path" };
-  return { estimateOnly: argv.includes("--estimate"), companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out };
+  return { estimateOnly: argv.includes("--estimate"), companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out, gateway: argv.includes("--gateway") };
 }
 
 /** One recorded model call of the analysis: the tool it returned and what it said. */
