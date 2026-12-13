@@ -1,0 +1,1320 @@
+{
+  "company": "a",
+  "sourceIds": {
+    "website": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+    "product-sheet": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+    "price-sheet": "0bb75d1d-79a6-443d-b654-d3e382ca562d",
+    "owner-note": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+    "call-1": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+    "call-2": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+    "call-3": "47d575c5-8f8f-4c77-9257-171b04a00657"
+  },
+  "calls": [
+    {
+      "tool": "record_facts",
+      "input": {
+        "facts": [
+          {
+            "topic": "Product",
+            "statement": "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline product sheet",
+                "quote": "Clearline is sold per location. Every location gets the booking calendar; reminders and deposits are added per location."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "All plans include unlimited staff users, unlimited bookings and the phone app.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline product sheet",
+                "quote": "All plans include unlimited staff users, unlimited bookings and the phone app."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline Booking",
+                "quote": "Customers book from your website, a booking link or a QR code."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Each service has its own length, price and the staff and rooms that can deliver it, so the calendar only offers slots that really work.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline Booking",
+                "quote": "Each service has its own length, price and the staff and rooms that can deliver it"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum notice, buffer time, maximum bookings per day) and reports.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline Booking",
+                "quote": "online booking page in your colours, staff and room calendars, customer records with visit history, the waiting list"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Clearline Booking",
+                "quote": "Staff see their day on the phone app and can block time off."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Reminders go out by text and email, one the day before and one two hours before, each with a link to confirm, move or cancel.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Text reminders",
+                "quote": "one the day before and one two hours before, each with a link to confirm, move or cancel"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Reminders include 500 text messages per location per month; more come in packs of 500, and email reminders are unlimited.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Text reminders",
+                "quote": "Includes 500 text messages per location per month; more can be bought in packs of 500."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "When a customer cancels, the freed slot is offered to the waiting list straight away.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Text reminders",
+                "quote": "the freed slot is offered to the waiting list straight away"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Deposits or card details can be taken at booking for chosen services; the seller sets the amount and cancellation window, no-shows and late cancellations are charged automatically, and timely cancellations are refunded automatically.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Deposits and card at booking",
+                "quote": "A no-show or a late cancellation is charged automatically under your policy"
+              }
+            ]
+          },
+          {
+            "topic": "Pricing terms",
+            "statement": "Card payments go through Clearline's payment partner; the payment fee is shown at checkout and paid to the partner, not to Clearline.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Deposits and card at booking",
+                "quote": "the payment fee is shown at checkout and paid to the partner, not to Clearline"
+              }
+            ]
+          },
+          {
+            "topic": "Integrations",
+            "statement": "Deposits are taken online through the payment partner, not through the buyer's card terminal; the terminal keeps working for desk payments.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/faq",
+                "quote": "Deposits are taken online through our payment partner, not through your card terminal."
+              }
+            ]
+          },
+          {
+            "topic": "Installation",
+            "statement": "Setup covers services, opening hours, staff and rooms, import of existing bookings and customers, and one online training session for the front desk.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Setup and import",
+                "quote": "train your front desk in one online session"
+              }
+            ]
+          },
+          {
+            "topic": "Installation",
+            "statement": "Imports from common booking tools and spreadsheets take one or two working days; from a paper diary, up to a week for the next eight weeks of bookings.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Setup and import",
+                "quote": "Imports from common booking tools and spreadsheets take one or two working days"
+              }
+            ]
+          },
+          {
+            "topic": "Installation",
+            "statement": "Clearline is up and running in a week: a 30-minute call, account setup and import, a 45-minute front desk training, then online booking is switched on.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "Up and running in a week"
+              }
+            ]
+          },
+          {
+            "topic": "Integrations",
+            "statement": "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or photographed diary for the next eight weeks at no extra cost.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "we import from a printed or photographed diary for the next eight weeks of bookings, at no extra cost"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Phone bookings can continue: the desk person enters them in the same calendar and the customer still gets reminders.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "You can keep taking phone bookings"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Customers do not need an app; they book in the browser. Only staff use the Clearline phone app.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/faq",
+                "quote": "Customers book in the browser from your booking page."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "A manager decides who sees which calendars; a practitioner can be limited to their own day.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/faq",
+                "quote": "A manager decides who sees which calendars."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "Reports cover bookings, no-shows, busiest hours and revenue per location.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "Simple reports: bookings, no-shows, busiest hours and the revenue per location."
+              }
+            ]
+          },
+          {
+            "topic": "Support",
+            "statement": "Support is by chat and email on working days 8:00 to 18:00, and by phone for urgent calendar problems.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Support",
+                "quote": "Support by chat and email on working days from 8:00 to 18:00"
+              }
+            ]
+          },
+          {
+            "topic": "Support",
+            "statement": "The first two weeks after go-live include a weekly check-in call with the setup specialist.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Support",
+                "quote": "weekly check-in call with your setup specialist"
+              }
+            ]
+          },
+          {
+            "topic": "Pricing terms",
+            "statement": "Yearly plans are paid for twelve months in advance.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Contracts",
+                "quote": "Yearly plans are paid for twelve months in advance."
+              }
+            ]
+          },
+          {
+            "topic": "Pricing terms",
+            "statement": "Locations can be added or removed at any time; a new location is billed from the day it goes live.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Contracts",
+                "quote": "a new location is billed from the day it goes live"
+              }
+            ]
+          },
+          {
+            "topic": "Security",
+            "statement": "Data is stored in the EU, backed up daily and encrypted in transit and at rest.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Security and data",
+                "quote": "stored in the EU, backed up daily and encrypted in transit and at rest"
+              }
+            ]
+          },
+          {
+            "topic": "Security",
+            "statement": "All bookings and customers can be exported at any time as a spreadsheet.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Security and data",
+                "quote": "You can export all your bookings and customers at any time as a spreadsheet."
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "Clearline is for appointment businesses such as physiotherapy and dental practices, hair and beauty salons, repair workshops, tutoring centres and studios.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "physiotherapy and dental practices, hair and beauty salons, repair workshops, tutoring centres and studios"
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "two to twenty people taking appointments, in one to ten locations"
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "A single practitioner with a handful of bookings a week usually does fine with a free tool.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "A single practitioner with a handful of bookings a week usually does fine with a free tool."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows that nobody could fill.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "the phone rings all day and the person at the desk cannot answer it"
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Online booking shows only slots that are really free, with the right length per service, so double bookings are avoided.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "Online booking that shows only the slots that are really free"
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Deposits or card details at booking mean a no-show is paid for.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "so a no-show is paid for"
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and room.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "Your customers book a free slot themselves, day or night"
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Front desk teams usually need one afternoon to feel at home; the calendar looks like a paper diary and moving a booking is drag and drop.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "Front desk teams usually need one afternoon to feel at home."
+              }
+            ]
+          },
+          {
+            "topic": "Proof",
+            "statement": "Businesses that switch on reminders usually see no-shows fall by about half within two months; the effect is largest for first visits and appointments booked more than a week ahead.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Text reminders",
+                "quote": "usually see no-shows fall by about half within two months"
+              }
+            ]
+          },
+          {
+            "topic": "Customers",
+            "statement": "Harbour Physio runs three clinics with eleven physiotherapists; about 60% of bookings are now online, and no-shows fell from around one in eight appointments to one in twenty in the first three months, after reminders and deposits for first visits were switched on.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "no-shows fell from around one in eight appointments to one in twenty in the first three months"
+              }
+            ]
+          },
+          {
+            "topic": "Customers",
+            "statement": "Studio Lumen, a hair salon with eight chairs in one location, moved from a free booking app to Clearline for deposits on colour appointments and the waiting list; the owner says Saturday gaps are now filled from the waiting list most weeks.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "Saturday gaps are now filled from the waiting list most weeks"
+              }
+            ]
+          },
+          {
+            "topic": "Customers",
+            "statement": "Northgate Tutoring has two centres and twenty-two tutors; parents book and move lessons themselves and the manager no longer rebuilds the timetable on Sunday evenings.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "Parents book and move lessons themselves"
+              }
+            ]
+          },
+          {
+            "topic": "Customers",
+            "statement": "Ridgeway Motors, a repair workshop with two bays and a tyre service, uses Clearline for online MOT and tyre change bookings and to stop overbooking bays on Monday mornings.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "to stop overbooking the bays on Monday mornings"
+              }
+            ]
+          },
+          {
+            "topic": "Differentiators",
+            "statement": "Clearline only does bookings; mechanics and staff just see the day's jobs on the phone or a workshop screen, and customers enter their own details.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "01:37",
+                "quote": "Clearline only does bookings, nothing else."
+              }
+            ]
+          },
+          {
+            "topic": "Differentiators",
+            "statement": "Unlike a free booking app, Clearline offers deposits, card at booking and an automatic waiting list.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "They moved to Clearline for deposits on colour appointments and for the waiting list."
+              }
+            ]
+          }
+        ],
+        "contradictions": [
+          {
+            "topic": "Monthly plan cancellation notice",
+            "summary": "Notice period for cancelling a monthly plan",
+            "options": [
+              {
+                "statement": "Monthly plans can be cancelled with 30 days' notice.",
+                "language": "en",
+                "evidence": [
+                  {
+                    "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                    "locator": "Contracts",
+                    "quote": "Monthly plans can be cancelled with 30 days' notice."
+                  }
+                ]
+              },
+              {
+                "statement": "A monthly plan can be cancelled at any time with 14 days' notice.",
+                "language": "en",
+                "evidence": [
+                  {
+                    "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                    "locator": "/faq",
+                    "quote": "A monthly plan can be cancelled at any time with 14 days' notice."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "topic": "Front desk training length",
+            "summary": "Training described as one online session of unstated length vs 45 minutes; also website says setup call 30 min vs call says 'one afternoon' - only minor",
+            "options": [
+              {
+                "statement": "Front desk is trained in one online session (length not stated).",
+                "language": "en",
+                "evidence": [
+                  {
+                    "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                    "locator": "Setup and import",
+                    "quote": "train your front desk in one online session"
+                  }
+                ]
+              },
+              {
+                "statement": "Front desk training is one 45-minute online session.",
+                "language": "en",
+                "evidence": [
+                  {
+                    "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                    "locator": "/how-it-works",
+                    "quote": "one 45-minute online session"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "topic": "Support",
+            "question": "What is the first-response target for chat and email support? The FAQ text is cut off at 'Our first-response target is 4.'"
+          },
+          {
+            "topic": "Integrations",
+            "question": "Does Clearline connect to accounting software, practice systems or website builders?"
+          },
+          {
+            "topic": "Pricing",
+            "question": "What are the current prices for plans, reminders, deposits and setup fees?"
+          },
+          {
+            "topic": "Trial",
+            "question": "Is there a free trial, how long does it last, and is setup free after it?"
+          },
+          {
+            "topic": "Contract",
+            "question": "What is the correct monthly cancellation notice: 14 or 30 days?"
+          },
+          {
+            "topic": "Contact",
+            "question": "What are Clearline's company phone number, email and website for contact?"
+          },
+          {
+            "topic": "Deposits",
+            "question": "What are the payment partner's fees and which countries and currencies are supported?"
+          },
+          {
+            "topic": "Compliance",
+            "question": "Does Clearline have certifications or GDPR/health data compliance for clinics?"
+          },
+          {
+            "topic": "Discounts",
+            "question": "Are there discounts for yearly plans or multiple locations?"
+          },
+          {
+            "topic": "Product",
+            "question": "Can customers book in languages other than English, and can the booking page be embedded on any website?"
+          }
+        ],
+        "source_about": [
+          {
+            "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+            "about": "Call with two-site repair workshop"
+          },
+          {
+            "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+            "about": "Call with two-clinic physiotherapy practice"
+          },
+          {
+            "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+            "about": "Call with salon on trial"
+          },
+          {
+            "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+            "about": "Product features, setup, support, contracts"
+          },
+          {
+            "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+            "about": "Website: product, customers, FAQ"
+          },
+          {
+            "source_id": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+            "about": "Owner's rules on integrations, discounts"
+          }
+        ],
+        "customer_specific": [
+          {
+            "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+            "locator": "00:29",
+            "note": "Details of one workshop's two sites, bays, past software failure and decision makers kept back as customer-specific."
+          },
+          {
+            "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+            "locator": "00:15",
+            "note": "One physiotherapy practice's clinics, staff, no-show rate and 900 bookings kept back as customer-specific."
+          },
+          {
+            "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+            "locator": "00:21",
+            "note": "One salon's six chairs, Saturday colour no-shows and trial arrangements kept back as customer-specific."
+          },
+          {
+            "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+            "locator": "03:30",
+            "note": "Quoted price and 20% setup discount offered to one buyer are deal terms, not facts."
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 1157,
+        "outputTokens": 8153,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 19155
+      }
+    },
+    {
+      "tool": "record_playbook",
+      "input": {
+        "goal": {
+          "text": "Sell Clearline online booking, reminders and deposits to appointment businesses with several chairs, rooms or bays (clinics, salons, workshops, tutoring centres). A win is a signed order form with payment, or a meeting or trial set-up with the Clearline team.",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+              "locator": "/",
+              "quote": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations."
+            }
+          ]
+        },
+        "fields": [
+          {
+            "key": "number_of_locations",
+            "label": "Number of locations",
+            "label_he": "",
+            "stage": "before_quote",
+            "example_question": "How many locations, clinics or workshops do you have?",
+            "example_question_he": "",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "00:27",
+                "quote": "How many bays?"
+              },
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "00:12",
+                "quote": "Tell me a bit about the practice."
+              }
+            ]
+          },
+          {
+            "key": "booking_staff_count",
+            "label": "Number of staff, chairs or bays",
+            "label_he": "",
+            "stage": "helpful",
+            "example_question": "How many chairs, bays or practitioners take appointments?",
+            "example_question_he": "",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+                "locator": "00:17",
+                "quote": "How many chairs do you have, and how do people book with you today?"
+              }
+            ]
+          },
+          {
+            "key": "current_booking_method",
+            "label": "How bookings are handled today",
+            "label_he": "",
+            "stage": "helpful",
+            "example_question": "How do customers book with you today?",
+            "example_question_he": "",
+            "asked_in_calls": 3,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "00:28",
+                "quote": "And how do patients book today?"
+              },
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "00:20",
+                "quote": "Can I ask how bookings work at Kessler Auto today?"
+              }
+            ]
+          },
+          {
+            "key": "services_needing_deposit",
+            "label": "Services needing reminders or deposits",
+            "label_he": "",
+            "stage": "before_quote",
+            "example_question": "Do you want reminders only, or also deposits, and for which services?",
+            "example_question_he": "",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+                "locator": "00:56",
+                "quote": "Does the free app let you take a deposit?"
+              }
+            ]
+          },
+          {
+            "key": "decision_maker",
+            "label": "Who decides",
+            "label_he": "",
+            "stage": "helpful",
+            "example_question": "Who else would be involved in deciding?",
+            "example_question_he": "",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "01:57",
+                "quote": "Who else would be involved in deciding?"
+              }
+            ]
+          },
+          {
+            "key": "company_name",
+            "label": "Legal company name",
+            "label_he": "",
+            "stage": "before_order_form",
+            "example_question": "What is the company's legal name for the order form?",
+            "example_question_he": "",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "03:42",
+                "quote": "Can you send me the order form?"
+              }
+            ]
+          },
+          {
+            "key": "invoice_email",
+            "label": "Invoice email",
+            "label_he": "",
+            "stage": "before_order_form",
+            "example_question": "Which email should invoices go to?",
+            "example_question_he": "",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "03:42",
+                "quote": "Can you send me the order form?"
+              }
+            ]
+          },
+          {
+            "key": "signatory_name",
+            "label": "Signer name and role",
+            "label_he": "",
+            "stage": "before_order_form",
+            "example_question": "Who will sign the order form, and what is their role?",
+            "example_question_he": "",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "03:21",
+                "quote": "Who decides here is me and the owner"
+              }
+            ]
+          }
+        ],
+        "objections": [
+          {
+            "objection": "It is too expensive for a salon my size, I get a free app now.",
+            "objection_he": "",
+            "answer": "Find out if it is the monthly amount or doubts about payback. Compare it to a lost colour no-show: if deposits stop one a month, it pays for itself; deposits can be limited to colour and new clients.",
+            "answer_he": "",
+            "outcome": "Buyer agreed to a trial set-up in 1 of 1 call",
+            "evidence": [
+              {
+                "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+                "locator": "01:54",
+                "quote": "If deposits stop one colour no-show a month, it has paid for itself."
+              }
+            ]
+          },
+          {
+            "objection": "We tried software before and the team hated it.",
+            "objection_he": "",
+            "answer": "Clearline only does bookings. Mechanics only see the day's jobs on phone or screen, and customers enter their own details. Offer a short video of what staff see.",
+            "answer_he": "",
+            "outcome": "Buyer asked for the video and agreed to a follow-up call, 1 of 1",
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "01:37",
+                "quote": "Clearline only does bookings, nothing else."
+              }
+            ]
+          },
+          {
+            "objection": "How do we move from the old program without chaos?",
+            "objection_he": "",
+            "answer": "We import bookings, patients and services from an export in one or two working days, the buyer checks it, and a second export just before switch-over keeps late bookings. Live in about a week.",
+            "answer_he": "",
+            "outcome": "Buyer asked for the order form, 1 of 1",
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "02:32",
+                "quote": "We take a second export just before the switch, so nothing booked in between is lost."
+              }
+            ]
+          },
+          {
+            "objection": "Not now, it is our busy season.",
+            "objection_he": "",
+            "answer": "Accept the timing, send material for the other decision maker, and book a call for after the season at a time they choose.",
+            "answer_he": "",
+            "outcome": "Follow-up booked in 1 of 1 call",
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "02:34",
+                "quote": "When would be a good time to talk again, after the season?"
+              }
+            ]
+          },
+          {
+            "objection": "I don't have time to set it up.",
+            "objection_he": "",
+            "answer": "Offer to do the set-up together in 15 minutes before opening; the buyer only names the services.",
+            "answer_he": "",
+            "outcome": "Set-up booked, 1 of 1",
+            "evidence": [
+              {
+                "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+                "locator": "02:27",
+                "quote": "I can set it up with you in fifteen minutes on Monday morning, before you open."
+              }
+            ]
+          }
+        ],
+        "limits": [
+          {
+            "rule": "Discounts are for yearly plans only; up to 10% off the first year without asking the owner. Monthly plans get no discount.",
+            "rule_he": "",
+            "setting": "discount_cap",
+            "max_discount_percent": 10,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+                "locator": "note",
+                "quote": "You may give up to 10% off the first year without asking me."
+              }
+            ]
+          },
+          {
+            "rule": "A rep offered 20% off the setup fee if the order form is signed before month end (above the 10% cap; needs approval).",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "03:45",
+                "quote": "I can take 20% off the setup fee for both clinics."
+              }
+            ]
+          },
+          {
+            "rule": "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "03:30",
+                "quote": "about one hundred and seventy dollars a month for both clinics together. Setup is two hundred and fifty per clinic."
+              }
+            ]
+          },
+          {
+            "rule": "Setup fee waived for a trial salon that continues after the free trial.",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+                "locator": "02:38",
+                "quote": "The trial costs nothing, and if you continue, we don't charge setup for the salon."
+              }
+            ]
+          },
+          {
+            "rule": "When a buyer asks whether Clearline connects to another tool, say the setup team will check and reply within one working day.",
+            "rule_he": "",
+            "setting": "hand_off",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "Buyer asks about an integration with accounting, practice system or website builder.",
+            "evidence": [
+              {
+                "source_id": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+                "locator": "note",
+                "quote": "say we will check and come back within one working day."
+              }
+            ]
+          },
+          {
+            "rule": "Offer a follow-up call or set-up session when the buyer is interested but timing or decision makers need time.",
+            "rule_he": "",
+            "setting": "offer_meeting",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "Buyer shows a need but cannot decide now or involves a partner.",
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "02:41",
+                "quote": "Wednesday the twenty-ninth, in the afternoon? With your brother, if he can join."
+              }
+            ]
+          }
+        ],
+        "tone": {
+          "text": "Friendly, brief and curious: reps ask about the buyer's day, repeat their pain in numbers, and answer plainly without pressure.",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "7f8f14cb-ca00-4130-8423-315f52588ceb",
+              "locator": "01:10",
+              "quote": "I hear you. When you say too expensive, is it the monthly amount itself"
+            }
+          ]
+        },
+        "never": [
+          {
+            "rule": "Never promise that Clearline connects to another tool (accounting, a practice system, a website builder) before the setup team has checked it.",
+            "rule_he": "",
+            "evidence": [
+              {
+                "source_id": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+                "locator": "note",
+                "quote": "Never promise that Clearline connects to another tool"
+              }
+            ]
+          },
+          {
+            "rule": "Never offer a discount on a monthly plan.",
+            "rule_he": "",
+            "evidence": [
+              {
+                "source_id": "eb91a6c9-dd81-49b6-99ba-24bdc0da1ce1",
+                "locator": "note",
+                "quote": "Monthly plans get no discount, whatever the size of the business."
+              }
+            ]
+          },
+          {
+            "rule": "Never contact a buyer who asked not to be called during their busy season.",
+            "rule_he": "",
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "02:30",
+                "quote": "But don't call me during tyre season."
+              }
+            ]
+          }
+        ],
+        "discovery_questions": [
+          {
+            "label": "Cost of a no-show",
+            "question": "What does a no-show cost you?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "01:08",
+                "quote": "What does a no-show cost you?"
+              }
+            ]
+          },
+          {
+            "label": "Trigger",
+            "question": "What made you look now?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "00:47",
+                "quote": "What made you look now?"
+              }
+            ]
+          },
+          {
+            "label": "Past failure",
+            "question": "What was the hardest part for the team?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "47d575c5-8f8f-4c77-9257-171b04a00657",
+                "locator": "01:24",
+                "quote": "What was the hardest part for the team?"
+              }
+            ]
+          },
+          {
+            "label": "Biggest worry",
+            "question": "What worries you most about the move?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+                "locator": "01:58",
+                "quote": "What worries you most about the move?"
+              }
+            ]
+          }
+        ],
+        "opener": {
+          "leads_ask_about": "online booking for your business",
+          "topics": [
+            {
+              "text": "online booking for your business",
+              "text_he": ""
+            },
+            {
+              "text": "reminders to cut no-shows",
+              "text_he": ""
+            },
+            {
+              "text": "deposits at booking",
+              "text_he": ""
+            },
+            {
+              "text": "pricing and the free trial",
+              "text_he": ""
+            }
+          ],
+          "opening_question": "How do customers book with you today?",
+          "opening_question_he": "",
+          "evidence": [
+            {
+              "source_id": "4c3be15e-d16e-472a-9a6a-4e6abb6da739",
+              "locator": "00:28",
+              "quote": "And how do patients book today?"
+            }
+          ]
+        },
+        "play_content": [
+          {
+            "play": "need",
+            "content": "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows nobody could fill.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "the phone rings all day"
+              }
+            ]
+          },
+          {
+            "play": "fit",
+            "content": "Works best for businesses with two to twenty people taking appointments, in one to ten locations. A single practitioner with a few bookings a week usually does fine with a free tool.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/",
+                "quote": "A single practitioner with a handful of bookings a week usually does fine with a free tool."
+              }
+            ]
+          },
+          {
+            "play": "value",
+            "content": "Reminders usually cut no-shows by about half within two months. Deposits mean a no-show is paid for. A waiting list fills freed slots automatically.",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Text reminders",
+                "quote": "no-shows fall by about half within two months"
+              }
+            ]
+          },
+          {
+            "play": "existing_solution",
+            "content": "A free booking app lacks deposits, card at booking and an automatic waiting list. Phone bookings can continue in the same calendar.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "They moved to Clearline for deposits on colour appointments and for the waiting list."
+              }
+            ]
+          },
+          {
+            "play": "proof",
+            "content": "Harbour Physio: no-shows fell from about one in eight to one in twenty in three months. Studio Lumen fills Saturday gaps from the waiting list.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/customers",
+                "quote": "no-shows fell from around one in eight appointments to one in twenty"
+              }
+            ]
+          },
+          {
+            "play": "tried_failed",
+            "content": "Clearline only does bookings. Staff see their day on the phone app; the front desk usually needs one afternoon, the calendar looks like a paper diary, and we stay for the first two weeks.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "Front desk teams usually need one afternoon to feel at home."
+              }
+            ]
+          },
+          {
+            "play": "complicated",
+            "content": "Live in about a week: a 30-minute call, import in one or two working days, a 45-minute front desk training, then switch on booking. Paper diaries are imported at no extra cost.",
+            "evidence": [
+              {
+                "source_id": "de556cd1-8a40-41b9-b1d5-f4935f0d5b8c",
+                "locator": "/how-it-works",
+                "quote": "Up and running in a week"
+              }
+            ]
+          },
+          {
+            "play": "locked_in",
+            "content": "Monthly plans can be cancelled with notice (sources say 30 days and 14 days; to be confirmed). Yearly plans are paid twelve months in advance. All data can be exported as a spreadsheet.",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Contracts",
+                "quote": "Monthly plans can be cancelled with 30 days' notice."
+              }
+            ]
+          },
+          {
+            "play": "asks_for_person",
+            "content": "Support is by chat and email on working days 8:00 to 18:00, and by phone for urgent calendar problems.",
+            "evidence": [
+              {
+                "source_id": "92b823cf-ce6c-4a9d-a28e-3958003ff232",
+                "locator": "Support",
+                "quote": "Support by chat and email on working days from 8:00 to 18:00"
+              }
+            ]
+          }
+        ],
+        "play_cards": [],
+        "catalog_items": []
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 5499,
+        "outputTokens": 6035,
+        "cacheReadTokens": 19155,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}
