@@ -6,8 +6,8 @@
  * pipeline (analyzeSources: parse, guards, storage); every suggestion is then accepted (limits and catalog item texts
  * apply on approval), "Save as agent draft" merges the rest, and the catalog draft is published. Then two REAL test-lab
  * chat turns run on the draft (ScriptedLlm: one in English, one in Hebrew), each calling lookup_knowledge and saving an
- * objection, so the agent's whole input is captured: the V2 stable prompt, the per-turn context, the conversation
- * history (the opener), the objection card of the save and the lookup result.
+ * objection and a price question, so the agent's whole input is captured: the V2 stable prompt, the per-turn context,
+ * the conversation history (the opener), the objection card and the price card of the save, and the lookup result.
  *
  * For each field: where its value lands (paths in the draft playbook, the catalog, the price list draft, the facts
  * table; null = dropped) and which part of the agent's input carries it ("no" = never read). CONTRACT pins all of it.
@@ -145,7 +145,7 @@ export const CONTRACT: Record<string, Row> = {
   "play_content[sale].content": { lands: "playbook.plays.value.facts[].text", read: ["stable"] },
   "play_content[sale].evidence.source": { lands: "playbook.plays.value.facts[].source", read: ["no"] },
   "play_content[sale].evidence.quote": { lands: null, read: ["no"] },
-  "play_content[price_early].content": { lands: "playbook.plays.price_early.facts[].text", read: ["no"] },
+  "play_content[price_early].content": { lands: "playbook.plays.price_early.facts[].text", read: ["card"] },
   "play_content[price_early].evidence.source": { lands: "playbook.plays.price_early.facts[].source", read: ["no"] },
   "play_content[price_early].evidence.quote": { lands: null, read: ["no"] },
   "play_content[objection].content": { lands: "playbook.plays.too_expensive.facts[].text", read: ["card"] },
@@ -155,19 +155,19 @@ export const CONTRACT: Record<string, Row> = {
   "play_content[safety].evidence.source": { lands: "playbook.plays.no_answer.facts[].source", read: ["no"] },
   "play_content[safety].evidence.quote": { lands: null, read: ["no"] },
 
-  "play_card[sale].when": { lands: "playbook.plays.fit.own.when", read: ["stable"] },
-  "play_card[sale].do": { lands: "playbook.plays.fit.own.do[]", read: ["stable"] },
-  "play_card[sale].example": { lands: "playbook.plays.fit.own.example", read: ["stable"] },
-  "play_card[sale].notThis": { lands: "playbook.plays.fit.own.notThis", read: ["stable"] },
+  "play_card[sale].when": { lands: "playbook.plays.fit.own.when", read: ["turn"] },
+  "play_card[sale].do": { lands: "playbook.plays.fit.own.do[]", read: ["turn"] },
+  "play_card[sale].example": { lands: "playbook.plays.fit.own.example", read: ["turn"] },
+  "play_card[sale].notThis": { lands: "playbook.plays.fit.own.notThis", read: ["turn"] },
   "play_card[sale].evidence.source": { lands: null, read: ["no"] },
   "play_card[sale].evidence.quote": { lands: null, read: ["no"] },
-  "play_card[price_early].when": { lands: "playbook.plays.price_early.own.when", read: ["no"] },
-  "play_card[price_early].do": { lands: "playbook.plays.price_early.own.do[]", read: ["no"] },
-  "play_card[price_early].example": { lands: "playbook.plays.price_early.own.example", read: ["no"] },
-  "play_card[price_early].notThis": { lands: "playbook.plays.price_early.own.notThis", read: ["no"] },
+  "play_card[price_early].when": { lands: "playbook.plays.price_early.own.when", read: ["card"] },
+  "play_card[price_early].do": { lands: "playbook.plays.price_early.own.do[]", read: ["card"] },
+  "play_card[price_early].example": { lands: "playbook.plays.price_early.own.example", read: ["card"] },
+  "play_card[price_early].notThis": { lands: "playbook.plays.price_early.own.notThis", read: ["card"] },
   "play_card[price_early].evidence.source": { lands: null, read: ["no"] },
   "play_card[price_early].evidence.quote": { lands: null, read: ["no"] },
-  "play_card[objection].when": { lands: "playbook.plays.too_expensive.own.when", read: ["no"] },
+  "play_card[objection].when": { lands: "playbook.plays.too_expensive.own.when", read: ["card"] },
   "play_card[objection].do": { lands: "playbook.plays.too_expensive.own.do[]", read: ["card"] },
   "play_card[objection].example": { lands: "playbook.plays.too_expensive.own.example", read: ["card"] },
   "play_card[objection].notThis": { lands: "playbook.plays.too_expensive.own.notThis", read: ["card"] },
@@ -236,7 +236,6 @@ export const KNOWN_LOSSES: Record<string, string> = {
   "opener.evidence.quote": "Evidence quote not kept (gap B7).",
   "play_content[sale].evidence.source": "A play fact's `source` is stored but the prompt shows the fact text only (gap B7).",
   "play_content[sale].evidence.quote": "Evidence quote not kept (gap B7).",
-  "play_content[price_early].content": "A V2 chat never shows the 'Price asked early' play (the shared price rules replace it); its facts only count as allowed figures for the figure check.",
   "play_content[price_early].evidence.source": "Stored, never shown (gap B7).",
   "play_content[price_early].evidence.quote": "Evidence quote not kept (gap B7).",
   "play_content[objection].evidence.source": "Stored, but the card's seller_facts carry the text only (gap B7).",
@@ -245,13 +244,8 @@ export const KNOWN_LOSSES: Record<string, string> = {
   "play_content[safety].evidence.quote": "Evidence quote not kept (gap B7).",
   "play_card[sale].evidence.source": "An own card keeps no origin (gap B7/C6).",
   "play_card[sale].evidence.quote": "Evidence quote not kept (gap B7).",
-  "play_card[price_early].when": "A V2 chat never shows the 'Price asked early' play, own card included.",
-  "play_card[price_early].do": "A V2 chat never shows the 'Price asked early' play, own card included.",
-  "play_card[price_early].example": "A V2 chat never shows the 'Price asked early' play, own card included.",
-  "play_card[price_early].notThis": "A V2 chat never shows the 'Price asked early' play, own card included.",
   "play_card[price_early].evidence.source": "An own card keeps no origin (gap B7/C6).",
   "play_card[price_early].evidence.quote": "Evidence quote not kept (gap B7).",
-  "play_card[objection].when": "The chat card lists the own card's moves, example and not-this, but not its `when` (an own card's steps have when: null).",
   "play_card[objection].evidence.source": "An own card keeps no origin (gap B7/C6).",
   "play_card[objection].evidence.quote": "Evidence quote not kept (gap B7).",
   "play_card[safety].evidence.source": "An own card keeps no origin (gap B7/C6).",
@@ -415,14 +409,14 @@ beforeAll(async () => {
   const facts = await db.select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, source_label: knowledgeFacts.sourceLabel, source_locator: knowledgeFacts.sourceLocator }).from(knowledgeFacts).where(eq(knowledgeFacts.accountId, acc));
   stored = { playbook: draft.playbook, catalog: catalog[0], priceList: priceList[0], facts: facts[0] };
 
-  // Two real test-lab turns on the draft (English and Hebrew), each with a lookup and an objection save.
+  // Two real test-lab turns on the draft (English and Hebrew), each with a lookup and a save of an objection and a price question.
   const requests: LlmRequest[] = [];
   for (const [language, buyer] of [["en", "Honestly it is expensive for us."], ["he", "זה יקר לנו."]] as const) {
     const c = (await startTestLabChat(db, acc, me.id, { language }))!;
     const llmChat = new ScriptedLlm([
       () => ({ content: [
         use(`ct-${language}-1`, "lookup_knowledge", { query: M["fact.statement"] }),
-        use(`ct-${language}-2`, "update_deal_state", deal(true, { objection: { play: "too_expensive", buyer_words: "expensive", step: 1, attempt: false, status: "open" } })),
+        use(`ct-${language}-2`, "update_deal_state", deal(true, { objection: { play: "too_expensive", buyer_words: "expensive", step: 1, attempt: false, status: "open" }, price_asked: true })),
       ] }),
       () => ({ content: [say(language === "en" ? "I understand. Is it more than you planned?" : "מבין. זה יותר ממה שתכננתם?")] }),
     ]);
@@ -434,7 +428,7 @@ beforeAll(async () => {
 });
 afterAll(async () => t.close());
 
-/** The agent's input by part: stable prompt, per-turn context, history (the opener), the objection card and the lookup result. */
+/** The agent's input by part: stable prompt, per-turn context, history (the opener), the cards (objection, price) and the lookup result. */
 function agentParts(requests: LlmRequest[]) {
   const out = { stable: "", turn: "", history: "", card: "", lookup_knowledge: "" };
   for (const req of requests) {
@@ -454,6 +448,7 @@ function agentParts(requests: LlmRequest[]) {
           const r = JSON.parse(b.content) as Record<string, unknown>;
           if (name === "lookup_knowledge") out.lookup_knowledge += b.content;
           if (name === "update_deal_state" && r.objection_card) out.card += JSON.stringify(r.objection_card);
+          if (name === "update_deal_state" && r.price_card) out.card += JSON.stringify(r.price_card);
         }
       }
     }
