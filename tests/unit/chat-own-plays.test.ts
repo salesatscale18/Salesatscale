@@ -17,6 +17,7 @@ import { chatStablePromptV2, stableSystemPromptV2, turnContextV2 } from "@/lib/a
 import { cardOrder, stepWhen, withMethod } from "@/lib/agent/v2/card-steps";
 import { v2ResultForModel } from "@/lib/agent/v2/tools";
 import { chatCardForSave } from "@/lib/voice-guarded/objection-card";
+import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { leanStable } from "@/lib/voice-guarded/lean";
 import { REALISTIC } from "./agent-lean-prompt.test";
 
@@ -76,13 +77,23 @@ describe("a company that edited nothing: the same bytes as before (hashes of the
     expect(sha(chatStablePromptV2(pb, seller))).toBe(BEFORE.chatDefault);
     expect(sha(chatStablePromptV2(bench, seller))).toBe(BEFORE.chatBench);
   });
-  it("turnContextV2 (per-turn context, with and without a price question; edited plays do not reach it)", () => {
+  it("turnContextV2 (per-turn context, with and without a price question)", () => {
     for (const p of [pb, bench]) {
       expect(sha(turnContextV2(p, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS }))).toBe(BEFORE.turn);
       expect(sha(turnContextV2(p, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS, priceAsks: asks }))).toBe(BEFORE.turnAsk);
     }
-    expect(sha(turnContextV2(REALISTIC, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS }))).toBe(BEFORE.turnRealistic);
-    expect(sha(turnContextV2(REALISTIC, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS, priceAsks: asks }))).toBe(BEFORE.turnAskRealistic);
+    // REALISTIC has "Finding the real need" facts: since 12 Dec 2026 (owner, cards on demand D) they are printed in the
+    // Understand step's stage block, right after its "Moves on when:" line, exactly as "## Sales plays" printed them.
+    // Without those two lines the context is the same bytes as before (the hashes above, computed before the change).
+    const moved = "\n- Finding the real need: You do not yet know enough to recommend one set.\n  This seller's facts: Most kitchens have 1 fridge sensor per fridge and 1 gateway per site.";
+    const ctx = turnContextV2(REALISTIC, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS });
+    const ctxAsk = turnContextV2(REALISTIC, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS, priceAsks: asks });
+    for (const c of [ctx, ctxAsk]) {
+      expect(c.split(moved)).toHaveLength(2);
+      expect(c).toContain(`Moves on when: you know enough to recommend one set; if you already do, recommend now.${moved}\nMissing for the quote:`);
+    }
+    expect(sha(ctx.replace(moved, ""))).toBe(BEFORE.turnRealistic);
+    expect(sha(ctxAsk.replace(moved, ""))).toBe(BEFORE.turnAskRealistic);
   });
   it("whitespace-only facts are no edit", () => {
     const def = chatStablePromptV2(pb, seller);
@@ -112,9 +123,13 @@ describe("stableSystemPromptV2 (the voice lean call's base) never moves", () => 
 describe("an edited playbook: nothing up front, as before the up-front sections (owner, 11 Dec 2026)", () => {
   // sha256 of chatStablePromptV2(EDITED_CARDS) computed from the code at 79b3564 (before the up-front sections).
   const BEFORE_EDITED = "e6766631d474b9c9aac029bca0a9127b4dfffc4eb95a869aea052eb146f20668";
-  it("the stable prompt is the same bytes as before: no own objection cards, no \"Price asked early\"", () => {
+  // Owner, 12 Dec 2026 (cards on demand D): the "Finding the real need" lines moved from "## Sales plays" to the stage
+  // block of the Understand step; put back where they were, the text is the same bytes as before.
+  const NEED_LINES = "- Finding the real need: You do not yet know enough to recommend one set.\n  This seller's facts: Most kitchens have 1 sensor per fridge.\n";
+  it("the stable prompt is the same bytes as before, less the moved need lines: no own objection cards, no \"Price asked early\"", () => {
     const stable = chatStablePromptV2(EDITED_CARDS, seller);
-    expect(sha(stable)).toBe(BEFORE_EDITED);
+    expect(stable).not.toContain("Finding the real need");
+    expect(sha(stable.replace("\n## Sales plays\n", `\n## Sales plays\n${NEED_LINES}`))).toBe(BEFORE_EDITED);
     expect(stable).not.toContain("own objection cards");
     expect(stable).not.toContain("Price asked early");
     for (const own of [PRICE_EARLY_OWN, SHORT_OWN, LONG_OWN]) {
@@ -135,6 +150,9 @@ describe("a seller's own objection card comes with the save, in full", () => {
   };
   it("every move (7, the most a save accepts), the example, the not-this and the facts, as written", () => {
     const c = saved([]) as unknown as Record<string, unknown> & { steps: { step: number; move: string }[] };
+    // Owner, 12 Dec 2026: the card's "When" line too, right after the concern.
+    expect(c.when).toBe(own.when);
+    expect(Object.keys(c).slice(0, 4)).toEqual(["method", "concern", "when", "buyer_words"]);
     expect(c.steps.map((s) => s.move)).toEqual(own.do);
     expect(c.example).toBe(own.example);
     expect(c.not_this).toBe(own.notThis);
@@ -143,5 +161,39 @@ describe("a seller's own objection card comes with the save, in full", () => {
   it("a move already taken stays in the card (taken), never dropped", () => {
     const c = saved([1, 2]) as unknown as { steps: { move: string }[]; taken: { move: string }[] };
     expect([...c.taken, ...c.steps].map((s) => s.move)).toEqual(own.do);
+  });
+});
+
+describe("an own card keeps the default's sentences as written (owner, 12 Dec 2026): never our description of them", () => {
+  const def = DEFAULT_PLAYS.too_expensive;
+  const own: PlayCard = { when: "The buyer says it costs too much.", do: ["Ask what they compare it with.", def.do[2], "Set the price against one spoiled cold room."], example: def.example, notThis: def.notThis };
+  const p = withPlays({ too_expensive: { own, facts: [{ text: "A cold room of stock is worth 15,000-40,000 ILS." }] } });
+  const card = (playbook: Playbook) => {
+    const result = { objection_recorded: { play: "too_expensive", status: "open", steps_used: [], attempts: 0 } };
+    return chatCardForSave(result, { step: null, words: "that's a lot of money" }, playbook, null, stepWhen) as unknown as Record<string, unknown> & { steps: { move: string; when: string | null }[] };
+  };
+  it("own card: its when, every move (one copied from the default), its example and not-this as saved", () => {
+    const c = card(p);
+    expect(c.when).toBe("The buyer says it costs too much.");
+    expect(c.steps.map((x) => x.move)).toEqual(own.do);
+    expect(c.steps.every((x) => x.when === null)).toBe(true);
+    expect(c.example).toBe(def.example);
+    expect(c.not_this).toBe(def.notThis);
+    expect(c).not.toHaveProperty("good_move");
+    expect(c).not.toHaveProperty("avoid");
+  });
+  it("the per-turn \"Open objection\" block shows the same card", () => {
+    const deal = { fields: {}, nextStep: null, objections: [{ play: "too_expensive", words: "that's a lot of money", status: "open", steps: [], attempts: 0 }] } as never;
+    const ctx = turnContextV2(p, deal, { agentMessages: 2, done: NO_DONE, stage: NO_STAGE_FACTS });
+    expect(ctx).toContain('"concern":"\\"Too expensive\\"","when":"The buyer says it costs too much.","buyer_words":"that\'s a lot of money"');
+    expect(ctx).toContain(JSON.stringify(def.do[2]));
+  });
+  it("a default card: as before (no when, its quoted question described, good_move and avoid)", () => {
+    const c = card(pb);
+    expect(c).not.toHaveProperty("when");
+    expect(c.steps.map((x) => x.move)).not.toContain(def.do[2]);
+    expect(c).toHaveProperty("good_move");
+    expect(c).toHaveProperty("avoid");
+    expect(c).not.toHaveProperty("example");
   });
 });

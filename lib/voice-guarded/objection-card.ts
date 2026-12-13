@@ -484,12 +484,15 @@ export function withPlainOpenObjection(text: string, plain: string): string {
 // ---------------------------------------------------------------------------
 // The chat card (V2 chat, lib/agent/v2/switch.ts). An addition only: nothing above changes, so calls are as before.
 // The SAME card data (effectivePlay, the question budget, the call role, the seller's facts and approved answers,
-// the attempts setting) and the same descriptions (wording.ts describedStep, cardDescription), in chat wording
-// (no call replacements): every step as an option with when it fits, the steps done marked, no single "do now".
+// the attempts setting) and, for a default card, the same descriptions (wording.ts describedStep, cardDescription), in
+// chat wording (no call replacements): every step as an option with when it fits, the steps done marked, no single
+// "do now". A seller's own card: its "When" line and its text as saved (owner, 12 Dec 2026).
 // ---------------------------------------------------------------------------
 
 export type ChatObjectionCard = {
   concern: string;
+  /** A seller's own card only: its "When" sentence, as written (owner, 12 Dec 2026). */
+  when?: string;
   buyer_words: string;
   /** Every step of the card, in order: what it does, when it fits (a default card), and whether it was taken already. */
   steps: { step: number; move: string; when: string | null; done: boolean }[];
@@ -521,15 +524,18 @@ export function chatPriceOffer(play: PlayKey, q: LatestQuote): string {
  */
 export function chatObjectionCard(i: ObjectionCardInput & { stepWhen: (play: PlayKey, n: number, own: boolean) => string | null }): ChatObjectionCard {
   const { role, raw, own, content, moves, max, answers, described } = cardParts(i);
-  const defaultSteps: readonly string[] = DEFAULT_PLAYS[i.play].do;
+  // A seller's own card is the company's text as saved (owner, 12 Dec 2026): its "When" line, and every move, example
+  // and "not this" as written, even one equal to the default card's (never our description of it). A default card: as
+  // before (its quoted questions described, its example and "not this" as good_move and avoid).
   const steps = moves
     .map((s) => withCallRole(s, role))
-    .map((s) => (own && !defaultSteps.includes(s) ? s : describedStep(s)));
+    .map((s) => (own ? s : describedStep(s)));
   return {
     concern: DEFAULT_PLAYS[i.play].title,
+    ...(own ? { when: withCallRole(raw.when, role) } : {}),
     buyer_words: i.words,
     steps: steps.map((move, n) => ({ step: n + 1, move, when: i.stepWhen(i.play, n + 1, own), done: i.done.includes(n + 1) })),
-    ...(described ?? { example: withCallRole(raw.example, role), not_this: withCallRole(raw.notThis, role) }),
+    ...(own || !described ? { example: withCallRole(raw.example, role), not_this: withCallRole(raw.notThis, role) } : described),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
     price_offer: chatPriceOffer(i.play, i.quote),

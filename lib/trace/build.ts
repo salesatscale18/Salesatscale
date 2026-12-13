@@ -10,6 +10,7 @@ import { deriveStage, type StageInput, type StageResult } from "@/lib/agent/core
 import { openObjections } from "@/lib/agent/core/objections";
 import { effectivePlay, factsText, playFacts } from "@/lib/agent/core/plays";
 import { readOpener, textIn, type OpenerSource } from "@/lib/agent/core/opener";
+import { salePlayLines } from "@/lib/agent/v2/sale-cards";
 import { t, type Locale } from "@/lib/i18n";
 import { sha256, stable, toolsHash } from "./hash";
 import { TURN_RECORD_V, type OpeningSource, type TurnCard, type TurnGuard, type TurnHeavy, type TurnKnowledge, type TurnRecord, type TurnRecordKind, type TurnStep } from "./types";
@@ -169,12 +170,24 @@ export function knowledgeOf(calls: readonly TraceCall[], hits: readonly FactHit[
   });
 }
 
-/** The objection cards the model was given this turn: update_deal_state results whose view (what the model read) carries one. */
+/**
+ * The cards the model was given this turn: update_deal_state results whose view (what the model read) carries an
+ * objection card, or the seller's "Price asked early" card (price_card, V2 chat: its moves as the steps offered).
+ */
 export function cardsOf(calls: readonly TraceCall[], playbook: Playbook): TurnCard[] {
   const out: TurnCard[] = [];
   for (const c of calls) {
     if (c.name !== "update_deal_state" || c.outcome !== "ok" || !c.view) continue;
-    const card = obj(obj(parsed(c.view))?.objection_card);
+    const view = obj(parsed(c.view));
+    const price = obj(view?.price_card);
+    if (price) {
+      out.push({
+        play: "price_early", own: effectivePlay(playbook, "price_early").own,
+        stepsOffered: Array.isArray(price.do) ? price.do.map((_, n) => n + 1) : [], stepsTaken: [],
+        approvedAnswers: 0, playFacts: playFacts(playbook.plays?.price_early).length,
+      });
+    }
+    const card = obj(view?.objection_card);
     const play = obj(c.result.objection_recorded)?.play;
     if (!card || !isPlay(play)) continue;
     const steps = (v: unknown) => (Array.isArray(v) ? v.map((s) => Number(obj(s)?.step)).filter(Number.isInteger) : []);
@@ -183,6 +196,30 @@ export function cardsOf(calls: readonly TraceCall[], playbook: Playbook): TurnCa
       stepsOffered: steps(card.steps), stepsTaken: steps(card.taken),
       approvedAnswers: Array.isArray(card.approved_answers) ? card.approved_answers.length : 0,
       playFacts: playFacts(playbook.plays?.[play]).length,
+    });
+  }
+  return out;
+}
+
+/** The sale plays a V2 chat's stage block may print the seller's lines of (lib/agent/v2/stage.ts). */
+const STAGE_CARD_PLAYS: readonly PlayKey[] = ["need", "fit"];
+
+/**
+ * The sale cards the model was given this turn in a "Stage now" block (V2 chat, owner 12 Dec 2026, cards on demand D):
+ * the seller's lines for "Finding the real need" / "Fitting the solution" (lib/agent/v2/sale-cards.ts salePlayLines),
+ * found in the per-turn context (`context`, system[1]) or in an update_deal_state view's `stage`. One entry per play.
+ */
+export function stageCardsOf(context: string | null, calls: readonly TraceCall[], playbook: Playbook): TurnCard[] {
+  const stages = calls.filter((c) => c.name === "update_deal_state" && c.outcome === "ok" && c.view)
+    .map((c) => obj(parsed(c.view!))?.stage).filter((x): x is string => typeof x === "string");
+  const out: TurnCard[] = [];
+  for (const play of STAGE_CARD_PLAYS) {
+    const text = salePlayLines(playbook, play);
+    if (!text || !(context?.includes(text) || stages.some((x) => x.includes(text)))) continue;
+    const { card, own } = effectivePlay(playbook, play);
+    out.push({
+      play, own, stepsOffered: own ? card.do.map((_, n) => n + 1) : [], stepsTaken: [],
+      approvedAnswers: 0, playFacts: playFacts(playbook.plays?.[play]).length,
     });
   }
   return out;
@@ -251,7 +288,7 @@ export function buildTurnRecord(i: TurnInputs): BuiltTurn {
     parts: {
       opening: i.opening ?? null,
       openObjection: open ? { play: open.play, stepsTaken: [...open.steps], attempts: open.attempts } : null,
-      cards: cardsOf(calls, i.version.playbook),
+      cards: [...stageCardsOf(system ? system[1] : null, calls, i.version.playbook), ...cardsOf(calls, i.version.playbook)],
       ...counts,
     },
     objection: objectionOf(calls),

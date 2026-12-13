@@ -7,6 +7,7 @@ import { buttonClass } from "@/components/sas/primitives";
 import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
+import { extractFigures } from "@/lib/agent/figure-check";
 import { PLAY_CARD_FIELD_MAX, PLAY_CARD_MAX_CHARS, PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, PLAY_FACTS_MAX, PLAY_MOVES, playCardChars, playCardNoted } from "@/lib/agent/play-limits";
 
 /** Limits from their one source (lib/agent/play-limits.ts; the server checks them again). Do: every move, one per line. */
@@ -16,6 +17,10 @@ const FACTS_MAX = PLAY_FACTS_MAX;
 const MAX = { when: PLAY_CARD_FIELD_MAX.when, do: PLAY_MOVES.max * PLAY_CARD_FIELD_MAX.move + 100, example: PLAY_CARD_FIELD_MAX.example, notThis: PLAY_CARD_FIELD_MAX.notThis } as const;
 
 type OwnText = { when: string; do: string; example: string; notThis: string };
+/** The card parts that get the amount hint: an amount written there is not one the agent may say (only the price list and the facts are). */
+const AMOUNT_HINT_PARTS: ReadonlySet<keyof OwnText> = new Set(["do", "example", "notThis"]);
+/** Whether a text states an amount (money or a percentage), by the reply figure check's own detector (lib/agent/figure-check.ts). */
+export const statesAmount = (text: string) => extractFigures(text).length > 0;
 /** `slot`: the named fact this row was added for (its label only; not saved). */
 type FactRow = { id: number; text: string; source: string; slot?: string };
 
@@ -91,6 +96,8 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
         onChange={(ev) => setOwn((o) => (o ? { ...o, [part]: ev.target.value } : o))} {...invalid(`${at}.${part}`)}
       />
       {err(`${at}.${part}`)}
+      {/* A hint only, never a block on the save (owner, 12 Dec 2026). */}
+      {AMOUNT_HINT_PARTS.has(part) && statesAmount(own![part]) ? <span className="sas-small" data-amount-hint={part}>{t("playbook.play.amount_hint")}</span> : null}
     </div>
   );
   const errorCount = Object.keys(e).length;
