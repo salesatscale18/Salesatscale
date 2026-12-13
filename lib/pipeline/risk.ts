@@ -8,7 +8,10 @@
  *   warranty, a contract, payment terms...). These are approved alone, with
  *   what they change shown first.
  * - "alone": a suggested own play card. Not money, but it replaces the
- *   default card of a play, so it is decided on its own (as before).
+ *   default card of a play, so it is decided on its own (as before). The same
+ *   goes for any item that would replace text the company already has (its
+ *   goal, tone or opening, or the answer of an objection in the playbook):
+ *   the caller passes what merging would do (lib/pipeline/merge.ts).
  * - "low": everything else: goal, tone, fields, discovery questions,
  *   objection answers, never-do rules, the opener, play facts and catalog item
  *   texts. They go into the agent draft (item texts into the catalog draft);
@@ -22,6 +25,7 @@
  * Pure: the page and the server action use the same function, so the server
  * decides what "Approve all low-risk" accepts.
  */
+import type { MergeOutcome } from "./merge";
 import type { SuggestionKind, SuggestionPayload } from "./validate";
 
 export type SuggestionRisk = "low" | "money_legal" | "alone";
@@ -52,10 +56,11 @@ export function mentionsMoneyOrLegal(text: string): boolean {
   return MONEY_LEGAL.some((re) => re.test(text));
 }
 
-export function suggestionRisk(s: { kind: SuggestionKind; payload: SuggestionPayload }): SuggestionRisk {
+export function suggestionRisk(s: { kind: SuggestionKind; payload: SuggestionPayload }, outcome?: Pick<MergeOutcome, "result">): SuggestionRisk {
   if (s.kind === "limit") return "money_legal";
   if (s.kind === "play_card") return "alone";
-  return mentionsMoneyOrLegal(texts(s.payload).join("\n")) ? "money_legal" : "low";
+  if (mentionsMoneyOrLegal(texts(s.payload).join("\n"))) return "money_legal";
+  return outcome?.result === "replaces" ? "alone" : "low";
 }
 
 /** The kinds "Approve all low-risk" may accept (each item is still checked with suggestionRisk). */
@@ -64,8 +69,8 @@ export const LOW_RISK_KINDS: readonly SuggestionKind[] = [
 ];
 
 /** Open suggestions split by risk, in their stored order. */
-export function groupByRisk<T extends { kind: SuggestionKind; payload: SuggestionPayload; status: string }>(items: T[]): Record<SuggestionRisk, T[]> {
+export function groupByRisk<T extends { id?: string; kind: SuggestionKind; payload: SuggestionPayload; status: string }>(items: T[], preview?: ReadonlyMap<string, MergeOutcome>): Record<SuggestionRisk, T[]> {
   const out: Record<SuggestionRisk, T[]> = { low: [], money_legal: [], alone: [] };
-  for (const s of items) if (s.status === "suggested") out[suggestionRisk(s)].push(s);
+  for (const s of items) if (s.status === "suggested") out[suggestionRisk(s, s.id ? preview?.get(s.id) : undefined)].push(s);
   return out;
 }

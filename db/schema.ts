@@ -986,6 +986,15 @@ export const playbookSuggestions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /**
+     * Whether an accepted (or edited) suggestion is in the agent draft: false =
+     * accepted, waiting for "Save as agent draft"; true = merged by a save. Null
+     * = not tracked (an undecided or removed item, and every row from before
+     * this column: those keep the earlier rule, merged when their run is the
+     * latest). A merged item is not merged again, so a later save never puts an
+     * old accepted text over a hand edit; an unmerged one survives a new analysis.
+     */
+    inDraft: boolean("in_draft"),
   },
   (t) => [index("playbook_suggestions_account_status_idx").on(t.accountId, t.status)],
 );

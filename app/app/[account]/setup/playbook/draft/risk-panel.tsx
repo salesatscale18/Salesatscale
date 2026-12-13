@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { Suggestion } from "@/lib/pipeline/service";
 import type { LimitPreview } from "@/lib/pipeline/limits";
+import type { MergeOutcome } from "@/lib/pipeline/merge";
 import { groupByRisk } from "@/lib/pipeline/risk";
 import { acceptLowRiskAction } from "./actions";
 import { LimitNote, suggestionText } from "./suggestion";
@@ -20,8 +21,9 @@ const KIND_LABEL: Record<Suggestion["kind"], MessageKey> = {
   play_content: "draft.section.plays", play_card: "draft.section.plays", catalog_item: "draft.section.catalog",
 };
 
-export function RiskPanel({ items, slug, limits }: { items: Suggestion[]; slug: string; limits: Map<string, LimitPreview> }) {
-  const groups = groupByRisk(items);
+export function RiskPanel({ items, slug, limits, preview }: { items: Suggestion[]; slug: string; limits: Map<string, LimitPreview>; preview?: ReadonlyMap<string, MergeOutcome> }) {
+  // An item that would replace the company's own text is not low risk: it is approved alone, on the item (merge.ts).
+  const groups = groupByRisk(items, preview);
   const low = groups.low;
   const money = groups.money_legal;
   if (low.length === 0 && money.length === 0) return null;

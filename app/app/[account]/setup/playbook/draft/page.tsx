@@ -10,7 +10,7 @@ import { setupBudgetForRequest } from "@/lib/ai/usage";
 import { t, type MessageKey } from "@/lib/i18n";
 import { setupProgress } from "@/lib/overview/setup";
 import {
-  failStaleRuns, latestSuggestions, limitPreviews, listRuns, locateEvidence, planAnalysis, runData, type PlaybookRunResult, type Suggestion,
+  failStaleRuns, latestSuggestions, limitPreviews, listRuns, locateEvidence, mergePreview, planAnalysis, runData, waitsForSave, type PlaybookRunResult, type Suggestion,
 } from "@/lib/pipeline/service";
 import { suggestionSection, type SuggestionKind } from "@/lib/pipeline/validate";
 import { AnalyzePanel } from "../../sources/analyze";
@@ -39,10 +39,10 @@ const SECTIONS: { id: string; title: MessageKey; kinds: SuggestionKind[] }[] = [
 
 const DONE: Record<string, MessageKey> = {
   accepted: "draft.done.accepted", rejected: "draft.done.rejected", suggested: "draft.done.undone", edited: "draft.done.edited",
-  accepted_all: "draft.done.accepted_all", accepted_low: "draft.done.accepted_low", saved: "draft.done.saved",
+  accepted_all: "draft.done.accepted_all", accepted_low: "draft.done.accepted_low", saved: "draft.done.saved", saved_partly: "draft.done.saved_partly",
 };
 const ERRORS: Record<string, MessageKey> = {
-  missing: "draft.error.missing", required: "draft.error.required", card: "draft.error.card", topics: "draft.error.topics", language: "draft.error.language", qty: "draft.error.qty", applied: "draft.error.applied", too_long: "draft.error.too_long", discount: "draft.error.discount", none_accepted: "draft.error.none_accepted",
+  missing: "draft.error.missing", required: "draft.error.required", card: "draft.error.card", topics: "draft.error.topics", language: "draft.error.language", qty: "draft.error.qty", applied: "draft.error.applied", too_long: "draft.error.too_long", discount: "draft.error.discount", none_accepted: "draft.error.none_accepted", none_fit: "draft.error.none_fit",
 };
 
 /**
@@ -51,7 +51,10 @@ const ERRORS: Record<string, MessageKey> = {
  * removed, with its evidence; limits (prices and discounts) need an explicit
  * "Approve rule" each. "Save as agent draft vN" merges the accepted items into
  * the agent's draft playbook, keeping field keys. "Regenerate" starts a new
- * analysis after showing its estimate.
+ * analysis after showing its estimate; what an earlier analysis left open
+ * (undecided, or accepted and not saved) stays on the page. An item that
+ * would replace text the company has shows that text and is approved alone;
+ * an item that will not fit says so (lib/pipeline/merge.ts).
  */
 export default async function PlaybookDraftPage({ params, searchParams }: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug } = await params;
@@ -59,7 +62,7 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
   const access = await requireAccount(slug);
   const { account } = access;
   await failStaleRuns(appDb, account.id);
-  const [{ run, items }, draft, progress, runs, plan, setup, liveV] = await Promise.all([
+  const [{ run, items, carried }, draft, progress, runs, plan, setup, liveV] = await Promise.all([
     latestSuggestions(appDb, account.id), ensureDraftVersion(appDb, account.id), setupProgress(appDb, account),
     listRuns(appDb, account.id), planAnalysis(appDb, account.id), setupBudgetForRequest(appDb, account.id), liveVersion(appDb, account.id),
   ]);
@@ -68,9 +71,11 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
   const editId = one(sp.edit);
   const done = DONE[one(sp.done)];
   const error = ERRORS[one(sp.error)];
-  const [links, limits] = await Promise.all([
+  // After ensureDraftVersion: the preview merges into the draft, as the save does.
+  const [links, limits, preview] = await Promise.all([
     locateEvidence(appDb, account.id, account.slug, items.flatMap((s) => s.evidence)),
     limitPreviews(appDb, account.id, items),
+    mergePreview(appDb, account.id, items),
   ]);
   const result = run ? (runData(run)?.result as PlaybookRunResult | undefined) : undefined;
   const calls = result?.callsInCorpus ?? 0;
@@ -81,7 +86,7 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
 
   const item = (s: Suggestion) => (
     <SuggestionItem
-      key={s.id} s={s} slug={account.slug} back="draft" editing={editId === s.id} links={links} calls={calls} limit={limits.get(s.id)}
+      key={s.id} s={s} slug={account.slug} back="draft" editing={editId === s.id} links={links} calls={calls} limit={limits.get(s.id)} outcome={preview.get(s.id)} carried={carried.has(s.id)}
       editHref={`${here}?edit=${s.id}#sg-${suggestionSection(s.kind)}`} cancelHref={`${here}#sg-${suggestionSection(s.kind)}`}
     />
   );
@@ -109,14 +114,14 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
             <a className={buttonClass("secondary")} href={`${base}/setup/test-lab`}><Icon name="flask-conical" />{t("playbook.test_in_lab")}</a>
             <form action={saveSuggestionsAction}>
               <input type="hidden" name="slug" value={account.slug} />
-              <button type="submit" className={buttonClass("primary")} disabled={!items.some((s) => s.status === "accepted" || s.status === "edited")}>{t("draft.save", { version: draft.version })}</button>
+              <button type="submit" className={buttonClass("primary")} disabled={!items.some(waitsForSave)}>{t("draft.save", { version: draft.version })}</button>
             </form>
           </div>
         </div>
         <SetupSteps basePath={base} current="playbook" completed={progress} />
       </header>
 
-      {done ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t(done, { n: Number(one(sp.n)) || 0, version: one(sp.v) || draft.version })}{one(sp.done) === "saved" ? <> <a href={`${base}/setup/playbook`}>{t("draft.open_playbook")}</a></> : null}</span></div> : null}
+      {done ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t(done, { n: Number(one(sp.n)) || 0, left: Number(one(sp.left)) || 0, version: one(sp.v) || draft.version })}{one(sp.done) === "saved" ? <> <a href={`${base}/setup/playbook`}>{t("draft.open_playbook")}</a></> : null}</span></div> : null}
       {error ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t(error)}</span></div> : null}
 
       {showAnalyze ? (
@@ -127,7 +132,7 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
         />
       ) : null}
 
-      {items.length ? <RiskPanel items={items} slug={account.slug} limits={limits} /> : null}
+      {items.length ? <RiskPanel items={items} slug={account.slug} limits={limits} preview={preview} /> : null}
 
       {items.length === 0 ? (
         <section className="sas-panel">
@@ -143,8 +148,8 @@ export default async function PlaybookDraftPage({ params, searchParams }: { para
         const removed = items.filter((s) => s.status === "rejected" && sec.kinds.includes(s.kind));
         // Sales plays: "Accept all facts"; a suggested own card replaces the default, so it is decided one by one.
         const bulkKinds = sec.id === "play" ? (["play_content"] as SuggestionKind[]) : sec.kinds;
-        // Money and legal items are never in "Accept all": each is approved alone (lib/pipeline/risk.ts).
-        const open = list.filter((s) => s.status === "suggested" && bulkKinds.includes(s.kind) && suggestionRisk(s) === "low").length;
+        // Money and legal items, and items that replace the company's own text, are never in "Accept all": each is approved alone (lib/pipeline/risk.ts).
+        const open = list.filter((s) => s.status === "suggested" && bulkKinds.includes(s.kind) && suggestionRisk(s, preview.get(s.id)) === "low").length;
         if (list.length === 0 && removed.length === 0) return null;
         const isLimit = sec.id === "limit";
         return (

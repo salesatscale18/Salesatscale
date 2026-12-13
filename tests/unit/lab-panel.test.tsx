@@ -8,8 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { Playbook } from "@/db/schema";
 import { t } from "@/lib/i18n";
-import { LabPanel, VersionFacts, VersionSummary } from "@/app/app/[account]/setup/test-lab/lab-panel";
+import { LabPanel, LabTraceList, VersionFacts, VersionSummary } from "@/app/app/[account]/setup/test-lab/lab-panel";
 import {
+  traceItems, traceSummary,
   applyStored, callSummary, dealSummary, defaultOpen, foldStoreKey, recentLength, recentSummary, sectionsFor, versionFacts, versionPill,
   versionsSummary, versionSummary, type PanelVersion,
 } from "@/app/app/[account]/setup/test-lab/panel-facts";
@@ -124,8 +125,8 @@ describe("test lab side panel: default open state", () => {
 
   it("a stored choice saved before Test this agent existed (no \"test\" key) keeps every other choice; test takes its default", () => {
     const old = JSON.stringify({ version: false, call: false, deal: true, recent: true, versions: true });
-    expect(applyStored(defaultOpen("before"), old)).toEqual({ version: false, test: false, call: false, deal: true, recent: true, versions: true });
-    expect(applyStored(defaultOpen("during"), old)).toEqual({ version: false, test: false, call: false, deal: true, recent: true, versions: true });
+    expect(applyStored(defaultOpen("before"), old)).toEqual({ version: false, test: false, call: false, deal: true, trace: false, recent: true, versions: true });
+    expect(applyStored(defaultOpen("during"), old)).toEqual({ version: false, test: false, call: false, deal: true, trace: false, recent: true, versions: true });
     expect(applyStored(defaultOpen("before"), JSON.stringify({ test: true }))).toEqual({ ...defaultOpen("before"), test: true });
   });
 });
@@ -214,5 +215,51 @@ describe("test lab side panel: This version's body and the differs-from-live dot
     }
     // Against no live version (the live one itself): no dots at all.
     expect(renderToStaticMarkup(<VersionFacts groups={facts(live, null)} initials="" />)).not.toContain("data-differs");
+  });
+});
+
+describe("test lab side panel: Agent steps (WP6, the shared per-reply trace)", () => {
+  const line = (text: string) => ({ text, parts: [{ text }] });
+  const at = new Date("2026-12-12T10:00:00Z");
+  const thread = [
+    { id: "a1", actor: "agent", body: "Hi, how many sites?", createdAt: at },
+    { id: "b1", actor: "buyer", body: "Two.", createdAt: at },
+    { id: "a2", actor: "agent", body: "Got  it,\ntwo sites.", createdAt: at },
+    { id: "a3", actor: "agent", body: "An older reply without a record.", createdAt: at },
+  ];
+  const lines = { a1: line("Opening: playbook question"), a2: line("Step 2 · Understand · 1 fact"), b1: line("never a buyer line") };
+
+  it("rows: each agent message with a record, in the thread's order; a call's line shows its time in the call", () => {
+    const rows = traceItems(thread, lines, () => "12:00");
+    expect(rows.map((r) => [r.id, r.when, r.text, r.line.text])).toEqual([
+      ["a1", "12:00", "Hi, how many sites?", "Opening: playbook question"],
+      ["a2", "12:00", "Got it, two sites.", "Step 2 · Understand · 1 fact"],
+    ]);
+    const call = traceItems([{ id: "c1", actor: "agent", body: "Hello", createdAt: at, voiceSessionId: "s", spokenAtMs: 75_000 }], { c1: line("Told step 1 · Open") }, () => "12:00");
+    expect(call[0].when).toBe("1:15");
+    expect(traceSummary(0)).toBe("No steps recorded yet");
+    expect(traceSummary(1)).toBe("1 reply");
+    expect(traceSummary(3)).toBe("3 replies");
+  });
+
+  it("the section: after Deal state only during a conversation, closed by default; the shared trace line per row; the empty text", () => {
+    expect(sectionsFor("during", { call: true, deal: true, test: false, trace: true })).toEqual(["version", "call", "deal", "trace", "recent", "versions"]);
+    expect(sectionsFor("before", { call: true, deal: true, test: false, trace: true })).toEqual(["version", "recent", "versions"]);
+    expect(defaultOpen("during").trace).toBe(false);
+    const load = async () => null;
+    const rows = traceItems(thread, lines, () => "12:00").map((r) => ({ ...r, loadDetail: load }));
+    const html = renderToStaticMarkup(
+      <LabPanel phase="during" version={null} call={null} deal={null} recent={{ title: "Recent", summary: "r", body: null }} versions={{ summary: "v", body: null }}
+        trace={{ summary: traceSummary(rows.length), body: <LabTraceList rows={rows} /> }} />,
+    );
+    expect(sections(html)).toEqual(["trace", "recent", "versions"]);
+    expect(expanded(html).trace).toBe(false);
+    expect(text(html)).toContain("Agent steps2 replies");
+    expect(html.split('data-trace-line=""').length - 1).toBe(2);
+    expect(html).toContain('<summary class="sas-trace__line" title="Step 2 · Understand · 1 fact"');
+    expect(html).toContain('<span class="lab-trace__said" dir="auto" title="Got it, two sites.">Got it, two sites.</span>');
+    const empty = renderToStaticMarkup(<LabTraceList rows={[]} />);
+    expect(text(empty)).toBe("No steps recorded yet");
+    expect(empty).not.toContain("data-trace-line");
   });
 });
