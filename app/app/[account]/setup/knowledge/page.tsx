@@ -370,8 +370,8 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
 
           {/* "Check these": approved facts whose source changed or was deleted; Keep / Edit / Remove. */}
           {flagsShown.length ? (
-            <section className="sas-panel" aria-labelledby="kflags-h" data-source-flags="" style={{ overflow: "hidden", borderColor: "#e9c98a" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 8px", padding: "12px 16px", background: "#fdf1dc" }}>
+            <section className="sas-panel sas-flag-panel" aria-labelledby="kflags-h" data-source-flags="">
+              <div className="sas-flag-panel__head" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 8px", padding: "12px 16px" }}>
                 <h2 id="kflags-h" className="sas-heading" style={{ margin: 0 }}>{t("flags.facts_title", { n: flagsShown.length })}</h2>
                 <span className="sas-small">{t("flags.facts_sub")}</span>
               </div>

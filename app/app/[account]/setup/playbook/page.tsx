@@ -56,13 +56,13 @@ export default async function PlaybookPage({ params, searchParams }: { params: P
       {flagError ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("flags.error_missing")}</span></div> : null}
       {itemFlags.length ? (
         // One notice line that opens a short list (no script needed): each item, where it lives, why, and Keep.
-        <details className="sas-panel" id="pb-flags" data-playbook-flags="" style={{ overflow: "hidden", borderColor: "#e9c98a" }}>
-          <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 16px", background: "#fdf1dc", cursor: "pointer" }}>
+        <details className="sas-panel sas-flag-panel sas-flag-notice" id="pb-flags" data-playbook-flags="">
+          <summary className="sas-flag-panel__head" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 16px" }}>
             <span style={{ color: "var(--warning)", display: "inline-flex" }}><Icon name="alert-triangle" /></span>
-            <strong style={{ minWidth: 0 }}>{t("flags.playbook_notice", { n: itemFlags.length })}</strong>
-            <Icon name="chevron-down" />
+            <strong style={{ minWidth: 0 }}>{itemFlags.length === 1 ? t("flags.playbook_notice_one") : t("flags.playbook_notice", { n: itemFlags.length })}</strong>
+            <span className="sas-flag-notice__chevron"><Icon name="chevron-down" /></span>
           </summary>
-          <span className="sas-small" style={{ display: "block", padding: "10px 16px 0" }}>{t("flags.playbook_sub")}</span>
+          <span className="sas-small" style={{ display: "block", padding: "10px 16px" }}>{t("flags.playbook_sub")}</span>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {itemFlags.map((fl) => {
               const text = flagItemText(fl.suggestion.payload);

@@ -15,6 +15,7 @@ import { llmConfigured } from "@/lib/agent/llm";
 import { setupBudgetForRequest } from "@/lib/ai/usage";
 import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts, sourceReopenReason } from "@/lib/pipeline/service";
 import { deleteImpact } from "@/lib/pipeline/source-flags";
+import { DeleteBody } from "@/components/sas/source-flag";
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
 import { recordingLimits } from "@/lib/sources/recording-service";
@@ -287,8 +288,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
                         title={t("sources.delete.title", { title: s.title })}
                         action={deleteSourceAction} fields={fields(s.id)} cancelHref={open({ confirm: null })} confirmLabel={t("sources.delete.yes")}
                       >
-                        {t("sources.delete.body")}
-                        {impact.facts + impact.playbook ? <span style={{ display: "block" }} data-delete-flags="">{t("sources.delete.flags", { facts: impact.facts, items: impact.playbook })}</span> : null}
+                        <DeleteBody facts={impact.facts} items={impact.playbook} />
                       </ConfirmDelete>
                     </td>
                   </tr>,

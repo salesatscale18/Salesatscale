@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   evidenceStillThere, factEvidenceGone, flagItemHref, flagItemText, isMerged, orphanedByDelete, suggestionEvidenceGone,
 } from "@/lib/pipeline/source-flags";
+import { flagCountText } from "@/components/sas/source-flag";
 
 const sections = [
   { locator: "p.1", text: "Sensors carry a 24-month warranty. Installation takes one day." },
@@ -113,5 +114,16 @@ describe("where a flagged playbook item lives", () => {
     expect(flagItemHref("/app/x", { kind: "objection", objection: "Too pricey", objectionHe: "", answer: "a", answerHe: "", outcome: "" })).toBe("/app/x/setup/playbook/objections");
     expect(flagItemText({ kind: "objection", objection: "Too pricey", objectionHe: "", answer: "a", answerHe: "", outcome: "" })).toBe("Too pricey");
     expect(flagItemText({ kind: "catalog_item", sku: "S-1", plainName: "", valueLine: "Lasts 3 years" })).toBe("S-1 — Lasts 3 years");
+  });
+});
+
+describe("flagCountText", () => {
+  const NB = "\u00a0";
+  it("singular or plural per noun, a zero part left out, a non-breaking space after each number", () => {
+    expect(flagCountText(7, 1, "flags.count_approved_facts")).toEqual({ text: `7${NB}approved facts and 1${NB}playbook item`, single: false });
+    expect(flagCountText(1, 3, "flags.count_facts")).toEqual({ text: `1${NB}fact and 3${NB}playbook items`, single: false });
+    expect(flagCountText(0, 1, "flags.count_facts")).toEqual({ text: `1${NB}playbook item`, single: true });
+    expect(flagCountText(1, 0, "flags.count_approved_facts")).toEqual({ text: `1${NB}approved fact`, single: true });
+    expect(flagCountText(2, 0, "flags.count_facts")).toEqual({ text: `2${NB}facts`, single: false });
   });
 });

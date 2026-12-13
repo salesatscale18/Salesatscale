@@ -18,6 +18,7 @@ import { formatClock } from "@/lib/sources/text";
 import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, sourceReopenReason, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
 import { SuggestionItem } from "../../playbook/draft/suggestion";
 import { deleteImpact, openSourceFlags } from "@/lib/pipeline/source-flags";
+import { DeleteBody, flagCountText } from "@/components/sas/source-flag";
 import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction } from "../actions";
 import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, RenameForm, SeekLinks, WebsiteEditForm } from "../forms";
 import { recordingOf } from "@/lib/sources/recording-service";
@@ -123,6 +124,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
   const flagged = flags.filter((fl) => fl.sourceId === source.id);
   const flaggedFacts = flagged.filter((fl) => fl.targetType === "fact").length;
   const flaggedItems = flagged.length - flaggedFacts;
+  const flagNotice = flagCountText(flaggedFacts, flaggedItems, "flags.count_facts");
   const done = DONE[one("done")];
   const q = one("q").trim().slice(0, 100);
   const o = source.origin;
@@ -333,17 +335,17 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
         <div className="sas-alert sas-alert--warning" role="status" data-source-flags="">
           <Icon name="alert-triangle" />
           <span>
-            {t("sources.flags.notice", { facts: flaggedFacts, items: flaggedItems })}
-            {flaggedFacts ? <>{" "}<a href={`/app/${account.slug}/setup/knowledge`}>{t("sources.flags.knowledge")}</a></> : null}
-            {flaggedItems ? <>{" "}<a href={`/app/${account.slug}/setup/playbook`}>{t("sources.flags.playbook")}</a></> : null}
+            {flagNotice.single ? t("sources.flags.notice_one", { what: flagNotice.text }) : t("sources.flags.notice", { what: flagNotice.text })}
+            {flaggedFacts ? <>{" "}<a href={`/app/${account.slug}/setup/knowledge`}>{t(flaggedFacts === 1 ? "sources.flags.knowledge_one" : "sources.flags.knowledge")}</a></> : null}
+            {flaggedFacts && flaggedItems ? " · " : flaggedItems ? " " : null}
+            {flaggedItems ? <a href={`/app/${account.slug}/setup/playbook`}>{t(flaggedItems === 1 ? "sources.flags.playbook_one" : "sources.flags.playbook")}</a> : null}
           </span>
         </div>
       ) : null}
       {approving ? <ApproveSourceConfirm fields={fields} waiting={factCounts.suggested} cancelHref={here} /> : null}
       {confirming ? (
         <ConfirmDelete title={t("sources.delete.title", { title: source.title })} action={deleteSourceAction} fields={{ slug: account.slug, sourceId: source.id }} cancelHref={here} confirmLabel={t("sources.delete.yes")}>
-          {t("sources.delete.body")}
-          {impact.facts + impact.playbook ? <span style={{ display: "block" }} data-delete-flags="">{t("sources.delete.flags", { facts: impact.facts, items: impact.playbook })}</span> : null}
+          <DeleteBody facts={impact.facts} items={impact.playbook} />
         </ConfirmDelete>
       ) : null}
 

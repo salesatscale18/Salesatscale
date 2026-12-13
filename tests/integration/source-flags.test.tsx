@@ -325,16 +325,22 @@ describe("source flags: mark only, nothing removed", () => {
       const s = await note("To delete");
       await fact(s, "Fact from the source to delete.", "one day");
       await neverItem("promise discounts on calls", [await ev(s, "one day")]);
-      const list = text(await render(SourcesPage, {}, { confirm: s }));
-      expect(list).toContain("From this source: 1 approved facts and 1 playbook items. They stay live and are marked for you to check.");
-      const detail = text(await render(SourcePage, { sourceId: s }, { confirm: "delete" }));
-      expect(detail).toContain("From this source: 1 approved facts and 1 playbook items.");
+      // One sentence, singular per noun, a non-breaking space between each number and its noun.
+      const list = flat(await render(SourcesPage, {}, { confirm: s }));
+      expect(list).toContain("Its text is removed. 1\u00a0approved fact and 1\u00a0playbook item from it stay live and are marked for you to check.");
+      expect(list).not.toContain("Facts found in it stay, without the link.");
+      const detail = flat(await render(SourcePage, { sourceId: s }, { confirm: "delete" }));
+      expect(detail).toContain("Its text is removed. 1\u00a0approved fact and 1\u00a0playbook item from it stay live");
       // Nothing came from it: the confirmation says only what it always said.
       const empty = await note("Empty one", "Nothing here was used.");
-      expect(text(await render(SourcesPage, {}, { confirm: empty }))).not.toContain("From this source:");
+      const emptyText = text(await render(SourcesPage, {}, { confirm: empty }));
+      expect(emptyText).toContain("Its text is removed. Facts found in it stay, without the link.");
+      expect(emptyText).not.toContain("marked for you to check");
 
+      // A zero part is left out; one item takes the singular.
       const changed = await render(SourcePage, { sourceId: src });
-      expect(text(changed)).toContain("0 facts and 1 playbook items from this source need a check.");
+      expect(flat(changed)).toContain("1\u00a0playbook item from this source needs a check.");
+      expect(flat(changed)).not.toContain("0\u00a0facts");
       expect(changed).toContain(`href="/app/${account.slug}/setup/playbook"`);
     });
 
@@ -342,7 +348,8 @@ describe("source flags: mark only, nothing removed", () => {
       const html = await render(PlaybookHome, {});
       const box = html.slice(html.indexOf("data-playbook-flags"), html.indexOf("</details>"));
       expect(box).not.toBe("");
-      expect(text(box)).toMatch(/\d+ playbook items came from a source that changed or was deleted/);
+      expect(flat(box)).toMatch(/(\d+\u00a0playbook items|1\u00a0playbook item) came from a source that changed or was deleted/);
+      expect(flat(box)).not.toMatch(/\b1\u00a0playbook items/);
       expect(box).toContain(`data-flag="${itemFlagId}"`);
       expect(text(box)).toContain("promise on-site visits");
       expect(flat(box)).toContain("This is no longer in “Website copy”.");
