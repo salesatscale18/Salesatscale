@@ -48,8 +48,8 @@ describe("spend cap", () => {
 
 describe("arguments", () => {
   it("--estimate, --company, --out", () => {
-    expect(parseEvalArgs(["--estimate"])).toEqual({ estimateOnly: true, companies: ["a", "b"], out: null });
-    expect(parseEvalArgs(["--company", "b", "--out", "/tmp/x"])).toEqual({ estimateOnly: false, companies: ["b"], out: "/tmp/x" });
+    expect(parseEvalArgs(["--estimate"])).toEqual({ estimateOnly: true, companies: ["a", "b"], out: null, gateway: false });
+    expect(parseEvalArgs(["--company", "b", "--out", "/tmp/x"])).toEqual({ estimateOnly: false, companies: ["b"], out: "/tmp/x", gateway: false });
     expect(parseEvalArgs(["--company", "all"])).toMatchObject({ companies: ["a", "b"] });
     expect(parseEvalArgs(["--company", "c"])).toEqual({ error: "--company must be a, b or all (got \"c\")" });
     expect(parseEvalArgs(["--out"])).toEqual({ error: "--out needs a path" });
@@ -69,5 +69,21 @@ describe("replay", () => {
       { name: "record_facts", input: { facts: [{ statement: "S", evidence: [{ source_id: "new-w", locator: "/", quote: "q" }] }], source_about: [{ source_id: "new-c", about: "x" }] } },
       { name: "record_playbook", input: { goal: { text: "old-w stays text", evidence: [{ source_id: "new-c", locator: "00:01", quote: "q" }] } } },
     ]);
+  });
+});
+
+describe("gateway mode", () => {
+  it("writes model ids as the gateway names them, and back", async () => {
+    const { directModel, gatewayModel } = await import("../../scripts/eval-analysis/estimate");
+    expect(gatewayModel("claude-sonnet-5-5")).toBe("anthropic/claude-sonnet-5.5");
+    expect(gatewayModel("claude-haiku-5-5")).toBe("anthropic/claude-haiku-5.5");
+    expect(gatewayModel("anthropic/claude-haiku-5.5")).toBe("anthropic/claude-haiku-5.5");
+    expect(directModel("anthropic/claude-sonnet-5.5")).toBe("claude-sonnet-5-5");
+    expect(directModel("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+  });
+  it("--gateway is off unless asked for", async () => {
+    const { parseEvalArgs: parse } = await import("../../scripts/eval-analysis/estimate");
+    expect(parse([])).toMatchObject({ gateway: false });
+    expect(parse(["--gateway", "--company", "a"])).toMatchObject({ gateway: true, companies: ["a"] });
   });
 });
