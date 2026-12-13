@@ -11,6 +11,8 @@ import { appDb, requireAccount } from "@/lib/auth/account";
 import { listFacts, listTopics, unansweredQuestions, type QuestionAsk, type QuestionChat } from "@/lib/agent/service";
 import { approvalInfo, locateEvidence, openContradictions, openFactConflicts, sourceGaps, type EvidenceLink } from "@/lib/pipeline/service";
 import { differingNumber } from "@/lib/pipeline/dedup";
+import { openSourceFlags } from "@/lib/pipeline/source-flags";
+import { SourceFlagWhy } from "@/components/sas/source-flag";
 import { formatDayMonthIn, formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -19,7 +21,7 @@ import {
   DEFAULT_FACT_SORT, FACT_SORTS, factLead, filterFacts, LIST_KEYS, sortFacts, sourceChipIcon, sourceOptions, statusCounts,
 } from "@/lib/knowledge/facts-list";
 import {
-  addFactAction, answerQuestionsAction, approveAllAction, removeFactAction, resolveContradictionAction, resolveFactConflictAction, setFactStatusAction, updateFactAction,
+  addFactAction, answerQuestionsAction, approveAllAction, removeFactAction, resolveContradictionAction, resolveFactConflictAction, setFactStatusAction, sourceFlagAction, updateFactAction,
 } from "./actions";
 
 const ellipsis: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 };
@@ -32,6 +34,7 @@ const DONE: Record<string, MessageKey> = {
   added: "knowledge.done.added", saved: "knowledge.done.saved", approved: "knowledge.done.approved", rejected: "knowledge.done.rejected",
   suggested: "knowledge.done.suggested", removed: "knowledge.done.removed", approved_all: "knowledge.done.approved_all", answered: "knowledge.done.answered",
   resolved: "knowledge.done.resolved", replaced: "knowledge.done.replaced", kept: "knowledge.done.kept",
+  flag_kept: "flags.done_kept", flag_removed: "flags.done_removed",
 };
 /** Params a list link never carries: the open panel, the confirm step, the question being answered and one-off notices. */
 const DROP = [...TRANSIENT_PARAMS, "question", "done", "error", "n", "edit"] as const;
@@ -54,7 +57,7 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
   const { account: slug } = await params;
   const sp = await searchParams;
   const { account, user } = await requireAccount(slug);
-  const [topics, allFacts, asked, gaps, contradictions, conflicts, progress, viewerZone] = await Promise.all([
+  const [topics, allFacts, asked, gaps, contradictions, conflicts, progress, viewerZone, sourceFlags] = await Promise.all([
     listTopics(appDb, account.id),
     listFacts(appDb, account.id),
     unansweredQuestions(appDb, account.id, 10),
@@ -63,6 +66,7 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
     openFactConflicts(appDb, account.id),
     setupProgress(appDb, account),
     readViewerZone(),
+    openSourceFlags(appDb, account.id),
   ]);
   const tz = account.timezone;
   // Conflict cards: dates in the viewer's own zone (the sas_tz cookie), else the account's.
@@ -133,6 +137,10 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
   const fromSources = questions.filter((q) => q.times === 0);
   const showAllGaps = firstParam(sp, "more") === "gaps";
   const gapsShown = showAllGaps ? fromSources : fromSources.slice(0, GAPS_SHOWN);
+  // Facts whose source changed or was deleted ("Check these"): they stay approved until the owner decides.
+  const factFlags = sourceFlags.flatMap((fl) => (fl.targetType === "fact" ? [fl] : []));
+  const flagOf = new Map(factFlags.map((fl) => [fl.fact.id, fl]));
+  const flagsShown = factFlags.filter((fl) => !current || fl.fact.topic === current.topic);
   const filtered = Boolean(filters.q || filters.source || (filters.status === "suggested" || filters.status === "approved"));
   const label = (f: KnowledgeFact) => f.statement.slice(0, 60);
   const sourceChip = (f: KnowledgeFact) => {
@@ -360,6 +368,46 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
             );
           })}
 
+          {/* "Check these": approved facts whose source changed or was deleted; Keep / Edit / Remove. */}
+          {flagsShown.length ? (
+            <section className="sas-panel sas-flag-panel" aria-labelledby="kflags-h" data-source-flags="">
+              <div className="sas-flag-panel__head" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 8px", padding: "12px 16px" }}>
+                <h2 id="kflags-h" className="sas-heading" style={{ margin: 0 }}>{t("flags.facts_title", { n: flagsShown.length })}</h2>
+                <span className="sas-small">{t("flags.facts_sub")}</span>
+              </div>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {flagsShown.map((fl) => (
+                  <li
+                    key={fl.id} id={`kflag-${fl.fact.id}`} data-flag={fl.id} data-flag-fact={fl.fact.id}
+                    style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px", padding: "11px 16px", borderBlockStart: "1px solid var(--line)" }}
+                  >
+                    <span style={{ flex: "1 1 280px", minWidth: 0, overflowWrap: "anywhere" }}>
+                      <strong dir="auto" style={{ display: "block", fontWeight: 600 }}>{fl.fact.statement}</strong>
+                      <span className="sas-small" style={{ display: "block" }}>
+                        <SourceFlagWhy reason={fl.reason} title={fl.sourceTitle} href={fl.sourceExists && fl.sourceId ? `${base}/setup/sources/${fl.sourceId}` : null} />
+                      </span>
+                    </span>
+                    <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      <form action={sourceFlagAction}>
+                        {hidden()}
+                        <input type="hidden" name="flagId" value={fl.id} />
+                        <input type="hidden" name="choice" value="keep" />
+                        <button type="submit" className={buttonClass("secondary", "sm")} aria-label={`${t("flags.keep")}: ${label(fl.fact)}`} data-flag-keep="">{t("flags.keep")}</button>
+                      </form>
+                      <Link className={buttonClass("ghost", "sm")} href={link({ panel: fl.fact.id })} scroll={false} aria-label={`${t("flags.edit")}: ${label(fl.fact)}`} data-flag-edit="">{t("flags.edit")}</Link>
+                      <form action={sourceFlagAction}>
+                        {hidden()}
+                        <input type="hidden" name="flagId" value={fl.id} />
+                        <input type="hidden" name="choice" value="remove" />
+                        <button type="submit" className={buttonClass("ghost", "sm")} aria-label={`${t("flags.remove")}: ${label(fl.fact)}`} data-flag-remove="">{t("flags.remove")}</button>
+                      </form>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <section className="sas-stack-4" aria-labelledby="kf-h">
             <ListToolbar
               path={page}
@@ -458,6 +506,12 @@ export default async function KnowledgePage({ params, searchParams }: { params: 
                         <td style={{ minWidth: 240, whiteSpace: "normal" }}>
                           <span style={{ display: "block", overflowWrap: "anywhere" }} dir="auto">{f.statement}</span>
                           <span className="sas-small" style={{ display: "block" }} dir="auto">{f.topic}</span>
+                          {flagOf.has(f.id) ? (
+                            // Its source changed or was deleted: decided in "Check these" above the list.
+                            <a href={`#kflag-${f.id}`} className="sas-pill sas-pill--warning" style={{ marginTop: 6 }} data-flag-row="">
+                              <Icon name="alert-triangle" />{t("flags.pill")}
+                            </a>
+                          ) : null}
                           {differsFrom ? (
                             // The choice is made on the card above the list.
                             <a href={`#kx-${f.id}`} className="sas-pill sas-pill--warning" style={{ marginTop: 6 }} data-conflict-row="">

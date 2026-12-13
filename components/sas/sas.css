@@ -140,12 +140,19 @@
 /* Agent trace (components/sas/trace): one quiet line under a reply, details on demand (native details/summary). */
 .sas-trace { align-self: stretch; max-width: 100%; text-align: start; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .sas-trace > summary { list-style: none; display: flex; align-items: center; gap: 4px; cursor: pointer; width: fit-content; max-width: 100%; min-width: 0; margin-inline-start: auto; padding: 2px 4px; border-radius: var(--radius-sm); }
-.sas-trace > summary::-webkit-details-marker { display: none; }
+.sas-trace > summary::-webkit-details-marker, .sas-flag-notice > summary::-webkit-details-marker { display: none; }
 .sas-trace > summary:hover { color: var(--ink); background: var(--surface-sunken); }
 .sas-trace > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .sas-trace > summary .sas-ico { width: 12px; height: 12px; flex: none; transition: transform 120ms; }
-.sas-trace:not([open]) > summary .sas-ico { transform: rotate(-90deg); }
-[dir="rtl"] .sas-trace:not([open]) > summary .sas-ico { transform: rotate(90deg); }
+.sas-trace:not([open]) > summary .sas-ico, .sas-flag-notice:not([open]) > summary .sas-flag-notice__chevron { transform: rotate(-90deg); }
+[dir="rtl"] .sas-trace:not([open]) > summary .sas-ico, [dir="rtl"] .sas-flag-notice:not([open]) > summary .sas-flag-notice__chevron { transform: rotate(90deg); }
+/* A warning panel (marks to check: Knowledge "Check these", the Playbook home notice): the warning tokens, so it reads in dark mode too.
+   The notice is a native details/summary with the trace's chevron (above). */
+.sas-flag-panel { overflow: hidden; border-color: color-mix(in srgb, var(--warning) 30%, var(--warning-soft)); }
+.sas-flag-panel__head { background: var(--warning-soft); color: var(--ink); }
+.sas-flag-notice > summary { list-style: none; cursor: pointer; }
+.sas-flag-notice > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sas-flag-notice__chevron { display: inline-flex; flex: none; transition: transform 120ms; }
 /* One line: cut with an ellipsis; the whole line is the summary's title. */
 .sas-trace__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sas-trace__basis { font-style: italic; }

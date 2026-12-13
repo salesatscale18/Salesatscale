@@ -2,8 +2,10 @@
  * Updates to a company's sources after a first analysis (docs/analysis-plan.md section 4, T0 "Update scenarios"), on
  * Company A with the scripted model (ScriptedPipelineLlm; no model is called). Each test pins today's behaviour:
  * - a new source: stage 1 reads only it, stage 2 reads the whole corpus;
- * - a source edited: its text_hash is cleared, its approved facts stay approved (gap C3);
- * - a source deleted: its approved facts stay approved with source_id null, merged playbook items stay (gap C3);
+ * - a source edited: its text_hash is cleared; its approved facts stay approved and live, and the ones whose quote
+ *   is gone from the new text are marked for the owner to check (gap C3, mark only: lib/pipeline/source-flags.ts);
+ * - a source deleted: its approved facts stay approved with source_id null and merged playbook items stay, and both are
+ *   marked for the owner to check (gap C3, mark only);
  * - a re-run after a rejection: what happens to the rejected suggestion and to the earlier run's items (gap C1; the
  *   suggestion carry-over of lib/pipeline/identity.ts and playbook_suggestions.in_draft, on main since f4505f49).
  * Runs in order: each test builds on the state the one before left.
@@ -20,6 +22,7 @@ import {
   acceptAllSuggestions, analyzeSources, approveAllSuggestedFacts, decideSuggestion, latestSuggestions, listRuns, planAnalysis, runData,
   saveSuggestionsToDraft, type PlaybookRunResult,
 } from "@/lib/pipeline/service";
+import { deleteImpact, openSourceFlags } from "@/lib/pipeline/source-flags";
 import { addNote, deleteSource, listSections, updateNote } from "@/lib/sources/service";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { COMPANY_A } from "../fixtures/analysis/company-a/sources";
@@ -81,7 +84,7 @@ beforeAll(async () => {
 });
 afterAll(async () => t.close());
 
-describe("updates after the first analysis (today's behaviour)", () => {
+describe("updates after the first analysis", () => {
   it("a new source: stage 1 reads only the new source, stage 2 reads the whole corpus", async () => {
     holidayId = (await addNote(db, actor, acc, { title: "Holiday support", body: HOLIDAY })).id;
     const { plan, llm, r } = await run(holidayFacts);
@@ -99,29 +102,50 @@ describe("updates after the first analysis (today's behaviour)", () => {
     expect((await factsOf(holidayId)).map((f) => f.status)).toEqual(["approved"]);
   });
 
-  it("a source edited: text_hash is cleared and it counts as changed; its approved facts stay approved and live (gap C3)", async () => {
+  it("a source edited: text_hash is cleared and it counts as changed; its approved facts stay approved and live, and are marked to check (gap C3)", async () => {
+    const before = await openSourceFlags(db, acc);
+    expect(before).toEqual([]);
     await updateNote(db, acc, holidayId, { title: "Holiday support", body: "On public holidays there is no support at all." });
     const [src] = await db.select({ textHash: sources.textHash }).from(sources).where(eq(sources.id, holidayId));
     expect(src.textHash).toBeNull();
     const plan = (await planAnalysis(db, acc, process.env, { store: null }))!;
     expect(plan.changed).toBe(1);
     expect(plan.factsSources.map((s) => s.id)).toEqual([holidayId]);
-    // The fact from the old text still says what the text no longer says, and the agent can still find it.
-    expect((await factsOf(holidayId)).map((f) => [f.statement, f.status])).toEqual([["On public holidays support answers by email only.", "approved"]]);
+    // The fact from the old text still says what the text no longer says, and the agent can still find it (mark only)...
+    const facts = await factsOf(holidayId);
+    expect(facts.map((f) => [f.statement, f.status])).toEqual([["On public holidays support answers by email only.", "approved"]]);
+    // ...but it is now marked for the owner to check, with the quote that is gone from the new text.
+    const flags = await openSourceFlags(db, acc);
+    expect(flags.map((f) => [f.targetType, f.targetId, f.reason, f.sourceId, f.sourceTitle])).toEqual([["fact", facts[0].id, "source_changed", holidayId, "Holiday support"]]);
+    expect(flags[0].detail).toMatchObject({ quote: "On public holidays support answers by email only" });
   });
 
-  it("a source deleted: its approved facts stay approved with no source; playbook items merged from it stay in the draft (gap C3)", async () => {
+  it("a source deleted: its approved facts stay approved with no source and playbook items merged from it stay in the draft; both are marked to check (gap C3)", async () => {
     const sheet = a.ids["product-sheet"];
     const before = (await factsOf(sheet)).filter((f) => f.status === "approved").map((f) => f.id);
     expect(before.length).toBe(9); // its tenth fact is a side of the open notice-period contradiction (still suggested)
+    const pbBefore = (await ensureDraftVersion(db, acc)).playbook;
+    const impact = await deleteImpact(db, acc, sheet);
     expect(await deleteSource(db, acc, sheet, { store: null })).toBe(true);
     const after = await db.select().from(knowledgeFacts).where(and(eq(knowledgeFacts.accountId, acc)));
     const kept = after.filter((f) => before.includes(f.id));
     expect(kept.map((f) => [f.status, f.sourceId])).toEqual(before.map(() => ["approved", null]));
     const pb = (await ensureDraftVersion(db, acc)).playbook;
-    // The play fact and the field the analysis took from the product sheet are still in the draft, still labelled with it.
+    // Nothing is removed: the playbook is the same as before the delete. The play fact and the field the analysis took
+    // from the product sheet are still in the draft, still labelled with it.
+    expect(pb).toEqual(pbBefore);
     expect(pb.plays?.value?.facts?.[0]).toEqual({ text: "Businesses that switch on reminders usually see no-shows fall by about half within two months.", source: "Clearline product sheet.md Text reminders" });
     expect(pb.fields.map((f) => f.key)).toContain("locations");
+    // Every one of its approved facts, and the playbook items only it supported, are marked "source deleted".
+    const flags = (await openSourceFlags(db, acc)).filter((f) => f.reason === "source_deleted");
+    expect(flags.every((f) => f.sourceTitle === "Clearline product sheet.md" && !f.sourceExists)).toBe(true);
+    expect(flags.filter((f) => f.targetType === "fact").map((f) => f.targetId).sort()).toEqual([...before].sort());
+    const items = flags.filter((f) => f.targetType === "suggestion");
+    expect(items.length).toBe(impact.playbook);
+    expect(items.length).toBeGreaterThan(0);
+    expect(impact.facts).toBe(9);
+    // The marks are on what is still live: the flagged facts are still approved.
+    expect(flags.filter((f) => f.targetType === "fact").every((f) => f.targetType === "fact" && f.fact.status === "approved")).toBe(true);
   });
 });
 

@@ -14,6 +14,8 @@ import { failStaleSources, listSources } from "@/lib/sources/service";
 import { llmConfigured } from "@/lib/agent/llm";
 import { setupBudgetForRequest } from "@/lib/ai/usage";
 import { failStaleRuns, listRuns, planAnalysis, sourceAboutMap, sourceDisplayStatus, sourceFactCounts, sourceReopenReason } from "@/lib/pipeline/service";
+import { deleteImpact } from "@/lib/pipeline/source-flags";
+import { DeleteBody } from "@/components/sas/source-flag";
 import { AnalyzeStrip, RunsTable } from "./analyze";
 import { TRANSCRIPT_ACCEPT } from "@/lib/sources/transcript";
 import { recordingLimits } from "@/lib/sources/recording-service";
@@ -72,6 +74,8 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
   const missing = one("error") === "missing";
   const notReady = one("error") === "not_ready";
   const confirmId = one("confirm");
+  // The delete confirmation says what came from the source (marked to check, still live), counted on the server.
+  const impact = confirmId ? await deleteImpact(appDb, account.id, confirmId) : { facts: 0, playbook: 0 };
   const panel = one("panel");
   const addPanel = panel in ADD_PANELS ? (panel as AddPanel) : null;
   const now = new Date();
@@ -284,7 +288,7 @@ export default async function SourcesPage({ params, searchParams }: { params: Pr
                         title={t("sources.delete.title", { title: s.title })}
                         action={deleteSourceAction} fields={fields(s.id)} cancelHref={open({ confirm: null })} confirmLabel={t("sources.delete.yes")}
                       >
-                        {t("sources.delete.body")}
+                        <DeleteBody facts={impact.facts} items={impact.playbook} />
                       </ConfirmDelete>
                     </td>
                   </tr>,

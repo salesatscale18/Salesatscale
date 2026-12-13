@@ -65,7 +65,7 @@ export const CONTRACT: Record<string, Row> = {
   "fact.topic": { lands: "knowledge_facts.topic", read: ["lookup_knowledge"] },
   "fact.statement": { lands: "knowledge_facts.statement", read: ["lookup_knowledge"] },
   "fact.evidence.source": { lands: "knowledge_facts.source_label", read: ["lookup_knowledge"] },
-  "fact.evidence.quote": { lands: null, read: ["no"] },
+  "fact.evidence.quote": { lands: "knowledge_facts.source_quote", read: ["no"] },
 
   "goal.text": { lands: "playbook.goal", read: ["stable"] },
   "goal.textHe": { lands: null, read: ["no"] },
@@ -189,7 +189,7 @@ export const CONTRACT: Record<string, Row> = {
 
 /** Every field the analysis produces that is dropped or never read by the chat agent today, and why. */
 export const KNOWN_LOSSES: Record<string, string> = {
-  "fact.evidence.quote": "A fact keeps one source label and locator; the quote is not stored (gap B7).",
+  "fact.evidence.quote": "Stored as knowledge_facts.source_quote (to mark the fact when its source changes) but never shown to the agent (gap B7).",
   "goal.textHe": "Hebrew text dropped at merge (merge.ts keeps `text` only; gap B1).",
   "goal.evidence.source": "Playbook items keep no origin except objections and play facts (gap B7/C6).",
   "goal.evidence.quote": "Evidence quotes of playbook items are not stored past the suggestion (gap B7).",
@@ -412,7 +412,7 @@ beforeAll(async () => {
   const lists = await listPriceLists(db, acc);
   const listId = lists[0].draft?.id ?? lists[0].shown.id;
   const priceList = (await entriesOf(db, acc, listId)).map((e) => ({ customPricingFromQty: e.customPricingFromQty }));
-  const facts = await db.select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, source_label: knowledgeFacts.sourceLabel, source_locator: knowledgeFacts.sourceLocator }).from(knowledgeFacts).where(eq(knowledgeFacts.accountId, acc));
+  const facts = await db.select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, source_label: knowledgeFacts.sourceLabel, source_locator: knowledgeFacts.sourceLocator, source_quote: knowledgeFacts.sourceQuote }).from(knowledgeFacts).where(eq(knowledgeFacts.accountId, acc));
   stored = { playbook: draft.playbook, catalog: catalog[0], priceList: priceList[0], facts: facts[0] };
 
   // Two real test-lab turns on the draft (English and Hebrew), each with a lookup and an objection save.

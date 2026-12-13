@@ -48,10 +48,10 @@ export function normalizeQuote(text: string): string {
 }
 
 /** A quote's parts: the model may skip words with "…" or "..."; every part must be found. */
-const quoteParts = (quote: string) => quote.split(/…|\.{3,}/u).map(normalizeQuote).filter(Boolean);
+export const quoteParts = (quote: string) => quote.split(/…|\.{3,}/u).map(normalizeQuote).filter(Boolean);
 /** Whole words only: "18 months" is not in "118 months". */
 const contains = (text: string, part: string) => ` ${text} `.includes(` ${part} `);
-const sectionWith = (sections: { locator: string; text: string }[], parts: string[]) =>
+export const sectionWith = (sections: { locator: string; text: string }[], parts: string[]) =>
   sections.find((x) => parts.every((p) => contains(x.text, p)))?.locator ?? null;
 
 /** What the quote check did, per evidence item (counts in the run result). */

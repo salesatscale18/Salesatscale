@@ -22,6 +22,7 @@ import { parseTranscript } from "./transcript";
 import { crawlWebsite, normalizePaths, type CrawlOptions } from "./website";
 import { parsePublicUrl, UnsafeUrlError } from "./ssrf";
 import { capSections, estimateTokens, guessLanguage, joinSections, sha256, statusFor, type ParseResult } from "./text";
+import { flagForChangedSource, flagForDeletedSource } from "@/lib/pipeline/source-flags";
 
 export { FileRejected, UnsafeUrlError };
 
@@ -92,7 +93,9 @@ async function insertSource(
 /**
  * Stores a parse result: caps the text, replaces the sections, and sets
  * status, problems, stats and language, all in one transaction. When the
- * text is unchanged (re-read), sections and text_hash are kept.
+ * text is unchanged (re-read), sections and text_hash are kept. When a text
+ * that was there changed, what came from it whose evidence is gone is marked
+ * for the owner to check (lib/pipeline/source-flags.ts); nothing is removed.
  */
 export async function saveParse(
   db: Db, accountId: string, sourceId: string, result: ParseResult,
@@ -122,6 +125,10 @@ export async function saveParse(
       ...(unchanged ? {} : { extractedText: text, textHash: null, ...NOT_REVIEWED }),
     }).where(where(accountId, sourceId)),
   ]);
+  // Best effort: marking is never a reason for a source save to fail (the next change of the source marks again).
+  if (!unchanged && current.extractedText !== "") {
+    await flagForChangedSource(db, accountId, sourceId).catch((e) => console.error("[sources] could not mark what came from a changed source", { sourceId, error: e instanceof Error ? e.message : String(e) }));
+  }
   return getSource(db, accountId, sourceId);
 }
 
@@ -316,13 +323,15 @@ export async function markWebsiteForReread(db: Db, accountId: string, id: string
 
 /**
  * Deletes a source and its sections, and its kept original file; facts found
- * in it keep their text but lose the link.
+ * in it keep their text but lose the link. In the same transaction, before
+ * the delete, its approved facts and the playbook items it alone supports are
+ * marked for the owner to check (lib/pipeline/source-flags.ts): they stay live.
  */
 export async function deleteSource(db: Db, accountId: string, id: string, deps: FileDeps = {}): Promise<boolean> {
-  if (!isUuid(id)) return false;
-  const rows = await db.delete(sources).where(where(accountId, id)).returning({ id: sources.id, origin: sources.origin });
-  if (rows.length === 0) return false;
-  const kept = storedFileOf(rows[0].origin);
+  const current = await getSource(db, accountId, id);
+  if (!current) return false;
+  await flagForDeletedSource(db, accountId, id, (q) => [q.delete(sources).where(where(accountId, id))]);
+  const kept = storedFileOf(current.origin);
   if (kept) await deleteSourceFile(storeOf(deps), kept);
   return true;
 }
