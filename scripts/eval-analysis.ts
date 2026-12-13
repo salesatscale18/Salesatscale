@@ -46,7 +46,7 @@ import { KEY_A } from "../tests/fixtures/analysis/company-a/key";
 import { COMPANY_B } from "../tests/fixtures/analysis/company-b/sources";
 import { KEY_B } from "../tests/fixtures/analysis/company-b/key";
 import {
-  directModel, estimateEval, GATEWAY_BASE_URL, gatewayModel, maxTokensWithinCap, OUTPUT_ITEMS_ASSUMED, parseEvalArgs, spendCap, type RecordedCall, type Recording,
+  directModel, estimateEval, JUDGE_QUESTION, JUDGE_VOTES, GATEWAY_BASE_URL, gatewayModel, maxTokensWithinCap, OUTPUT_ITEMS_ASSUMED, parseEvalArgs, spendCap, type RecordedCall, type Recording,
 } from "./eval-analysis/estimate";
 
 const COMPANIES: Record<"a" | "b", { company: FixtureCompany; key: AnswerKey }> = { a: { company: COMPANY_A, key: KEY_A }, b: { company: COMPANY_B, key: KEY_B } };
@@ -97,22 +97,36 @@ class GatewayPipelineLlm implements PipelineLlm {
   }
 }
 
-/** "Same meaning?" asked of the light model, once per pair, under the cap. */
+/**
+ * The judge: "does B state the main point of A?" asked of the light model, JUDGE_VOTES times per pair, the majority
+ * wins; a pair whose votes split is listed as unsure. Thinking is off: with a short max_tokens a thinking model's
+ * answer is cut before it starts and reads as "no" (the defect of the 13 Dec baseline's report.json). Chosen on 207
+ * hand-labelled pairs (tests/fixtures/analysis/baseline-2026-12-13/README.md): 96.6% to 97.6% agreement per run.
+ */
 class LightModelMatcher implements Matcher {
   private seen = new Map<string, boolean>();
+  unsure: { a: string; b: string; yes: number }[] = [];
   constructor(private client: Anthropic, private model: string, private meter: SpendMeter, private viaGateway = false) {}
+  private async vote(prompt: string): Promise<boolean> {
+    const maxTokens = this.meter.allow(this.model, tokensOf(prompt) + 50, 5, 1);
+    const msg = await this.client.messages.create({
+      model: this.viaGateway ? gatewayModel(this.model) : this.model, max_tokens: maxTokens, thinking: { type: "disabled" },
+      messages: [{ role: "user", content: prompt }],
+    });
+    this.meter.add(directModel(msg.model), { inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    return msg.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().toLowerCase().startsWith("yes");
+  }
   async same(a: string, b: string): Promise<boolean> {
     const k = `${a}\u0000${b}`;
     const hit = this.seen.get(k);
     if (hit !== undefined) return hit;
-    const prompt = `Do these two texts state the same thing (the same fact, rule, question or objection), even in other words?\nA: ${a}\nB: ${b}\nAnswer yes or no.`;
-    const maxTokens = this.meter.allow(this.model, tokensOf(prompt) + 50, 5, 1);
-    const msg = await this.client.messages.create({ model: this.viaGateway ? gatewayModel(this.model) : this.model, max_tokens: maxTokens, messages: [{ role: "user", content: prompt }] });
-    this.meter.add(directModel(msg.model), { inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
-    const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().toLowerCase();
-    const yes = text.startsWith("yes");
-    this.seen.set(k, yes);
-    return yes;
+    const prompt = `${JUDGE_QUESTION}\nA: ${a}\nB: ${b}\nAnswer yes or no.`;
+    let yes = 0;
+    for (let i = 0; i < JUDGE_VOTES; i++) if (await this.vote(prompt)) yes++;
+    if (yes !== 0 && yes !== JUDGE_VOTES) this.unsure.push({ a, b, yes });
+    const verdict = yes * 2 > JUDGE_VOTES;
+    this.seen.set(k, verdict);
+    return verdict;
   }
 }
 
@@ -186,6 +200,7 @@ async function main() {
         writeFileSync(join(dir, "report-token.json"), JSON.stringify(byToken, null, 2));
         const byModel = await scoreAnalysis(input, x.key, matcher);
         writeFileSync(join(dir, "report.json"), JSON.stringify(byModel, null, 2));
+        writeFileSync(join(dir, "judge-unsure.json"), JSON.stringify(matcher.unsure, null, 2));
         (summary.companies as Record<string, unknown>)[x.id] = { analysis: r, leaks: byModel.traps.leaks.length, factsFound: byModel.kinds.facts.found, factsExpected: byModel.kinds.facts.expected };
         console.log(`[eval] company ${x.id}: ${byModel.traps.leaks.length} trap leak(s); facts ${byModel.kinds.facts.found}/${byModel.kinds.facts.expected}; objections ${byModel.kinds.objections.found}/${byModel.kinds.objections.expected}; evidence valid ${byModel.evidence.rate}.`);
       }
