@@ -39,3 +39,10 @@ with the hand labels: company A facts 18/21, objections 4/7, fields 7/8, limits 
 topics 3/3, step order 0/7; company B facts 15/16, objections 3/4, fields 4/6, limits 1/1, never 2/2, pains 2/3,
 opener topics 2/2, step order 0/6. The light model with the new question and the cheap decision model each differ
 from this by at most one item per kind.
+
+## The judge chosen (owner, 13 Dec: the most accurate judge, cost is not the concern)
+
+The light model with the new question, thinking off, three votes per pair, majority wins, split votes listed as
+unsure (`scripts/eval-analysis.ts`). Stability, `judge-stability.json`: the same 223 pairs asked four times, 7 pairs
+changed answer between runs (5 of them borderline or arguable by the labels); agreement with the clear labels per run
+96.6%, 96.6%, 97.6%, 97.1%. About $0.012 for the three extra runs. Decision models are not used.
