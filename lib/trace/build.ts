@@ -288,7 +288,8 @@ export function buildTurnRecord(i: TurnInputs): BuiltTurn {
     parts: {
       opening: i.opening ?? null,
       openObjection: open ? { play: open.play, stepsTaken: [...open.steps], attempts: open.attempts } : null,
-      cards: [...stageCardsOf(system ? system[1] : null, calls, i.version.playbook), ...cardsOf(calls, i.version.playbook)],
+      // The stage-block sale cards are a V2 chat's only: a call's record lists its cards as before (owner, 13 Dec 2026).
+      cards: [...(i.channel === "chat" ? stageCardsOf(system ? system[1] : null, calls, i.version.playbook) : []), ...cardsOf(calls, i.version.playbook)],
       ...counts,
     },
     objection: objectionOf(calls),
