@@ -15,7 +15,7 @@ import { chatStablePromptV2, turnContextV2 } from "@/lib/agent/v2/prompt";
 import { salePlayLines } from "@/lib/agent/v2/sale-cards";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "@/lib/agent/v2/stage";
 import { SALES_STAGE_IDS } from "@/lib/sales-core";
-import { stageCardsOf, type TraceCall } from "@/lib/trace/build";
+import { buildTurnRecord, stageCardsOf, type TraceCall } from "@/lib/trace/build";
 
 const seller = { tradeName: "Polar", currency: "ILS", languages: ["en"] };
 const base = defaultPlaybook("Polar", 500);
@@ -146,6 +146,15 @@ describe("trace: the sale cards given in a stage block (stageCardsOf)", () => {
   it("nothing written, or not given: none", () => {
     expect(stageCardsOf(block(base).block, [], base)).toEqual([]);
     expect(stageCardsOf(null, [], EDITED)).toEqual([]);
+  });
+  it("a call's record never lists them (calls stay as they are, owner 13 Dec 2026); a chat's does", () => {
+    const ctx = block(EDITED).block;
+    const record = (channel: "chat" | "call") => buildTurnRecord({
+      kind: "reply", channel, version: { id: "v-1", number: 1, status: "draft", playbook: EDITED, model: "m" }, promptCode: "x", build: "dev",
+      system: ["stable", ctx], tools: [], calls: [save(ctx)],
+    }).record.parts.cards.map((c) => c.play);
+    expect(record("chat")).toEqual(["need", "fit"]);
+    expect(record("call")).toEqual([]);
   });
 });
 
