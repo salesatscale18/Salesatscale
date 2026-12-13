@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  CAP_FACTOR, estimateEval, JUDGE_INPUT_TOKENS, JUDGE_OUTPUT_TOKENS, maxTokensWithinCap, parseEvalArgs, replayInputs, spendCap, type Recording,
+  CAP_FACTOR, estimateEval, JUDGE_INPUT_TOKENS, JUDGE_OUTPUT_TOKENS, JUDGE_VOTES, maxTokensWithinCap, parseEvalArgs, replayInputs, spendCap, type Recording,
 } from "../../scripts/eval-analysis/estimate";
 
 describe("estimateEval", () => {
@@ -13,7 +13,7 @@ describe("estimateEval", () => {
       [{ company: "a", analysisMicros: 167_215, judgeCalls: 400 }, { company: "b", analysisMicros: 120_000, judgeCalls: 300 }],
       { model: "light", price: { input: 0.1, output: 0.5 } },
     );
-    const perCall = (JUDGE_INPUT_TOKENS * 0.1 + JUDGE_OUTPUT_TOKENS * 0.5) / 1_000_000;
+    const perCall = (JUDGE_VOTES * (JUDGE_INPUT_TOKENS * 0.1 + JUDGE_OUTPUT_TOKENS * 0.5)) / 1_000_000;
     expect(e.companies).toEqual([
       { company: "a", analysisUsd: 0.1672, judgeCalls: 400, judgeUsd: Math.round(400 * perCall * 10_000) / 10_000, totalUsd: 0.1672 + Math.round(400 * perCall * 10_000) / 10_000 },
       { company: "b", analysisUsd: 0.12, judgeCalls: 300, judgeUsd: Math.round(300 * perCall * 10_000) / 10_000, totalUsd: 0.12 + Math.round(300 * perCall * 10_000) / 10_000 },

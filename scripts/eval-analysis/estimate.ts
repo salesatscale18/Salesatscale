@@ -7,6 +7,10 @@ import type { ModelPrice } from "@/lib/ai/models";
 
 /** Tokens one "same meaning?" question to the light model takes (two short texts and the question; an upper estimate). */
 export const JUDGE_INPUT_TOKENS = 300;
+/** The judge's question: whether the produced item covers the key's item (it usually says more than the gist). */
+export const JUDGE_QUESTION = "A is a short expected item from an answer key. B is an item an analysis produced. Does B state the main point of A? B may be worded differently and may say more than A. If a number, duration or amount in A is missing from B or different in B, answer no. If B is about a different subject, answer no.";
+/** Times each pair is asked; the majority wins and a split is listed as unsure. */
+export const JUDGE_VOTES = 3;
 /** Its answer: one word. */
 export const JUDGE_OUTPUT_TOKENS = 5;
 /** Output items (facts and suggestions) assumed per company for the judge's bound, before the run shows the real number. */
@@ -30,7 +34,7 @@ const round4 = (x: number) => Math.round(x * 10_000) / 10_000;
 
 /** The estimated cost per company and in total: the analysis (two stages) plus the light model's judging. */
 export function estimateEval(inputs: readonly CompanyEstimateInput[], judge: { model: string; price: Pick<ModelPrice, "input" | "output"> }): EvalEstimate {
-  const perCall = (JUDGE_INPUT_TOKENS * judge.price.input + JUDGE_OUTPUT_TOKENS * judge.price.output) / 1_000_000;
+  const perCall = (JUDGE_VOTES * (JUDGE_INPUT_TOKENS * judge.price.input + JUDGE_OUTPUT_TOKENS * judge.price.output)) / 1_000_000;
   const companies = inputs.map((c) => {
     const analysisUsd = round4(usd(c.analysisMicros));
     const judgeUsd = round4(c.judgeCalls * perCall);
@@ -40,7 +44,7 @@ export function estimateEval(inputs: readonly CompanyEstimateInput[], judge: { m
     companies,
     totalUsd: round4(companies.reduce((s, c) => s + c.totalUsd, 0)),
     judgeModel: judge.model,
-    detail: `judge: up to ${JUDGE_INPUT_TOKENS} input and ${JUDGE_OUTPUT_TOKENS} output tokens a question on ${judge.model} at $${judge.price.input}/$${judge.price.output} per MTok`,
+    detail: `judge: ${JUDGE_VOTES} votes a question, each up to ${JUDGE_INPUT_TOKENS} input and ${JUDGE_OUTPUT_TOKENS} output tokens a question on ${judge.model} at $${judge.price.input}/$${judge.price.output} per MTok`,
   };
 }
 
