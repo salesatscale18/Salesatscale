@@ -1,0 +1,19 @@
+00:00 Rep: Hi Lena, this is Ben from Clearline. You asked for a call about the three dental practices. Is now a good time?
+00:06 Buyer: Yes, I have a few minutes before the afternoon patients.
+00:10 Rep: Great. How do patients book with you today?
+00:13 Buyer: By phone, all three practices. Each one has its own receptionist and its own paper diary.
+00:20 Rep: And what made you look now?
+00:23 Buyer: We merged the three practices last month and nobody can see the other diaries. Patients call one practice and the free slot is at another.
+00:33 Rep: One calendar for all three locations fixes that: each receptionist sees every location, per dentist and per room.
+00:41 Buyer: That sounds good. But most of our patients are older. They will not book online, they want to call.
+00:49 Rep: That is fine. You can keep taking phone bookings: the person at the desk enters them in the same calendar, and the patient still gets the reminders by text.
+00:59 Buyer: So nobody has to use the website if they don't want to.
+01:03 Rep: Exactly. Online booking is there for the ones who want it.
+01:07 Buyer: And honestly, it is too expensive for three small practices. Three locations, every month.
+01:14 Rep: Is it the monthly amount, or not being sure it comes back?
+01:18 Buyer: The amount. We are not sure yet if we want to commit for a year.
+01:23 Rep: On a monthly plan with three or more locations I can give you 5% off. And what does a missed appointment cost you?
+01:31 Buyer: A cleaning slot is half an hour. We lose a few every week.
+01:36 Rep: Reminders the day before and two hours before usually cut that by about half. Shall I send you the order form for three locations on the monthly plan?
+01:44 Buyer: Send it, I will look at it with my partner.
+01:48 Rep: I will. Thanks, Lena.

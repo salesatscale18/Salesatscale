@@ -84,14 +84,18 @@ export function buildPipelineParams(req: PipelineRequest): Anthropic.Beta.Messag
   };
 }
 
-/** Claude via the official SDK, streamed (large max_tokens), final message only. */
+/**
+ * Claude via the official SDK, streamed (large max_tokens), final message only. `editParams`: only for the paid
+ * analysis eval (scripts/eval-analysis.ts, the prompt A/B); the product never passes it.
+ */
 export class AnthropicPipelineLlm implements PipelineLlm {
   private client: Anthropic;
-  constructor(client?: Anthropic) {
+  constructor(client?: Anthropic, private editParams?: (p: Anthropic.Beta.MessageCreateParamsStreaming) => Anthropic.Beta.MessageCreateParamsStreaming) {
     this.client = client ?? new Anthropic();
   }
   async create(req: PipelineRequest): Promise<PipelineResponse> {
-    const { stream: _stream, ...params } = buildPipelineParams(req);
+    const built = buildPipelineParams(req);
+    const { stream: _stream, ...params } = this.editParams ? this.editParams(built) : built;
     void _stream;
     const msg = await this.client.beta.messages.stream(params).finalMessage();
     const tool = msg.content.find((b) => b.type === "tool_use");

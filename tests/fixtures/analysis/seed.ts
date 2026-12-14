@@ -14,7 +14,7 @@ import type { Db } from "@/db/types";
 import type { Actor } from "@/lib/accounts/audit";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
-import { addCall, addFile, addNote, addWebsite, readWebsite } from "@/lib/sources/service";
+import { addCall, addFile, addNote, addWebsite, markWebsiteForReread, readWebsite } from "@/lib/sources/service";
 import type { FetchFn, LookupFn } from "@/lib/sources/ssrf";
 
 export type FixtureSource =
@@ -94,6 +94,14 @@ export async function addFixtureSource(db: Db, actor: Actor, accountId: string, 
     case "call":
       return (await addCall(db, actor, accountId, { title: s.title, rep: s.rep, consent: true, text: readFixture(c, s.file) })).id;
   }
+}
+
+/** Reads a seeded website again (the real intake: marked for a new read, then crawled), with some pages served as new HTML. */
+export async function rereadFixtureWebsite(db: Db, accountId: string, c: FixtureCompany, key: string, id: string, override: Record<string, string>): Promise<void> {
+  const src = c.sources.find((s) => s.key === key);
+  if (src?.kind !== "website") throw new Error(`fixture: ${key} is not a website`);
+  if (!(await markWebsiteForReread(db, accountId, id))) throw new Error(`fixture: ${key} could not be marked for a new read`);
+  await readWebsite(db, accountId, id, { fetchImpl: websiteFetch(c, src, override), lookup: publicLookup });
 }
 
 /** The sections and statuses of the seeded sources, as stored. */

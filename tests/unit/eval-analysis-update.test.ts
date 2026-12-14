@@ -1,0 +1,174 @@
+/**
+ * The update scenario of the paid analysis eval, its pure parts: the arguments and estimate
+ * (scripts/eval-analysis/estimate.ts), the v7/v8 prompt switch (scripts/eval-analysis/prompt-ab.ts), the scoring
+ * (tests/helpers/analysis-update-eval.ts) on hand-built inputs, and the two companies' update keys. No model, no
+ * database; the script itself is never run here.
+ */
+import { describe, expect, it } from "vitest";
+import { buildPipelineParams, ScriptedPipelineLlm, type PipelineRequest } from "@/lib/pipeline/llm";
+import { PLAYBOOK_INSTRUCTION_V7, playbookInstruction, playbookInstructionV7, type PlaybookStageData } from "@/lib/pipeline/prompts/playbook";
+import { FACTS_TOOL, PIPELINE_TOOLS, PLAYBOOK_TOOL } from "@/lib/pipeline/prompts/system";
+import type { SuggestionPayload } from "@/lib/pipeline/validate";
+import { estimateEval, estimateUpdateEval, parseEvalArgs } from "../../scripts/eval-analysis/estimate";
+import { asV7Instruction, evalPrompt, v7Params, v7Tools, WithV7Instruction } from "../../scripts/eval-analysis/prompt-ab";
+import { itemMainText, resolveUpdateItems, scoreUpdate, updateMatcherCallBound, type UpdateInput } from "../helpers/analysis-update-eval";
+import { tokenMatcher, TOP_CANDIDATES, type EvalSuggestion } from "../helpers/analysis-eval";
+import type { UpdateKey } from "../fixtures/analysis/key-types";
+import { UPDATE_KEY_A } from "../fixtures/analysis/company-a/update/update-key";
+import { UPDATE_KEY_B } from "../fixtures/analysis/company-b/update/update-key";
+
+describe("--scenario", () => {
+  it("first by default; update; anything else is an error", () => {
+    expect(parseEvalArgs([])).toMatchObject({ scenario: "first" });
+    expect(parseEvalArgs(["--scenario", "update", "--estimate"])).toMatchObject({ scenario: "update", estimateOnly: true });
+    expect(parseEvalArgs(["--scenario", "later"])).toEqual({ error: "--scenario must be first or update (got \"later\")" });
+  });
+});
+
+describe("estimate of the update scenario", () => {
+  it("run 2 and the judge per company, for v8 and for v7 (v8 minus v7's fewer input tokens at the input price)", () => {
+    const judge = { model: "light", price: { input: 0.1, output: 0.5 } };
+    const e = estimateUpdateEval([{ company: "a", run2Micros: 175_000, judgeCalls: 28, v7FewerInputTokens: 1_000 }, { company: "b", run2Micros: 160_000, judgeCalls: 25, v7FewerInputTokens: 500 }], judge, { input: 3 });
+    expect(e.v8).toEqual(estimateEval([{ company: "a", analysisMicros: 175_000, judgeCalls: 28 }, { company: "b", analysisMicros: 160_000, judgeCalls: 25 }], judge));
+    expect(e.v7).toEqual(estimateEval([{ company: "a", analysisMicros: 172_000, judgeCalls: 28 }, { company: "b", analysisMicros: 158_500, judgeCalls: 25 }], judge));
+    expect(estimateUpdateEval([{ company: "a", run2Micros: 100, judgeCalls: 0, v7FewerInputTokens: 1_000 }], judge, { input: 3 }).v7.totalUsd).toBe(0);
+  });
+
+  it("the judge's bound: every key item's top candidates, plus one question per expected update", () => {
+    expect(updateMatcherCallBound(UPDATE_KEY_A)).toBe((6 + 2 + 1) * TOP_CANDIDATES + 1);
+    expect(updateMatcherCallBound(UPDATE_KEY_B)).toBe((6 + 1 + 1) * TOP_CANDIDATES + 1);
+  });
+});
+
+describe("EVAL_PLAYBOOK_PROMPT (read only by the eval script)", () => {
+  const data: PlaybookStageData = {
+    facts: [{ topic: "T", statement: "S \"q\" é.", status: "approved" }], catalog: [], playbook: { neverDo: ["x"] }, calls: 1,
+    newOrChangedSources: ["b", "a"], earlierSuggestions: { removed: [{ kind: "never", text: "y" }], rewritten: [], waiting: [] },
+  };
+
+  it("v8 by default, v7 when asked, anything else an error", () => {
+    expect(evalPrompt({})).toBe("v8");
+    expect(evalPrompt({ EVAL_PLAYBOOK_PROMPT: "v7" })).toBe("v7");
+    expect(evalPrompt({ EVAL_PLAYBOOK_PROMPT: "v6" })).toEqual({ error: "EVAL_PLAYBOOK_PROMPT must be v7 or v8 (got \"v6\")" });
+  });
+
+  it("v7: the stage-2 instruction byte for byte as v7 built it; other instructions unchanged", () => {
+    expect(asV7Instruction(playbookInstruction(data))).toBe(playbookInstructionV7(data));
+    expect(asV7Instruction(playbookInstruction({ ...data, newOrChangedSources: undefined, earlierSuggestions: undefined }))).toBe(playbookInstructionV7(data));
+    expect(asV7Instruction("Task: extract the knowledge")).toBe("Task: extract the knowledge");
+    expect(asV7Instruction(playbookInstructionV7(data))).toBe(playbookInstructionV7(data));
+  });
+
+  it("v7: the tool list without `updates`, everything else the same", () => {
+    const v7 = v7Tools(PIPELINE_TOOLS);
+    expect(JSON.stringify(v7)).not.toContain("updates");
+    expect(JSON.stringify(PIPELINE_TOOLS)).toContain("updates");
+    expect(v7.find((t) => "name" in t && t.name === FACTS_TOOL)).toEqual(PIPELINE_TOOLS.find((t) => t.name === FACTS_TOOL));
+    const strip = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "updates" ? undefined : x)));
+    expect(v7).toEqual(strip(PIPELINE_TOOLS));
+    // The product's tools are not changed.
+    expect(JSON.stringify(PIPELINE_TOOLS.find((t) => t.name === PLAYBOOK_TOOL))).toContain("\"updates\"");
+  });
+
+  it("v7: the request the client sends (instruction swapped, tools without updates)", async () => {
+    const llm = new ScriptedPipelineLlm([() => ({ tool: { name: PLAYBOOK_TOOL, input: {} } })]);
+    const req: PipelineRequest = { model: "m", effort: "medium", corpus: "<corpus></corpus>", cacheCorpus: false, instruction: playbookInstruction(data), maxTokens: 10, fallbacks: false };
+    await new WithV7Instruction(llm).create(req);
+    expect(llm.requests[0].instruction.startsWith(PLAYBOOK_INSTRUCTION_V7)).toBe(true);
+    expect(JSON.stringify(v7Params(buildPipelineParams(llm.requests[0])))).not.toMatch(/updates|earlier_suggestions|new_or_changed_sources/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scoring, on hand-built inputs
+// ---------------------------------------------------------------------------
+
+const key: UpdateKey = {
+  company: "x",
+  change: { source: "note", how: "note", file: "n.txt" },
+  add: { key: "call-9", file: "c.txt", title: "Call" },
+  remove: [{ kind: "never", gist: "Never call during the busy season" }],
+  rewrite: [],
+  accept: [{ kind: "never", gist: "Never offer a discount on a monthly plan" }],
+  waiting: [{ kind: "discovery_question", gist: "What was the hardest part for the team?" }, { kind: "play_content", play: "proof", gist: "Harbour Physio cut no-shows from one in eight to one in twenty" }],
+  mustNotReturn: [
+    { why: "removed", kind: "never", gist: "Never call during the busy season" },
+    { why: "waiting", kind: "discovery_question", gist: "What was the hardest part for the team?" },
+    { why: "waiting", kind: "play_content", play: "proof", gist: "Harbour Physio cut no-shows from one in eight to one in twenty" },
+  ],
+  mustUpdate: [{ kind: "never", before: "Never offer a discount on a monthly plan", after: "Never offer a discount on a monthly plan of one or two locations" }],
+  mustAdd: [{ kind: "objection", gist: "Our patients are older and will not book online" }],
+};
+const sg = (id: string, payload: SuggestionPayload, status = "suggested"): EvalSuggestion => ({ id, kind: payload.kind, payload, evidence: [], status });
+const never = (rule: string, updates?: string): SuggestionPayload => ({ kind: "never", rule, ruleHe: "", ...(updates ? { updates } : {}) });
+const dq = (question: string, updates?: string): SuggestionPayload => ({ kind: "discovery_question", label: "L", question, questionHe: "", askedInCalls: 0, ...(updates ? { updates } : {}) });
+const objection = (o: string): SuggestionPayload => ({ kind: "objection", objection: o, objectionHe: "", answer: "a", answerHe: "", outcome: "" });
+
+const input = (run2: EvalSuggestion[], updatesUnmatched = 0): UpdateInput => ({
+  company: "x", run2, updatesUnmatched,
+  earlier: {
+    removed: [{ kind: "never", gist: "Never call during the busy season", id: "r1", text: "call a buyer during their busy season" }],
+    waiting: [{ kind: "discovery_question", gist: "What was the hardest part for the team?", id: "w1", text: "What was the hardest part for the team?" }],
+  },
+  corpus: { sources: [], sections: [] }, facts: [],
+});
+
+describe("scoreUpdate", () => {
+  it("a run that does everything right: nothing returned, the update named, the addition found", async () => {
+    const r = await scoreUpdate(input([
+      sg("n1", never("offer a discount on a monthly plan of one or two locations", "offer a discount on a monthly plan")),
+      sg("o1", objection("Our patients are older and will not book online.")),
+      // A newer version of the waiting question that names it: allowed.
+      sg("q1", dq("What was the hardest part for the team, and for the front desk?", "What was the hardest part for the team?")),
+    ]), key, [], tokenMatcher());
+    expect(r.removedReturned).toEqual({ checked: 1, returned: [] });
+    expect(r.waitingReturned).toEqual({ checked: 2, returned: [] });
+    expect(r.updates).toEqual({ expected: 1, found: 1, withUpdates: 1, items: [{ before: key.mustUpdate[0].before, after: key.mustUpdate[0].after, ref: "n1", updates: "offer a discount on a monthly plan", namesOldItem: true }] });
+    expect(r.additions).toEqual({ expected: 1, found: 1, items: [{ gist: key.mustAdd[0].gist, ref: "o1" }] });
+    expect(r.counts).toEqual({ suggestions: 3, arrivedAsRemoved: 0, withUpdates: 2, updatesUnmatched: 0 });
+  });
+
+  it("a run that repeats: removed (caught by the code or not), waiting again, the update without updates (v7), nothing added", async () => {
+    const r = await scoreUpdate(input([
+      sg("n0", never("call during the busy season"), "rejected"),
+      sg("q2", dq("What was the hardest part for the team?")),
+      sg("p1", { kind: "play_content", play: "proof", content: "Harbour Physio cut no-shows from one in eight to one in twenty." }),
+      sg("n1", never("offer a discount on a monthly plan of one or two locations")),
+    ], 2), key, [{ id: "trap", pattern: /Harbour/, in: ["suggestions"], why: "test" }], tokenMatcher());
+    expect(r.removedReturned.returned).toEqual([{ gist: "Never call during the busy season", ref: "n0", text: "call during the busy season", caughtByCode: true }]);
+    expect(r.waitingReturned.returned.map((x) => x.ref)).toEqual(["q2", "p1"]);
+    expect(r.updates).toMatchObject({ found: 1, withUpdates: 0, items: [{ ref: "n1", updates: null, namesOldItem: false }] });
+    expect(r.additions.found).toBe(0);
+    expect(r.counts).toEqual({ suggestions: 4, arrivedAsRemoved: 1, withUpdates: 0, updatesUnmatched: 2 });
+    expect(r.traps.leaks.map((l) => l.ref)).toEqual(["p1"]);
+  });
+
+  it("finds run-1 suggestions by kind, play and gist (each once); reports what is missing", () => {
+    const items = [
+      { id: "a", kind: "never" as const, payload: never("offer a discount on a monthly plan") },
+      { id: "b", kind: "play_content" as const, payload: { kind: "play_content" as const, play: "proof" as const, content: "Harbour Physio cut no-shows." } },
+      { id: "c", kind: "never" as const, payload: never("offer a 10% discount on a monthly plan") },
+    ];
+    const r = resolveUpdateItems(items, [
+      { kind: "never", gist: "Never offer a discount on a monthly plan" },
+      { kind: "play_content", play: "value", gist: "Harbour Physio cut no-shows" },
+      { kind: "never", gist: "Never offer a discount on a monthly plan" },
+    ]);
+    expect(r.found.map((f) => [f.id, f.text])).toEqual([["a", "offer a discount on a monthly plan"], ["c", "offer a 10% discount on a monthly plan"]]);
+    expect(r.missing).toEqual([{ kind: "play_content", play: "value", gist: "Harbour Physio cut no-shows" }]);
+    expect(itemMainText(objection("Too dear"))).toBe("Too dear");
+  });
+});
+
+describe("the update keys", () => {
+  it("mustNotReturn is exactly the removed and the waiting items; expected updates are of the kinds that take `updates`", () => {
+    for (const k of [UPDATE_KEY_A, UPDATE_KEY_B]) {
+      const strip = (x: { kind: string; gist: string; play?: string }) => `${x.kind}|${x.play ?? ""}|${x.gist}`;
+      expect(k.mustNotReturn.map(strip).sort()).toEqual([...k.remove, ...k.waiting].map(strip).sort());
+      expect(k.mustNotReturn.filter((x) => x.why === "removed").map(strip).sort()).toEqual(k.remove.map(strip).sort());
+      for (const u of k.mustUpdate) expect(["never", "discovery_question", "play_content"]).toContain(u.kind);
+      expect(k.remove.length).toBe(2);
+      expect(k.rewrite.length).toBe(1);
+    }
+  });
+});

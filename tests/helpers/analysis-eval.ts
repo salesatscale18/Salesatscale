@@ -187,8 +187,8 @@ const kindScore = (expected: number, produced: number | null, r: { found: Found[
   matches: r.found,
 });
 
-/** Every seller-facing text of a payload (Hebrew versions included; ids, enums, counts left out). */
-const SKIP = new Set(["kind", "key", "stage", "setting", "play", "sku", "askedInCalls", "maxDiscountPercent", "qty"]);
+/** Every seller-facing text of a payload (Hebrew versions included; ids, enums, counts and the old text an `updates` names left out). */
+const SKIP = new Set(["kind", "key", "stage", "setting", "play", "sku", "askedInCalls", "maxDiscountPercent", "qty", "updates"]);
 export function payloadTexts(v: unknown, out: string[] = []): string[] {
   if (typeof v === "string") { if (v.trim()) out.push(v); }
   else if (Array.isArray(v)) v.forEach((x) => payloadTexts(x, out));

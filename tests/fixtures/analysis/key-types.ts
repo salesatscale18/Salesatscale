@@ -50,3 +50,34 @@ export type AnswerKey = {
   /** The playbook a careful person would build from these sources (valid under lib/agent/playbook.ts). */
   referencePlaybook: Playbook;
 };
+
+// ---------------------------------------------------------------------------
+// Update scenario (scripts/eval-analysis.ts --scenario update): the owner's decisions on run 1, the source changes,
+// and what run 2 must show.
+// ---------------------------------------------------------------------------
+
+/** A run-1 suggestion, found by its kind (and play) and a gist of its main text (token matcher, tests/helpers/analysis-update.ts). */
+export type UpdateItem = { kind: SuggestionKind; gist: string; play?: PlayKey };
+
+export type UpdateKey = {
+  /** The fixture company's id ("a", "b"; a test's own key may use another). */
+  company: string;
+  /** The source that changes, through the real intake: a note's new text, or a website page served with new HTML. */
+  change: { source: string; how: "note"; file: string } | { source: string; how: "website"; path: string; file: string };
+  /** The call transcript added before run 2 (a new fixture source key). */
+  add: { key: string; file: string; title: string; rep?: string };
+  /** Run-1 suggestions the owner removes. */
+  remove: UpdateItem[];
+  /** Run-1 suggestions the owner rewrites: the edit form's values (lib/pipeline/service.ts editSuggestion). */
+  rewrite: (UpdateItem & { values: Record<string, string> })[];
+  /** Run-1 suggestions the owner accepts; then "Save as agent draft". */
+  accept: UpdateItem[];
+  /** Run-1 suggestions left waiting for review (everything not listed above stays waiting too). */
+  waiting: UpdateItem[];
+  /** Run 2 must not return these again (removed and waiting items, as gists). */
+  mustNotReturn: (UpdateItem & { why: "removed" | "waiting" })[];
+  /** Run 2 must return a newer version of an item, naming it in `updates`: the old item's gist and the new version's. */
+  mustUpdate: { kind: "never" | "discovery_question" | "play_content"; play?: PlayKey; before: string; after: string }[];
+  /** Run 2 must add these (from the new or changed sources). */
+  mustAdd: UpdateItem[];
+};
