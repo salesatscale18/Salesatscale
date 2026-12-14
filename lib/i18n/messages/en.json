@@ -6059,7 +6059,7 @@
   "flow.edit.name": "Name",
   "flow.edit.name_hint": "Up to {n} characters. Empty: the standard name.",
   "flow.edit.goal": "Goal",
-  "flow.edit.goal_hint": "One line, up to {n} characters. Empty: the standard goal.",
+  "flow.edit.goal_hint": "Up to {n} characters. Empty: the standard goal.",
   "flow.edit.goal_own": "Your own goal.",
   "flow.edit.goal_default": "Back to the default",
   "flow.edit.done": "Done when",
