@@ -92,7 +92,11 @@ function PartPicker({ data, part }: { data: PlaybookData; part: PlaybookPart }) 
  * column on the right (S3: Agent, Opening, After the order); parts without
  * one keep the single ~760px column.
  */
-export function PartShell({ data, part, notice, preview, children }: { data: PlaybookData; part: PlaybookPart; notice?: ReactNode; preview?: ReactNode; children: ReactNode }) {
+export function PartShell({ data, part, notice, preview, children, label }: {
+  data: PlaybookData; part: PlaybookPart; notice?: ReactNode; preview?: ReactNode; children: ReactNode;
+  /** A page under the part with its own breadcrumb and title (a flow step): no part card header; the panel's name. */
+  label?: string;
+}) {
   const { previous, next } = partNeighbours(part);
   return (
     <main className="sas-shell__content">
@@ -103,11 +107,13 @@ export function PartShell({ data, part, notice, preview, children }: { data: Pla
           <PartMenu data={data} part={part} />
           <PartPicker data={data} part={part} />
           <div className="pb-part-main sas-stack-4">
-            <section className="sas-panel pb-part" aria-labelledby="pb-part-h">
-              <div className="pb-part__head">
-                <h2 id="pb-part-h" className="sas-heading">{t(PART_LABEL[part])}</h2>
-                <span className="sas-small">{t(PART_SUB[part])}</span>
-              </div>
+            <section className="sas-panel pb-part" {...(label ? { "aria-label": label } : { "aria-labelledby": "pb-part-h" })}>
+              {label ? null : (
+                <div className="pb-part__head">
+                  <h2 id="pb-part-h" className="sas-heading">{t(PART_LABEL[part])}</h2>
+                  <span className="sas-small">{t(PART_SUB[part])}</span>
+                </div>
+              )}
               {children}
             </section>
             <nav className="pb-prevnext" aria-label={t("playbook.prevnext")}>

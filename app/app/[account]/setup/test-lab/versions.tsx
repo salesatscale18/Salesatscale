@@ -114,7 +114,7 @@ export function LiveError({ base, version, problems, callsReason = null }: { bas
     catalog: { href: `${base}/setup/catalog`, label: t("lab.live_problem.fix_catalog") },
     prices: { href: `${base}/setup/price-lists`, label: t("lab.live_problem.fix_prices") },
     flow: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
-    calls: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
+    calls: { href: `${base}/setup/playbook/flow`, label: t("lab.live_problem.fix_calls") },
   };
   const shown = problems.filter((p) => p !== "calls" || callsReason);
   return (
@@ -123,7 +123,7 @@ export function LiveError({ base, version, problems, callsReason = null }: { bas
       <div className="sas-stack-2">
         <span>{version !== null ? t("lab.live_error", { version }) : t("lab.live_error_draft")}</span>
         <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-          {shown.map((p) => <li key={p}>{p === "calls" ? callsReason : t(`lab.live_problem.${p}`)} <a href={fix[p].href}>{fix[p].label}</a></li>)}
+          {shown.map((p) => <li key={p}>{p === "calls" ? <>{t("lab.live_problem.calls_lead")} {callsReason}</> : t(`lab.live_problem.${p}`)} <a href={fix[p].href}>{fix[p].label}</a></li>)}
         </ul>
       </div>
     </div>
