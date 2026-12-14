@@ -8,6 +8,7 @@
  * Works on the current prompt and on v7: on v7 the `updates` field never appears, so every expected update is
  * "found without updates".
  */
+import { contentKey, targetKey } from "@/lib/pipeline/identity";
 import { normalizeStatement, type SuggestionKind, type SuggestionPayload } from "@/lib/pipeline/validate";
 import type { PlayKey } from "@/db/schema";
 import type { KeyTrap, UpdateItem, UpdateKey } from "../fixtures/analysis/key-types";
@@ -34,8 +35,8 @@ const playOf = (p: SuggestionPayload): PlayKey | undefined => (p.kind === "play_
 const sameSlot = (it: { kind: SuggestionKind; play?: PlayKey }, s: { kind: SuggestionKind; payload: SuggestionPayload }) =>
   s.kind === it.kind && (!it.play || playOf(s.payload) === it.play);
 
-/** A run-1 suggestion found for a key item. */
-export type ResolvedItem = UpdateItem & { id: string; text: string };
+/** A run-1 suggestion found for a key item (`payload`: the row's, when resolved from rows; the seller view's keys use it). */
+export type ResolvedItem = UpdateItem & { id: string; text: string; payload?: SuggestionPayload };
 
 /**
  * The run-1 suggestion each key item names (free and deterministic: the token matcher's rule, overlap at least 0.5
@@ -57,7 +58,7 @@ export function resolveUpdateItems<T extends { id: string; kind: SuggestionKind;
     }
     if (!best) { missing.push(w); continue; }
     used.add(best.s.id);
-    found.push({ ...w, id: best.s.id, text: itemMainText(best.s.payload), item: best.s });
+    found.push({ ...w, id: best.s.id, text: itemMainText(best.s.payload), payload: best.s.payload, item: best.s });
   }
   return { found, missing };
 }
@@ -79,6 +80,8 @@ export type UpdateReport = {
   additions: { expected: number; found: number; items: { gist: string; ref: string | null }[] };
   evidence: AnalysisReport["evidence"];
   traps: { checked: number; leaks: TrapLeak[] };
+  /** What the review page holds after run 2 (scoreSellerView); set by the caller, which has the database. */
+  sellerView?: SellerView;
 };
 
 export type UpdateInput = {
@@ -152,5 +155,117 @@ export async function scoreUpdate(input: UpdateInput, key: UpdateKey, traps: rea
     additions: { expected: key.mustAdd.length, found: additions.filter((a) => a.ref).length, items: additions },
     evidence: evidenceCheck({ ...input.corpus, facts: [], suggestions: live }),
     traps: trapLeaks(traps, input.facts, live),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Seller view: what the review page holds after run 2
+// ---------------------------------------------------------------------------
+
+/** One item of latestSuggestions(db, accountId).items after run 2, with whether it was carried from run 1. */
+export type ReviewItem = { id: string; kind: SuggestionKind; payload: SuggestionPayload; status: string; carried: boolean };
+
+type ReviewRef = { id: string; text: string; targetKey: string; carried: boolean; status: string };
+
+export type SellerView = {
+  /**
+   * What latestSuggestions lists: run 2's own rows (removed ones included; the page shows those in a "removed" list)
+   * and the run-1 rows carried. `live`: not removed (what the seller reviews).
+   */
+  reviewItems: { total: number; own: number; carried: number; live: number; liveOwn: number; liveCarried: number; ownRemoved: number };
+  /**
+   * Pairs of live review items that say the same thing: same kind (and play), and the matcher says the earlier one's
+   * text is said by the later one (asked about each item's top later candidates by token overlap). Both rows have
+   * different targetKeys, or latestSuggestions would have kept one.
+   */
+  duplicatesOnReview: { count: number; pairs: { kind: SuggestionKind; play?: PlayKey; origin: "own+own" | "own+carried" | "carried+carried"; a: ReviewRef; b: ReviewRef }[] };
+  /**
+   * Run-1 items the owner removed that a live review item says again (the code's contentKey catch did not apply:
+   * shown with both contentKeys). caughtByCode: run-2 rows that said one again and arrived as removed.
+   */
+  removedOnReview: { checked: number; caughtByCode: number; visible: { gist: string; removed: { text: string; contentKey: string }; shown: ReviewRef & { contentKey: string } }[] };
+  /**
+   * Every run-1 item left waiting: whether run 2 returned it (a row with its targetKey, e.g. one naming it in
+   * `updates`, else the matcher on the key's gist) and whether the old carried row is still on the review page.
+   * replaced: returned and the old row dropped; beside: returned and the old row kept next to it.
+   */
+  waitingReplaced: {
+    checked: number; returned: number; replaced: number; beside: number;
+    items: {
+      gist: string; old: { id: string; text: string; targetKey: string }; oldOnReview: boolean;
+      returnedAs: { id: string; text: string; targetKey: string; updates: string | null; sameTarget: boolean; status: string } | null;
+      outcome: "replaced" | "beside" | "not returned" | "not returned, dropped";
+    }[];
+  };
+};
+
+const ref = (s: ReviewItem): ReviewRef => ({ id: s.id, text: itemMainText(s.payload).slice(0, 300), targetKey: targetKey(s.payload), carried: s.carried, status: s.status });
+
+/**
+ * The seller view of run 2, from latestSuggestions' items (in its order: the order they were made). `earlier`: the
+ * run-1 items the owner removed or left waiting (resolved; their ids are run-1 row ids). Pure; the matcher is asked
+ * only about top candidates (TOP_CANDIDATES per item), like scoreUpdate.
+ */
+export async function scoreSellerView(items: readonly ReviewItem[], earlier: { removed: readonly ResolvedItem[]; waiting: readonly ResolvedItem[] }, m: Matcher): Promise<SellerView> {
+  const live = items.filter((s) => s.status !== "rejected");
+  const own = items.filter((s) => !s.carried);
+  const asEval = (s: ReviewItem): EvalSuggestion => ({ id: s.id, kind: s.kind, payload: s.payload, evidence: [], status: s.status });
+
+  const pairs: SellerView["duplicatesOnReview"]["pairs"] = [];
+  for (let i = 0; i < live.length; i++) {
+    const a = live[i];
+    const slot = { kind: a.kind, play: playOf(a.payload) };
+    const later = live.slice(i + 1).filter((b) => sameSlot(slot, b));
+    for (const c of candidates(later.map(asEval), slot, [itemMainText(a.payload)])) {
+      const b = live.find((x) => x.id === c.id)!;
+      if (!(await m.same(itemMainText(a.payload), itemMainText(b.payload)))) continue;
+      const origin = a.carried && b.carried ? "carried+carried" : a.carried || b.carried ? "own+carried" : "own+own";
+      pairs.push({ kind: a.kind, ...(slot.play ? { play: slot.play } : {}), origin, a: ref(a), b: ref(b) });
+    }
+  }
+
+  const liveOwn = live.filter((s) => !s.carried).map(asEval);
+  const visible: SellerView["removedOnReview"]["visible"] = [];
+  let caughtByCode = 0;
+  const removedOwn = own.filter((s) => s.status === "rejected").map(asEval);
+  for (const r of earlier.removed) {
+    const slot = { kind: r.kind, play: r.play };
+    if (await firstSame(candidates(removedOwn, slot, [r.gist]), r.gist, m)) caughtByCode++;
+    const hit = await firstSame(candidates(liveOwn, slot, [r.gist]), r.gist, m);
+    if (!hit) continue;
+    const shown = items.find((x) => x.id === hit.id)!;
+    visible.push({
+      gist: r.gist, removed: { text: r.text, contentKey: r.payload ? contentKey(r.payload) : "" },
+      shown: { ...ref(shown), contentKey: contentKey(shown.payload) },
+    });
+  }
+
+  const waiting: SellerView["waitingReplaced"]["items"] = [];
+  for (const w of earlier.waiting) {
+    const oldKey = w.payload ? targetKey(w.payload) : "";
+    const oldOnReview = items.some((x) => x.id === w.id);
+    const slot = { kind: w.kind, play: w.play };
+    const ownSlot = own.filter((s) => sameSlot(slot, s));
+    const byTarget = oldKey ? ownSlot.find((s) => targetKey(s.payload) === oldKey) : undefined;
+    const byText = byTarget ? null : await firstSame(candidates(ownSlot.map(asEval), slot, [w.gist]), w.gist, m);
+    const hit = byTarget ?? (byText ? own.find((x) => x.id === byText.id)! : null);
+    const returnedAs = hit
+      ? { id: hit.id, text: itemMainText(hit.payload).slice(0, 300), targetKey: targetKey(hit.payload), updates: updatesOf(hit.payload) ?? null, sameTarget: targetKey(hit.payload) === oldKey, status: hit.status }
+      : null;
+    const outcome = returnedAs ? (oldOnReview ? "beside" : "replaced") : oldOnReview ? "not returned" : "not returned, dropped";
+    waiting.push({ gist: w.gist, old: { id: w.id, text: w.text.slice(0, 300), targetKey: oldKey }, oldOnReview, returnedAs, outcome });
+  }
+
+  return {
+    reviewItems: {
+      total: items.length, own: own.length, carried: items.length - own.length,
+      live: live.length, liveOwn: liveOwn.length, liveCarried: live.length - liveOwn.length, ownRemoved: removedOwn.length,
+    },
+    duplicatesOnReview: { count: pairs.length, pairs },
+    removedOnReview: { checked: earlier.removed.length, caughtByCode, visible },
+    waitingReplaced: {
+      checked: waiting.length, returned: waiting.filter((x) => x.returnedAs).length,
+      replaced: waiting.filter((x) => x.outcome === "replaced").length, beside: waiting.filter((x) => x.outcome === "beside").length, items: waiting,
+    },
   };
 }

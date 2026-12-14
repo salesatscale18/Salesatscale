@@ -22,6 +22,16 @@
  * waiting items returned again, expected updates found with a valid `updates`, expected additions, evidence and traps.
  * Written per company: update-report.json (light-model matcher), update-report-token.json, recording-run2.json.
  *
+ * --replay-run2 <dir> (implies --scenario update; FREE, no model is called, no API key read): the same free setup, then
+ * run 2 replayed from <dir>/company-x/recording-run2.json (a paid run 2's recorded outputs, e.g.
+ * tests/fixtures/analysis/update-2026-12-14/v8) through ScriptedPipelineLlm, with the prompt path of EVAL_PLAYBOOK_PROMPT
+ * (refused when <dir>/meta.json names another prompt). Scored with the token matcher, plus the seller view: what the
+ * review page holds after run 2 (scoreSellerView). Written per company: update-report-token.json. Not with --gateway
+ * or --estimate.
+ *
+ *   EVAL_PLAYBOOK_PROMPT=v7 npx tsx scripts/eval-analysis.ts --replay-run2 tests/fixtures/analysis/update-2026-12-14/v7
+ *   npx tsx scripts/eval-analysis.ts --replay-run2 tests/fixtures/analysis/update-2026-12-14/v8 --out ./replay-out
+ *
  * EVAL_PLAYBOOK_PROMPT=v7|v8 (default v8; read only here): v7 sends the requests as playbook-v7 did (its instruction,
  * no earlier_suggestions or new_or_changed_sources, no `updates` in the tool), for an A/B from one branch
  * (scripts/eval-analysis/prompt-ab.ts). Either scenario.
@@ -42,7 +52,7 @@
  * replayable for free through ScriptedPipelineLlm, scripts/eval-analysis/estimate.ts replayInputs), and summary.json
  * (estimate, cap and spend).
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
@@ -65,11 +75,11 @@ import { KEY_B } from "../tests/fixtures/analysis/company-b/key";
 import type { UpdateKey } from "../tests/fixtures/analysis/key-types";
 import { UPDATE_KEY_A } from "../tests/fixtures/analysis/company-a/update/update-key";
 import { UPDATE_KEY_B } from "../tests/fixtures/analysis/company-b/update/update-key";
-import { scoreUpdate, updateMatcherCallBound } from "../tests/helpers/analysis-update-eval";
-import { applyDecisions, changeSources, replayFirstRun, resolveDecisions, run2Suggestions } from "../tests/helpers/analysis-update";
+import { scoreSellerView, scoreUpdate, updateMatcherCallBound, type UpdateReport } from "../tests/helpers/analysis-update-eval";
+import { applyDecisions, changeSources, prepareUpdate, replayFirstRun, replaySecondRun, resolveDecisions, reviewItems, updateInput } from "../tests/helpers/analysis-update";
 import {
   directModel, estimateEval, estimateUpdateEval, JUDGE_QUESTION, JUDGE_VOTES, GATEWAY_BASE_URL, gatewayModel, maxTokensWithinCap, OUTPUT_ITEMS_ASSUMED, parseEvalArgs, spendCap,
-  UPDATE_BASELINE_DIR, type EvalArgs, type RecordedCall, type Recording,
+  recordedPrompt, UPDATE_BASELINE_DIR, type EvalArgs, type RecordedCall, type Recording,
 } from "./eval-analysis/estimate";
 import { asV7Instruction, evalPrompt, v7Params, WithV7Instruction, type EvalPrompt } from "./eval-analysis/prompt-ab";
 
@@ -192,6 +202,8 @@ async function main() {
     return;
   }
   console.log(`[eval] scenario ${args.scenario}, playbook prompt ${prompt}.`);
+  // Free: returns before anything that could reach a paid path.
+  if (args.replayRun2 !== null) return replayUpdateScenario(args.replayRun2, args, prompt);
   if (args.scenario === "update") return updateScenario(args, prompt);
   const t = await createTestDb();
   const db = t.db;
@@ -325,15 +337,12 @@ async function updateScenario(args: EvalArgs, prompt: EvalPrompt) {
           (summary.companies as Record<string, unknown>)[x.id] = { failed: r.failed };
           continue;
         }
-        const run2 = await run2Suggestions(db, x.seeded.accountId);
-        const full = await loadEvalInput(db, x.seeded, x.id);
-        const input = {
-          company: x.id, run2: run2.suggestions, updatesUnmatched: run2.updatesUnmatched,
-          earlier: { removed: x.decisions.remove, waiting: x.decisions.waiting }, corpus: { sources: full.sources, sections: full.sections }, facts: full.facts,
-        };
-        const byToken = await scoreUpdate(input, x.update, x.key.mustNotAppear, tokenMatcher());
+        const input = await updateInput(db, x.id, x.seeded, x.decisions);
+        // The seller view with the free token matcher in both reports (no judge question beyond the estimate's bound).
+        const sellerView = await scoreSellerView(await reviewItems(db, x.seeded.accountId), input.earlier, tokenMatcher());
+        const byToken = { ...(await scoreUpdate(input, x.update, x.key.mustNotAppear, tokenMatcher())), sellerView };
         writeFileSync(join(dir, "update-report-token.json"), JSON.stringify(byToken, null, 2));
-        const byModel = await scoreUpdate(input, x.update, x.key.mustNotAppear, matcher);
+        const byModel = { ...(await scoreUpdate(input, x.update, x.key.mustNotAppear, matcher)), sellerView };
         writeFileSync(join(dir, "update-report.json"), JSON.stringify(byModel, null, 2));
         writeFileSync(join(dir, "judge-unsure.json"), JSON.stringify(matcher.unsure, null, 2));
         (summary.companies as Record<string, unknown>)[x.id] = { analysis: r, report: byModel };
@@ -345,6 +354,55 @@ async function updateScenario(args: EvalArgs, prompt: EvalPrompt) {
       writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2));
       console.log(`[eval] spent: about $${meter.spentUsd.toFixed(3)} in ${meter.calls} model calls. Written to ${out}.`);
     }
+  } finally {
+    await t.close();
+  }
+}
+
+/** One line of a seller view for the console. */
+function sellerViewLine(r: UpdateReport): string {
+  const v = r.sellerView!;
+  const own = v.duplicatesOnReview.pairs.filter((p) => p.origin === "own+own").length;
+  return `review ${v.reviewItems.live} live (${v.reviewItems.liveOwn} own, ${v.reviewItems.liveCarried} carried; ${v.reviewItems.ownRemoved} under removed); `
+    + `duplicates ${v.duplicatesOnReview.count} (own+carried ${v.duplicatesOnReview.count - own}, own+own ${own}); removed visible again ${v.removedOnReview.visible.length}/${v.removedOnReview.checked} (caught by code ${v.removedOnReview.caughtByCode}); `
+    + `waiting returned ${v.waitingReplaced.returned}/${v.waitingReplaced.checked}: replaced ${v.waitingReplaced.replaced}, beside ${v.waitingReplaced.beside}`;
+}
+
+/**
+ * --replay-run2 <dir>: the update scenario with run 2 replayed from recorded outputs. FREE: the setup is the update
+ * scenario's (run 1 replayed, decisions, source changes), run 2 is ScriptedPipelineLlm; no client, no key, no gateway.
+ */
+async function replayUpdateScenario(dir: string, args: EvalArgs, prompt: EvalPrompt) {
+  const metaPath = join(dir, "meta.json");
+  const recorded = existsSync(metaPath) ? recordedPrompt(JSON.parse(readFileSync(metaPath, "utf8"))) : null;
+  if (recorded && recorded !== prompt) {
+    console.error(`[eval] refused: ${dir} was recorded with the ${recorded} prompt; replay it with EVAL_PLAYBOOK_PROMPT=${recorded}.`);
+    process.exitCode = 2;
+    return;
+  }
+  const t = await createTestDb();
+  const db: TestDb = t.db;
+  try {
+    const [admin] = await db.insert(users).values({ clerkId: "eval-analysis-replay", email: "eval-analysis-replay@x.test", firstName: "Eval", role: "super_admin" }).returning();
+    const actor = { userId: admin.id, actingAs: false };
+    const out = args.out ?? mkdtempSync(join(tmpdir(), "eval-analysis-replay-"));
+    for (const id of args.companies) {
+      const { company, key, update } = COMPANIES[id];
+      const run1 = JSON.parse(readFileSync(join(UPDATE_BASELINE_DIR, `company-${id}`, "recording.json"), "utf8")) as Recording;
+      const run2 = JSON.parse(readFileSync(join(dir, `company-${id}`, "recording-run2.json"), "utf8")) as Recording;
+      const { seeded, decisions } = await prepareUpdate(db, actor, company, update, run1);
+      await replaySecondRun(db, seeded, run2, prompt);
+      const input = await updateInput(db, id, seeded, decisions);
+      const report: UpdateReport = {
+        ...(await scoreUpdate(input, update, key.mustNotAppear, tokenMatcher())),
+        sellerView: await scoreSellerView(await reviewItems(db, seeded.accountId), input.earlier, tokenMatcher()),
+      };
+      mkdirSync(join(out, `company-${id}`), { recursive: true });
+      writeFileSync(join(out, `company-${id}`, "update-report-token.json"), JSON.stringify(report, null, 2));
+      console.log(`[eval] company ${id} (${prompt}, replayed, token matcher): model returned removed ${report.removedReturned.returned.length}/${report.removedReturned.checked}, waiting ${report.waitingReturned.returned.length}/${report.waitingReturned.checked}.`);
+      console.log(`[eval]   seller view: ${sellerViewLine(report)}.`);
+    }
+    console.log(`[eval] replayed for free (no model call). Written to ${out}.`);
   } finally {
     await t.close();
   }

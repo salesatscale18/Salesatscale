@@ -12,10 +12,12 @@ import { ScriptedPipelineLlm } from "@/lib/pipeline/llm";
 import { analyzeSources, approveAllSuggestedFacts, decideSuggestion, editSuggestion, latestSuggestions, listRuns, runData, saveSuggestionsToDraft, type PlaybookRunResult } from "@/lib/pipeline/service";
 import { addCall, updateNote } from "@/lib/sources/service";
 import { replayInputs, type Recording } from "../../scripts/eval-analysis/estimate";
+import { WithV7Instruction, type EvalPrompt } from "../../scripts/eval-analysis/prompt-ab";
 import type { UpdateItem, UpdateKey } from "../fixtures/analysis/key-types";
 import { createFixtureAccount, readFixture, rereadFixtureWebsite, seedFixtureSources, seededState, type FixtureCompany, type SeededCompany } from "../fixtures/analysis/seed";
 import type { EvalSuggestion } from "./analysis-eval";
-import { resolveUpdateItems, type ResolvedItem } from "./analysis-update-eval";
+import { resolveUpdateItems, type ResolvedItem, type ReviewItem, type UpdateInput } from "./analysis-update-eval";
+import { loadEvalInput } from "./analysis-load";
 
 /** A new account for the company, its sources through the real intake, and run 1 replayed from the recording (free). */
 export async function replayFirstRun(db: Db, actor: Actor, company: FixtureCompany, recording: Recording, suffix = ""): Promise<SeededCompany> {
@@ -104,5 +106,44 @@ export async function run2Suggestions(db: Db, accountId: string): Promise<{ runI
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
       .map((r) => ({ id: r.id, kind: (r.payload as unknown as EvalSuggestion["payload"]).kind, payload: r.payload as unknown as EvalSuggestion["payload"], evidence: r.evidence, status: r.status })),
     updatesUnmatched: (runData(run)?.result as PlaybookRunResult | undefined)?.updatesUnmatched ?? 0,
+  };
+}
+
+/** The whole free setup before run 2: run 1 replayed, the key's decisions found and applied, the sources changed. */
+export async function prepareUpdate(
+  db: Db, actor: Actor, company: FixtureCompany, key: UpdateKey, run1: Recording, start?: Date, suffix = "",
+): Promise<{ seeded: SeededCompany; decisions: ResolvedDecisions; changed: { changed: string; added: string } }> {
+  const seeded = await replayFirstRun(db, actor, company, run1, suffix);
+  const decisions = await resolveDecisions(db, seeded.accountId, key);
+  await applyDecisions(db, actor, seeded.accountId, decisions, start);
+  return { seeded, decisions, changed: await changeSources(db, actor, seeded, company, key) };
+}
+
+/**
+ * Run 2 replayed from a recording of a paid run 2 (recording-run2.json; free: ScriptedPipelineLlm answers with the
+ * recorded tool outputs, the recorded source ids swapped for this seeding's). `prompt`: the prompt the recording was
+ * made with; v7 goes through WithV7Instruction as the paid run did (the scripted model ignores the request, so this
+ * only keeps the path the same).
+ */
+export async function replaySecondRun(db: Db, seeded: SeededCompany, recording: Recording, prompt: EvalPrompt) {
+  const scripted = new ScriptedPipelineLlm(replayInputs(recording, seeded.ids).map((x) => () => ({ tool: x })));
+  const r = await analyzeSources(db, prompt === "v7" ? new WithV7Instruction(scripted) : scripted, seeded.accountId, { store: null });
+  if (r.failed) throw new Error(`update scenario: the replay of run 2 failed: ${r.failed}`);
+  return r;
+}
+
+/** What the review page lists (latestSuggestions' items), with whether each row was carried from an earlier run. */
+export async function reviewItems(db: Db, accountId: string): Promise<ReviewItem[]> {
+  const { items, carried } = await latestSuggestions(db, accountId);
+  return items.map((s) => ({ id: s.id, kind: s.kind, payload: s.payload, status: s.status, carried: carried.has(s.id) }));
+}
+
+/** scoreUpdate's input after run 2: its own suggestions, the earlier decisions, run 2's corpus and the facts. */
+export async function updateInput(db: Db, company: string, seeded: SeededCompany, decisions: ResolvedDecisions): Promise<UpdateInput> {
+  const run2 = await run2Suggestions(db, seeded.accountId);
+  const full = await loadEvalInput(db, seeded, company);
+  return {
+    company, run2: run2.suggestions, updatesUnmatched: run2.updatesUnmatched,
+    earlier: { removed: decisions.remove, waiting: decisions.waiting }, corpus: { sources: full.sources, sections: full.sections }, facts: full.facts,
   };
 }

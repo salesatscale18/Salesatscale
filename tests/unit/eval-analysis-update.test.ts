@@ -11,7 +11,7 @@ import { FACTS_TOOL, PIPELINE_TOOLS, PLAYBOOK_TOOL } from "@/lib/pipeline/prompt
 import type { SuggestionPayload } from "@/lib/pipeline/validate";
 import { estimateEval, estimateUpdateEval, parseEvalArgs } from "../../scripts/eval-analysis/estimate";
 import { asV7Instruction, evalPrompt, v7Params, v7Tools, WithV7Instruction } from "../../scripts/eval-analysis/prompt-ab";
-import { itemMainText, resolveUpdateItems, scoreUpdate, updateMatcherCallBound, type UpdateInput } from "../helpers/analysis-update-eval";
+import { itemMainText, resolveUpdateItems, scoreSellerView, scoreUpdate, updateMatcherCallBound, type ReviewItem, type UpdateInput } from "../helpers/analysis-update-eval";
 import { tokenMatcher, TOP_CANDIDATES, type EvalSuggestion } from "../helpers/analysis-eval";
 import type { UpdateKey } from "../fixtures/analysis/key-types";
 import { UPDATE_KEY_A } from "../fixtures/analysis/company-a/update/update-key";
@@ -22,6 +22,17 @@ describe("--scenario", () => {
     expect(parseEvalArgs([])).toMatchObject({ scenario: "first" });
     expect(parseEvalArgs(["--scenario", "update", "--estimate"])).toMatchObject({ scenario: "update", estimateOnly: true });
     expect(parseEvalArgs(["--scenario", "later"])).toEqual({ error: "--scenario must be first or update (got \"later\")" });
+  });
+
+  it("--replay-run2 <dir>: the update scenario, free; never with --gateway, --estimate or --scenario first", () => {
+    expect(parseEvalArgs(["--replay-run2", "x/v8"])).toMatchObject({ scenario: "update", replayRun2: "x/v8", gateway: false });
+    expect(parseEvalArgs(["--replay-run2", "x/v8", "--scenario", "update"])).toMatchObject({ scenario: "update", replayRun2: "x/v8" });
+    const err = { error: "--replay-run2 replays the update scenario for free: not with --scenario first, --gateway or --estimate" };
+    expect(parseEvalArgs(["--replay-run2", "x", "--gateway"])).toEqual(err);
+    expect(parseEvalArgs(["--replay-run2", "x", "--estimate"])).toEqual(err);
+    expect(parseEvalArgs(["--replay-run2", "x", "--scenario", "first"])).toEqual(err);
+    expect(parseEvalArgs(["--replay-run2"])).toEqual({ error: "--replay-run2 needs a folder" });
+    expect(parseEvalArgs([])).toMatchObject({ replayRun2: null });
   });
 });
 
@@ -157,6 +168,37 @@ describe("scoreUpdate", () => {
     expect(r.found.map((f) => [f.id, f.text])).toEqual([["a", "offer a discount on a monthly plan"], ["c", "offer a 10% discount on a monthly plan"]]);
     expect(r.missing).toEqual([{ kind: "play_content", play: "value", gist: "Harbour Physio cut no-shows" }]);
     expect(itemMainText(objection("Too dear"))).toBe("Too dear");
+  });
+});
+
+describe("scoreSellerView", () => {
+  const ri = (id: string, payload: SuggestionPayload, carried: boolean, status = "suggested"): ReviewItem => ({ id, kind: payload.kind, payload, status, carried });
+  const earlier = {
+    removed: [{ kind: "never" as const, gist: "Never call during the busy season", id: "r1", text: "call during the busy season", payload: never("call during the busy season") }],
+    waiting: [
+      { kind: "discovery_question" as const, gist: "What was the hardest part for the team?", id: "w1", text: "What was the hardest part for the team?", payload: dq("What was the hardest part for the team?") },
+      { kind: "objection" as const, gist: "Not now, it is our busy season", id: "w2", text: "Not now, it is our busy season", payload: objection("Not now, it is our busy season") },
+      { kind: "objection" as const, gist: "Too expensive", id: "w3", text: "Too expensive", payload: objection("Too expensive") },
+    ],
+  };
+
+  it("pairs, removed items shown again or caught, and waiting items replaced (same target) or beside (other target)", async () => {
+    const v = await scoreSellerView([
+      // w1 was dropped by latestSuggestions: run 2 has its target (q1 names it). w2 stays beside o2 (another target).
+      ri("w2", objection("Not now, it is our busy season"), true),
+      ri("w3", objection("Too expensive"), true),
+      ri("n0", never("call during the busy season"), false, "rejected"),
+      ri("n1", never("phone a buyer during the busy season"), false),
+      ri("q1", dq("What was the hardest part for the team and the desk?", "What was the hardest part for the team?"), false),
+      ri("o2", objection("Not now, it is the busy season."), false),
+    ], earlier, tokenMatcher());
+    expect(v.reviewItems).toEqual({ total: 6, own: 4, carried: 2, live: 5, liveOwn: 3, liveCarried: 2, ownRemoved: 1 });
+    expect(v.duplicatesOnReview.pairs.map((p) => [p.a.id, p.b.id, p.origin])).toEqual([["w2", "o2", "own+carried"]]);
+    expect(v.removedOnReview).toMatchObject({ checked: 1, caughtByCode: 1, visible: [{ shown: { id: "n1", contentKey: "never|phone a buyer during the busy season" }, removed: { contentKey: "never|call during the busy season" } }] });
+    expect(v.waitingReplaced).toMatchObject({ checked: 3, returned: 2, replaced: 1, beside: 1 });
+    expect(v.waitingReplaced.items.map((w) => [w.outcome, w.returnedAs?.id ?? null, w.returnedAs?.sameTarget ?? null])).toEqual([
+      ["replaced", "q1", true], ["beside", "o2", false], ["not returned", null, null],
+    ]);
   });
 });
 

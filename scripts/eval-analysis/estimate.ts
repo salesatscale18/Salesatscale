@@ -74,9 +74,17 @@ export const gatewayModel = (model: string) => (model.includes("/") ? model : `a
 export const directModel = (model: string) => model.replace(/^anthropic\//, "").replace(/-(\d+)\.(\d+)$/, "-$1-$2");
 
 export type EvalScenario = "first" | "update";
-export type EvalArgs = { estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null; gateway: boolean; scenario: EvalScenario };
+export type EvalArgs = {
+  estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null; gateway: boolean; scenario: EvalScenario;
+  /** --replay-run2 <dir>: the update scenario with run 2 replayed from <dir>/company-x/recording-run2.json (free; no model is called). */
+  replayRun2: string | null;
+};
 
-/** `--estimate`, `--company a|b|all` (default all), `--out <path>`, `--gateway`, `--scenario first|update` (default first). Unknown values: an error. */
+/**
+ * `--estimate`, `--company a|b|all` (default all), `--out <path>`, `--gateway`, `--scenario first|update` (default first),
+ * `--replay-run2 <dir>` (the update scenario, run 2 replayed: free; not with --gateway, --estimate or --scenario first).
+ * Unknown values: an error.
+ */
 export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: string } {
   const at = (name: string) => {
     const i = argv.indexOf(name);
@@ -86,9 +94,14 @@ export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: stri
   if (!["a", "b", "all"].includes(company)) return { error: `--company must be a, b or all (got "${company}")` };
   const out = at("--out");
   if (out === "") return { error: "--out needs a path" };
-  const scenario = at("--scenario") ?? "first";
+  const replayRun2 = at("--replay-run2");
+  if (replayRun2 === "") return { error: "--replay-run2 needs a folder" };
+  const scenario = at("--scenario") ?? (replayRun2 !== null ? "update" : "first");
   if (scenario !== "first" && scenario !== "update") return { error: `--scenario must be first or update (got "${scenario}")` };
-  return { estimateOnly: argv.includes("--estimate"), companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out, gateway: argv.includes("--gateway"), scenario };
+  const gateway = argv.includes("--gateway");
+  const estimateOnly = argv.includes("--estimate");
+  if (replayRun2 !== null && (scenario !== "update" || gateway || estimateOnly)) return { error: "--replay-run2 replays the update scenario for free: not with --scenario first, --gateway or --estimate" };
+  return { estimateOnly, companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out, gateway, scenario, replayRun2 };
 }
 
 /** One recorded model call of the analysis: the tool it returned and what it said. */
@@ -115,6 +128,18 @@ export function replayInputs(rec: Recording, newIds: Record<string, string>): { 
 
 /** The recorded baseline run 1 is replayed from (tests/fixtures/analysis/baseline-2026-12-13/company-x/recording.json). */
 export const UPDATE_BASELINE_DIR = "tests/fixtures/analysis/baseline-2026-12-13";
+
+/**
+ * Recorded run 2 of the update scenario, paid on 14 Dec 2026 (tests/fixtures/analysis/update-2026-12-14/README.md):
+ * <dir>/v7 and <dir>/v8, each with company-x/recording-run2.json and meta.json ({ prompt }).
+ */
+export const UPDATE_RUN2_DIR = "tests/fixtures/analysis/update-2026-12-14";
+
+/** The prompt a run-2 recording folder says it was made with (its meta.json), or null when it says none. */
+export function recordedPrompt(meta: unknown): "v7" | "v8" | null {
+  const p = (meta as { prompt?: unknown } | null)?.prompt;
+  return p === "v7" || p === "v8" ? p : null;
+}
 
 export type UpdateEstimateInput = {
   company: string;
