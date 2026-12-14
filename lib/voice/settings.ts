@@ -11,7 +11,7 @@ import {
 } from "@/lib/voice-rt-eleven/catalog";
 import { isSalesProfile, type SalesProfileId } from "./sales-profile";
 import { isAgentPicture, type AgentPicture } from "./agent-picture";
-import { callRunsFlow, type CallFlowProblem } from "./flow-support";
+import { callRunsFlow, movedQuestionProblems, type CallFlowProblem, type MovedQuestion } from "./flow-support";
 
 /**
  * A version's voice settings (agent_versions.voice_settings JSON) with `speech` ("Voice from", see VOICE_SPEECH).
@@ -193,10 +193,13 @@ const BUYER_ENGINE = "guarded";
  * tests and for a test call's engine (`engine`: "practice" for the Simulation room). `o.flow`: the version's stored
  * flow (`playbook.flow`); given, and the engine follows flows, the flow itself must be one calls can run
  * (lib/voice/flow-support.ts callRunsFlow): not ok, `reason` is its first problem's message and `problems` all of them.
- * Not given: only the engine check, as before.
+ * Not given: only the engine check, as before. `o.movedQuestions`: the playbook questions moved out of their usual
+ * step (lib/voice/flow-gate.ts movedQuestionsOf); with the engine check passed, each is a problem
+ * (flow-support.ts movedQuestionProblems, `question_home_not_on_calls`), listed after the flow's own problems and
+ * checked whether or not a flow is given. Absent or empty: as before.
  */
 export function voiceRunsFlows(
-  voiceSettings: unknown, o: { leanBuyerCalls?: boolean; engine?: string; flow?: unknown } = {},
+  voiceSettings: unknown, o: { leanBuyerCalls?: boolean; engine?: string; flow?: unknown; movedQuestions?: readonly MovedQuestion[] } = {},
 ): { ok: true } | { ok: false; reason: string; problems?: CallFlowProblem[] } {
   if (!(o.leanBuyerCalls ?? LEAN_BUYER_CALLS)) {
     return { ok: false, reason: "Voice calls are back on the older call instructions, which follow only the standard steps. Turn the lean buyer calls back on before you make a version with its own steps live." };
@@ -209,10 +212,13 @@ export function voiceRunsFlows(
   }
   const engine = o.engine ?? (typeof stored === "string" ? stored : BUYER_ENGINE);
   if (FLOW_CALL_ENGINES.includes(engine)) {
-    if (o.flow === undefined) return { ok: true };
-    // The engine follows flows: can it follow THIS one (lib/voice/flow-support.ts)?
-    const r = callRunsFlow(o.flow);
-    return r.ok ? { ok: true } : { ok: false, reason: r.reasons[0]!.message, problems: r.reasons };
+    // The engine follows flows: can it follow THIS one, and ask every question where chat asks it
+    // (lib/voice/flow-support.ts)? Moved questions are checked with or without a flow.
+    const moved = o.movedQuestions?.length ? movedQuestionProblems(o.movedQuestions) : [];
+    if (o.flow === undefined && !moved.length) return { ok: true };
+    const r = o.flow === undefined ? null : callRunsFlow(o.flow);
+    const problems = [...(r && !r.ok ? r.reasons : []), ...moved];
+    return problems.length ? { ok: false, reason: problems[0]!.message, problems } : { ok: true };
   }
   const what = engine === "practice"
     ? "Practice calls (the Simulation room) play a buyer and follow only the standard steps."

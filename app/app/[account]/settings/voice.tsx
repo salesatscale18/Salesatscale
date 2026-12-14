@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { buyerVoiceMonth } from "@/lib/voice/buyer";
 import { callLimitShort, voiceSettingsSummary } from "@/lib/voice/lab";
 import { maxCallSeconds, resolveVoiceSettings, versionModelId, voiceModelLabel } from "@/lib/voice/settings";
-import { callFlowProblems } from "@/lib/voice/flow-gate";
+import { callFlowProblems, playbookFlowFacts } from "@/lib/voice/flow-gate";
 import { callFlowProblemsText } from "@/lib/voice/flow-support";
 import { BUYER_VOICE_ENGINE } from "@/lib/voice-classic/engine-choice";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
@@ -43,7 +43,7 @@ export async function VoiceSection({ account, saved, error = "" }: { account: Se
   const liveVersion = versions.find((v) => v.status === "live");
   const live = liveVersion ?? versions.find((v) => v.status === "draft");
   const flowProblems = error === "flow_not_on_calls" && liveVersion
-    ? callFlowProblems({ voiceSettings: liveVersion.voiceSettings, flow: (liveVersion.playbook as { flow?: unknown } | null)?.flow }, BUYER_VOICE_ENGINE)
+    ? callFlowProblems({ voiceSettings: liveVersion.voiceSettings, ...playbookFlowFacts(liveVersion.playbook) }, BUYER_VOICE_ENGINE)
     : null;
   const settings = resolveVoiceSettings(live?.voiceSettings);
   const recording = resolveRecordingSettings(account.voiceSettings);

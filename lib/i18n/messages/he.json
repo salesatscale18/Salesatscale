@@ -559,6 +559,8 @@
   "voice.flow.step_needed_on_calls": "בשיחות קוליות השלב \"{step}\" חייב להישאר פועל.",
   "voice.flow.step_needed_on_calls_missing": "שיחות קוליות צריכות את השלב \"{step}\".",
   "voice.flow.order_not_on_calls": "שיחות קוליות עדיין לא יכולות להריץ את \"{step}\" אחרי \"{before}\".",
+  "voice.flow.question_home_not_on_calls": "שיחות קוליות עדיין לא יכולות לשאול את \"{question}\" בשלב \"{step}\".",
+  "voice.flow.question_home_not_on_calls_other": "שיחות קוליות עדיין לא יכולות לשאול את \"{question}\" מחוץ לשלב הרגיל שלה.",
   "voice.flow.open_flow": "פתיחת מהלך השיחה",
   "voice.flow.more_problems": " (ועוד {n})",
   "settings.voice.calls_flow_refused": "שיחות קוליות לא יכולות להריץ את מהלך השיחה של הגרסה הפעילה:",
