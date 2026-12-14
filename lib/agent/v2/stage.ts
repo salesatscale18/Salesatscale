@@ -10,10 +10,9 @@ import { withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
 import { priceGateStep } from "../core/flow-engine";
-import { resolveFlow, resolveSteps, stepOn, type FlowStep, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
+import { resolveFlow, resolveSteps, stepOn, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
 import { salePlayLines } from "./sale-cards";
-import { stepCards } from "../step-content";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
@@ -163,14 +162,14 @@ function stepLines(d: Detail, kind: StepKind): string[] {
 
 /**
  * The sale plays whose seller lines this step prints (owner, 12 Dec 2026, cards on demand D; lib/agent/v2/sale-cards.ts
- * salePlayLines): the step's cards (lib/agent/step-content.ts stepCards: the platform table, Understand "Finding the
- * real need" and "Fitting the solution", Recommend "Fitting the solution"), printed in Understand only while the agent
- * is still asking (not once the price was asked or the recommendation given). A flow with Recommend off (Understand's
- * recommend_off variant) prints both while asking.
+ * salePlayLines): "Finding the real need" while the agent is still asking (Understand, not once the price was asked
+ * or the recommendation given), "Fitting the solution" while a recommendation can be given (Understand until it was
+ * given, and Recommend). A flow with Recommend off (Understand's recommend_off variant) prints both while asking.
  */
-function stageSalePlays(d: Detail, step: Pick<FlowStep, "id" | "kind">): PlayKey[] {
-  if (step.kind === "understand" && (d.asked || (d.variant !== "recommend_off" && d.done.recommendationGiven))) return [];
-  return stepCards(null, step).map((c) => c.key);
+function stageSalePlays(d: Detail, kind: StepKind): PlayKey[] {
+  if (kind === "recommend") return ["fit"];
+  if (kind !== "understand" || d.asked || (d.variant !== "recommend_off" && d.done.recommendationGiven)) return [];
+  return ["need", "fit"];
 }
 
 const recommendationText = (d: Detail) => (recommendationConfirmed(d.fields) ? "confirmed the recommendation" : "asked the price and nothing is missing for a quote");
@@ -206,7 +205,7 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   // The seller's own card and facts for the sale plays of this step, right after its "Moves on when:" line, exactly as
   // the "## Sales plays" section printed them; none written: nothing (`hideCards`: already given in this turn).
   const cards: PlayKey[] = [];
-  for (const k of stageSalePlays(d, s.step)) {
+  for (const k of stageSalePlays(d, kind)) {
     const text = input.hideCards?.has(k) ? "" : salePlayLines(input.playbook as Pick<Playbook, "plays" | "callRole">, k);
     if (!text) continue;
     lines.push(text);

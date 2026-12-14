@@ -20,7 +20,7 @@ import "./versions.css";
 
 export { LiveNotice, SaveVersionDialog } from "./versions-client";
 
-export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices", "flow", "calls"];
+export const LIVE_PROBLEMS: readonly MakeLiveProblem[] = ["catalog", "prices", "flow"];
 type Row = Pick<AgentVersion, "id" | "version" | "status" | "changeNote" | "updatedAt" | "publishedAt">;
 
 /** The version pills: Draft (grey) and Live (primary blue). A saved version has none. */
@@ -104,26 +104,20 @@ export function VersionsList({ slug, versions, lab, day, changesFromLive, unsave
   );
 }
 
-/**
- * Why a version could not go live, with where to fix it. `callsReason`: the reason text of the `calls` problem, as Voice
- * words it (lib/agent/service.ts makeLiveCallsProblem, worked out again by the page for that version); none: the
- * problem is not listed (it no longer applies).
- */
-export function LiveError({ base, version, problems, callsReason = null }: { base: string; version: number | null; problems: MakeLiveProblem[]; callsReason?: string | null }) {
+/** Why a version could not go live, with where to fix it. */
+export function LiveError({ base, version, problems }: { base: string; version: number | null; problems: MakeLiveProblem[] }) {
   const fix: Record<MakeLiveProblem, { href: string; label: string }> = {
     catalog: { href: `${base}/setup/catalog`, label: t("lab.live_problem.fix_catalog") },
     prices: { href: `${base}/setup/price-lists`, label: t("lab.live_problem.fix_prices") },
     flow: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
-    calls: { href: `${base}/setup/playbook`, label: t("lab.live_problem.fix_flow") },
   };
-  const shown = problems.filter((p) => p !== "calls" || callsReason);
   return (
     <div className="sas-alert sas-alert--danger" role="alert" data-live-error="">
       <Icon name="alert-triangle" />
       <div className="sas-stack-2">
         <span>{version !== null ? t("lab.live_error", { version }) : t("lab.live_error_draft")}</span>
         <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-          {shown.map((p) => <li key={p}>{p === "calls" ? callsReason : t(`lab.live_problem.${p}`)} <a href={fix[p].href}>{fix[p].label}</a></li>)}
+          {problems.map((p) => <li key={p}>{t(`lab.live_problem.${p}`)} <a href={fix[p].href}>{fix[p].label}</a></li>)}
         </ul>
       </div>
     </div>

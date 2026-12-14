@@ -873,7 +873,7 @@ const playbook: AreaAdapter = {
       // "Save and make live", with the checks the test lab's button runs (nothing is saved when one fails).
       const r = await saveAndMakeLive(db, actor, account.id);
       if (r.ok) return { ok: true };
-      return r.reason === "checks" ? fail(RESULT_TEXT.agentLiveProblems(r.problems.map((p) => (p === "calls" ? r.callsReason ?? "" : t(`lab.live_problem.${p}`))))) : fail(RESULT_TEXT.noAgentDraft);
+      return r.reason === "checks" ? fail(RESULT_TEXT.agentLiveProblems(r.problems.map((p) => t(`lab.live_problem.${p}`)))) : fail(RESULT_TEXT.noAgentDraft);
     }
     if (op.kind === SETTING) return salesSetting.apply(db, account, op);
     // No `names` option: a new agent name gets its automatic language versions on the next form save (no model call here).

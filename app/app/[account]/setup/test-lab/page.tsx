@@ -15,7 +15,7 @@ import { appDb, requireAccount } from "@/lib/auth/account";
 import { mayDeleteRecordings } from "@/lib/voice/recording-playback";
 import { seesPlatformDetails } from "@/lib/auth/display";
 import { llmConfigured } from "@/lib/agent/llm";
-import { getConversation, getDealState, listTestConversations, listVersions, makeLiveCallsProblem, takesCalls } from "@/lib/agent/service";
+import { getConversation, getDealState, listTestConversations, listVersions } from "@/lib/agent/service";
 import { conversationView } from "@/lib/agent/conversation";
 import { nextBuyerText, SCENARIOS, scenarioById } from "@/lib/agent/scenarios";
 import { conversationScenarioCheck } from "@/lib/agent/scenario-results";
@@ -196,10 +196,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const error = one(sp.error);
   // Make live refused by a check (./actions.ts): "catalog,prices".
   const liveProblems = LIVE_PROBLEMS.filter((p) => one(sp.live_error).split(",").includes(p));
-  // "calls": Voice's reason text for the version refused (`lv`; Save and make live: the draft), worked out again here.
-  const refused = isUuid(one(sp.lv)) ? versions.find((v) => v.id === one(sp.lv)) : versions.find((v) => v.status === "draft");
-  const liveCallsReason = liveProblems.includes("calls") && refused
-    ? makeLiveCallsProblem({ flow: (refused.playbook as { flow?: unknown }).flow, voiceSettings: refused.voiceSettings, takesCalls: takesCalls(account) }) : null;
   // Make live of a version not tested in its current state, or with open blockers (./actions.ts; FLOW_TEST_ENABLED):
   // a warning with "Make live anyway". It never blocks.
   const liveWarn = flowTestEnabled() && (one(sp.live_warn) === "untested" || one(sp.live_warn) === "blockers") && isUuid(one(sp.lv))
@@ -479,7 +475,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
           </div>
         );
       })() : null}
-      {liveProblems.length ? <LiveError base={base} version={versions.find((v) => v.id === one(sp.lv))?.version ?? null} problems={liveProblems} callsReason={liveCallsReason} /> : null}
+      {liveProblems.length ? <LiveError base={base} version={versions.find((v) => v.id === one(sp.lv))?.version ?? null} problems={liveProblems} /> : null}
       {voice && sp.voice_saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("voice.settings.saved", { version: savedVoiceLabel })}</span></div> : null}
       {!llmConfigured() || error === "no_key" ? <div className="sas-alert sas-alert--warning" role="alert"><Icon name="alert-triangle" /><span>{t("lab.no_key")}</span></div> : null}
       {error === "model" ? <div className="sas-alert sas-alert--danger" role="alert"><Icon name="alert-triangle" /><span>{t("lab.error")}</span></div> : null}
