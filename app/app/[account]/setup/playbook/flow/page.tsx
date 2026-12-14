@@ -4,13 +4,14 @@ import { requireAccount } from "@/lib/auth/account";
 import { flowEditEnabled } from "@/lib/agent/flow-edit";
 import { makeLiveCallsProblem, takesCalls } from "@/lib/agent/service";
 import {
-  flowNotesByStep, flowReadable, flowStored, flowSwitchPreview, flowView, type FlowBelong, type FlowViewStep,
+  flowNotesByStep, flowReadable, flowStored, flowSwitchPreview, flowView, type FlowBelong, type FlowNote, type FlowViewStep,
 } from "@/lib/agent/flow-view";
 import { flowTestEnabled } from "@/lib/flow-test/config";
 import { t, type MessageKey } from "@/lib/i18n";
 import { loadPlaybook, type PlaybookData } from "../data";
 import { PartShell } from "../shell";
 import { ResetFlow, StepSwitch, SwitchRow } from "./flow-edit";
+import { FlowNotes } from "./notes";
 
 /** Where a "belongs to" item opens: the part that holds it. */
 function belongHref(b: FlowBelong, data: PlaybookData): string | null {
@@ -20,12 +21,13 @@ function belongHref(b: FlowBelong, data: PlaybookData): string | null {
     case "plays": return b.play ? `${data.hrefs.plays}/${b.play}` : data.hrefs.plays;
     case "offers": return data.hrefs.offers;
     case "order_form": return `${data.base}/setup/order-form`;
+    case "step": return null;
     default: return null;
   }
 }
 
 /** With edits on (WP2): the step's editor link, its switch (Understand, Recommend) and the notes under it. */
-type RowEdit = { href: string; switchable: boolean; notes: string[] };
+type RowEdit = { href: string; switchable: boolean; notes: FlowNote[] };
 
 function StepState({ s, edit }: { s: FlowViewStep; edit: RowEdit | null }) {
   if (s.lock) return <span className="pb-lock-tag pb-flow__lock" data-step-lock={s.lock}><Icon name="lock" />{t(`flow.lock.${s.lock}` as MessageKey)}</span>;
@@ -50,9 +52,9 @@ function StepBody({ s, data, edit }: { s: FlowViewStep; data: PlaybookData; edit
           <span className="sas-small pb-flow__belongs" data-step-belongs="">
             <span className="sas-sr">{t("flow.belongs.label")}: </span>
             {s.belongs.map((b, i) => {
-              const href = belongHref(b, data);
+              const href = b.to === "step" ? edit?.href ?? null : belongHref(b, data);
               return (
-                <span key={i} className="pb-flow__belong">
+                <span key={i} className={b.muted ? "pb-flow__belong pb-flow__belong--muted" : "pb-flow__belong"} data-belong-muted={b.muted ? "" : undefined}>
                   {i > 0 ? <span className="pb-flow__sep" aria-hidden="true">·</span> : null}
                   {href ? <a href={href} data-belongs-to={b.to ?? ""}>{b.text}</a> : <span>{b.text}</span>}
                 </span>
@@ -65,9 +67,7 @@ function StepBody({ s, data, edit }: { s: FlowViewStep; data: PlaybookData; edit
             {t("flow.extra.label")} {s.questions.map((q, i) => <span key={i} dir="auto">{i > 0 ? "; " : ""}“{q}”</span>)}
           </span>
         ) : null}
-        {edit?.notes.length ? (
-          <span className="sas-small pb-flow__step-note" data-step-note=""><Icon name="info" /><span>{edit.notes.join(" ")}</span></span>
-        ) : null}
+        {edit ? <FlowNotes notes={edit.notes} className="pb-flow__step-notes" attrs={{ "data-step-note": "" }} /> : null}
       </span>
     </>
   );
@@ -98,16 +98,16 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
   const access = await requireAccount(slug);
   const data = await loadPlaybook(access);
   const p = data.draft.playbook;
-  const v = flowView(p);
   const editing = flowEditEnabled();
+  const v = flowView(p, { questionsInSteps: editing });
   const sp = editing ? await searchParams : {};
   const name = (id: string) => v.steps.find((s) => s.id === id)?.name ?? id;
   const readable = flowReadable(p);
-  const notesAt = editing ? flowNotesByStep(p) : [];
+  const notesAt = editing ? flowNotesByStep(p, { questions: true }) : [];
   const rowEdit = (s: FlowViewStep): RowEdit | null => (editing ? {
     href: `${data.hrefs.flow}/${s.id}`,
     switchable: readable && (s.state === "on" || s.state === "off"),
-    notes: notesAt.filter((n) => n.step === s.id).map((n) => n.text),
+    notes: notesAt.filter((n) => n.step === s.id),
   } : null);
   // A company that takes calls, with a draft flow calls cannot run: Voice's reason, as Make live would refuse it
   // (lib/agent/service.ts makeLiveCallsProblem; null for the standard flow or a company that takes no calls).
@@ -184,10 +184,7 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
         </div>
       ) : null}
       {editing && notesAt.some((n) => n.step === null) ? (
-        <div className="pb-rows__note sas-small pb-flow__note" data-testid="flow-notes">
-          <Icon name="info" />
-          <span>{notesAt.filter((n) => n.step === null).map((n) => n.text).join(" ")}</span>
-        </div>
+        <div className="pb-rows__note" data-testid="flow-notes"><FlowNotes notes={notesAt.filter((n) => n.step === null)} /></div>
       ) : null}
     </PartShell>
   );

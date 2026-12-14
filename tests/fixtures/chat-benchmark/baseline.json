@@ -273,13 +273,13 @@
           "status": "replied",
           "reply": "Here it is: fill in your company details, sign and pay.\n<url>",
           "context": {
-            "chars": 1595,
-            "sha256": "61f4117ba150f5ae"
+            "chars": 1499,
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "4c6bf88298f8b4fd",
-            "a7186bafaf429e60"
+            "18a62282560fdbaa",
+            "ae3b539c5b8a07b2"
           ],
           "calls": [
             "send_order_form"
@@ -321,7 +321,7 @@
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
             "e3d298aff3ed2f94",
-            "4e801ad27fa8fd17"
+            "ff4b30491abe9751"
           ],
           "calls": [
             "update_deal_state"
@@ -352,7 +352,7 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
                 "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
               }
             }
@@ -780,13 +780,13 @@
           "status": "replied",
           "reply": "I understand. Is it the total, or more than you planned to spend on this?",
           "context": {
-            "chars": 1595,
-            "sha256": "61f4117ba150f5ae"
+            "chars": 1499,
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "648bfc7df8008ff3",
-            "882d8f4e14d93a1a"
+            "68f70831d14668bd",
+            "7eee6656e789f37d"
           ],
           "calls": [
             "update_deal_state"
@@ -863,14 +863,14 @@
           "status": "replied",
           "reply": "I can take a little off the one-time charges. Shall I update the quote?",
           "context": {
-            "chars": 4914,
-            "sha256": "1a82da298b7be02e"
+            "chars": 4818,
+            "sha256": "a83f8ba1d426b5d4"
           },
           "price_block": null,
           "requests": [
-            "2adae1f06e6b1b02",
-            "708ca8bfd8780e75",
-            "4f552093bbbb8ebb"
+            "0a6cf9b07d283314",
+            "870e19209d42ce54",
+            "b381ec228b8d760e"
           ],
           "calls": [
             "update_deal_state",
@@ -1288,13 +1288,13 @@
           "status": "replied",
           "reply": "The totals on the quote include VAT at 18%. Shall I send the order form?",
           "context": {
-            "chars": 1595,
-            "sha256": "61f4117ba150f5ae"
+            "chars": 1499,
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "492b36103d3d795c",
-            "47232bd5f60d26e0"
+            "3a66d0b19baa0c3a",
+            "d355307079ac0448"
           ],
           "calls": [
             "search_catalog"
@@ -1395,7 +1395,7 @@
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
             "535802b922ba5991",
-            "08494e82e1fc40d1"
+            "8571725438ba3d12"
           ],
           "calls": [
             "update_deal_state"
@@ -1426,7 +1426,7 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
                 "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
               }
             }
@@ -1778,13 +1778,13 @@
           "status": "replied",
           "reply": "I hear you. Is it the total, or more than you planned for this?",
           "context": {
-            "chars": 1595,
-            "sha256": "61f4117ba150f5ae"
+            "chars": 1499,
+            "sha256": "f043bcf7c7626b70"
           },
           "price_block": null,
           "requests": [
-            "b84174ce0a395850",
-            "6f9a7d491cb1cf45"
+            "6fc475778f3a30db",
+            "3484f9f897a3186f"
           ],
           "calls": [
             "update_deal_state"
@@ -1861,13 +1861,13 @@
           "status": "replied",
           "reply": "Would a short call with someone from our team help you decide?",
           "context": {
-            "chars": 4900,
-            "sha256": "d7b6ca410f4b6b97"
+            "chars": 4804,
+            "sha256": "084370112bf36f14"
           },
           "price_block": null,
           "requests": [
-            "885ef20b6fcf33ca",
-            "d2069b92068b6617"
+            "543d33814152dedd",
+            "81c5470dfee46576"
           ],
           "calls": [
             "update_deal_state"
@@ -1944,13 +1944,13 @@
           "status": "replied",
           "reply": "Of course. Pick a time that suits you on the card below.",
           "context": {
-            "chars": 4873,
-            "sha256": "08ed54be849aeefd"
+            "chars": 4777,
+            "sha256": "94f2bb0eb0b5684b"
           },
           "price_block": null,
           "requests": [
-            "c3c5d12f03c5852e",
-            "4bf0b4155de3f9c6"
+            "a244e7aab3daabfa",
+            "e7427022ca263c69"
           ],
           "calls": [
             "request_callback"
@@ -1990,7 +1990,7 @@
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
             "543a429a251494f5",
-            "849991e93603870a"
+            "0443096ec3a0ca39"
           ],
           "calls": [
             "update_deal_state"
@@ -2021,7 +2021,7 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
                 "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
               }
             }
@@ -2161,7 +2161,7 @@
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
             "933191a101477315",
-            "e219153256a73903"
+            "c5cda3a3536d2422"
           ],
           "calls": [
             "update_deal_state"
@@ -2192,7 +2192,7 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
                 "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
               }
             }
@@ -2365,12 +2365,12 @@
           "status": "replied",
           "reply": "Yes, those amounts include VAT. Before VAT it is ₪2,059.32 one time.",
           "context": {
-            "chars": 1640,
-            "sha256": "daf73fa7014886b5"
+            "chars": 1542,
+            "sha256": "8b165e963dbb0555"
           },
           "price_block": null,
           "requests": [
-            "cd094e7b9f9d86ca"
+            "b436bbde8c2ae500"
           ],
           "calls": [],
           "results": []
@@ -2399,7 +2399,7 @@
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT; say so once with the amounts.",
           "requests": [
             "721b399d1d35b378",
-            "e8635f08933093aa"
+            "bf4ce26f4e0543fb"
           ],
           "calls": [
             "update_deal_state"
@@ -2430,7 +2430,7 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
                 "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
               }
             }
@@ -2591,12 +2591,12 @@
           "status": "replied",
           "reply": "No, those are before VAT. With VAT it is ₪2,430.00 one time.",
           "context": {
-            "chars": 1590,
-            "sha256": "4c9d9b4e1e536141"
+            "chars": 1530,
+            "sha256": "613309f09829145a"
           },
           "price_block": null,
           "requests": [
-            "8f7c993f1ba1db3d"
+            "ae39ccf2eb15df4a"
           ],
           "calls": [],
           "results": []

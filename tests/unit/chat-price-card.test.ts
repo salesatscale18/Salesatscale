@@ -24,23 +24,23 @@ describe("chatPriceCard", () => {
     expect(chatPriceCard(withPlays({ price_early: { facts: [{ text: "  " }] } }), true)).toBeNull();
     expect(chatPriceCard(withPlays({ value: { facts: [{ text: "A cold room is worth 15,000 ILS." }] } }), true)).toBeNull();
   });
-  it("facts only: the facts as written and card_amounts", () => {
+  it("facts only: the facts as written and amounts", () => {
     const p = withPlays({ price_early: { facts: [{ text: "A sensor is 590 ILS before VAT." }, { text: "The plan is 90 ILS a month." }] } });
-    expect(chatPriceCard(p, false)).toEqual({ seller_facts: "A sensor is 590 ILS before VAT. The plan is 90 ILS a month.", card_amounts: "not yet: say no amount written on this card" });
-    expect(chatPriceCard(p, true)).toEqual({ seller_facts: "A sensor is 590 ILS before VAT. The plan is 90 ILS a month.", card_amounts: "allowed" });
+    expect(chatPriceCard(p, false)).toEqual({ seller_facts: "A sensor is 590 ILS before VAT. The plan is 90 ILS a month.", amounts: "not yet" });
+    expect(chatPriceCard(p, true)).toEqual({ seller_facts: "A sensor is 590 ILS before VAT. The plan is 90 ILS a month.", amounts: "allowed" });
   });
   it("own card only: when, do, example, not_this as written (the call role filled in), no seller_facts", () => {
     const p = withPlays({ price_early: { own: OWN } }, { callRole: "installation lead" });
     expect(chatPriceCard(p, false)).toEqual({
       when: OWN.when,
       do: ["Always give the price at once: 590 ILS per sensor.", "Ask how many fridges they have, then book a call with installation lead."],
-      example: OWN.example, not_this: OWN.notThis, card_amounts: "not yet: say no amount written on this card",
+      example: OWN.example, not_this: OWN.notThis, amounts: "not yet",
     });
   });
   it("both, in the key order the result shows", () => {
     const c = chatPriceCard(withPlays({ price_early: { own: OWN, facts: [{ text: "A sensor is 590 ILS before VAT." }] } }), true);
-    expect(Object.keys(c!)).toEqual(["when", "do", "example", "not_this", "seller_facts", "card_amounts"]);
-    expect(c!.card_amounts).toBe("allowed");
+    expect(Object.keys(c!)).toEqual(["when", "do", "example", "not_this", "seller_facts", "amounts"]);
+    expect(c!.amounts).toBe("allowed");
   });
   it("the next clause is exactly the approved words", () => {
     expect(`; ${PRICE_CARD_NEXT}`).toBe("; this seller's card for a price question: price_card");

@@ -14,6 +14,7 @@ import { objectionTitle, openObjections } from "./objections";
 import { currentStep, factsOf, pricesOpenFor } from "./flow-engine";
 import { resolveFlow, resolveSteps, STEP_DEFAULTS, stepOn, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { SALES_STAGES, type SalesStageId } from "@/lib/sales-core/stages";
+import { defaultFieldStep, stepHomesDiffer, stepQuestionsAsked } from "../step-content";
 
 /** The six stage ids (lib/sales-core/stages.ts SALES_STAGE_IDS). */
 export type Stage = SalesStageId;
@@ -92,7 +93,27 @@ export type StageInput = StageFacts & {
    * (`writtenByAgent`), not the app's messages (quote and booking cards, follow-ups, continuation lines).
    */
   agentMessages: number;
+  /**
+   * Chat only (steps manager WP4): a step counts only its own questions (lib/agent/step-content.ts). Set by the chat
+   * callers (the V2 stage block and turn, the chat trace, the Leads list); a call never sets it, so a call reads exactly
+   * today's stage. With every question in its default home it changes nothing.
+   */
+  stepQuestions?: boolean;
 };
+
+/**
+ * Understand's "questions before it moves on" (design C2): with `stepQuestions` and a question moved into or out of
+ * the Understand step, only the asks of its own questions count (lib/agent/step-content.ts stepQuestionsAsked); else
+ * the sum of every `_asked_` count (agentQuestionsAsked), today's number.
+ */
+export function stageQuestionsAsked(input: Pick<StageInput, "playbook" | "fields" | "stepQuestions">, budget: number): number {
+  if (input.stepQuestions) {
+    const flow = resolveFlow(input.playbook.flow);
+    const home = defaultFieldStep(flow);
+    if (home && stepHomesDiffer(input.playbook.fields, flow, home)) return stepQuestionsAsked(input.playbook.fields, flow, home, input.fields, budget);
+  }
+  return agentQuestionsAsked(input.fields);
+}
 
 /**
  * A message the agent itself wrote, for StageInput.agentMessages: its turn replies (chat and voice), its fixed
@@ -177,8 +198,8 @@ export function deriveStage(input: StageInput): StageResult {
   const open = openObjections(input.objections);
   // Only questions the agent started count (B2): the recorded asks, never agent messages,
   // so answering the buyer's own questions or giving extra detail uses no budget.
-  const questionsAsked = agentQuestionsAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
+  const questionsAsked = stageQuestionsAsked(input, budget);
 
   // The step is picked by data (flow engine): the version's flow (resolveFlow: the stored flow when it passes the flow
   // check, else DEFAULT_FLOW, today's cascade as conditions, lib/sales-core/flow.ts), read back to front by

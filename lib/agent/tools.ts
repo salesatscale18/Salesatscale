@@ -36,7 +36,6 @@ import { askedCount, askedKey, isReservedFieldKey, repeatAskCounts } from "./cor
 import { applyAgentUpdates, approvedFacts, rankFacts, readDealState } from "./service";
 import { deriveStage } from "./core/stage";
 import { loadStageFacts } from "./core/stage-facts";
-import { PRICES_WITHHELD_ASKED_ONCE, pricesHeldByAsk, type PriceAsks } from "./v2/price-ask";
 import { priceGateStep } from "./core/flow-engine";
 import { resolveFlow } from "@/lib/sales-core/flow";
 import { DEFAULT_PLAYS } from "./core/plays";
@@ -310,13 +309,8 @@ export type ToolContext = {
    * the quote: pricesOpen).
    */
   salesSettings?: SalesSettings;
-  /**
-   * V2 chat turns only (lib/agent/turn.ts; never a call turn, never the old chat path): the buyer's price questions
-   * counted by the app this turn. With it, a recorded price question alone opens the lookups' prices only when the
-   * price step does (lib/agent/v2/price-ask.ts pricesHeldByAsk, the stage's price line reads the same rule). Absent:
-   * pricesOpen as before, byte for byte.
-   */
-  chatPriceAsks?: PriceAsks;
+  /** A chat turn on V2 (lib/agent/v2/switch.ts): the stage counts each step's own questions (core/stage.ts `stepQuestions`). Never on a call. */
+  stepQuestions?: boolean;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */
@@ -412,39 +406,24 @@ const recommendGates = (ctx: ToolContext) => priceGateStep(resolveFlow((ctx.play
  * with_quote_only` (ctx.salesSettings): only once a quote exists. A quote here is any quote row of the lead, while
  * deriveStage counts only a live one (a known difference, kept).
  */
-async function pricesOpen(ctx: ToolContext): Promise<boolean | typeof ASKED_ONCE> {
+async function pricesOpen(ctx: ToolContext): Promise<boolean> {
   const [deal, [quoted]] = await Promise.all([
     readDealState(ctx.db, ctx.accountId, ctx.leadId),
     ctx.db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId))).limit(1),
   ]);
   if (withQuoteOnly(ctx)) return !!quoted;
-  if (recommendGates(ctx)) {
-    const open = pricesAllowed(deal?.fields, !!quoted);
-    return open && !quoted && ctx.chatPriceAsks ? chatAskHold(ctx, deal) : open;
-  }
+  if (recommendGates(ctx)) return pricesAllowed(deal?.fields, !!quoted);
   if (quoted) return true;
   const facts = await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
-  const open = deriveStage({ ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 }).pricesAllowed;
-  return open && ctx.chatPriceAsks ? chatAskHold(ctx, deal, facts) : open;
-}
-
-/** pricesOpen's value while a V2 chat's price question alone would open prices before the price step does. */
-const ASKED_ONCE = "asked_once";
-
-/**
- * V2 chat only (ctx.chatPriceAsks), prices open and no quote: ASKED_ONCE while the price step holds the unit prices
- * back (lib/agent/v2/price-ask.ts pricesHeldByAsk, the same rule as the stage's price line), else true.
- */
-async function chatAskHold(ctx: ToolContext, deal: Awaited<ReturnType<typeof readDealState>>, facts?: Awaited<ReturnType<typeof loadStageFacts>>): Promise<true | typeof ASKED_ONCE> {
-  const stage = facts ?? await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
-  const input = { ...stage, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 };
-  return pricesHeldByAsk(input, ctx.chatPriceAsks!.counter.count, ctx.salesSettings?.unit_prices_when) ? ASKED_ONCE : true;
+  return deriveStage({
+    ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1,
+    ...(ctx.stepQuestions ? { stepQuestions: true } : {}),
+  }).pricesAllowed;
 }
 
 const withQuoteOnly = (ctx: ToolContext) => ctx.salesSettings?.unit_prices_when === "with_quote_only";
-/** What `prices` says while prices are held back (`gate`: pricesOpen's value; ASKED_ONCE only on a V2 chat). */
-const pricesWithheld = (ctx: ToolContext, gate?: boolean | typeof ASKED_ONCE) =>
-  (gate === ASKED_ONCE ? PRICES_WITHHELD_ASKED_ONCE : withQuoteOnly(ctx) ? PRICES_WITH_QUOTE : recommendGates(ctx) ? PRICES_WITHHELD : PRICES_WITHHELD_FLOW);
+/** What `prices` says while prices are held back. */
+const pricesWithheld = (ctx: ToolContext) => (withQuoteOnly(ctx) ? PRICES_WITH_QUOTE : recommendGates(ctx) ? PRICES_WITHHELD : PRICES_WITHHELD_FLOW);
 
 /**
  * What a price-list amount means for VAT. Line and unit prices are as the
@@ -776,8 +755,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     if (!p.catalog) return refuse("No published catalog yet", { message: "Tell the buyer you will check product details with the team." });
     if (!p.priceList) return refuse(NO_PRICE_LIST, { message: NO_PRICES_MESSAGE });
     const money = moneyIn(p.priceList.list.currency);
-    const gate = await pricesOpen(ctx);
-    const open = gate === true;
+    const open = await pricesOpen(ctx);
     const entryBySku = new Map(p.priceList.entries.map((e) => [e.sku, e]));
     const words = String(args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     const part = (charged: boolean, minor: number | null, period?: "month" | "year") =>
@@ -815,7 +793,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       outcome: "ok",
       result: open
         ? { ok: true, items, currency: list.currency, prices_include_tax: list.pricesIncludeTax, price_basis: priceBasis(list.pricesIncludeTax, list.taxRateBp) }
-        : { ok: true, items, prices: pricesWithheld(ctx, gate) },
+        : { ok: true, items, prices: pricesWithheld(ctx) },
     };
   }
 
@@ -830,8 +808,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       return { outcome: "ok", result: { ok: fit.ok, problems: fit.problems, advice: fit.notes, prices: NO_PRICE_LIST } };
     }
     const money = moneyIn(p.priceList.list.currency);
-    const gate = await pricesOpen(ctx);
-    const open = gate === true;
+    const open = await pricesOpen(ctx);
     const r = priceWithList({
       items: engineItems(p.catalog), entries: p.priceList.entries, priceList: enginePriceList(p.priceList.list),
       lines, sites, discountBp: 0, maxDiscountBp: 10_000, autoAdd: catalogAutoAdd(p.catalog),
@@ -855,7 +832,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
               price_basis: priceBasis(r.pricesIncludeTax, r.taxRateBp),
               totals: totalsBreakdown({ oneTime: r.oneTime, recurring: r.recurring, period: r.recurringPeriod ?? "month", taxRateBp: r.taxRateBp, complete: r.complete }, money),
             }
-          : { prices: pricesWithheld(ctx, gate) }),
+          : { prices: pricesWithheld(ctx) }),
         delivery: await deliveryOf(ctx, p.market),
       },
     };
