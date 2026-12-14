@@ -23,7 +23,7 @@ import {
 } from "@/lib/agent/step-content";
 import { flowNotesByStep, flowStepEditor, flowView, stepBoard } from "@/lib/agent/flow-view";
 import { buildDraftQuestions, QUESTION_SAVE_MESSAGES, readStepQuestionChange, type StepQuestionChange } from "@/lib/agent/playbook-save";
-import { DEFAULT_FLOW, resolveFlow } from "@/lib/sales-core/flow";
+import { DEFAULT_FLOW, resolveFlow, type StoredFlow } from "@/lib/sales-core/flow";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { stepOf } from "@/lib/trace/build";
 import { checkContextOf, stepLimit } from "@/lib/flow-test/checks";
@@ -36,7 +36,7 @@ const BUDGET: PlaybookField = { key: "budget", label: "Budget", stage: "optional
 const HOME: Playbook = { ...base, fields: [...base.fields, BUDGET] };
 /** "Number of sites" (needed for the quote) and "Budget" (helps the pitch) moved from Understand to Recommend. */
 const MOVED: Playbook = { ...HOME, fields: HOME.fields.map((f) => (f.key === "sites" || f.key === "budget" ? { ...f, step: "recommend" } : f)) };
-const flowOff = (...off: string[]) => ({ v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(off.includes(id) ? { on: false } : {}) })) });
+const flowOff = (...off: string[]) => ({ v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(off.includes(id) ? { on: false } : {}) })) }) as unknown as StoredFlow;
 const strip = (p: Playbook): Playbook => ({ ...p, fields: p.fields.map(({ step: _s, ...f }) => { void _s; return f; }) });
 
 const input = (playbook: Playbook & { flow?: unknown }, over: Partial<StageInput> = {}): StageInput => ({ ...NO_STAGE_FACTS, playbook, fields: {}, objections: null, agentMessages: 1, ...over });

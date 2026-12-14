@@ -770,6 +770,7 @@ export const QUESTION_SAVE_MESSAGES = {
   formOnly: "The Order form step holds only order-form fields.",
   notFound: NOT_FOUND,
   full: `At most ${STAGE_LIMITS.questions} questions.`,
+  noText: "Give this field a name, or remove the row.",
 } as const;
 
 const ROLE_OF: Record<Exclude<QuestionNeed, "extra">, PlaybookField["stage"]> = { quote: "before_quote", pitch: "optional", form: "before_order_form" };
@@ -835,6 +836,14 @@ export function buildDraftQuestions(current: StepsDraft, change: StepQuestionCha
   };
 
   if (isForm && "ref" in change && "extra" in change.ref) return bad(change.ref);
+  // A question with no text is refused at its row (the field rules drop an empty row silently).
+  if ((change.op === "add" || change.op === "edit") && !change.item.label.trim()) {
+    const at = change.op === "edit" && "field" in change.ref ? rows.findIndex((r) => r.key === (change.ref as { field: string }).field) : -1;
+    const key = change.op === "edit" && "extra" in change.ref ? `stages.${change.step}.questions.${change.ref.extra}`
+      : change.op === "add" && change.item.need === "extra" ? `stages.${change.step}.questions.${extrasOf(change.step).length}`
+      : `field.${at >= 0 ? at : rows.length}.label`;
+    return { ok: false, errors: { [key]: M.noText } };
+  }
   switch (change.op) {
     case "add":
       if (change.item.need === "extra") pushExtra(change.step, change.item.label);

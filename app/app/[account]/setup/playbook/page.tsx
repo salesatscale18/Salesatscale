@@ -3,7 +3,7 @@ import { Icon } from "@/components/sas/icon";
 import { appDb, requireAccount } from "@/lib/auth/account";
 import { unansweredQuestions } from "@/lib/agent/service";
 import { sampleOpenerText } from "@/lib/agent/core/opener";
-import { PART_GROUPS } from "@/lib/agent/playbook-parts";
+import { partGroups } from "@/lib/agent/playbook-parts";
 import { t, type Locale } from "@/lib/i18n";
 import { loadPlaybook } from "./data";
 import { gapNotes, PART_LABEL } from "./summaries";
@@ -37,12 +37,13 @@ export default async function PlaybookPage({ params }: { params: Promise<{ accou
       <PlaybookHeader data={data} />
       <div className="pb-home">
         <section className="sas-panel pb-home__parts" aria-label={t("playbook.home.parts")} data-testid="playbook-home">
-          {PART_GROUPS.map((g) => (
+          {partGroups(data.questionsInSteps).map((g) => (
             <div key={g.group} className="pb-home__group" role="group" aria-labelledby={`pb-g-${g.group}`}>
               <h2 className="pb-home__label" id={`pb-g-${g.group}`}>{t(GROUP_LABEL[g.group])}</h2>
               <ul className="pb-home__rows">
                 {g.parts.map((part) => {
-                  const gap = gaps.find((x) => x.part === part);
+                  // Flow edits on: the questions' gap (examples missing) shows on Conversation flow, opening Understand.
+                  const gap = gaps.map((x) => (data.questionsInSteps && x.part === "asks" ? { ...x, part: "flow" as const, href: `${data.hrefs.flow}/understand` } : x)).find((x) => x.part === part);
                   return (
                     <li key={part}>
                       {/* A row with an amber note goes where that gap is fixed (the row in edit state, or the list). */}
