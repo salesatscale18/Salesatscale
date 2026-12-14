@@ -250,7 +250,7 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
       const words = Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key] : null;
       out.push({
         code: "step_field_not_on_calls", ...about, field: clip(key),
-        message: words ? `Calls cannot use the ${words} written on the step "${title}" yet.` : `Calls cannot use a setting of the step "${title}" yet.`,
+        message: words ? `Calls cannot use the ${words} you wrote for "${title}" yet.` : `Calls cannot use a setting of the step "${title}" yet.`,
         ...(words
           ? { key: "voice.flow.step_field_not_on_calls", params: { field: { key: `voice.flow.field.${key}` as MessageKey }, step } }
           : { key: "voice.flow.step_field_not_on_calls_other", params: { step } }),
@@ -324,4 +324,14 @@ export function callFlowProblemText(problem: Pick<CallFlowProblem, "message"> & 
   const vars: Record<string, string> = {};
   for (const [name, value] of Object.entries(problem.params ?? {})) vars[name] = typeof value === "string" ? value : t(value.key);
   return t(problem.key, vars);
+}
+
+/**
+ * The first problem's sentence for a screen that shows one (Settings › Voice, the test lab's call bar), followed by
+ * " (and {n} more)" when there are further problems (`voice.flow.more_problems`). Empty list: "". Pure.
+ */
+export function callFlowProblemsText(problems: readonly (Pick<CallFlowProblem, "message"> & Partial<Pick<CallFlowProblem, "key" | "params">>)[], t: CallFlowTranslate): string {
+  if (!problems.length) return "";
+  const first = callFlowProblemText(problems[0], t);
+  return problems.length > 1 ? `${first}${t("voice.flow.more_problems", { n: problems.length - 1 })}` : first;
 }
