@@ -11,14 +11,15 @@ import { moveField } from "./playbook-parts";
 import { refreshAgentNameAuto } from "./names-auto";
 import { UNPAID_DEFAULTS, UNPAID_STEPS, unpaidRemindersOf, type PlaybookWithUnpaid, type UnpaidRowsInput } from "@/lib/orders/unpaid-reminders";
 import { readOpener } from "./core/opener";
-import { questionBudgetOf } from "./core/stage";
+import { QUESTION_BUDGET, questionBudgetOf } from "./core/stage";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
 import type { PlaybookWithQuotePresentation } from "./quote-presentation";
 import { parsePlaybookSettings, withPlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
-import type { PlaybookWithStages } from "./stage-definitions";
-import { parsePlaybookFlow, withPlaybookFlow } from "./flow-definitions";
-import { quoteOnlyProblem } from "@/lib/sales-core/flow";
+import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
+import { parsePlaybookFlow, storedFlowSteps, withPlaybookFlow } from "./flow-definitions";
+import { DEFAULT_FLOW, FLOW_CHECK_MESSAGES, quoteOnlyProblem, validateFlow } from "@/lib/sales-core/flow";
+import { SALES_STAGE_IDS, salesStageDef, type SalesStageId } from "@/lib/sales-core/stages";
 import type { LlmClient } from "./llm";
 import type { Actor } from "@/lib/accounts/audit";
 
@@ -92,6 +93,166 @@ export async function saveDraftFlow(db: Db, accountId: string, input: unknown): 
   if (Object.keys(errors).length) return { ok: false, errors };
   await saveDraftPlaybook(db, accountId, withPlaybookFlow(questionBudget !== undefined ? { ...current, questionBudget } : current, value));
   return { ok: true, notes };
+}
+
+// ---------------------------------------------------------------------------
+// One step of the conversation flow (steps manager WP2): its texts, its switch and its done-when params, saved together
+// ---------------------------------------------------------------------------
+
+/** The done-when params a step editor sends (lib/sales-core/flow.ts names): Understand's two numbers, Quote's toggle. */
+export const STEP_EDIT_PARAMS = ["afterQuestions", "questionsWhenNothingMissing", "enterOnPriceAsked"] as const;
+export type StepEditParam = (typeof STEP_EDIT_PARAMS)[number];
+
+/**
+ * ONE step's change from the Conversation flow screen. Each part is optional (absent: kept as stored).
+ * - `name`, `goal`: the step's texts (`playbook.stages`); "" or the platform's own text: back to the default.
+ * - `on`: the step's switch (`playbook.flow`; the flow check allows Understand and Recommend only).
+ * - `params`: done-when params, as typed (a whole number as text is read as a number; anything else is checked as
+ *   given, so the flow check names the problem). Understand's `afterQuestions` is the question budget.
+ */
+export type StepChange = { step: SalesStageId; name?: string; goal?: string; on?: boolean; params?: Partial<Record<StepEditParam, unknown>> };
+
+/** The save's own refusals (the rest are the stage-text check's and the flow check's messages). */
+export const STEP_SAVE_MESSAGES = {
+  openTexts: "Open's name and goal are set by the platform.",
+  unknownStep: FLOW_CHECK_MESSAGES.unknownStep,
+  unreadable: FLOW_CHECK_MESSAGES.unreadable,
+} as const;
+
+export type StepsSave = { ok: true; notes: string[] } | { ok: false; errors: PlaybookErrors };
+type StepsDraft = PlaybookWithStages & { flow?: unknown; settings?: unknown };
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A param as typed: a whole number written as text is a number; anything else stays as it is (the check refuses it). */
+function stepParamValue(v: unknown): unknown {
+  return typeof v === "string" && /^\s*\d{1,3}\s*$/.test(v) ? Number(v) : v;
+}
+
+/**
+ * The draft playbook after one step's change (pure). Checks the step texts (validateStageOverrides), the flow
+ * (validateFlow, against the draft's sales settings and the NEW step texts, so a name clash is caught) and the
+ * question budget (Understand's `afterQuestions`, 2 to 6) together; on any error nothing is returned to write. What
+ * equals the default is not stored: a text equal to the platform's (or empty) is dropped, a flow equal to the standard
+ * one is left out (validateFlow), and a question budget is written only when it changes (the default: the key is
+ * removed). `changed`: whether the playbook differs from `current` (nothing to write otherwise).
+ *
+ * A stored flow that cannot be read on its own is refused (`flow`): the screen offers "Start again from the standard
+ * flow" (resetDraftSteps) instead of silently replacing it.
+ */
+export function buildDraftSteps(current: StepsDraft, change: StepChange):
+  | { ok: true; value: StepsDraft; notes: string[]; changed: boolean }
+  | { ok: false; errors: PlaybookErrors } {
+  const id = change.step;
+  if (!(SALES_STAGE_IDS as readonly string[]).includes(id)) return { ok: false, errors: { flow: STEP_SAVE_MESSAGES.unknownStep } };
+  const errors: PlaybookErrors = {};
+
+  // The step's texts (playbook.stages): only what differs from the platform's text.
+  const stages: Record<string, unknown> = isRec(current.stages) ? { ...current.stages } : {};
+  const own: Record<string, unknown> = isRec(stages[id]) ? { ...(stages[id] as Record<string, unknown>) } : {};
+  const def = salesStageDef(id);
+  for (const [field, value, platform] of [["title", change.name, def.title], ["goal", change.goal, def.goal]] as const) {
+    if (value === undefined) continue;
+    if (id === "open") {
+      errors[`stages.open.${field}`] = STEP_SAVE_MESSAGES.openTexts;
+      continue;
+    }
+    if (typeof value === "string" && (!value.trim() || value.trim() === platform)) delete own[field];
+    else own[field] = value;
+  }
+  if (Object.keys(own).length) stages[id] = own;
+  else delete stages[id];
+  const stagesInput = Object.keys(stages).length ? stages : undefined;
+  const stagesValue = parsePlaybookStages(stagesInput, errors);
+
+  // The flow: the stored steps (the standard ones when nothing is stored) with this step's switch and params.
+  if (current.flow !== undefined && current.flow !== null && !validateFlow(current.flow).ok) {
+    return { ok: false, errors: { ...errors, flow: STEP_SAVE_MESSAGES.unreadable } };
+  }
+  const stored = storedFlowSteps(current);
+  const steps = stored.steps.map((s) => {
+    const on = s.id === id && change.on !== undefined ? change.on : s.on;
+    let params: Record<string, unknown> = { ...s.params };
+    if (s.id === id && change.params) {
+      for (const [k, v] of Object.entries(change.params)) if (v !== undefined) params[k] = stepParamValue(v);
+    }
+    if (!Object.keys(params).length) params = {};
+    return { id: s.id, kind: s.kind, ...(on === true ? {} : { on }), ...(Object.keys(params).length ? { params } : {}) };
+  });
+  const flowInput = { v: 1, ...(stored.outcome !== DEFAULT_FLOW.outcome ? { outcome: stored.outcome } : {}), steps };
+  const flow = parsePlaybookFlow(flowInput, { settings: current.settings, stages: stagesInput }, errors);
+  // A name that another step already has: the error belongs at the name typed (the check keys it on the later step).
+  if (change.name !== undefined && !errors[`stages.${id}.title`]) {
+    for (const [k, msg] of Object.entries(errors)) {
+      if (msg !== FLOW_CHECK_MESSAGES.sameName || !k.startsWith("flow.steps.")) continue;
+      delete errors[k];
+      errors[`stages.${id}.title`] = msg;
+    }
+  }
+  if (Object.keys(errors).length) return { ok: false, errors };
+
+  let value = withPlaybookFlow(current, flow.value);
+  const { stages: _s, ...rest } = value;
+  void _s;
+  value = stagesValue ? { ...rest, stages: stagesValue } : (rest as StepsDraft);
+  // Understand's number of questions is the question budget: written only when it changes; the default is not stored.
+  if (flow.questionBudget !== undefined && flow.questionBudget !== questionBudgetOf(current)) {
+    const { questionBudget: _b, ...noBudget } = value;
+    void _b;
+    value = flow.questionBudget === QUESTION_BUDGET.default ? (noBudget as StepsDraft) : { ...noBudget, questionBudget: flow.questionBudget };
+  }
+  return { ok: true, value, notes: flow.notes, changed: !sameJson(value, current) };
+}
+
+/**
+ * Saves ONE step's change (StepChange) into the account's draft: the step texts, the flow and the question budget are
+ * checked together (buildDraftSteps) and written once, or nothing is written and the errors come back keyed
+ * `stages.<id>.<field>` (name: `title`, goal: `goal`), `flow.steps.<id>[.<param>]`, `flow`, `flow.outcome`. Saving
+ * values equal to the defaults writes nothing new: with nothing stored, `flow` and `stages` stay absent, so every
+ * prompt stays byte-identical. The notes (flow check) do not stop the save.
+ */
+export async function saveDraftSteps(db: Db, accountId: string, change: StepChange): Promise<StepsSave> {
+  const current = (await ensureDraftVersion(db, accountId)).playbook as StepsDraft;
+  const r = buildDraftSteps(current, change);
+  if (!r.ok) return r;
+  if (r.changed) await saveDraftPlaybook(db, accountId, r.value);
+  return { ok: true, notes: r.notes };
+}
+
+/**
+ * "Back to the standard flow" (and "Start again from the standard flow" for a flow that cannot be read): removes the
+ * stored flow, the step texts (names, goals, extra questions) and the question budget from the draft, so the
+ * defaults apply (the budget: QUESTION_BUDGET.default). Writes nothing when none of the three is stored.
+ */
+export async function resetDraftSteps(db: Db, accountId: string): Promise<{ ok: true }> {
+  const current = (await ensureDraftVersion(db, accountId)).playbook as StepsDraft;
+  if (current.flow === undefined && current.stages === undefined && current.questionBudget === undefined) return { ok: true };
+  const { flow: _f, stages: _s, questionBudget: _b, ...rest } = current;
+  void _f; void _s; void _b;
+  await saveDraftPlaybook(db, accountId, rest as Playbook);
+  return { ok: true };
+}
+
+/**
+ * Reads a step change sent by the browser (untrusted JSON), or null when it is not one: a known step id; name and goal
+ * as text; `on` as true or false; only the editable params, each a boolean, a number or a short text (checked later).
+ */
+export function readStepChange(raw: unknown): StepChange | null {
+  if (!isRec(raw) || typeof raw.step !== "string" || !(SALES_STAGE_IDS as readonly string[]).includes(raw.step)) return null;
+  const out: StepChange = { step: raw.step as SalesStageId };
+  if (typeof raw.name === "string") out.name = raw.name.slice(0, 1000);
+  if (typeof raw.goal === "string") out.goal = raw.goal.slice(0, 1000);
+  if (typeof raw.on === "boolean") out.on = raw.on;
+  if (isRec(raw.params)) {
+    const params: Partial<Record<StepEditParam, unknown>> = {};
+    for (const k of STEP_EDIT_PARAMS) {
+      const v = raw.params[k];
+      if (typeof v === "boolean" || typeof v === "number") params[k] = v;
+      else if (typeof v === "string") params[k] = v.slice(0, 20);
+    }
+    if (Object.keys(params).length) out.params = params;
+  }
+  return out;
 }
 
 type SaveOpts = { names?: LlmClient | null; actor?: Actor | null };
