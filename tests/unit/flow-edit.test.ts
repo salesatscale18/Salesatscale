@@ -171,8 +171,8 @@ describe("the editor's view, the switch preview and the messages", () => {
   });
 
   it("notes show under their step", () => {
-    expect(flowNotesByStep(pb({ flow: flowOff("recommend") }))).toEqual([{ step: "recommend", text: "Prices open when the questions are done, or when the buyer asks." }]);
-    expect(flowNotesByStep(pb({ flow: flowOff("understand", "recommend") }))).toEqual([{ step: "understand", text: "The agent will ask only what the quote needs, then quote." }]);
+    expect(flowNotesByStep(pb({ flow: flowOff("recommend") }))).toEqual([{ step: "recommend", text: "Prices open when the questions are done, or when the buyer asks.", tone: "info", question: false }]);
+    expect(flowNotesByStep(pb({ flow: flowOff("understand", "recommend") }))).toEqual([{ step: "understand", text: "The agent will ask only what the quote needs, then quote.", tone: "info", question: false }]);
   });
 
   it("the step editor: Understand's two numbers, Quote's toggle, the locked sentence elsewhere, no texts for Open", () => {

@@ -360,8 +360,9 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       save("edit-understand", html);
       const p = part(html);
       expect(p).toContain('data-step-editor="understand"');
-      // No part card header on the step page: the breadcrumb and the step title say where it is.
-      expect(p).not.toContain('class="pb-part__head"');
+      // No part card header on the step's card: the breadcrumb and the step title say where it is. ("What to find out"
+      // is a card of its own under it, with its own heading: tests/integration/step-questions.test.tsx.)
+      expect(p.slice(0, p.indexOf('data-testid="step-find-out"'))).not.toContain('class="pb-part__head"');
       expect(p).toMatch(/<nav aria-label="[^"]+" class="sas-small pb-crumbs pb-step-edit__crumbs">/);
       expect(p).toMatch(/<h2 class="pb-step-edit__title" dir="auto">(Understand|הבנה)<\/h2>/);
       expect(p).toMatch(/role="switch"[^>]*name="on"/);

@@ -221,16 +221,37 @@ export async function saveDraftSteps(db: Db, accountId: string, change: StepChan
 }
 
 /**
+ * The draft playbook back to the standard flow (pure): without the stored flow, the step texts (names, goals, extra
+ * questions), the question budget and the step each question is asked in (every field's `step` is removed, so each
+ * question is asked in its default step). Null when none of these is stored (nothing to write).
+ */
+export function resetStepsDraft(current: StepsDraft): StepsDraft | null {
+  const fields = Array.isArray(current.fields) ? current.fields : [];
+  const homes = fields.some((f) => f.step !== undefined);
+  if (current.flow === undefined && current.stages === undefined && current.questionBudget === undefined && !homes) return null;
+  const { flow: _f, stages: _s, questionBudget: _b, ...rest } = current;
+  void _f; void _s; void _b;
+  if (!homes) return rest as StepsDraft;
+  return {
+    ...rest,
+    fields: fields.map((f) => {
+      if (f.step === undefined) return f;
+      const { step: _step, ...field } = f;
+      void _step;
+      return field;
+    }),
+  } as StepsDraft;
+}
+
+/**
  * "Back to the standard flow" (and "Start again from the standard flow" for a flow that cannot be read): removes the
- * stored flow, the step texts (names, goals, extra questions) and the question budget from the draft, so the
- * defaults apply (the budget: QUESTION_BUDGET.default). Writes nothing when none of the three is stored.
+ * stored flow, the step texts, the question budget and where each question is asked from the draft (resetStepsDraft),
+ * so the defaults apply (the budget: QUESTION_BUDGET.default). Writes nothing when none of them is stored.
  */
 export async function resetDraftSteps(db: Db, accountId: string): Promise<{ ok: true }> {
   const current = (await ensureDraftVersion(db, accountId)).playbook as StepsDraft;
-  if (current.flow === undefined && current.stages === undefined && current.questionBudget === undefined) return { ok: true };
-  const { flow: _f, stages: _s, questionBudget: _b, ...rest } = current;
-  void _f; void _s; void _b;
-  await saveDraftPlaybook(db, accountId, rest as Playbook);
+  const value = resetStepsDraft(current);
+  if (value) await saveDraftPlaybook(db, accountId, value as Playbook);
   return { ok: true };
 }
 

@@ -21,8 +21,8 @@ import { NO_DONE, stageBlockV2 } from "@/lib/agent/v2/stage";
 import {
   defaultFieldStep, fieldStepOf, movedFields, questionNotes, questionSteps, stepContent, stepHomesDiffer, stepOpenQuestions, stepQuestionsAsked,
 } from "@/lib/agent/step-content";
-import { flowNotesByStep, flowStepEditor, flowView, stepBoard } from "@/lib/agent/flow-view";
-import { buildDraftQuestions, QUESTION_SAVE_MESSAGES, readStepQuestionChange, type StepQuestionChange } from "@/lib/agent/playbook-save";
+import { flowNotesByStep, flowStepEditor, flowStored, flowView, stepBoard } from "@/lib/agent/flow-view";
+import { buildDraftQuestions, QUESTION_SAVE_MESSAGES, readStepQuestionChange, resetStepsDraft, type StepQuestionChange } from "@/lib/agent/playbook-save";
 import { DEFAULT_FLOW, resolveFlow, type StoredFlow } from "@/lib/sales-core/flow";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { stepOf } from "@/lib/trace/build";
@@ -164,6 +164,42 @@ describe("the flow check's notes about questions", () => {
     ]);
     // Without the screen's option (WP2's callers): the flow check's notes only.
     expect(flowNotesByStep({ ...MOVED, flow: flowOff("recommend") }).map((n) => n.text)).toEqual(["Prices open when the questions are done, or when the buyer asks."]);
+  });
+});
+
+describe("the notes, one per line (UX review)", () => {
+  it("a question that will not be asked is a warning; asked at the quote and the prices note are quiet info lines", () => {
+    const notes = flowNotesByStep({ ...MOVED, flow: flowOff("recommend") }, { questions: true }).filter((n) => n.step === "recommend");
+    expect(notes.map((n) => [n.tone, n.question])).toEqual([["info", false], ["info", true], ["warn", true]]);
+  });
+  it("the step editor: the notes about questions sit with \"What to find out\", the flow's own notes under the title", () => {
+    const e = flowStepEditor({ ...MOVED, flow: flowOff("recommend") } as Playbook, "recommend");
+    expect(e.notes.map((n) => n.text)).toEqual(["Prices open when the questions are done, or when the buyer asks."]);
+    expect(e.questionNotes.map((n) => [n.tone, n.text])).toEqual([
+      ["info", "'Number of sites' is needed for the quote and its step is off. The agent will ask it at the quote."],
+      ["warn", "'Budget' is in a step that is off, so it will not be asked."],
+    ]);
+  });
+  it("a step that is off still shows its number of questions, muted (only with questions in steps)", () => {
+    const off = flowView({ ...MOVED, flow: flowOff("recommend") } as Playbook, { questionsInSteps: true });
+    expect(off.steps.find((s) => s.id === "recommend")!.belongs).toEqual([{ to: "step", text: "2 questions", muted: true }]);
+    // A step that is off with no question shows nothing; with the switch off, WP3's data (nothing for a step that is off).
+    expect(flowView({ ...HOME, flow: flowOff("recommend") } as Playbook, { questionsInSteps: true }).steps.find((s) => s.id === "recommend")!.belongs).toEqual([]);
+    expect(flowView({ ...MOVED, flow: flowOff("recommend") } as Playbook).steps.find((s) => s.id === "recommend")!.belongs).toEqual([]);
+  });
+});
+
+describe("\"Back to the standard flow\" also puts every question back in its default step", () => {
+  it("a moved question counts as stored; the reset removes every stored step, the flow, the texts and the budget", () => {
+    expect([flowStored(HOME), flowStored(MOVED), flowStored({ ...HOME, fields: HOME.fields.map((f) => ({ ...f, step: "understand" })) })]).toEqual([false, true, false]);
+    const draft = { ...MOVED, flow: flowOff("recommend"), stages: { recommend: { title: "Suggest" } }, questionBudget: 4 };
+    const r = resetStepsDraft(draft)!;
+    expect(r).toEqual(strip(HOME));
+    expect(r.fields.some((f) => "step" in f)).toBe(false);
+    expect(flowStored(r)).toBe(false);
+    // Only moved questions: the reset still writes; nothing stored: nothing to write.
+    expect(resetStepsDraft(MOVED)).toEqual(strip(HOME));
+    expect(resetStepsDraft(HOME)).toBeNull();
   });
 });
 
