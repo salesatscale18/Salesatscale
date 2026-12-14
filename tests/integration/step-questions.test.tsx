@@ -11,6 +11,10 @@
  *   is the one requireAccount returned; the same audit entry.
  * - The pages: the step editor's list (tags, ⋮ menu, Add a question), the Order form step's fields, "N questions" on
  *   the list rows, notes under a step that is off, What it asks gone from the menu.
+ * - UX review: "What to find out" is a card of its own under the step's card (its sub-line says each change is saved at
+ *   once); notes one per line (a question that will not be asked: a warning; the rest: info), the question notes at the
+ *   top of that card; a step that is off shows its number of questions, muted; ↑ / ↓ at the ends aria-disabled;
+ *   "Back to the standard flow" also puts every moved question back.
  *
  * With FLOW_RENDER_DIR set, the pages are written there as HTML (screenshots); with FLOW_RENDER_LOCALE=he as well, in
  * Hebrew.
@@ -60,7 +64,7 @@ const { fieldStepOf } = await import("@/lib/agent/step-content");
 const { resolveFlow } = await import("@/lib/sales-core/flow");
 const { SALES_STAGE_IDS } = await import("@/lib/sales-core/stages");
 const { t: tr } = await import("@/lib/i18n");
-const { saveStepQuestionAction, savePlaybookRowAction, savePlaybookPartAction } = await import("@/app/app/[account]/setup/playbook/actions");
+const { resetFlowAction, saveStepQuestionAction, savePlaybookRowAction, savePlaybookPartAction } = await import("@/app/app/[account]/setup/playbook/actions");
 const { default: FlowPage } = await import("@/app/app/[account]/setup/playbook/flow/page");
 const { default: FlowStepPage } = await import("@/app/app/[account]/setup/playbook/flow/[step]/page");
 const { default: PartPage } = await import("@/app/app/[account]/setup/playbook/[part]/page");
@@ -280,6 +284,88 @@ describe("Playbook › Conversation flow: a question belongs to a step (WP4)", (
       save("recommend-off-editor", recOff);
       expect(text(recOff)).toContain(tr("flow.note.quote_at_quote", { label: "Number of sites" }));
       expect(list).not.toMatch(/data-part="asks"/);
+    });
+
+    it("UX review: its own card under the step's card, notes one per line, the muted count, the arrows at the ends", async () => {
+      await setDraft({ stages: { recommend: { questions: ["Who else decides?"] } } });
+      await q({ op: "move", step: "understand", ref: { field: "sites" }, to: "recommend" });
+      await q({ op: "move", step: "understand", ref: { field: "budget" }, to: "recommend" });
+      // The Understand editor: the step's card keeps its Save / Cancel; "What to find out" is the next card.
+      const und = await render(FlowStepPage, { step: "understand" });
+      save("v2-understand-editor", und);
+      const cardAt = und.indexOf('<section class="sas-panel pb-part"');
+      const findAt = und.indexOf('<section class="sas-panel pb-part pb-step-find"');
+      expect(cardAt).toBeGreaterThan(-1);
+      expect(findAt).toBeGreaterThan(und.indexOf('data-testid="step-save"'));
+      const stepCard = und.slice(cardAt, findAt);
+      expect(stepCard).toContain('data-testid="step-save"');
+      expect(stepCard.endsWith("</form></section>")).toBe(true);
+      expect(stepCard).not.toContain("step-find-out");
+      const find = und.slice(findAt, und.indexOf('<nav class="pb-prevnext"'));
+      expect(find).toContain('data-testid="step-find-out"');
+      expect(find).toMatch(new RegExp(`<h2 class="sas-heading" id="pb-step-find-h">${tr("flow.edit.find_out")}</h2><span class="sas-small" data-testid="step-find-sub">${tr("flow.edit.find_out_sub")}</span>`));
+      if (!HE) expect(tr("flow.edit.find_out_sub")).toBe("Each change here is saved at once.");
+      expect(find).toContain('data-testid="step-questions"');
+      // One question in Understand: its ↑ and ↓ are both at an end, shown and aria-disabled (not hidden, not disabled).
+      expect(find.match(/<button[^>]*data-q-(up|down)-btn=""/g)).toEqual([
+        expect.stringContaining('aria-disabled="true"'), expect.stringContaining('aria-disabled="true"'),
+      ]);
+      expect(find).not.toMatch(/<button[^>]*disabled=""[^>]*data-q-up-btn/);
+      // Recommend (on): the first row's ↑ and the last row's ↓ are aria-disabled; the ones between are not.
+      const rec = await render(FlowStepPage, { step: "recommend" });
+      expect(rec.match(/<button[^>]*data-q-up-btn=""/g)!.map((b) => b.includes('aria-disabled="true"'))).toEqual([true, false, true]);
+      expect(rec.match(/<button[^>]*data-q-down-btn=""/g)!.map((b) => b.includes('aria-disabled="true"'))).toEqual([false, true, true]);
+
+      // Recommend off: one note per line in the list and in the editor.
+      await saveDraftPlaybook(db, acc.id, { ...(await draft()), flow: flowOff("recommend") } as unknown as Playbook);
+      const list = await render(FlowPage, {});
+      save("v2-flow-list-recommend-off", list);
+      const r = row(list, "recommend");
+      const lines = r.match(/data-note="(warn|info)"/g);
+      expect(lines).toEqual(['data-note="info"', 'data-note="info"', 'data-note="warn"']);
+      const warn = r.slice(r.indexOf('data-note="warn"') - 120, r.indexOf("</span></span>", r.indexOf('data-note="warn"')));
+      expect(warn).toContain("sas-alert sas-alert--warning");
+      expect(warn).toContain("lucide-triangle-alert");
+      expect(text(warn)).toContain(tr("flow.note.pitch_not_asked", { label: "Budget" }));
+      expect((r.match(/class="lucide [^"]*sas-ico"/g) ?? []).length).toBeGreaterThanOrEqual(3);
+      // The step that is off still shows its number of questions, muted, linked to its editor.
+      expect(r).toMatch(/class="pb-flow__belong pb-flow__belong--muted" data-belong-muted=""><a href="[^"]+\/flow\/recommend" data-belongs-to="step">/);
+      expect(text(r)).toContain(tr("flow.belongs.questions", { n: 3 }));
+      // The editor: the prices note under the title; the question notes at the top of "What to find out".
+      const recOff = await render(FlowStepPage, { step: "recommend" });
+      save("v2-recommend-off-editor", recOff);
+      const head = recOff.slice(recOff.indexOf('data-testid="step-notes"'), recOff.indexOf('<form class="pb-step-edit"'));
+      expect(head.match(/data-note="(warn|info)"/g)).toEqual(['data-note="info"']);
+      expect(text(head)).toContain(tr("flow.check.note_no_recommend"));
+      const card = recOff.slice(recOff.indexOf('data-testid="step-find-out"'));
+      const notesAt = card.indexOf('data-testid="step-question-notes"');
+      expect(notesAt).toBeGreaterThan(card.indexOf('data-testid="step-find-sub"'));
+      expect(notesAt).toBeLessThan(card.indexOf('data-testid="step-questions"'));
+      const qNotes = card.slice(notesAt, card.indexOf('data-testid="step-questions"'));
+      expect(qNotes.match(/data-note="(warn|info)"/g)).toEqual(['data-note="info"', 'data-note="warn"']);
+      expect(text(qNotes)).toContain(tr("flow.note.quote_at_quote", { label: "Number of sites" }));
+      expect(text(qNotes)).toContain(tr("flow.note.pitch_not_asked", { label: "Budget" }));
+      expect(recOff.slice(0, recOff.indexOf('data-testid="step-find-out"'))).not.toContain(tr("flow.note.pitch_not_asked", { label: "Budget" }).replace(/'/g, "&#x27;"));
+    });
+
+    it("\"Back to the standard flow\" also puts every moved question back in its default step", async () => {
+      await setDraft({});
+      await q({ op: "move", step: "understand", ref: { field: "sites" }, to: "recommend" });
+      // Only a moved question: the list offers the reset (the flow differs from the standard).
+      const list = await render(FlowPage, {});
+      expect(list).toContain('data-testid="flow-back-to-standard"');
+      if (!HE) expect(tr("flow.edit.back_to_standard_confirm")).toBe("Names, goals, steps switched off, the number of questions and where each question is asked go back to the standard.");
+      await saveDraftPlaybook(db, acc.id, { ...(await draft()), flow: flowOff("recommend"), stages: { understand: { title: "Learn" } }, questionBudget: 4 } as unknown as Playbook);
+      expect((await homes()).sites).toBe("recommend");
+      use();
+      expect(await resetFlowAction(acc.slug)).toEqual({ ok: true });
+      const d = await draft();
+      expect(d.fields.some((f) => "step" in f)).toBe(false);
+      expect([d.flow, d.stages, d.questionBudget]).toEqual([undefined, undefined, undefined]);
+      expect(fieldStepOf(d.fields.find((f) => f.key === "sites")!, resolveFlow(d.flow as never))).toBe("understand");
+      const after = await render(FlowPage, {});
+      expect(after).toContain('data-testid="flow-standard"');
+      expect(after).not.toContain('data-testid="flow-back-to-standard"');
     });
   });
 });

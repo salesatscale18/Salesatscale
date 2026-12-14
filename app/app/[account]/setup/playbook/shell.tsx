@@ -92,10 +92,12 @@ function PartPicker({ data, part }: { data: PlaybookData; part: PlaybookPart }) 
  * column on the right (S3: Agent, Opening, After the order); parts without
  * one keep the single ~760px column.
  */
-export function PartShell({ data, part, notice, preview, children, label }: {
+export function PartShell({ data, part, notice, preview, children, label, after }: {
   data: PlaybookData; part: PlaybookPart; notice?: ReactNode; preview?: ReactNode; children: ReactNode;
   /** A page under the part with its own breadcrumb and title (a flow step): no part card header; the panel's name. */
   label?: string;
+  /** Cards of their own under the part's card, above Previous / Next (a flow step's "What to find out"). */
+  after?: ReactNode;
 }) {
   const { previous, next } = partNeighbours(part, data.questionsInSteps);
   return (
@@ -116,6 +118,7 @@ export function PartShell({ data, part, notice, preview, children, label }: {
               )}
               {children}
             </section>
+            {after}
             <nav className="pb-prevnext" aria-label={t("playbook.prevnext")}>
               {previous ? <a className={buttonClass("secondary", "sm")} href={data.hrefs[previous]} rel="prev"><Icon name="chevron-left" />{t(PART_LABEL[previous])}</a> : <span />}
               {next ? <a className={buttonClass("secondary", "sm")} href={data.hrefs[next]} rel="next">{t(PART_LABEL[next])}<Icon name="chevron-right" /></a> : <span />}
