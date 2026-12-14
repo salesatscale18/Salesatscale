@@ -4,9 +4,11 @@
  *
  * - Home: Conversation flow is the first row of "The conversation, in order", with its line; the part menu lists it
  *   first in that group; Previous / Next: Agent and Opening; the generic part route does not serve it.
- * - The page: the ending line, "Standard flow", the six steps with numbers, states, done-when and links to the parts,
- *   "At any time", the platform note. No control in the part (no switch, no form, no input, no button).
- * - Recommend off; a stored flow that cannot be read; a flow the check refuses (one alert, linked to the step).
+ * - The page: the ending line, "Standard flow", the six steps with numbers, states, done-when (none for After) and
+ *   links to the parts (Quote and close: its offers), "At any time" (four links). No platform box. No control in the
+ *   part (no switch, no form, no input, no button).
+ * - Recommend off; a stored flow that cannot be read; a flow the check refuses: one alert, at the top under the draft
+ *   bar and above the part, linked to the step.
  * - Authorization: requireAccount decides (no access: not found, nothing loaded); the page reads only that account's
  *   draft; every role that may open the account sees the same page.
  *
@@ -81,6 +83,11 @@ describe("Playbook › Conversation flow (read only)", () => {
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
   /** The part itself (its section), without the header, draft bar and menu. */
   const part = (html: string) => html.slice(html.indexOf('<section class="sas-panel pb-part"'), html.indexOf('<nav class="pb-prevnext"'));
+  /** The flow check's alert sits under the draft bar and above the part (and its menu). */
+  const atTop = (html: string) => {
+    const a = html.indexOf('data-testid="flow-check"');
+    return a > html.indexOf('data-testid="draft-bar"') && a < html.indexOf('class="pb-part-layout"') && !part(html).includes('data-testid="flow-check"');
+  };
   const steps = (html: string) => [...html.matchAll(/data-step="([a-z_]+)" data-on="(\d)"/g)].map((m) => [m[1], m[2]]);
   const setFlow = async (patch: Record<string, unknown>) => {
     const current = (await ensureDraftVersion(db, acc.id)).playbook as Record<string, unknown>;
@@ -135,18 +142,36 @@ describe("Playbook › Conversation flow (read only)", () => {
     expect((html.match(/data-step-lock="always_first"/g) ?? []).length).toBe(1);
     expect((html.match(/data-step-lock="follows_ending"/g) ?? []).length).toBe(3);
     expect((html.match(/data-step-state="on"/g) ?? []).length).toBe(2);
-    for (const href of ["/app/polar/setup/playbook/opening", "/app/polar/setup/playbook/asks", "/app/polar/setup/playbook/plays", "/app/polar/setup/playbook/plays/fit", "/app/polar/setup/order-form", "/app/polar/setup/playbook/objections", "/app/polar/setup/knowledge", "/app/polar/setup/playbook/close", "/app/polar/setup/playbook/limits"]) {
+    for (const href of ["/app/polar/setup/playbook/opening", "/app/polar/setup/playbook/asks", "/app/polar/setup/playbook/plays", "/app/polar/setup/playbook/plays/fit", "/app/polar/setup/order-form"]) {
       expect(html, href).toContain(`href="${href}"`);
     }
+    // Quote and close belongs to the Offers part.
+    expect(html).toMatch(/data-step="quote_close"[\s\S]*?<a href="\/app\/polar\/setup\/playbook\/offers" data-belongs-to="offers">/);
+    // After: its goal line only, no done-when line.
+    const after = html.slice(html.indexOf('data-step="after"'), html.indexOf("</li>", html.indexOf('data-step="after"')));
+    expect(after).toContain("pb-flow__goal");
+    expect(after).not.toContain("data-step-done");
+    expect((part(html).match(/data-step-done=""/g) ?? []).length).toBe(5);
+    // "At any time": each chip is a link to the part that holds it.
+    const any = html.slice(html.indexOf('data-testid="flow-any-time"'));
+    expect([...any.matchAll(/<a href="([^"]+)" data-any="([a-z]+)"/g)].map((m) => [m[2], m[1]])).toEqual([
+      ["objections", "/app/polar/setup/playbook/objections"],
+      ["questions", "/app/polar/setup/knowledge"],
+      ["prices", "/app/polar/setup/playbook/close#pb-prices-h"],
+      ["person", "/app/polar/setup/playbook/limits"],
+    ]);
+    // No platform box.
+    expect(part(html)).not.toContain("data-platform-fixed");
     if (!HE) {
       const s = text(part(html));
       for (const x of [
         "How a conversation ends: Order on the call.", "Standard flow", "Open", "Always first", "Understand", "Recommend", "Quote and close",
         "Follows how a conversation ends", "Moves on after 3 questions.", "Ends when the buyer confirms the recommendation.",
-        "Opening message", "2 questions", "2 cards", "1 card", "Order form: 1 field of your own",
+        "The steps your agent takes, in order.", "Opening message", "2 questions", "2 cards", "1 card", "2 offers", "Order form: 1 field of your own",
         "At any time", "The agent handles these whenever they come up, then returns to its step.", "Objections (3 cards)", "Buyer questions",
-        "Price questions", "A person or a callback", "The steps run in this order.", "Set by the platform",
+        "Price questions", "A person or a callback",
       ]) expect(s).toContain(x);
+      for (const x of ["The steps run in this order.", "Set by the platform", "The last step:"]) expect(s).not.toContain(x);
     }
     const p = part(html);
     expect(p).not.toMatch(/role="switch"|<form|<input|<button|<select|<textarea|draggable|data-sort-handle/);
@@ -175,7 +200,8 @@ describe("Playbook › Conversation flow (read only)", () => {
     save("flow-unreadable", html);
     expect(steps(html)).toEqual(SALES_STAGE_IDS.map((id) => [id, "1"]));
     expect(html).toContain('data-testid="flow-check"');
-    if (!HE) expect(text(html)).toContain("This flow could not be read. Start again from the standard flow.");
+    expect(atTop(html)).toBe(true);
+    if (!HE) expect(text(html)).toContain("This flow could not be read. Buyers get the standard flow until it is fixed.");
     expect(html).not.toContain('data-testid="flow-standard"');
   });
 
@@ -183,8 +209,9 @@ describe("Playbook › Conversation flow (read only)", () => {
     await setFlow({ flow: flowOff(), stages: { understand: { title: "Recommend" } } });
     const html = await render(FlowPage, {});
     save("flow-alert", html);
-    const alert = html.match(/data-testid="flow-check"[\s\S]*?<\/div><\/div>/)?.[0] ?? "";
+    const alert = html.match(/<div[^>]*data-testid="flow-check">[\s\S]*?<\/div>/)?.[0] ?? "";
     expect(alert).toContain('role="alert"');
+    expect(atTop(html)).toBe(true);
     expect(alert).toContain('href="#flow-step-recommend"');
     expect(html).toContain('id="flow-step-recommend"');
     if (!HE) expect(text(alert)).toContain("Two steps have the same name. Go to Recommend");

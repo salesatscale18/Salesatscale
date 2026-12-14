@@ -5931,7 +5931,7 @@
   "quality.show_all": "Show all {n}",
   "quality.staff_only": "Staff only",
   "playbook.part.flow": "Conversation flow",
-  "playbook.part_sub.flow": "The steps of a conversation, in order. Each part holds the detail.",
+  "playbook.part_sub.flow": "The steps your agent takes, in order.",
   "playbook.sum.flow_all_on": "{n} steps. Ends with an order on the call.",
   "playbook.sum.flow_one_off": "{n} steps. {name} is off.",
   "playbook.sum.flow_two_off": "{n} steps. {a} and {b} are off.",
@@ -5963,7 +5963,6 @@
   "flow.done.quote_close": "Ends when the quote is ready. A buyer who asks the price with everything known comes straight here.",
   "flow.done.quote_close_no_jump": "Ends when the quote is ready. A price question does not skip the steps before it.",
   "flow.done.order_form": "Ends when the order form is sent or the order is signed.",
-  "flow.done.after": "The last step: the agent answers questions until the order is paid.",
   "flow.belongs.label": "In this step",
   "flow.belongs.opening": "Opening message",
   "flow.belongs.questions": "{n} questions",
@@ -5971,6 +5970,8 @@
   "flow.belongs.questions_none": "No questions yet",
   "flow.belongs.extra": "{n} extra questions",
   "flow.belongs.extra_one": "1 extra question",
+  "flow.belongs.offers": "{n} offers",
+  "flow.belongs.offers_one": "1 offer",
   "flow.belongs.cards": "{n} cards",
   "flow.belongs.card": "1 card",
   "flow.belongs.cards_own": "{n} cards, {own} your own",
@@ -5988,7 +5989,7 @@
   "flow.any.prices": "Price questions",
   "flow.any.person": "A person or a callback",
   "flow.check.go_to_step": "Go to {name}",
-  "flow.check.unreadable": "This flow could not be read. Start again from the standard flow.",
+  "flow.check.unreadable": "This flow could not be read. Buyers get the standard flow until it is fixed.",
   "flow.check.unknown_step": "This step is not known.",
   "flow.check.step_twice": "A step appears twice.",
   "flow.check.step_not_yet": "This step is not available yet.",
@@ -6006,6 +6007,5 @@
   "flow.check.note_no_questions": "The agent will ask only what the quote needs, then quote.",
   "flow.check.note_no_recommend": "Prices open when the questions are done, or when the buyer asks.",
   "flow.aside.title": "Try the conversation",
-  "flow.test_agent": "Test this agent",
-  "flow.fixed": "The steps run in this order."
+  "flow.test_agent": "Test this agent"
 }
