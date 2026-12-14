@@ -20,6 +20,7 @@ function belongHref(b: FlowBelong, data: PlaybookData): string | null {
     case "plays": return b.play ? `${data.hrefs.plays}/${b.play}` : data.hrefs.plays;
     case "offers": return data.hrefs.offers;
     case "order_form": return `${data.base}/setup/order-form`;
+    case "step": return null;
     default: return null;
   }
 }
@@ -50,7 +51,7 @@ function StepBody({ s, data, edit }: { s: FlowViewStep; data: PlaybookData; edit
           <span className="sas-small pb-flow__belongs" data-step-belongs="">
             <span className="sas-sr">{t("flow.belongs.label")}: </span>
             {s.belongs.map((b, i) => {
-              const href = belongHref(b, data);
+              const href = b.to === "step" ? edit?.href ?? null : belongHref(b, data);
               return (
                 <span key={i} className="pb-flow__belong">
                   {i > 0 ? <span className="pb-flow__sep" aria-hidden="true">·</span> : null}
@@ -98,12 +99,12 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
   const access = await requireAccount(slug);
   const data = await loadPlaybook(access);
   const p = data.draft.playbook;
-  const v = flowView(p);
   const editing = flowEditEnabled();
+  const v = flowView(p, { questionsInSteps: editing });
   const sp = editing ? await searchParams : {};
   const name = (id: string) => v.steps.find((s) => s.id === id)?.name ?? id;
   const readable = flowReadable(p);
-  const notesAt = editing ? flowNotesByStep(p) : [];
+  const notesAt = editing ? flowNotesByStep(p, { questions: true }) : [];
   const rowEdit = (s: FlowViewStep): RowEdit | null => (editing ? {
     href: `${data.hrefs.flow}/${s.id}`,
     switchable: readable && (s.state === "on" || s.state === "off"),

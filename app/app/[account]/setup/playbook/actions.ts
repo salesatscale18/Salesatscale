@@ -5,9 +5,12 @@ import { revalidatePath } from "next/cache";
 import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { writeAudit } from "@/lib/accounts/audit";
 import type { PlaybookErrors, PlaybookRowsInput } from "@/lib/agent/playbook";
-import { ENTRY_PARTS, readPlaybookChange, readStepChange, resetDraftSteps, saveDraftSalesSettings, saveDraftSteps, savePlaybookChange, type EntryPart } from "@/lib/agent/playbook-save";
+import {
+  ENTRY_PARTS, readPlaybookChange, readStepChange, readStepQuestionChange, resetDraftSteps, saveDraftSalesSettings, saveDraftStepQuestion, saveDraftSteps,
+  savePlaybookChange, type EntryPart, type PlaybookChange,
+} from "@/lib/agent/playbook-save";
 import { flowEditEnabled } from "@/lib/agent/flow-edit";
-import { flowCheckText, stepSaveErrorText } from "@/lib/agent/flow-view";
+import { flowCheckText, questionNoteText, stepSaveErrorText } from "@/lib/agent/flow-view";
 import { t } from "@/lib/i18n";
 import { ensureDraftVersion } from "@/lib/agent/service";
 import { mergePricesQuoteSettings } from "@/lib/agent/sales-settings";
@@ -48,6 +51,8 @@ export async function savePlaybookRowAction(slug: string, raw: unknown): Promise
   if (flowEditEnabled() && change.kind === "set" && change.values.questionBudget !== undefined) {
     return { ok: false, errors: { questionBudget: t("flow.edit.err.budget_elsewhere") } };
   }
+  // With flow edits on, the questions have one writer: their step in Conversation flow (saveStepQuestionAction).
+  if (flowEditEnabled() && writesQuestions(change)) return { ok: false, errors: { fields: t("flow.edit.err.questions_elsewhere") } };
   // Automatic name versions are made here, once, when the name or the market languages changed (C2).
   const r = await savePlaybookChange(appDb, a.account.id, change, { names: autoNameModel(), actor: actorOf(a) });
   if (!r.ok) return { ok: false, errors: r.errors };
@@ -55,6 +60,10 @@ export async function savePlaybookRowAction(slug: string, raw: unknown): Promise
   revalidatePath(playbookPath(a.account.slug), "layout");
   return { ok: true };
 }
+
+/** A change that writes the questions (the fields list, or What it asks' whole editor). */
+const writesQuestions = (change: PlaybookChange): boolean =>
+  ("list" in change && change.list === "fields") || (change.kind === "part" && change.part === "asks");
 
 /**
  * On a refused save the submitted values come back, so the part's editor shows
@@ -75,6 +84,8 @@ export async function savePlaybookPartAction(_prev: PlaybookFormState, form: For
   const a = await requireAccount(String(form.get("slug") ?? ""));
   const part = String(form.get("part") ?? "");
   if (!(ENTRY_PARTS as readonly string[]).includes(part)) redirect(playbookPath(a.account.slug));
+  // With flow edits on, What it asks no longer writes the questions (their steps do): back to Conversation flow.
+  if (part === "asks" && flowEditEnabled()) redirect(`${playbookPath(a.account.slug)}/flow`);
   // With flow edits on, the number of questions is the Understand step's (one writer): a part form's copy is ignored.
   const entries = [...form.entries()].filter(([k]) => k !== "slug" && k !== "part" && !k.startsWith("$") && !(k === "questionBudget" && flowEditEnabled())).map(([k, v]) => [k, typeof v === "string" ? v : ""] as [string, string]);
   const r = await savePlaybookChange(appDb, a.account.id, { kind: "part", part: part as EntryPart, entries }, { names: autoNameModel(), actor: actorOf(a) });
@@ -139,4 +150,25 @@ export async function resetFlowAction(slug: string): Promise<RowSaveResult> {
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
   revalidatePath(playbookPath(a.account.slug), "layout");
   return { ok: true };
+}
+
+/** A question change's save: done (with the notes to show), or refused with errors keyed by input. */
+export type StepQuestionSaveResult = { ok: true; notes: string[] } | { ok: false; errors: PlaybookErrors };
+
+/**
+ * Saves ONE change to a step's questions (steps manager WP4: add, edit, remove, reorder, move to another step) into the
+ * draft through saveDraftStepQuestion, which checks the questions with the playbook's own rules and the step texts,
+ * and writes once. Same access check and audit as the row save. Refused unless the server switch FLOW_EDIT_ENABLED is
+ * on. Errors are keyed `field.<i>.<prop>`, `stages.<id>.questions[.<n>]`, `flow`, `form`, in the screen's words.
+ */
+export async function saveStepQuestionAction(slug: string, raw: unknown): Promise<StepQuestionSaveResult> {
+  const a = await requireAccount(String(slug ?? ""));
+  if (!flowEditEnabled()) return { ok: false, errors: { form: stepSaveErrorText(FLOW_EDIT_OFF) } };
+  const change = readStepQuestionChange(raw);
+  if (!change) return { ok: false, errors: { form: stepSaveErrorText(UNREAD) } };
+  const r = await saveDraftStepQuestion(appDb, a.account.id, change);
+  if (!r.ok) return { ok: false, errors: Object.fromEntries(Object.entries(r.errors).map(([k, m]) => [k, stepSaveErrorText(m)])) };
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
+  revalidatePath(playbookPath(a.account.slug), "layout");
+  return { ok: true, notes: [...r.notes.map(flowCheckText), ...r.questionNotes.map(questionNoteText)] };
 }

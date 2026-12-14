@@ -535,3 +535,33 @@
   .pb-step-edit__buttons .sas-btn { flex: 1 1 140px; justify-content: center; min-height: 44px; }
   .sas-app .pb-step-edit__list a, .sas-app a.pb-flow__name--link { min-height: 44px; }
 }
+
+/* Conversation flow › a step's questions (steps manager WP4): one sortable list, a tag and a ⋮ menu per question. */
+.pb-step-edit__sec--board { padding-top: 4px; }
+.pb-q__form-note { display: block; padding-block: 4px 8px; color: var(--ink-muted); }
+.pb-q__tag { display: inline-flex; align-items: center; min-width: 0; }
+.pb-q__tag .sas-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-q__updown { display: inline-flex; gap: 0; }
+.pb-q-menu { position: relative; display: inline-flex; }
+.pb-q-menu__btn .sas-ico { transform: rotate(90deg); }
+.pb-q-menu__pop {
+  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; max-width: min(320px, calc(100vw - 32px));
+  display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--surface-raised, var(--surface)); box-shadow: 0 6px 24px rgb(0 0 0 / .14);
+}
+.sas-app .pb-q-menu__item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+}
+.sas-app .pb-q-menu__item:hover:not(:disabled), .sas-app .pb-q-menu__item:focus-visible { background: var(--surface-sunken); outline: none; }
+.sas-app .pb-q-menu__item--danger { color: var(--danger, #b42318); }
+.sas-app .pb-q-menu__item--back { justify-content: flex-start; color: var(--ink-muted); }
+.sas-app .pb-q-menu__item--phone { display: none; }
+[dir="rtl"] .pb-q-menu__item--sub .sas-ico, [dir="rtl"] .pb-q-menu__item--back .sas-ico { transform: scaleX(-1); }
+@media (max-width: 767px) {
+  /* Phone: no drag and no ↑ / ↓ beside the row; ⋮ > Move up / Move down instead. */
+  .sas-app .pb-q__handle, .pb-q__updown { display: none; }
+  .sas-app .pb-q-menu__item--phone { display: flex; }
+  .sas-app .pb-q-menu__item { min-height: 44px; }
+  .pb-q-list .pb-row--item .pb-row__actions { flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
+}
