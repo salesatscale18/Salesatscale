@@ -53,8 +53,10 @@ export const V8_NEW_OR_CHANGED_LINE = "- new_or_changed_sources: the sources add
 export const V8_EARLIER_SUGGESTIONS_LINE = "- earlier_suggestions: what happened to suggestions of earlier analyses. removed: the seller removed these; do not suggest them again, in any wording or language. rewritten: the seller changed these to the text shown; do not suggest another version of it, unless a new or changed source now says something different (then use updates). waiting: already suggested and waiting for the seller's review; do not suggest them again, except as a newer version (see updates).";
 /** Part 3: the item a suggestion updates (tool field `updates`; its description is UPDATES_DESCRIPTION in system.ts). */
 export const V8_UPDATES_LINE = "- updates (never, discovery_questions, play_content): when the corpus now says something different from an item of the current playbook or from a waiting suggestion (another number, another condition, a rule that changed), return the new version and copy into updates that item's text exactly. Leave updates empty for an item that is new.";
+/** Part 5 (owner-approved, 14 Dec 2026): the current playbook's items a new or changed source contradicts (tool field `no_longer_true`, system.ts). */
+export const V8_NO_LONGER_TRUE_LINE = "- no_longer_true: items of the current playbook that a new or changed source now contradicts (a rule that was lifted, a number or a condition that changed, something the company stopped doing). Copy the item's text exactly and give the source's words as evidence. An item the sources only fail to mention is not contradicted. Still return the new version where it belongs. Leave the list empty when nothing is contradicted.";
 
-/** Where the v8 sentences go in the v7 text: the data sentence's last part, and the line after which the three new lines come. */
+/** Where the v8 sentences go in the v7 text: the data sentence's last part, and the line after which the four new lines come. */
 const V7_DATA_LIST_END = "the order-form field keys, and the selling situations (plays)";
 const V7_LEAVE_OUT_LINE = "- Leave out anything the current playbook already says with the same meaning. Use only items you can support with evidence from the corpus.";
 
@@ -62,7 +64,7 @@ function v8From(v7: string): string {
   if (!v7.includes(V7_DATA_LIST_END) || !v7.includes(V7_LEAVE_OUT_LINE)) throw new Error("playbook-v8: the v7 anchors are missing");
   return v7
     .replace(V7_DATA_LIST_END, `the order-form field keys, ${V8_DATA_LIST_ADDITION} and the selling situations (plays)`)
-    .replace(V7_LEAVE_OUT_LINE, `${V7_LEAVE_OUT_LINE}\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}`);
+    .replace(V7_LEAVE_OUT_LINE, `${V7_LEAVE_OUT_LINE}\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}\n${V8_NO_LONGER_TRUE_LINE}`);
 }
 
 /** The instruction (playbook-v8): v7 with the sentences above. */

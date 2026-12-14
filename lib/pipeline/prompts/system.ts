@@ -64,6 +64,19 @@ const objWith = (properties: Record<string, unknown>, optional: Record<string, u
 export const UPDATES_DESCRIPTION = "The text of the current playbook item, or waiting suggestion, this is a newer version of, copied exactly; an empty string when the item is new.";
 const UPDATES = { updates: str(UPDATES_DESCRIPTION) };
 
+/**
+ * playbook-v8 (owner-approved wording, 14 Dec 2026): `no_longer_true`, the current playbook's items a new or changed
+ * source now contradicts. lib/pipeline/validate.ts keeps an item only when it names an item of the working playbook
+ * and a quote from a new or changed source backs it.
+ */
+export const NO_LONGER_TRUE_KINDS = ["goal", "tone", "field", "objection", "limit", "never", "discovery_question", "play_content", "play_card"] as const;
+export const NO_LONGER_TRUE_DESCRIPTION = "Items of the current playbook that a new or changed source now contradicts.";
+export const NO_LONGER_TRUE_FIELDS = {
+  kind: "The kind of the playbook item.",
+  text: "The item's text in the current playbook, copied exactly.",
+  why: "One sentence: what the source now says instead.",
+} as const;
+
 const EVIDENCE = arr(
   obj({
     source_id: str("The source attribute of the <section> tag, exactly."),
@@ -190,6 +203,12 @@ const PLAYBOOK_SCHEMA = obj({
     value_line: str("What the buyer gets from the item, one English sentence, at most 140 characters; an outcome, not features, e.g. Your site gets the machine the next morning, also for last-minute jobs. Empty to keep the current one."),
     evidence: EVIDENCE,
   }), "Plain names and one-sentence value lines for catalog items."),
+  no_longer_true: arr(obj({
+    kind: { type: "string", enum: [...NO_LONGER_TRUE_KINDS], description: NO_LONGER_TRUE_FIELDS.kind },
+    text: str(NO_LONGER_TRUE_FIELDS.text),
+    why: str(NO_LONGER_TRUE_FIELDS.why),
+    evidence: EVIDENCE,
+  }), NO_LONGER_TRUE_DESCRIPTION),
 });
 
 /**

@@ -155,6 +155,14 @@ describe("update scenario, run 2 replayed from the 14 Dec recordings: the seller
   });
 });
 
+describe("no_longer_true on the recordings", () => {
+  it("is not measured: the recordings predate the list (not counted as zero)", () => {
+    for (const [prompt, id] of CASES) {
+      expect(reports[`answered-${prompt}-${id}`].noLongerTrue).toEqual({ measured: false, expected: 1 });
+    }
+  });
+});
+
 describe("the light model unavailable: every vote fails, the check keeps both (only Step A, code, applies)", () => {
   it("each run records its failed pairs, and nothing was decided by the model", () => {
     for (const [prompt, id] of CASES) {

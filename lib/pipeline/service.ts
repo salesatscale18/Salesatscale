@@ -63,7 +63,7 @@ import { checkSameMeaning, SAME_MEANING_MAX_TOKENS, type SameMeaningStats } from
 import {
   guardCustomerSpecific, limitSetting, noEvidenceCheck, normalizeQuote, normalizeStatement, openerPayloadTopics, parseFactsOutput, parsePlaybookOutput,
   type CleanSuggestion, type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
-  type SuggestionKind, type SuggestionPayload, type UpdateTarget,
+  type NoLongerTrue, type NoLongerTrueDropped, type PlaybookItemTarget, type SuggestionKind, type SuggestionPayload, type UpdateTarget,
 } from "./validate";
 
 /** Sources that go into the corpus: read, with text (a partly failed source still has usable text). */
@@ -117,6 +117,13 @@ export type PlaybookRunResult = {
    * the setup budget through an audit entry, SAME_MEANING_USAGE_ACTION). Missing on older runs.
    */
   sameMeaning?: SameMeaningStats & { model: string; inputTokens: number; outputTokens: number; costMicros: number };
+  /**
+   * Items of the working playbook a new or changed source now contradicts (validate.ts parseNoLongerTrue), and why
+   * entries were dropped. Missing when the output had no such list (older runs, the v7 tool). Nothing reads them yet:
+   * a later step turns each into a source flag.
+   */
+  noLongerTrue?: NoLongerTrue[];
+  noLongerTrueDropped?: NoLongerTrueDropped;
 };
 
 /** pipeline_runs.usage: token counts at the top level (the usage roll-up reads them), results under `result`. */
@@ -226,18 +233,47 @@ export function newOrChangedSources(list: readonly { id: string; changed: boolea
 }
 
 /**
+ * Every item of the working playbook stage 2 may name (pure; validate.ts matchPlaybookItem), with where it lives:
+ * the goal, the tone, each field (by its label or its example question; the example question is also a discovery
+ * question), each objection (by the objection or its answer), never-do rule, play fact, own play card (by when it
+ * applies, a move, the example or the reply to avoid), and the limits held as text (when to offer a meeting, when to
+ * hand off, each approved exception). The discount cap is a number, not an item with a text.
+ */
+export function playbookItemTargets(playbook: Playbook | null): PlaybookItemTarget[] {
+  if (!playbook) return [];
+  const out: PlaybookItemTarget[] = [];
+  const add = (ref: PlaybookItemTarget["ref"], text: string | undefined, more: (string | undefined)[] = []) => {
+    if (text?.trim()) out.push({ ref, text, texts: [text, ...more.filter((x): x is string => !!x?.trim())] });
+  };
+  add({ kind: "goal" }, playbook.goal);
+  add({ kind: "tone" }, playbook.tone);
+  for (const f of playbook.fields ?? []) {
+    add({ kind: "field", key: f.key }, f.label, [f.example]);
+    add({ kind: "discovery_question", key: f.key }, f.example);
+  }
+  (playbook.objections ?? []).forEach((o, index) => add({ kind: "objection", index }, o.objection, [o.answer]));
+  (playbook.neverDo ?? []).forEach((r, index) => add({ kind: "never", index }, r));
+  for (const [play, v] of Object.entries(playbook.plays ?? {}) as [PlayKey, NonNullable<Playbook["plays"]>[PlayKey]][]) {
+    playFacts(v).forEach((f, index) => add({ kind: "play_content", play, index }, f.text));
+    const own = v?.own;
+    if (own) add({ kind: "play_card", play }, own.when, [...(own.do ?? []), own.example, own.notThis]);
+  }
+  add({ kind: "limit", setting: "offer_meeting" }, playbook.offerMeetingWhen);
+  add({ kind: "limit", setting: "hand_off" }, playbook.handOffWhen);
+  for (const e of playbook.exceptions ?? []) add({ kind: "limit", setting: "exception", id: e.id }, e.text);
+  return out;
+}
+
+/**
  * The items a suggestion may name in `updates` (pure; validate.ts matchUpdateTarget): the working playbook's never-do
- * rules, its fields' example questions (a discovery question merges into one) and its play facts, and the waiting
- * suggestions of those kinds (by their full text and the cut text stage 2 was shown).
+ * rules, its fields' example questions (a discovery question merges into one) and its play facts (playbookItemTargets),
+ * and the waiting suggestions of those kinds (by their full text and the cut text stage 2 was shown).
  */
 export function updateTargets(playbook: Playbook | null, waiting: readonly SuggestionPayload[]): UpdateTarget[] {
   const out: UpdateTarget[] = [];
-  if (playbook) {
-    for (const r of playbook.neverDo) out.push({ kind: "never", texts: [r], target: r });
-    for (const f of playbook.fields) if (f.example) out.push({ kind: "discovery_question", texts: [f.example], target: f.example });
-    for (const [play, v] of Object.entries(playbook.plays ?? {}) as [PlayKey, NonNullable<Playbook["plays"]>[PlayKey]][]) {
-      for (const f of playFacts(v)) out.push({ kind: "play_content", play, texts: [f.text], target: f.text });
-    }
+  for (const t of playbookItemTargets(playbook)) {
+    if (t.ref.kind === "never" || t.ref.kind === "discovery_question") out.push({ kind: t.ref.kind, texts: [t.text], target: t.text });
+    else if (t.ref.kind === "play_content") out.push({ kind: "play_content", play: t.ref.play, texts: [t.text], target: t.text });
   }
   for (const p of waiting) {
     if (p.kind !== "never" && p.kind !== "discovery_question" && p.kind !== "play_content") continue;
@@ -254,7 +290,11 @@ export function updateTargets(playbook: Playbook | null, waiting: readonly Sugge
  */
 async function playbookStage(
   db: Db, accountId: string, callsInCorpus: number, opts: { sources?: readonly { id: string; changed: boolean }[]; firstRun?: boolean } = {},
-): Promise<{ data: PlaybookStageData; updatable: UpdateTarget[]; playbook: Playbook | null; waiting: SuggestionPayload[] }> {
+): Promise<{
+  data: PlaybookStageData; updatable: UpdateTarget[]; playbook: Playbook | null; waiting: SuggestionPayload[];
+  /** The sources new or changed since the last analysis (every source when all are); null on a first analysis or without sources. */
+  changedSources: Set<string> | null;
+}> {
   const facts = await db
     .select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, status: knowledgeFacts.status })
     .from(knowledgeFacts)
@@ -290,6 +330,7 @@ async function playbookStage(
     updatable: updateTargets(playbook, waiting.map((x) => x.payload)),
     playbook,
     waiting: waiting.map((x) => x.payload),
+    changedSources: opts.sources && opts.firstRun !== true ? new Set(opts.sources.filter((x) => x.changed).map((x) => x.id)) : null,
   };
 }
 
@@ -830,7 +871,7 @@ export async function executeAnalysis(
   if (runs.playbookRunId) {
     const id = runs.playbookRunId;
     const calls = plan.sources.filter((s) => s.kind === "call").length;
-    const { data, updatable, playbook, waiting } = await playbookStage(db, accountId, calls, { sources: plan.sources, firstRun: plan.firstRun === true });
+    const { data, updatable, playbook, waiting, changedSources } = await playbookStage(db, accountId, calls, { sources: plan.sources, firstRun: plan.firstRun === true });
     const stage2Sources = plan.large ? trimCorpus(plan.sources) : plan.sources;
     const corpus = plan.large ? assembleCorpus(stage2Sources) : plan.corpus;
     const hash = playbookHash(plan.model, corpus, data);
@@ -846,7 +887,9 @@ export async function executeAnalysis(
           model: plan.model, effort: EFFORT, corpus, cacheCorpus: sharedCache, instruction: playbookInstruction(data), maxTokens: MAX_TOKENS, fallbacks: true,
         }, PLAYBOOK_TOOL).catch((e) => { usage = usageOf(e); throw e; });
         usage = res.usage;
-        const raw = parsePlaybookOutput(res.tool!.input, index, { skus: new Set(data.catalog.map((c) => c.sku)), updatable });
+        const raw = parsePlaybookOutput(res.tool!.input, index, {
+          skus: new Set(data.catalog.map((c) => c.sku)), updatable, current: playbookItemTargets(playbook), changedSources,
+        });
         // One customer's material (stage 1's customer_specific) never reaches plays or objections.
         const guard = guardCustomerSpecific(raw.suggestions, await customerNotesOf(db, accountId, plan.sources.map((s) => s.id)), index);
         // What the owner removed before stays removed: the same content arrives as removed (undo is on the review page).
@@ -871,6 +914,7 @@ export async function executeAnalysis(
           removedBefore: parsed.suggestions.filter(isRemoved).length,
           updatesUnmatched: raw.updatesUnmatched,
           sameMeaning: same.record,
+          ...(raw.noLongerTrue ? { noLongerTrue: raw.noLongerTrue, noLongerTrueDropped: raw.noLongerTrueDropped } : {}),
         }, null);
         result.playbook = { reused: false, suggestions: parsed.suggestions.length };
       } catch (e) {

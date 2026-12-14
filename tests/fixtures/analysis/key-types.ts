@@ -4,7 +4,7 @@
  * the fixture source key (company-x/sources.ts) the item comes from. Scored by tests/helpers/analysis-eval.ts.
  */
 import type { PlayKey, Playbook } from "@/db/schema";
-import type { LimitSetting, SuggestionKind } from "@/lib/pipeline/validate";
+import type { LimitSetting, NoLongerTrueKind, SuggestionKind } from "@/lib/pipeline/validate";
 
 /** A fact that must be found. `note`: why it may be missed today (a known gap). */
 export type KeyFact = { id: string; gist: string; topic: string; source: string | string[]; note?: string };
@@ -80,4 +80,9 @@ export type UpdateKey = {
   mustUpdate: { kind: "never" | "discovery_question" | "play_content"; play?: PlayKey; before: string; after: string }[];
   /** Run 2 must add these (from the new or changed sources). */
   mustAdd: UpdateItem[];
+  /**
+   * Items of the playbook after the owner's save that a changed or new source truly contradicts: run 2 must name them
+   * in no_longer_true (playbook-v8), and only them. Left out: none expected.
+   */
+  noLongerTrue?: { kind: NoLongerTrueKind; play?: PlayKey; gist: string }[];
 };

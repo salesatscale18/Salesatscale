@@ -12,7 +12,7 @@ import type { PlayKey, SuggestionEvidence } from "@/db/schema";
 import { fieldKey, isPlayKey, OPENER_MAX, PLAY_CONTENT_MAX, parsePlayCard } from "@/lib/agent/playbook";
 import { MAX_OPENER_TOPICS, writtenIn } from "@/lib/agent/core/opener";
 import { PLAIN_NAME_MAX, VALUE_LINE_INPUT_MAX } from "@/lib/catalog/rules";
-import { QUOTE_MAX } from "./prompts/system";
+import { NO_LONGER_TRUE_KINDS, QUOTE_MAX } from "./prompts/system";
 
 /** unverified: the quote is not in the source's text but may be on its PDF page (sent as a document). */
 export type Evidence = SuggestionEvidence & { unverified?: true };
@@ -377,8 +377,14 @@ const within = (v: unknown, max: number) => {
  * catalog suggestions), and no play facts that are prices heard only in calls.
  */
 export function parsePlaybookOutput(
-  input: unknown, index: CorpusIndex, known: { skus?: ReadonlySet<string>; updatable?: readonly UpdateTarget[] } = {},
-): { suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck; updatesUnmatched: number } {
+  input: unknown, index: CorpusIndex,
+  known: { skus?: ReadonlySet<string>; updatable?: readonly UpdateTarget[]; current?: readonly PlaybookItemTarget[]; changedSources?: ReadonlySet<string> | null } = {},
+): {
+  suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck; updatesUnmatched: number;
+  /** Null when the output has no no_longer_true list (an older tool shape). */
+  noLongerTrue: NoLongerTrue[] | null;
+  noLongerTrueDropped: NoLongerTrueDropped;
+} {
   const r = rec(input);
   const out: CleanSuggestion[] = [];
   let dropped = 0;
@@ -506,7 +512,97 @@ export function parsePlaybookOutput(
     if (!known.skus?.has(sku) || (!plainName && !valueLine)) { dropped++; continue; }
     push(sku, { kind: "catalog_item", sku, plainName, valueLine }, x.evidence);
   }
-  return { suggestions: out, dropped, evidenceCheck: check, updatesUnmatched };
+  const nlt = parseNoLongerTrue(r.no_longer_true, index, known.current ?? [], known.changedSources ?? null, check);
+  return { suggestions: out, dropped, evidenceCheck: check, updatesUnmatched, noLongerTrue: nlt.items, noLongerTrueDropped: nlt.dropped };
+}
+
+// ---------------------------------------------------------------------------
+// Items of the current playbook a new or changed source contradicts (playbook-v8 no_longer_true)
+// ---------------------------------------------------------------------------
+
+export type NoLongerTrueKind = (typeof NO_LONGER_TRUE_KINDS)[number];
+
+/**
+ * Where an item lives in the working playbook. Fields carry their key, plays their play key and approved exceptions
+ * their id (all stable). The other list items (never-do rules, objections, play facts) have no id in the playbook: their
+ * position in the list when the analysis ran, with the item's exact text (NoLongerTrue.text) to find it again.
+ * A discovery question is a field's example question: the field's key.
+ */
+export type PlaybookItemRef =
+  | { kind: "goal" | "tone" }
+  | { kind: "field" | "discovery_question"; key: string }
+  | { kind: "objection" | "never"; index: number }
+  | { kind: "limit"; setting: "offer_meeting" | "hand_off" }
+  | { kind: "limit"; setting: "exception"; id: string }
+  | { kind: "play_content"; play: PlayKey; index: number }
+  | { kind: "play_card"; play: PlayKey };
+
+/**
+ * An item of the working playbook a no_longer_true entry (or, for its kinds, an `updates`) may name: `texts`, the
+ * wordings it is matched by (normalizeStatement); `text`, its main text as stored.
+ */
+export type PlaybookItemTarget = { ref: PlaybookItemRef; texts: string[]; text: string };
+
+/**
+ * A playbook item a new or changed source contradicts, as stage 2 returns it after validation: shaped for one row of
+ * a flags table (kind, the item's reference and its current text, what the source says now, the evidence).
+ */
+export type NoLongerTrue = {
+  kind: NoLongerTrueKind;
+  ref: PlaybookItemRef;
+  /** The item's text in the working playbook (as stored, not the model's copy). */
+  text: string;
+  why: string;
+  /** Quotes found in a new or changed source (at least one). */
+  evidence: { sourceId: string; locator: string; quote: string }[];
+};
+
+/**
+ * Why entries were dropped: incomplete (no valid kind, text or why), firstAnalysis (no earlier playbook to
+ * contradict: no new_or_changed_sources), unknownItem (kind and text name no item of the working playbook),
+ * notFromChangedSource (no quote verified in a new or changed source), duplicate (the same item again).
+ */
+export type NoLongerTrueDropped = { incomplete: number; firstAnalysis: number; unknownItem: number; notFromChangedSource: number; duplicate: number };
+
+const isNoLongerTrueKind = (v: string): v is NoLongerTrueKind => (NO_LONGER_TRUE_KINDS as readonly string[]).includes(v);
+
+/** The target an entry names: the same kind and the same text (case, spacing and punctuation ignored), or null. */
+export function matchPlaybookItem(list: readonly PlaybookItemTarget[], kind: NoLongerTrueKind, text: string): PlaybookItemTarget | null {
+  const want = normalizeStatement(kind === "never" ? ruleText(text) : text);
+  if (!want) return null;
+  return list.find((t) => t.ref.kind === kind && t.texts.some((x) => normalizeStatement(x) === want)) ?? null;
+}
+
+/**
+ * Reads no_longer_true (pure). `changed`: the ids of the sources new or changed since the last analysis (every source
+ * when all are), or null on a first analysis (then none is kept). Null items when the output has no such list.
+ */
+export function parseNoLongerTrue(
+  raw: unknown, index: CorpusIndex, current: readonly PlaybookItemTarget[], changed: ReadonlySet<string> | null, check?: EvidenceCheck,
+): { items: NoLongerTrue[] | null; dropped: NoLongerTrueDropped } {
+  const dropped: NoLongerTrueDropped = { incomplete: 0, firstAnalysis: 0, unknownItem: 0, notFromChangedSource: 0, duplicate: 0 };
+  if (!Array.isArray(raw)) return { items: null, dropped };
+  const items: NoLongerTrue[] = [];
+  const seen = new Set<string>();
+  for (const e of raw) {
+    const x = rec(e);
+    const kind = s(x.kind, 40);
+    const text = s(x.text, 2000);
+    const why = s(x.why, 300);
+    if (!isNoLongerTrueKind(kind) || !text || !why) { dropped.incomplete++; continue; }
+    if (!changed) { dropped.firstAnalysis++; continue; }
+    const target = matchPlaybookItem(current, kind, text);
+    if (!target) { dropped.unknownItem++; continue; }
+    const evidence = cleanEvidence(x.evidence, index, check)
+      .filter((ev) => !ev.unverified && changed.has(ev.sourceId))
+      .map(({ sourceId, locator, quote }) => ({ sourceId, locator, quote }));
+    if (evidence.length === 0) { dropped.notFromChangedSource++; continue; }
+    const key = JSON.stringify(target.ref);
+    if (seen.has(key)) { dropped.duplicate++; continue; }
+    seen.add(key);
+    items.push({ kind, ref: target.ref, text: target.text, why, evidence });
+  }
+  return { items, dropped };
 }
 
 /**

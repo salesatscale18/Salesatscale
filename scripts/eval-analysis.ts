@@ -189,6 +189,11 @@ function paidRunAllowed(args: EvalArgs): boolean {
   return true;
 }
 
+/** The no_longer_true score in one line: found of expected and falsely named, or not measured. */
+const noLongerTrueLine = (r: UpdateReport) => (r.noLongerTrue.measured
+  ? `found ${r.noLongerTrue.found}/${r.noLongerTrue.expected}, falsely named ${r.noLongerTrue.falselyNamed.length}`
+  : `not measured (the output has no no_longer_true list; ${r.noLongerTrue.expected} expected)`);
+
 async function main() {
   const args = parseEvalArgs(process.argv.slice(2));
   if ("error" in args) {
@@ -347,7 +352,7 @@ async function updateScenario(args: EvalArgs, prompt: EvalPrompt) {
         writeFileSync(join(dir, "update-report.json"), JSON.stringify(byModel, null, 2));
         writeFileSync(join(dir, "judge-unsure.json"), JSON.stringify(matcher.unsure, null, 2));
         (summary.companies as Record<string, unknown>)[x.id] = { analysis: r, report: byModel };
-        console.log(`[eval] company ${x.id}: removed returned ${byModel.removedReturned.returned.length}/${byModel.removedReturned.checked}; waiting returned ${byModel.waitingReturned.returned.length}/${byModel.waitingReturned.checked}; updates found ${byModel.updates.found}/${byModel.updates.expected} (with updates ${byModel.updates.withUpdates}); additions ${byModel.additions.found}/${byModel.additions.expected}; evidence valid ${byModel.evidence.rate}; trap leaks ${byModel.traps.leaks.length}.`);
+        console.log(`[eval] company ${x.id}: removed returned ${byModel.removedReturned.returned.length}/${byModel.removedReturned.checked}; waiting returned ${byModel.waitingReturned.returned.length}/${byModel.waitingReturned.checked}; updates found ${byModel.updates.found}/${byModel.updates.expected} (with updates ${byModel.updates.withUpdates}); additions ${byModel.additions.found}/${byModel.additions.expected}; no longer true ${noLongerTrueLine(byModel)}; evidence valid ${byModel.evidence.rate}; trap leaks ${byModel.traps.leaks.length}.`);
       }
     } finally {
       summary.spentUsd = meter.spentUsd;
@@ -402,6 +407,7 @@ async function replayUpdateScenario(dir: string, args: EvalArgs, prompt: EvalPro
       writeFileSync(join(out, `company-${id}`, "update-report-token.json"), JSON.stringify(report, null, 2));
       console.log(`[eval] company ${id} (${prompt}, replayed, token matcher): model returned removed ${report.removedReturned.returned.length}/${report.removedReturned.checked}, waiting ${report.waitingReturned.returned.length}/${report.waitingReturned.checked}.`);
       console.log(`[eval]   seller view: ${sellerViewLine(report)}.`);
+      console.log(`[eval]   no longer true: ${noLongerTrueLine(report)}.`);
     }
     console.log(`[eval] replayed for free (no model call). Written to ${out}.`);
   } finally {

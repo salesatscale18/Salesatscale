@@ -9,7 +9,7 @@
  * "found without updates".
  */
 import { contentKey, targetKey } from "@/lib/pipeline/identity";
-import { normalizeStatement, type SuggestionKind, type SuggestionPayload } from "@/lib/pipeline/validate";
+import { normalizeStatement, type NoLongerTrue, type SuggestionKind, type SuggestionPayload } from "@/lib/pipeline/validate";
 import type { PlayKey } from "@/db/schema";
 import type { KeyTrap, UpdateItem, UpdateKey } from "../fixtures/analysis/key-types";
 import {
@@ -65,7 +65,7 @@ export function resolveUpdateItems<T extends { id: string; kind: SuggestionKind;
 
 /** The most matcher calls one update scoring can make (for the paid estimate). */
 export function updateMatcherCallBound(key: UpdateKey): number {
-  return (key.mustNotReturn.length + key.mustAdd.length + key.mustUpdate.length) * TOP_CANDIDATES + key.mustUpdate.length;
+  return (key.mustNotReturn.length + key.mustAdd.length + key.mustUpdate.length + (key.noLongerTrue?.length ?? 0)) * TOP_CANDIDATES + key.mustUpdate.length;
 }
 
 export type UpdateReport = {
@@ -80,6 +80,14 @@ export type UpdateReport = {
   additions: { expected: number; found: number; items: { gist: string; ref: string | null }[] };
   evidence: AnalysisReport["evidence"];
   traps: { checked: number; leaks: TrapLeak[] };
+  /**
+   * Playbook items run 2 named as no longer true (playbook-v8 no_longer_true, kept by validate.ts): the expected ones
+   * found (`ref`: the named item's text), and items named that the key does not expect. Not measured when the run's
+   * output had no such list (recordings made before it existed, the v7 tool).
+   */
+  noLongerTrue:
+    | { measured: false; expected: number }
+    | { measured: true; expected: number; found: number; items: { gist: string; ref: string | null }[]; falselyNamed: { kind: string; text: string; why: string }[] };
   /** What the review page holds after run 2 (scoreSellerView); set by the caller, which has the database. */
   sellerView?: SellerView;
 };
@@ -92,6 +100,8 @@ export type UpdateInput = {
   earlier: { removed: ResolvedItem[]; waiting: ResolvedItem[] };
   /** pipeline_runs.usage.result.updatesUnmatched of run 2 (0 on v7 or older runs). */
   updatesUnmatched: number;
+  /** pipeline_runs.usage.result.noLongerTrue of run 2; null or left out when the output had no such list (not measured). */
+  noLongerTrue?: NoLongerTrue[] | null;
   /** Run 2's corpus and the account's facts, for the evidence and trap checks. */
   corpus: Pick<EvalInput, "sources" | "sections">;
   facts: EvalFact[];
@@ -143,6 +153,7 @@ export async function scoreUpdate(input: UpdateInput, key: UpdateKey, traps: rea
   const additions: UpdateReport["additions"]["items"] = [];
   for (const a of key.mustAdd) additions.push({ gist: a.gist, ref: (await firstSame(candidates(all, a, [a.gist]), a.gist, m))?.id ?? null });
   const live = all.filter((s) => s.status !== "rejected");
+  const noLongerTrue = await scoreNoLongerTrue(input.noLongerTrue ?? null, key.noLongerTrue ?? [], m);
   return {
     company: input.company,
     counts: {
@@ -155,6 +166,29 @@ export async function scoreUpdate(input: UpdateInput, key: UpdateKey, traps: rea
     additions: { expected: key.mustAdd.length, found: additions.filter((a) => a.ref).length, items: additions },
     evidence: evidenceCheck({ ...input.corpus, facts: [], suggestions: live }),
     traps: trapLeaks(traps, input.facts, live),
+    noLongerTrue,
+  };
+}
+
+/** The expected no_longer_true items found (same kind, same play when given; the matcher on the top candidates), and the rest named falsely. */
+async function scoreNoLongerTrue(named: NoLongerTrue[] | null, expected: NonNullable<UpdateKey["noLongerTrue"]>, m: Matcher): Promise<UpdateReport["noLongerTrue"]> {
+  if (!named) return { measured: false, expected: expected.length };
+  const used = new Set<number>();
+  const items: { gist: string; ref: string | null }[] = [];
+  for (const x of expected) {
+    const ranked = named
+      .map((n, i) => ({ n, i, score: overlapScore(x.gist, n.text) }))
+      .filter(({ n, i }) => !used.has(i) && n.kind === x.kind && (!x.play || ("play" in n.ref && n.ref.play === x.play)))
+      .sort((a, b) => b.score - a.score || a.i - b.i)
+      .slice(0, TOP_CANDIDATES);
+    let hit: number | null = null;
+    for (const r of ranked) if (await m.same(x.gist, r.n.text)) { hit = r.i; break; }
+    if (hit !== null) used.add(hit);
+    items.push({ gist: x.gist, ref: hit === null ? null : named[hit].text });
+  }
+  return {
+    measured: true, expected: expected.length, found: items.filter((x) => x.ref).length, items,
+    falselyNamed: named.filter((_, i) => !used.has(i)).map((n) => ({ kind: n.kind, text: n.text, why: n.why })),
   };
 }
 

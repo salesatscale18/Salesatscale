@@ -51,4 +51,9 @@ export const UPDATE_KEY_B: UpdateKey = {
   mustAdd: [
     { kind: "objection", gist: "We plan to replace the roof in a few years, so maybe it is better to wait" },
   ],
+  // The process page now says 7 working days: the accepted play fact still says 10. Nothing else the changed page or the
+  // new call says goes against the saved playbook.
+  noLongerTrue: [
+    { kind: "play_content", play: "price_early", gist: "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent" },
+  ],
 };

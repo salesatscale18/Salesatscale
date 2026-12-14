@@ -9,7 +9,7 @@ import { contentKey, cutAtWord, suggestionItemText, targetKey } from "@/lib/pipe
 import { MAX_NEVER, mergeSuggestionsReport, type MergeItem } from "@/lib/pipeline/merge";
 import {
   PLAYBOOK_INSTRUCTION, PLAYBOOK_INSTRUCTION_V7, playbookInstruction, playbookInstructionV7, PROMPT_VERSION,
-  V8_DATA_LIST_ADDITION, V8_DATA_KEYS, V8_EARLIER_SUGGESTIONS_LINE, V8_NEW_OR_CHANGED_LINE, V8_UPDATES_LINE, type PlaybookStageData,
+  V8_DATA_LIST_ADDITION, V8_DATA_KEYS, V8_EARLIER_SUGGESTIONS_LINE, V8_NEW_OR_CHANGED_LINE, V8_NO_LONGER_TRUE_LINE, V8_UPDATES_LINE, type PlaybookStageData,
 } from "@/lib/pipeline/prompts/playbook";
 import { PIPELINE_TOOLS, PLAYBOOK_TOOL, UPDATES_DESCRIPTION } from "@/lib/pipeline/prompts/system";
 import { suggestionRisk } from "@/lib/pipeline/risk";
@@ -35,16 +35,19 @@ const merge = (p: Playbook, items: MergeItem[]) => mergeSuggestionsReport(p, ite
 // ---------------------------------------------------------------------------
 
 describe("playbook-v8 instruction", () => {
-  it("is v7 with the three lines after the leave-out line and the data list extended (nothing else changed)", () => {
+  it("is v7 with the four lines after the leave-out line and the data list extended (nothing else changed)", () => {
     expect(PROMPT_VERSION).toBe("playbook-v8");
     expect(PLAYBOOK_INSTRUCTION).toContain(`the current playbook, the order-form field keys, ${V8_DATA_LIST_ADDITION} and the selling situations (plays) the agent has a default card for.`);
-    expect(PLAYBOOK_INSTRUCTION).toContain(`- Leave out anything the current playbook already says with the same meaning. Use only items you can support with evidence from the corpus.\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}\n- Evidence must cite`);
-    const back = PLAYBOOK_INSTRUCTION.replace(` ${V8_DATA_LIST_ADDITION}`, "").replace(`\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}`, "");
+    expect(PLAYBOOK_INSTRUCTION).toContain(`- Leave out anything the current playbook already says with the same meaning. Use only items you can support with evidence from the corpus.\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}\n${V8_NO_LONGER_TRUE_LINE}\n- Evidence must cite`);
+    const back = PLAYBOOK_INSTRUCTION.replace(` ${V8_DATA_LIST_ADDITION}`, "").replace(`\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}\n${V8_NO_LONGER_TRUE_LINE}`, "");
     expect(back).toBe(PLAYBOOK_INSTRUCTION_V7);
     // Owner rule: no length-aim sentence in the new wording.
     for (const line of [V8_DATA_LIST_ADDITION, V8_NEW_OR_CHANGED_LINE, V8_EARLIER_SUGGESTIONS_LINE, V8_UPDATES_LINE, UPDATES_DESCRIPTION]) {
       expect(line).not.toMatch(/\b(at most|characters|words|short|brief|length)\b/i);
     }
+    // The owner-approved wording (14 Dec 2026), character for character (its "the source's words" is no length aim).
+    expect(V8_NO_LONGER_TRUE_LINE).toBe("- no_longer_true: items of the current playbook that a new or changed source now contradicts (a rule that was lifted, a number or a condition that changed, something the company stopped doing). Copy the item's text exactly and give the source's words as evidence. An item the sources only fail to mention is not contradicted. Still return the new version where it belongs. Leave the list empty when nothing is contradicted.");
+    expect(PLAYBOOK_INSTRUCTION_V7).not.toContain("no_longer_true");
   });
 
   it("a first analysis sends no new data key; v7 builds the same data bytes", () => {
@@ -77,6 +80,22 @@ describe("playbook-v8 instruction", () => {
     }
     for (const k of ["fields", "objections", "limits", "play_cards", "catalog_items"]) expect(schema.properties[k].items!.properties.updates).toBeUndefined();
     expect(UPDATES_DESCRIPTION).toBe("The text of the current playbook item, or waiting suggestion, this is a newer version of, copied exactly; an empty string when the item is new.");
+  });
+
+  it("the tool: a required no_longer_true list of {kind, text, why, evidence}, with the owner-approved descriptions", () => {
+    type Prop = { type?: string; enum?: string[]; description?: string; items?: { properties: Record<string, Prop>; required: string[] } };
+    const schema = PIPELINE_TOOLS.find((t) => t.name === PLAYBOOK_TOOL)!.input_schema as unknown as { properties: Record<string, Prop>; required: string[] };
+    const nlt = schema.properties.no_longer_true;
+    expect(schema.required).toContain("no_longer_true");
+    expect(nlt.description).toBe("Items of the current playbook that a new or changed source now contradicts.");
+    expect(nlt.items!.required).toEqual(["kind", "text", "why", "evidence"]);
+    expect(nlt.items!.properties.kind).toEqual({
+      type: "string", enum: ["goal", "tone", "field", "objection", "limit", "never", "discovery_question", "play_content", "play_card"], description: "The kind of the playbook item.",
+    });
+    expect(nlt.items!.properties.text).toEqual({ type: "string", description: "The item's text in the current playbook, copied exactly." });
+    expect(nlt.items!.properties.why).toEqual({ type: "string", description: "One sentence: what the source now says instead." });
+    // The evidence shape and description are the other items' own.
+    expect(nlt.items!.properties.evidence).toEqual(schema.properties.never.items!.properties.evidence);
   });
 });
 

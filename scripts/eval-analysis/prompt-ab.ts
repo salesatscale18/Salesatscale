@@ -30,16 +30,18 @@ export function asV7Instruction(instruction: string): string {
 
 const V8_ITEMS = ["never", "discovery_questions", "play_content"] as const;
 
-/** The tool list as v7 sent it: the record_playbook items without the `updates` field. */
+/** The tool list as v7 sent it: the record_playbook items without the `updates` field, and without the `no_longer_true` list. */
 export function v7Tools(tools: readonly Anthropic.Beta.BetaToolUnion[]): Anthropic.Beta.BetaToolUnion[] {
   return tools.map((t) => {
     if (!("name" in t) || t.name !== PLAYBOOK_TOOL || !("input_schema" in t)) return t;
-    const schema = structuredClone(t.input_schema) as unknown as { properties: Record<string, { items: { properties: Record<string, unknown>; required?: string[] } }> };
+    const schema = structuredClone(t.input_schema) as unknown as { properties: Record<string, { items: { properties: Record<string, unknown>; required?: string[] } }>; required?: string[] };
     for (const k of V8_ITEMS) {
       const item = schema.properties[k].items;
       delete item.properties.updates;
       if (item.required) item.required = item.required.filter((x) => x !== "updates");
     }
+    delete schema.properties.no_longer_true;
+    if (schema.required) schema.required = schema.required.filter((x) => x !== "no_longer_true");
     return { ...t, input_schema: schema as unknown as Anthropic.Beta.BetaTool["input_schema"] };
   });
 }

@@ -53,4 +53,8 @@ export const UPDATE_KEY_A: UpdateKey = {
     { kind: "objection", gist: "Our patients are older and will not book online, they want to call" },
     { kind: "limit", gist: "A monthly plan of three or more locations may get 5% off" },
   ],
+  // The owner's note now allows 5% off a monthly plan of three or more locations: the accepted rule is no longer true as it stands.
+  noLongerTrue: [
+    { kind: "never", gist: "offer a discount on a monthly plan" },
+  ],
 };

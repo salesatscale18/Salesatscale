@@ -118,10 +118,11 @@ export const factsOutputTokens = (corpusTokens: number, max = 32_000) => Math.mi
 /** P11 added the opener, play facts and own cards, and catalog item texts to stage 2 (about 2,500 more output tokens). */
 export const PLAYBOOK_OUTPUT_TOKENS = THINKING_TOKENS + 6_500;
 /**
- * Stage 2's instruction with the play list (P11; 19 plays since O1; playbook-v8 about 2,630, v7 was 2,320): larger
- * than the facts instruction. The earlier suggestions and changed sources of an update are counted with the data.
+ * Stage 2's instruction with the play list (P11; 19 plays since O1; playbook-v8 about 2,780 with no_longer_true, v7
+ * was 2,320): larger than the facts instruction. The earlier suggestions and changed sources of an update are counted
+ * with the data.
  */
-export const PLAYBOOK_INSTRUCTION_TOKENS = 2_700;
+export const PLAYBOOK_INSTRUCTION_TOKENS = 2_850;
 
 /** "same_meaning": the check after stage 2 on the light model (same-meaning.ts), at its most pairs. */
 export type StageEstimate = { stage: "facts" | "playbook" | "same_meaning"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };

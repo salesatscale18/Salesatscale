@@ -9,6 +9,7 @@ import { playbookSuggestions } from "@/db/schema";
 import type { Db } from "@/db/types";
 import type { Actor } from "@/lib/accounts/audit";
 import { ScriptedPipelineLlm, type PlainAnswerer } from "@/lib/pipeline/llm";
+import type { NoLongerTrue } from "@/lib/pipeline/validate";
 import { analyzeSources, approveAllSuggestedFacts, decideSuggestion, editSuggestion, latestSuggestions, listRuns, runData, saveSuggestionsToDraft, type PlaybookRunResult } from "@/lib/pipeline/service";
 import { addCall, updateNote } from "@/lib/sources/service";
 import { replayInputs, type Recording } from "../../scripts/eval-analysis/estimate";
@@ -95,7 +96,7 @@ export async function changeSources(db: Db, actor: Actor, seeded: SeededCompany,
 }
 
 /** Run 2's own suggestions (any status) and its run result's updatesUnmatched. */
-export async function run2Suggestions(db: Db, accountId: string): Promise<{ runId: string; suggestions: EvalSuggestion[]; updatesUnmatched: number }> {
+export async function run2Suggestions(db: Db, accountId: string): Promise<{ runId: string; suggestions: EvalSuggestion[]; updatesUnmatched: number; noLongerTrue: NoLongerTrue[] | null }> {
   const runs = (await listRuns(db, accountId, 50)).filter((r) => r.kind === "playbook" && r.status === "done");
   const run = runs[0];
   if (!run) throw new Error("update scenario: no finished playbook run");
@@ -106,6 +107,7 @@ export async function run2Suggestions(db: Db, accountId: string): Promise<{ runI
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
       .map((r) => ({ id: r.id, kind: (r.payload as unknown as EvalSuggestion["payload"]).kind, payload: r.payload as unknown as EvalSuggestion["payload"], evidence: r.evidence, status: r.status })),
     updatesUnmatched: (runData(run)?.result as PlaybookRunResult | undefined)?.updatesUnmatched ?? 0,
+    noLongerTrue: (runData(run)?.result as PlaybookRunResult | undefined)?.noLongerTrue ?? null,
   };
 }
 
@@ -144,7 +146,7 @@ export async function updateInput(db: Db, company: string, seeded: SeededCompany
   const run2 = await run2Suggestions(db, seeded.accountId);
   const full = await loadEvalInput(db, seeded, company);
   return {
-    company, run2: run2.suggestions, updatesUnmatched: run2.updatesUnmatched,
+    company, run2: run2.suggestions, updatesUnmatched: run2.updatesUnmatched, noLongerTrue: run2.noLongerTrue,
     earlier: { removed: decisions.remove, waiting: decisions.waiting }, corpus: { sources: full.sources, sections: full.sections }, facts: full.facts,
   };
 }

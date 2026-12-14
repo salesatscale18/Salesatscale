@@ -45,9 +45,9 @@ describe("estimate of the update scenario", () => {
     expect(estimateUpdateEval([{ company: "a", run2Micros: 100, judgeCalls: 0, v7FewerInputTokens: 1_000 }], judge, { input: 3 }).v7.totalUsd).toBe(0);
   });
 
-  it("the judge's bound: every key item's top candidates, plus one question per expected update", () => {
-    expect(updateMatcherCallBound(UPDATE_KEY_A)).toBe((6 + 2 + 1) * TOP_CANDIDATES + 1);
-    expect(updateMatcherCallBound(UPDATE_KEY_B)).toBe((6 + 1 + 1) * TOP_CANDIDATES + 1);
+  it("the judge's bound: every key item's top candidates (no_longer_true included), plus one question per expected update", () => {
+    expect(updateMatcherCallBound(UPDATE_KEY_A)).toBe((6 + 2 + 1 + 1) * TOP_CANDIDATES + 1);
+    expect(updateMatcherCallBound(UPDATE_KEY_B)).toBe((6 + 1 + 1 + 1) * TOP_CANDIDATES + 1);
   });
 });
 
@@ -70,12 +70,13 @@ describe("EVAL_PLAYBOOK_PROMPT (read only by the eval script)", () => {
     expect(asV7Instruction(playbookInstructionV7(data))).toBe(playbookInstructionV7(data));
   });
 
-  it("v7: the tool list without `updates`, everything else the same", () => {
+  it("v7: the tool list without `updates` and `no_longer_true`, everything else the same", () => {
     const v7 = v7Tools(PIPELINE_TOOLS);
-    expect(JSON.stringify(v7)).not.toContain("updates");
+    expect(JSON.stringify(v7)).not.toMatch(/updates|no_longer_true/);
     expect(JSON.stringify(PIPELINE_TOOLS)).toContain("updates");
+    expect(JSON.stringify(PIPELINE_TOOLS)).toContain("no_longer_true");
     expect(v7.find((t) => "name" in t && t.name === FACTS_TOOL)).toEqual(PIPELINE_TOOLS.find((t) => t.name === FACTS_TOOL));
-    const strip = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "updates" ? undefined : x)));
+    const strip = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "updates" || k === "no_longer_true" ? undefined : Array.isArray(x) ? x.filter((y) => y !== "no_longer_true") : x)));
     expect(v7).toEqual(strip(PIPELINE_TOOLS));
     // The product's tools are not changed.
     expect(JSON.stringify(PIPELINE_TOOLS.find((t) => t.name === PLAYBOOK_TOOL))).toContain("\"updates\"");
@@ -86,7 +87,7 @@ describe("EVAL_PLAYBOOK_PROMPT (read only by the eval script)", () => {
     const req: PipelineRequest = { model: "m", effort: "medium", corpus: "<corpus></corpus>", cacheCorpus: false, instruction: playbookInstruction(data), maxTokens: 10, fallbacks: false };
     await new WithV7Instruction(llm).create(req);
     expect(llm.requests[0].instruction.startsWith(PLAYBOOK_INSTRUCTION_V7)).toBe(true);
-    expect(JSON.stringify(v7Params(buildPipelineParams(llm.requests[0])))).not.toMatch(/updates|earlier_suggestions|new_or_changed_sources/);
+    expect(JSON.stringify(v7Params(buildPipelineParams(llm.requests[0])))).not.toMatch(/updates|earlier_suggestions|new_or_changed_sources|no_longer_true/);
   });
 });
 
@@ -152,6 +153,22 @@ describe("scoreUpdate", () => {
     expect(r.additions.found).toBe(0);
     expect(r.counts).toEqual({ suggestions: 4, arrivedAsRemoved: 1, withUpdates: 0, updatesUnmatched: 2 });
     expect(r.traps.leaks.map((l) => l.ref)).toEqual(["p1"]);
+  });
+
+  it("no_longer_true: expected items found, others named falsely; not measured when the output had no list", async () => {
+    const k: UpdateKey = { ...key, noLongerTrue: [{ kind: "never", gist: "offer a discount on a monthly plan" }, { kind: "play_content", play: "price_early", gist: "A quote follows within 10 working days" }] };
+    const named = [
+      { kind: "never" as const, ref: { kind: "never" as const, index: 1 }, text: "offer a discount on a monthly plan", why: "5% off from three locations now.", evidence: [{ sourceId: "s", locator: "l", quote: "q" }] },
+      { kind: "never" as const, ref: { kind: "never" as const, index: 0 }, text: "promise a date", why: "x", evidence: [{ sourceId: "s", locator: "l", quote: "q" }] },
+    ];
+    const r = await scoreUpdate({ ...input([]), noLongerTrue: named }, k, [], tokenMatcher());
+    expect(r.noLongerTrue).toEqual({
+      measured: true, expected: 2, found: 1,
+      items: [{ gist: "offer a discount on a monthly plan", ref: "offer a discount on a monthly plan" }, { gist: "A quote follows within 10 working days", ref: null }],
+      falselyNamed: [{ kind: "never", text: "promise a date", why: "x" }],
+    });
+    expect((await scoreUpdate({ ...input([]), noLongerTrue: null }, k, [], tokenMatcher())).noLongerTrue).toEqual({ measured: false, expected: 2 });
+    expect((await scoreUpdate({ ...input([]), noLongerTrue: [] }, key, [], tokenMatcher())).noLongerTrue).toEqual({ measured: true, expected: 0, found: 0, items: [], falselyNamed: [] });
   });
 
   it("finds run-1 suggestions by kind, play and gist (each once); reports what is missing", () => {
