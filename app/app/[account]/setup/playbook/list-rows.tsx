@@ -440,11 +440,7 @@ function QuestionCounting({ max }: { max: number }) {
  * count works is behind the stepper's (i), what each role means behind the (i)
  * on "Where the answer is used".
  */
-export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref }: Base & {
-  p: Pick<Playbook, "fields" | "questionBudget">; orderFormHref: string;
-  /** Conversation flow edits on (server switch): the number of questions is edited in the Understand step (this link); shown here read only. */
-  budgetHref?: string | null;
-}) {
+export function AsksRows({ slug, hrefs, edit, p, orderFormHref }: Base & { p: Pick<Playbook, "fields" | "questionBudget">; orderFormHref: string }) {
   const budget = questionBudgetOf(p);
   const all: FieldAt[] = p.fields.map((f, i) => ({ f, i }));
   const main = all.filter((r) => !isOrderFormField(r.f));
@@ -455,18 +451,11 @@ export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref }: Ba
   const formOpen = !!edit && form.some((r) => edit === `field.${r.i}`);
   return (
     <PartRows slug={slug} part="asks" hrefs={hrefs} edit={edit}>
-      {budgetHref ? (
-        <div className="pb-row pb-row--stepper" data-testid="question-budget" data-row="questionBudget" data-budget-read="">
-          <span className="pb-stepper__label">{t("playbook.questions.budget_short")}</span>
-          <span className="pb-budget-read"><strong data-value={budget}>{budget}</strong> <a href={budgetHref} data-budget-link="">{t("flow.edit.budget_link")}</a></span>
-        </div>
-      ) : (
-        <SavedStepper
-          id="pb-questionBudget" field="questionBudget" label="playbook.questions.budget_short" value={budget} infoWide
-          info={<><span>{t("playbook.questions.budget_hint_short")}</span><QuestionCounting max={budget} /></>}
-          min={QUESTION_BUDGET.min} max={QUESTION_BUDGET.max} fewer="playbook.questions.fewer" more="playbook.questions.more" testId="question-budget"
-        />
-      )}
+      <SavedStepper
+        id="pb-questionBudget" field="questionBudget" label="playbook.questions.budget_short" value={budget} infoWide
+        info={<><span>{t("playbook.questions.budget_hint_short")}</span><QuestionCounting max={budget} /></>}
+        min={QUESTION_BUDGET.min} max={QUESTION_BUDGET.max} fewer="playbook.questions.fewer" more="playbook.questions.more" testId="question-budget"
+      />
       {before > budget ? (
         <div className="pb-rows__note"><div className="sas-alert sas-alert--warning" role="status" data-testid="budget-warning"><Icon name="alert-triangle" /><span>{t(before - budget === 1 ? "playbook.fields.too_many" : "playbook.fields.too_many_other", { n: before, max: budget, extra: before - budget })}</span></div></div>
       ) : null}

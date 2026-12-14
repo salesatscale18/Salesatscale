@@ -24,6 +24,7 @@ import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import { homePriceListLive } from "@/lib/accounts/home-prices";
 import { cleanVersionName } from "./version-label";
 import { validateFlow } from "@/lib/sales-core/flow";
+import { voiceMode, voiceRunsFlows } from "@/lib/voice/settings";
 import { flowQuestionFilter } from "@/lib/flow-test/knowledge";
 import { FLOW_SCENARIO_PREFIX } from "@/lib/flow-test/config";
 
@@ -137,17 +138,56 @@ export async function saveVersion(db: Db, actor: Actor, accountId: string, name?
 
 /**
  * A check that keeps a version from going live: no published catalog with an active product, no live home price list,
- * or a stored conversation flow that fails the free flow check (lib/sales-core validateFlow).
+ * a stored conversation flow that fails the free flow check (lib/sales-core validateFlow), or (`calls`) a stored flow
+ * that calls cannot run yet for a company that takes calls (makeLiveCallsProblem).
  */
-export type MakeLiveProblem = "catalog" | "prices" | "flow";
+export type MakeLiveProblem = "catalog" | "prices" | "flow" | "calls";
+
+/**
+ * Whether the company takes calls (the Voice session's ruling, 14 Dec 2026): exactly the two facts the buyer call gate
+ * starts with (lib/voice/buyer.ts buyerVoiceGate): the platform voice mode is not "off", and the account has not
+ * turned buyer calls off (Settings › Voice). No per-lead gate (consent, hours, spend cap, live state).
+ */
+export function takesCalls(account: { voiceBuyerCallsOff: boolean }, env: Record<string, string | undefined> = process.env): boolean {
+  return voiceMode(env) !== "off" && !account.voiceBuyerCallsOff;
+}
+
+/**
+ * Why a version cannot go live because of calls (owner, 14 Dec 2026: "a version that uses something calls cannot run
+ * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a stored
+ * flow other than the standard one (absent, or a stored flow equal to the standard flow: null), only for a company
+ * that takes calls; the answer and its reason (one plain sentence) are Voice's own (lib/voice/settings.ts
+ * voiceRunsFlows with the flow: the engine, then lib/voice/flow-support.ts callRunsFlow). A flow that fails the flow
+ * check is also the `flow` problem; Voice refuses it too. Pure. The one place Make live asks Voice; the test lab's
+ * alert shows the same reason text.
+ */
+export function makeLiveCallsProblem(o: { flow: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
+  if (!o.takesCalls || o.flow === undefined || o.flow === null) return null;
+  const check = validateFlow(o.flow);
+  if (check.ok && check.value === undefined) return null;
+  const calls = voiceRunsFlows(o.voiceSettings, { flow: o.flow });
+  return calls.ok ? null : calls.reason;
+}
 
 /**
  * The go-live checks that apply to an agent version (lib/accounts/go-live.ts
  * "catalog" and "prices"): the agent needs products to sell and a live price
  * list to quote from. The playbook names no catalog items, so there is no
- * per-version item check beyond these.
+ * per-version item check beyond these. With the version's playbook: its flow
+ * passes the flow check ("flow") and, when a flow other than the standard one
+ * is stored and the company takes calls, calls can run it ("calls";
+ * `voiceSettings`: the version's own, `env`: for tests).
  */
-export async function makeLiveProblems(db: Db, accountId: string, playbook?: unknown): Promise<MakeLiveProblem[]> {
+export async function makeLiveProblems(
+  db: Db, accountId: string, playbook?: unknown, version: { voiceSettings?: unknown; env?: Record<string, string | undefined> } = {},
+): Promise<MakeLiveProblem[]> {
+  return (await makeLiveChecks(db, accountId, playbook, version)).problems;
+}
+
+/** makeLiveProblems with the `calls` problem's reason text (Voice's words; null when there is no such problem). */
+export async function makeLiveChecks(
+  db: Db, accountId: string, playbook?: unknown, version: { voiceSettings?: unknown; env?: Record<string, string | undefined> } = {},
+): Promise<{ problems: MakeLiveProblem[]; callsReason: string | null }> {
   const [[items], prices] = await Promise.all([
     db.select({ n: count() }).from(catalogItems)
       .innerJoin(catalogVersions, and(eq(catalogVersions.id, catalogItems.catalogVersionId), eq(catalogVersions.status, "published")))
@@ -157,13 +197,24 @@ export async function makeLiveProblems(db: Db, accountId: string, playbook?: unk
   // The version's own flow (when given): the free flow check against its own settings and stage texts.
   const p = (playbook ?? null) as { flow?: unknown; settings?: unknown; stages?: unknown } | null;
   const flowOk = !p || validateFlow(p.flow, { settings: p.settings, stages: p.stages }).ok;
-  return [...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const]), ...(flowOk ? [] : ["flow" as const])];
+  // Calls: asked only for a stored flow other than the standard one (the account is read only then).
+  let callsReason: string | null = null;
+  const stored = p && p.flow !== undefined && p.flow !== null ? validateFlow(p.flow) : null;
+  if (p && stored && !(stored.ok && stored.value === undefined)) {
+    const [account] = await db.select({ voiceBuyerCallsOff: sellerAccounts.voiceBuyerCallsOff }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
+    callsReason = makeLiveCallsProblem({ flow: p.flow, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
+  }
+  const problems: MakeLiveProblem[] = [
+    ...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const]),
+    ...(flowOk ? [] : ["flow" as const]), ...(callsReason === null ? [] : ["calls" as const]),
+  ];
+  return { problems, callsReason };
 }
 
 export type MakeLiveResult =
   | { ok: true; version: number; /** The version that was live before (Undo makes it live again), or null. */ previousId: string | null }
   | { ok: false; reason: "not_found" | "not_saved" }
-  | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
+  | { ok: false; reason: "checks"; problems: MakeLiveProblem[]; /** The `calls` problem's reason text (Voice's words); only with that problem. */ callsReason?: string };
 
 /**
  * A saved version becomes live; the live one goes back to saved; the
@@ -179,8 +230,8 @@ export async function makeLive(
   if (!target) return { ok: false, reason: "not_found" };
   if (target.status !== "retired") return { ok: false, reason: "not_saved" };
   if (opts.checks !== false) {
-    const problems = await makeLiveProblems(db, accountId, target.playbook);
-    if (problems.length) return { ok: false, reason: "checks", problems };
+    const { problems, callsReason } = await makeLiveChecks(db, accountId, target.playbook, { voiceSettings: target.voiceSettings });
+    if (problems.length) return { ok: false, reason: "checks", problems, ...(callsReason ? { callsReason } : {}) };
   }
   const old = await byStatus(db, accountId, "live");
   await atomic(db, (q) => [
@@ -213,7 +264,7 @@ export async function undoMakeLive(
 export type SaveAndMakeLiveResult =
   | { ok: true; version: number; draftVersion: number; previousId: string | null }
   | { ok: false; reason: "no_draft" }
-  | { ok: false; reason: "checks"; problems: MakeLiveProblem[] };
+  | { ok: false; reason: "checks"; problems: MakeLiveProblem[]; callsReason?: string };
 
 /**
  * "Save and make live" in one step. With `checks` (default on) nothing is
@@ -223,8 +274,9 @@ export async function saveAndMakeLive(
   db: Db, actor: Actor, accountId: string, opts: { name?: string | null; now?: Date; checks?: boolean } = {},
 ): Promise<SaveAndMakeLiveResult> {
   if (opts.checks !== false) {
-    const problems = await makeLiveProblems(db, accountId, (await byStatus(db, accountId, "draft"))?.playbook);
-    if (problems.length) return { ok: false, reason: "checks", problems };
+    const draft = await byStatus(db, accountId, "draft");
+    const { problems, callsReason } = await makeLiveChecks(db, accountId, draft?.playbook, { voiceSettings: draft?.voiceSettings });
+    if (problems.length) return { ok: false, reason: "checks", problems, ...(callsReason ? { callsReason } : {}) };
   }
   const saved = await saveVersion(db, actor, accountId, opts.name, opts.now);
   if (!saved) return { ok: false, reason: "no_draft" };
