@@ -61,7 +61,8 @@ export type TurnEvent =
   | { type: "turn"; conversationId: string; language: string }
   | { type: "text_delta"; text: string }
   | { type: "change"; card: ChangeCardView }
-  | { type: "done"; reply: string; spoken: string; language: string; changeIds: string[]; cancelled?: true }
+  /** `applied`: the owner's typed approval saved the waiting card in this turn (the pages behind the panel changed). */
+  | { type: "done"; reply: string; spoken: string; language: string; changeIds: string[]; cancelled?: true; applied?: true }
   | { type: "error"; error: string };
 
 export type ChatResult = { ok: true; view: AssistantView } | { ok: false; error: string; view?: AssistantView };

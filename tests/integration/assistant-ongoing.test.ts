@@ -18,6 +18,7 @@ import { confirmChange, confirmChanges, proposeChange } from "@/lib/assistant/ch
 import { openConversation, runAssistantTurn } from "@/lib/assistant/service";
 import { ASSISTANT_TOOLS, readSettings, runAssistantTool } from "@/lib/assistant/tools";
 import { ASSISTANT_PROMPT, EXPLAIN } from "@/lib/assistant/wording";
+import { typedApproval } from "@/lib/assistant/approval";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedCatalog, seedPricing } from "../helpers/pricing";
 
@@ -74,10 +75,11 @@ describe("assistant: ongoing changes", () => {
   afterAll(async () => t.close());
 
   describe("the wording asks for approval first", () => {
-    it("the prompt: say what was understood, ask for Confirm, never guess; a typed yes is not approval", () => {
+    it("the prompt: say what was understood, ask for approval, never guess; the model cannot approve", () => {
       expect(ASSISTANT_PROMPT).toMatch(/Nothing changes without the owner's approval/);
       expect(ASSISTANT_PROMPT).toMatch(/say in plain words what you understood and exactly what the card will change/);
-      expect(ASSISTANT_PROMPT).toMatch(/A typed "yes" is not approval/);
+      expect(ASSISTANT_PROMPT).toMatch(/you cannot approve for the owner/);
+      expect(ASSISTANT_TOOLS.map((x) => x.name)).not.toEqual(expect.arrayContaining(["confirm", "approve"]));
       expect(ASSISTANT_PROMPT).toMatch(/ask one short question first\. Never guess/);
     });
     it("every area is in the tools' area list and has an explanation", () => {
@@ -350,6 +352,125 @@ describe("assistant: ongoing changes", () => {
       expect((await confirmChange(db, owns(), acc, c.id)).ok).toBe(true);
       expect(await db.select().from(knowledgeFacts).where(eq(knowledgeFacts.id, fact.id))).toHaveLength(0);
       expect(await db.select().from(knowledgeFacts).where(eq(knowledgeFacts.id, theirs.id))).toHaveLength(1);
+    });
+  });
+
+  describe("typed approval", () => {
+    /** A model that must not be called: a typed approval is handled by code. */
+    const silent = () => new ScriptedLlm([]);
+    const say = (conv: string, text: string, llm: ScriptedLlm, approver: ReturnType<typeof owns> | ReturnType<typeof acting> | null = owns()) =>
+      runAssistantTurn(db, { accountId: acc, conversationId: conv, text, llm, ...(approver ? { approver } : {}) });
+    const statusOf = async (id: string) => (await db.select().from(assistantChanges).where(eq(assistantChanges.id, id)))[0].status;
+
+    it("reads only a message that is nothing but an approval", () => {
+      expect(typedApproval("Approve")).toBe("explicit");
+      expect(typedApproval(" I approve. ")).toBe("explicit");
+      expect(typedApproval("מאשר")).toBe("explicit");
+      expect(typedApproval("yes!")).toBe("yes");
+      expect(typedApproval("כן")).toBe("yes");
+      expect(typedApproval("approve, but make it 250")).toBeNull();
+      expect(typedApproval("yes and also raise the hub price")).toBeNull();
+      expect(typedApproval("don't approve")).toBeNull();
+      expect(typedApproval("")).toBeNull();
+    });
+
+    it("'approve' saves the one waiting card by code: no model call, the same audit as Confirm", async () => {
+      const conv = await talk("our support line is 03 555 0100");
+      const c = await propose(conv, "company", { fields: { supportContact: "03 555 0100" } });
+      const llm = silent();
+      const r = await say(conv, "Approve", llm);
+      expect(r).toMatchObject({ ok: true, applied: true, changeIds: [] });
+      expect(r.ok && r.reply).toBe(`Approved: ${c.summary}. Saved.`);
+      expect(llm.requests).toHaveLength(0);
+      expect(await statusOf(c.id)).toBe("confirmed");
+      expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc)))[0].supportContact).toBe("03 555 0100");
+      const audits = await db.select().from(auditLog).where(and(eq(auditLog.accountId, acc), eq(auditLog.action, "assistant.change_confirmed")));
+      expect(audits.some((x) => (x.details as { changeId?: string }).changeId === c.id && x.actorUserId === owner.id)).toBe(true);
+      // The reply is part of the conversation, so the model knows it was approved.
+      const said = await db.select().from(assistantMessages).where(eq(assistantMessages.conversationId, conv));
+      expect(said.at(-1)).toMatchObject({ role: "assistant", content: `Approved: ${c.summary}. Saved.`, usage: null });
+    });
+
+    it("a draft change says it still needs publishing; a money card can be approved by typing too", async () => {
+      const conv = await talk("the hub is 130 a month");
+      const c = await propose(conv, "prices", { action: "set_entry", lineageId, sku: "HUB", recurring: { charged: true, price: "130", period: "month" } }, { from: "owner", quote: "the hub is 130 a month" });
+      const r = await say(conv, "confirm", silent());
+      expect(r.ok && r.reply).toContain("Saved to the draft. It goes live when you publish it.");
+      expect(await statusOf(c.id)).toBe("confirmed");
+    });
+
+    it("several cards waiting: nothing is saved, the reply points to the cards", async () => {
+      const conv = await talk("x");
+      const a = await propose(conv, "knowledge", { action: "add_fact", topic: "Hours", statement: "Closed on Saturdays." });
+      const b = await propose(conv, "knowledge", { action: "add_fact", topic: "Hours", statement: "Open from 8." });
+      const llm = silent();
+      const r = await say(conv, "approve", llm);
+      expect(r).toMatchObject({ ok: true });
+      expect(r.ok && r.applied).toBeUndefined();
+      expect(r.ok && r.reply).toContain("2 changes are waiting");
+      expect(llm.requests).toHaveLength(0);
+      expect([await statusOf(a.id), await statusOf(b.id)]).toEqual(["proposed", "proposed"]);
+    });
+
+    it("'yes' approves only a card made in the helper's last reply", async () => {
+      const conv = await talk();
+      const llm = new ScriptedLlm([
+        () => ({ content: [{ type: "tool_use", id: "p1", name: "propose_change", input: { area: "knowledge", summary: "New fact: parking", change: { action: "add_fact", topic: "Visits", statement: "There is free parking." } } }] }),
+        () => ({ content: [{ type: "text", text: "I understood: add the fact that there is free parking. Check the card and approve it." }] }),
+        // The later, unrelated question and the "yes" that answers it.
+        () => ({ content: [{ type: "text", text: "Yes, I can also read your website. Do you want that?" }] }),
+        () => ({ content: [{ type: "text", text: "The parking card is still waiting: press Confirm or type approve." }] }),
+      ]);
+      await say(conv, "add a fact: there is free parking", llm);
+      const [card] = await db.select().from(assistantChanges).where(eq(assistantChanges.conversationId, conv));
+      await say(conv, "can you also read my website?", llm);
+      // "yes" now answers the website question, not the card: it goes to the model and saves nothing.
+      const later = await say(conv, "yes", llm);
+      expect(later.ok && later.applied).toBeUndefined();
+      expect(llm.requests).toHaveLength(4);
+      expect(await statusOf(card.id)).toBe("proposed");
+      // The explicit word still approves the one waiting card.
+      expect(await say(conv, "approve", llm)).toMatchObject({ ok: true, applied: true });
+      expect(llm.requests).toHaveLength(4);
+      expect(await statusOf(card.id)).toBe("confirmed");
+    });
+
+    it("'yes' right after the card approves it", async () => {
+      const conv = await talk();
+      const llm = new ScriptedLlm([
+        () => ({ content: [{ type: "tool_use", id: "p1", name: "propose_change", input: { area: "knowledge", summary: "New fact: showroom", change: { action: "add_fact", topic: "Visits", statement: "The showroom is in Haifa." } } }] }),
+        () => ({ content: [{ type: "text", text: "Check the card and approve it." }] }),
+      ]);
+      await say(conv, "add a fact: the showroom is in Haifa", llm);
+      expect(await say(conv, "Yes", llm)).toMatchObject({ ok: true, applied: true });
+      expect(llm.requests).toHaveLength(2);
+    });
+
+    it("the same checks as the button: platform staff, an out-of-date card, a card that waits for another", async () => {
+      const conv = await talk("our address is 5 Pine St");
+      const c = await propose(conv, "company", { fields: { address: "5 Pine St" } });
+      // Platform staff acting as the account: not saved.
+      const staff = await say(conv, "approve", silent(), acting());
+      expect(staff.ok && staff.applied).toBeUndefined();
+      expect(staff.ok && staff.reply).toContain("Not saved");
+      expect(await statusOf(c.id)).toBe("proposed");
+      // The address changed on the form in between: out of date, nothing saved.
+      await db.update(sellerAccounts).set({ address: "9 Form St" }).where(eq(sellerAccounts.id, acc));
+      const stale = await say(conv, "approve", silent());
+      expect(stale.ok && stale.reply).toContain("This setting changed after the proposal");
+      expect(await statusOf(c.id)).toBe("superseded");
+      expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, acc)))[0].address).toBe("9 Form St");
+    });
+
+    it("no card waiting, or no approver given: an ordinary message for the model", async () => {
+      const conv = await talk();
+      const llm = new ScriptedLlm([() => ({ content: [{ type: "text", text: "Nothing is waiting for approval." }] }), () => ({ content: [{ type: "text", text: "Press Confirm on the card." }] })]);
+      expect(await say(conv, "approve", llm)).toMatchObject({ ok: true, reply: "Nothing is waiting for approval." });
+      const c = await propose(conv, "knowledge", { action: "add_fact", topic: "Hours", statement: "Open on Sundays." });
+      // A caller that does not say who is typing (no approver) never approves.
+      await say(conv, "approve", llm, null);
+      expect(llm.requests).toHaveLength(2);
+      expect(await statusOf(c.id)).toBe("proposed");
     });
   });
 

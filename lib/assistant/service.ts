@@ -22,7 +22,8 @@ import { isUuid } from "@/lib/security/ids";
 import { t, type MessageKey } from "@/lib/i18n";
 import { AREAS, publishChangeFor } from "./areas";
 import { missingSettings } from "./missing";
-import { canConfirm, changesOf } from "./changes";
+import { canConfirm, changesOf, confirmChange } from "./changes";
+import { typedApproval } from "./approval";
 import { ASSISTANT_TOOLS, runAssistantTool } from "./tools";
 import { ASSISTANT_PROMPT, RESULT_TEXT, turnContext } from "./wording";
 import type { AssistantView, ChangeCardView, TurnEvent } from "./types";
@@ -113,6 +114,36 @@ export async function conversationView(
   };
 }
 
+/**
+ * The owner typed an approval and nothing else (lib/assistant/approval.ts). Null: not an approval, or no card is
+ * waiting, or a plain "yes" that does not follow a card the helper just made: an ordinary message for the model.
+ * - One card waiting: confirmChange, exactly as the card's Confirm (role, stale check, the area's save, audit).
+ * - Several waiting: nothing is saved; the reply says to approve each on its card.
+ * The reply is built by code. Call after the owner's message is stored.
+ */
+async function typedApprovalTurn(
+  db: Db, a: { accountId: string; conversationId: string; text: string; approver: NonNullable<TurnOptions["approver"]>; now: Date },
+): Promise<{ reply: string; applied?: true; later?: () => Promise<unknown> } | null> {
+  const kind = typedApproval(a.text);
+  if (!kind) return null;
+  const open = (await changesOf(db, a.accountId, a.conversationId)).filter((c) => c.status === "proposed");
+  if (!open.length) return null;
+  if (open.length > 1) return { reply: t("assistant.typed.several", { count: open.length }) };
+  const [card] = open;
+  if (kind === "yes") {
+    // "yes" approves only a card made in the helper's last reply: after the owner's previous message.
+    const [, previous] = await db.select({ at: assistantMessages.createdAt }).from(assistantMessages)
+      .where(and(eq(assistantMessages.accountId, a.accountId), eq(assistantMessages.conversationId, a.conversationId), eq(assistantMessages.role, "user")))
+      .orderBy(desc(assistantMessages.createdAt), desc(assistantMessages.id)).limit(2);
+    if (!previous || card.createdAt < previous.at) return null;
+  }
+  const r = await confirmChange(db, a.approver, a.accountId, card.id, a.now);
+  if (!r.ok) return { reply: t("assistant.typed.not_saved", { summary: card.summary, error: r.error }) };
+  const adapter = AREAS[card.area];
+  const result = adapter.publishKind?.(card.change) ? "assistant.status.published" : adapter.publishPath(card.change) ? "assistant.status.confirmed_draft" : "assistant.status.confirmed";
+  return { reply: t("assistant.typed.approved", { summary: card.summary, result: t(result) }), applied: true, ...(r.later ? { later: r.later } : {}) };
+}
+
 type Msg = Anthropic.Beta.BetaMessageParam;
 /** A message from loosely typed stored blocks (they were the API's own blocks when stored). */
 const msg = (role: "user" | "assistant", content: unknown): Msg => ({ role, content } as unknown as Msg);
@@ -146,7 +177,11 @@ export function historyMessages(rows: Pick<AssistantMessage, "role" | "content" 
 }
 
 export type TurnResult =
-  | { ok: true; reply: string; spoken: string; language: string; changeIds: string[]; cancelled?: true }
+  /**
+   * `applied`: the owner's typed approval saved the waiting card in this turn (by code, no model call).
+   * `later`: work that change leaves for after the response (a website to read): the caller schedules it.
+   */
+  | { ok: true; reply: string; spoken: string; language: string; changeIds: string[]; cancelled?: true; applied?: true; later?: () => Promise<unknown> }
   | { ok: false; error: string };
 
 export type TurnOptions = {
@@ -161,6 +196,11 @@ export type TurnOptions = {
   card?: (c: AssistantChange) => ChangeCardView;
   /** The app page the owner is on (a path under /app/<slug>): for the context only. Anything else is left out. */
   page?: string;
+  /**
+   * Who is typing, for typed approval (lib/assistant/approval.ts): with it, "approve" confirms the one waiting card
+   * through confirmChange (which checks the role again). Without it a typed approval is an ordinary message.
+   */
+  approver?: Pick<AccountAccess, "role" | "actingAs"> & { user: { id: string } };
 };
 
 /** The owner's page for the turn context: a path of this account's app (no query, at most 200 characters), else null. */
@@ -180,7 +220,9 @@ export function pageOf(raw: unknown, slug: string): string | null {
 export async function runAssistantTurn(db: Db, args: TurnOptions): Promise<TurnResult> {
   const emit = (e: TurnEvent) => { try { args.onEvent?.(e); } catch { /* a closed stream must not stop the turn */ } };
   const r = await turn(db, args, emit);
-  emit(r.ok ? { type: "done", reply: r.reply, spoken: r.spoken, language: r.language, changeIds: r.changeIds, ...(r.cancelled ? { cancelled: true } : {}) } : { type: "error", error: r.error });
+  emit(r.ok
+    ? { type: "done", reply: r.reply, spoken: r.spoken, language: r.language, changeIds: r.changeIds, ...(r.cancelled ? { cancelled: true } : {}), ...(r.applied ? { applied: true } : {}) }
+    : { type: "error", error: r.error });
   return r;
 }
 
@@ -203,6 +245,14 @@ async function turn(db: Db, args: TurnOptions, emit: (e: TurnEvent) => void): Pr
     return m;
   };
   await store({ role: "user", content: text });
+  // A typed approval is handled by code: the waiting card is confirmed as its button does, with no model call.
+  const typed = args.approver ? await typedApprovalTurn(db, { accountId: args.accountId, conversationId: conv.id, text, approver: args.approver, now: clock() }) : null;
+  if (typed) {
+    await store({ role: "assistant", content: typed.reply });
+    await db.update(assistantConversations).set({ updatedAt: clock() }).where(eq(assistantConversations.id, conv.id));
+    emit({ type: "text_delta", text: typed.reply });
+    return { ...done(typed.reply, []), ...(typed.applied ? { applied: true as const } : {}), ...(typed.later ? { later: typed.later } : {}) };
+  }
   // Setup work has its own monthly budget per account: at or over it, no model call (the reply says so).
   if ((await setupBudget(db, args.accountId, clock())).exceeded) {
     const refused = t("assistant.setup_budget", { budget: setupBudgetText() });

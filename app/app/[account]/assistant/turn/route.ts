@@ -5,6 +5,8 @@
  * Sign-in: proxy.ts; account access and the role: here, on the server. Platform staff (acting as) may read the
  * conversation but not send: the assistant only makes changes for the account's own members to confirm.
  */
+import { after } from "next/server";
+import { revalidatePath } from "next/cache";
 import { appDb, requireAccount } from "@/lib/auth/account";
 import { canConfirm } from "@/lib/assistant/changes";
 import { getConversation, runAssistantTurn, changeCard } from "@/lib/assistant/service";
@@ -37,10 +39,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ account
       let open = true;
       const send = (e: TurnEvent) => { if (open) { try { controller.enqueue(enc.encode(line(e))); } catch { open = false; } } };
       send({ type: "turn", conversationId, language: turnLanguage(language, text) });
-      await runAssistantTurn(appDb, {
+      const r = await runAssistantTurn(appDb, {
         accountId: a.account.id, conversationId, text, language, llm, signal: req.signal, onEvent: send, card: (c) => changeCard(c, a.account.slug),
         page: typeof body?.page === "string" ? body.page : undefined,
+        // Typed approval ("approve"): confirmed for this member, as the card's Confirm action does.
+        approver: a,
       });
+      // A typed approval saved a card: the pages show it (the panel also refreshes), and a confirmed website is read
+      // after the response, as on the Sources page. Inside a stream these may be refused: then the website is read now.
+      if (r.ok && r.applied) { try { revalidatePath(`/app/${a.account.slug}`, "layout"); } catch { /* the panel refreshes the page */ } }
+      if (r.ok && r.later) {
+        const later = r.later;
+        try { after(later); } catch { await later().catch((e) => console.error("[assistant] follow-up failed", e)); }
+      }
       open = false;
       try { controller.close(); } catch { /* already closed by the client */ }
     },

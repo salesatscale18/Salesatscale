@@ -286,6 +286,8 @@ export function AssistantPanel({ slug }: { slug: string }) {
       },
     });
     if (done.type === "error") setError(done.error);
+    // A typed approval saved a card: the page behind the panel shows the change.
+    if (done.type === "done" && done.applied) router.refresh();
     apply(await api.state(conv));
     setPending(null);
     setBusy(false);
