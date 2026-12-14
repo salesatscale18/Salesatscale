@@ -10,8 +10,8 @@ import { gapNotes, PART_LABEL } from "./summaries";
 import { GROUP_LABEL, PART_ICON, PlaybookHeader } from "./shell";
 import { AnchorRedirect, HowItSounds } from "./home-client";
 
-/** Parts added in P11, tagged "New" as the one-page section list did. */
-const NEW_PARTS: ReadonlySet<string> = new Set(["opening", "plays", "after"]);
+/** Parts added in P11 (and Conversation flow, Dec 2026), tagged "New" as the one-page section list did. */
+const NEW_PARTS: ReadonlySet<string> = new Set(["flow", "opening", "plays", "after"]);
 
 /**
  * Setup · Playbook (board PlaybookHome): the whole agent on one page of plain

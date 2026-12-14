@@ -17,7 +17,9 @@ describe("parts: order, groups, keys", () => {
     expect(PART_GROUPS.map((g) => g.group)).toEqual(["who", "conversation", "rules", "after"]);
   });
   it("Previous / Next follow the menu, none at the ends", () => {
-    expect(partNeighbours("agent")).toEqual({ previous: null, next: "opening" });
+    expect(partNeighbours("agent")).toEqual({ previous: null, next: "flow" });
+    // Conversation flow opens the conversation group (steps manager WP1).
+    expect(partNeighbours("flow")).toEqual({ previous: "agent", next: "opening" });
     // Offers (its own part since the offers list) sits between Objections and How a deal closes.
     expect(partNeighbours("offers")).toEqual({ previous: "objections", next: "close" });
     expect(partNeighbours("close")).toEqual({ previous: "offers", next: "limits" });
