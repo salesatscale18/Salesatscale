@@ -560,7 +560,8 @@
 [dir="rtl"] .pb-q-menu__item--sub .sas-ico, [dir="rtl"] .pb-q-menu__item--back .sas-ico { transform: scaleX(-1); }
 @media (max-width: 767px) {
   /* Phone: no drag and no ↑ / ↓ beside the row; ⋮ > Move up / Move down instead. */
-  .sas-app .pb-q__handle, .pb-q__updown { display: none; }
+  .sas-app .pb-q__handle, .pb-q__updown, .pb-q-list .pb-row__lead { display: none; }
+  .pb-q-list .pb-row--item:has(> .pb-row__lead) { grid-template-columns: minmax(0, 1fr) auto; }
   .sas-app .pb-q-menu__item--phone { display: flex; }
   .sas-app .pb-q-menu__item { min-height: 44px; }
   .pb-q-list .pb-row--item .pb-row__actions { flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
