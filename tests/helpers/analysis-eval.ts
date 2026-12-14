@@ -10,7 +10,8 @@
  * asked about the top candidates by token overlap, so a model-backed matcher's calls stay bounded (matcherCallBound).
  */
 import type { SuggestionEvidence } from "@/db/schema";
-import { factTokens, nearDuplicate, numberKey } from "@/lib/pipeline/dedup";
+import { nearDuplicate, numberKey } from "@/lib/pipeline/dedup";
+import { contentTokens, overlapScore } from "@/lib/pipeline/similarity";
 import {
   normalizeQuote, normalizeStatement, openerPayloadTopics, verifyQuote, type CorpusIndex, type EvidenceCheck, type SuggestionKind, type SuggestionPayload,
 } from "@/lib/pipeline/validate";
@@ -46,25 +47,8 @@ export interface Matcher {
   same(a: string, b: string): Promise<boolean>;
 }
 
-const STOP = new Set([
-  "a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "by", "at", "from", "is", "are", "be", "it", "its", "this", "that", "as",
-  "we", "you", "your", "our", "they", "their", "can", "will", "not", "no", "do", "does", "per", "each", "about", "up", "any", "all", "has", "have",
-  "when", "which", "who", "than", "there", "into", "only", "also", "more", "most", "one", "s",
-]);
-/** Content words of a text (lib/pipeline/dedup.ts factTokens, common words dropped, a plural "s" folded). */
-export function contentTokens(text: string): Set<string> {
-  return new Set(factTokens(text).filter((t) => !STOP.has(t)).map((t) => (t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t)));
-}
-
-/** Shared content words / content words of the shorter text (0 to 1). */
-export function overlapScore(a: string, b: string): number {
-  const A = contentTokens(a);
-  const B = contentTokens(b);
-  if (A.size === 0 || B.size === 0) return 0;
-  let shared = 0;
-  for (const t of A) if (B.has(t)) shared++;
-  return shared / Math.min(A.size, B.size);
-}
+/** Content words and their overlap: the production code's (lib/pipeline/similarity.ts), also used by the same-meaning check. */
+export { contentTokens, overlapScore };
 
 /** Every number of `a` is in `b` (a text with no numbers agrees with anything). */
 export function numbersAgree(a: string, b: string): boolean {

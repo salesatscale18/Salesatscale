@@ -42,7 +42,7 @@ import { ensureDraft, entriesOf, listPriceLists, setEntry } from "@/lib/pricing/
 import { applyLimitToPlaybook, effectiveSetting, limitPreview, type LimitContext, type LimitPreview } from "./limits";
 import { itemsOf, setDraftItemTexts } from "@/lib/catalog/service";
 import { estimateCostMicros, modelFor } from "@/lib/ai/models";
-import { AiBudgetError, budgetGuarded, setupBudget } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, SAME_MEANING_USAGE_ACTION, setupBudget } from "@/lib/ai/usage";
 import { isUuid } from "@/lib/security/ids";
 import {
   assembleCorpus, estimateAnalysis, inputHash, LARGE_CORPUS_TOKENS, sourceChunks, tokensOf, trimCorpus,
@@ -59,9 +59,10 @@ import { FACTS_INSTRUCTION, FACTS_ONE_SOURCE_INSTRUCTION, factsInstruction, KNOW
 import { playbookInstruction, PROMPT_VERSION as PLAYBOOK_VERSION, type EarlierSuggestions, type PlaybookStageData } from "./prompts/playbook";
 import { FACTS_TOOL, PLAYBOOK_TOOL, PROMPT_VERSION as SYSTEM_VERSION } from "./prompts/system";
 import { suggestionRisk } from "./risk";
+import { checkSameMeaning, SAME_MEANING_MAX_TOKENS, type SameMeaningStats } from "./same-meaning";
 import {
   guardCustomerSpecific, limitSetting, noEvidenceCheck, normalizeQuote, normalizeStatement, openerPayloadTopics, parseFactsOutput, parsePlaybookOutput,
-  type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
+  type CleanSuggestion, type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
   type SuggestionKind, type SuggestionPayload, type UpdateTarget,
 } from "./validate";
 
@@ -111,6 +112,11 @@ export type PlaybookRunResult = {
   removedBefore?: number;
   /** `updates` the model gave that named no item of the playbook or waiting suggestion: dropped (validate.ts). Missing on older runs. */
   updatesUnmatched?: number;
+  /**
+   * The same-meaning check (same-meaning.ts): what it asked and decided, and its light model's spend (also counted in
+   * the setup budget through an audit entry, SAME_MEANING_USAGE_ACTION). Missing on older runs.
+   */
+  sameMeaning?: SameMeaningStats & { model: string; inputTokens: number; outputTokens: number; costMicros: number };
 };
 
 /** pipeline_runs.usage: token counts at the top level (the usage roll-up reads them), results under `result`. */
@@ -248,7 +254,7 @@ export function updateTargets(playbook: Playbook | null, waiting: readonly Sugge
  */
 async function playbookStage(
   db: Db, accountId: string, callsInCorpus: number, opts: { sources?: readonly { id: string; changed: boolean }[]; firstRun?: boolean } = {},
-): Promise<{ data: PlaybookStageData; updatable: UpdateTarget[] }> {
+): Promise<{ data: PlaybookStageData; updatable: UpdateTarget[]; playbook: Playbook | null; waiting: SuggestionPayload[] }> {
   const facts = await db
     .select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, status: knowledgeFacts.status })
     .from(knowledgeFacts)
@@ -282,6 +288,8 @@ async function playbookStage(
       ...(earlier ? { earlierSuggestions: earlier } : {}),
     },
     updatable: updateTargets(playbook, waiting.map((x) => x.payload)),
+    playbook,
+    waiting: waiting.map((x) => x.payload),
   };
 }
 
@@ -334,6 +342,8 @@ export type AnalysisPlan = {
   /** PDFs of factsSources that stage 1 also reads as pages (only with a file store; documents.ts). */
   documents: DocumentRef[];
   model: string;
+  /** The light model of the same-meaning check after stage 2 (same-meaning.ts). Missing: the default of "pipeline_light". */
+  lightModel?: string;
   facts: { hash: string; reuse: boolean };
   /** The stage 2 hash with today's facts; recomputed after stage 1 when it runs. */
   playbook: { hash: string; reuse: boolean };
@@ -434,6 +444,7 @@ export async function planAnalysis(
   const list = await loadCorpusSources(db, accountId);
   if (list.length === 0) return null;
   const model = modelFor("pipeline", env);
+  const lightModel = modelFor("pipeline_light", env);
   const corpus = assembleCorpus(list);
   const corpusTokens = tokensOf(corpus);
   const large = corpusTokens > LARGE_CORPUS_TOKENS;
@@ -471,10 +482,11 @@ export async function planAnalysis(
     knownFactsTokens: known.length ? tokensOf(JSON.stringify(knownForModel(known))) : 0,
     documentTokens: documents.reduce((n, d) => n + d.pages * DOCUMENT_PAGE_TOKENS, 0),
     model,
+    lightModel,
   });
   return {
     sources: list, changed: list.filter((s) => s.changed).length, corpus, corpusTokens, large,
-    factsScope, factsSources, factsCorpus, factsLarge, documents, model,
+    factsScope, factsSources, factsCorpus, factsLarge, documents, model, lightModel,
     facts: { hash: factsHash, reuse: factsReuse }, playbook: { hash: pbHash, reuse: pbReuse }, estimate,
     token: `${factsHash.slice(0, 16)}${pbHash.slice(0, 16)}`,
     firstRun: factsReuse ? false : noAnalysisYet,
@@ -818,7 +830,7 @@ export async function executeAnalysis(
   if (runs.playbookRunId) {
     const id = runs.playbookRunId;
     const calls = plan.sources.filter((s) => s.kind === "call").length;
-    const { data, updatable } = await playbookStage(db, accountId, calls, { sources: plan.sources, firstRun: plan.firstRun === true });
+    const { data, updatable, playbook, waiting } = await playbookStage(db, accountId, calls, { sources: plan.sources, firstRun: plan.firstRun === true });
     const stage2Sources = plan.large ? trimCorpus(plan.sources) : plan.sources;
     const corpus = plan.large ? assembleCorpus(stage2Sources) : plan.corpus;
     const hash = playbookHash(plan.model, corpus, data);
@@ -837,10 +849,13 @@ export async function executeAnalysis(
         const raw = parsePlaybookOutput(res.tool!.input, index, { skus: new Set(data.catalog.map((c) => c.sku)), updatable });
         // One customer's material (stage 1's customer_specific) never reaches plays or objections.
         const guard = guardCustomerSpecific(raw.suggestions, await customerNotesOf(db, accountId, plan.sources.map((s) => s.id)), index);
-        const parsed = { ...raw, suggestions: guard.suggestions, dropped: raw.dropped + guard.dropped.length };
         // What the owner removed before stays removed: the same content arrives as removed (undo is on the review page).
-        const removed = await removedContentKeys(db, accountId);
-        const isRemoved = (s: { payload: SuggestionPayload }) => removed.has(contentKey(s.payload));
+        const removedPayloads = await removedSuggestionPayloads(db, accountId);
+        const removed = new Set(removedPayloads.map(contentKey));
+        // The same meaning in other words (same-meaning.ts): never fails the run; anything that goes wrong keeps both.
+        const same = await sameMeaningStep(db, llm, accountId, id, plan.lightModel ?? modelFor("pipeline_light"), guard.suggestions, { removed: removedPayloads, waiting, playbook });
+        const parsed = { ...raw, suggestions: same.suggestions, dropped: raw.dropped + guard.dropped.length };
+        const isRemoved = (s: CleanSuggestion) => removed.has(contentKey(s.payload)) || same.removed.has(s);
         if (parsed.suggestions.length) {
           // created_at one millisecond apart keeps the model's order (lists sort by it).
           const at = Date.now();
@@ -855,6 +870,7 @@ export async function executeAnalysis(
           customerGuard: { dropped: guard.dropped.length, items: guard.dropped.slice(0, 50) },
           removedBefore: parsed.suggestions.filter(isRemoved).length,
           updatesUnmatched: raw.updatesUnmatched,
+          sameMeaning: same.record,
         }, null);
         result.playbook = { reused: false, suggestions: parsed.suggestions.length };
       } catch (e) {
@@ -1191,11 +1207,42 @@ export const APPLIED_ON_APPROVAL: ReadonlySet<SuggestionKind> = new Set(["limit"
 /** How far back an undecided suggestion of an earlier analysis is still shown. */
 export const CARRY_DAYS = 90;
 
-/** The content of every suggestion the owner removed (any run): a new one with the same content arrives as removed. */
-async function removedContentKeys(db: Db, accountId: string): Promise<Set<string>> {
+/** Every suggestion the owner removed (any run): a new one with the same content (contentKey), or the same meaning (same-meaning.ts), arrives as removed. */
+async function removedSuggestionPayloads(db: Db, accountId: string): Promise<SuggestionPayload[]> {
   const rows = await db.select().from(playbookSuggestions)
-    .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.status, "rejected")));
-  return new Set(rows.map((r) => contentKey(asSuggestion(r).payload)));
+    .where(and(eq(playbookSuggestions.accountId, accountId), eq(playbookSuggestions.status, "rejected")))
+    .orderBy(asc(playbookSuggestions.createdAt), asc(playbookSuggestions.id));
+  return rows.map((r) => asSuggestion(r).payload);
+}
+
+/**
+ * The same-meaning check of a playbook run (same-meaning.ts), its votes asked of the light model through the run's
+ * model client (plain requests). Its spend is written as an audit entry (SAME_MEANING_USAGE_ACTION), so the usage
+ * roll-up prices it at the light model's rates; the run's own usage stays stage 2's. Never throws.
+ */
+async function sameMeaningStep(
+  db: Db, llm: PipelineLlm, accountId: string, runId: string, model: string, suggestions: CleanSuggestion[],
+  ctx: { removed: SuggestionPayload[]; waiting: SuggestionPayload[]; playbook: Playbook | null },
+): Promise<{ suggestions: CleanSuggestion[]; removed: Set<CleanSuggestion>; record: NonNullable<PlaybookRunResult["sameMeaning"]> }> {
+  let usage = noUsage();
+  const ask = async (prompt: string) => {
+    const res = await llm.create({ model, effort: "low", corpus: "", cacheCorpus: false, instruction: prompt, maxTokens: SAME_MEANING_MAX_TOKENS, fallbacks: false, plain: true });
+    usage = addUsage(usage, res.usage);
+    return res.text ?? "";
+  };
+  const r = await checkSameMeaning(suggestions, ctx, ask);
+  const costMicros = estimateCostMicros(model, usage) ?? 0;
+  if (r.stats.calls > 0) {
+    try {
+      await writeAudit(db, null, {
+        accountId, action: SAME_MEANING_USAGE_ACTION, targetType: "pipeline_run", targetId: runId,
+        details: { model, calls: r.stats.calls, usage: { ...usage }, costMicros },
+      });
+    } catch (e) {
+      console.error("[pipeline] could not record the same-meaning check's usage", e instanceof Error ? e.message : String(e));
+    }
+  }
+  return { suggestions: r.suggestions, removed: r.removed, record: { ...r.stats, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costMicros } };
 }
 
 /** An accepted (or edited) suggestion that a save still has to merge into the draft. */

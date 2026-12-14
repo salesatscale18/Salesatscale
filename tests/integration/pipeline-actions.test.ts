@@ -104,7 +104,8 @@ describe("pipeline screens and actions", () => {
     process.env.ANTHROPIC_API_KEY = "test-key-not-used";
     const page = await html(SourcesPage({ ...params, searchParams: Promise.resolve({ analyze: "confirm" }) }));
     expect(page).toContain("Start analysis");
-    expect(page).toMatch(/It makes 2 AI requests and costs about \$0\.\d+/);
+    // Two stages, plus the same-meaning check's votes at their most (lib/pipeline/same-meaning.ts: 60 pairs x 3 votes).
+    expect(page).toMatch(/It makes 182 AI requests and costs about \$0\.\d+/);
     const token = page.match(/name="token" value="([0-9a-f]+)"/)![1];
     expect(await go(pipeline.analyzeAction(form({ slug, token: "stale", back: "sources" })))).toContain("analyze_error=changed");
     expect(await go(pipeline.analyzeAction(form({ slug, token, back: "draft" })))).toBe(`/app/${slug}/setup/playbook/draft?analyzing=1#an-h`);

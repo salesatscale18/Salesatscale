@@ -134,7 +134,8 @@ describe("knowledge -> playbook pipeline", () => {
     expect(plan.corpus).toContain(`<section source="${callId}" locator="06:12" heading="Buyer">`);
     expect(plan.large).toBe(false);
     expect(plan.facts.reuse).toBe(false);
-    expect(plan.estimate.stages.map((s) => [s.stage, s.model])).toEqual([["facts", SONNET], ["playbook", SONNET]]);
+    // The same-meaning check after stage 2 runs on the light model, estimated at its most pairs.
+    expect(plan.estimate.stages.map((s) => [s.stage, s.model])).toEqual([["facts", SONNET], ["playbook", SONNET], ["same_meaning", HAIKU]]);
     expect(plan.estimate.costMicros).toBeGreaterThan(0);
     // Same sources, same corpus and hash.
     const again = (await planAnalysis(db, acc))!;
@@ -405,7 +406,7 @@ describe("knowledge -> playbook pipeline", () => {
     const plan = (await planAnalysis(db, acc))!;
     expect(plan.facts.reuse).toBe(true);
     expect(plan.playbook.reuse).toBe(false);
-    expect(plan.estimate.stages.map((s) => s.stage)).toEqual(["playbook"]);
+    expect(plan.estimate.stages.map((s) => s.stage)).toEqual(["playbook", "same_meaning"]);
     const only = new ScriptedPipelineLlm([() => ({ tool: { name: PLAYBOOK_TOOL, input: pb } })]);
     await analyzeSources(db, only, acc);
     expect(only.requests).toHaveLength(1);

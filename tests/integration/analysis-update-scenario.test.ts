@@ -70,7 +70,7 @@ describe("update scenario: the free setup", () => {
       expect(plan.factsScope).toBe("changed");
       expect(plan.factsSources.map((s) => s.id).sort()).toEqual([changed.changed, changed.added].sort());
       expect(plan.facts.reuse).toBe(false);
-      expect(plan.estimate.stages.map((s) => s.stage)).toEqual(["facts", "playbook"]);
+      expect(plan.estimate.stages.map((s) => s.stage)).toEqual(["facts", "playbook", "same_meaning"]);
     });
   }
 

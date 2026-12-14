@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { playbookSuggestions } from "@/db/schema";
 import type { Db } from "@/db/types";
 import type { Actor } from "@/lib/accounts/audit";
-import { ScriptedPipelineLlm } from "@/lib/pipeline/llm";
+import { ScriptedPipelineLlm, type PlainAnswerer } from "@/lib/pipeline/llm";
 import { analyzeSources, approveAllSuggestedFacts, decideSuggestion, editSuggestion, latestSuggestions, listRuns, runData, saveSuggestionsToDraft, type PlaybookRunResult } from "@/lib/pipeline/service";
 import { addCall, updateNote } from "@/lib/sources/service";
 import { replayInputs, type Recording } from "../../scripts/eval-analysis/estimate";
@@ -123,10 +123,11 @@ export async function prepareUpdate(
  * Run 2 replayed from a recording of a paid run 2 (recording-run2.json; free: ScriptedPipelineLlm answers with the
  * recorded tool outputs, the recorded source ids swapped for this seeding's). `prompt`: the prompt the recording was
  * made with; v7 goes through WithV7Instruction as the paid run did (the scripted model ignores the request, so this
- * only keeps the path the same).
+ * only keeps the path the same). `answer`: the scripted replies to the same-meaning check's votes (lib/pipeline/
+ * same-meaning.ts); without it every vote fails, as when the light model is unavailable, and the check keeps both.
  */
-export async function replaySecondRun(db: Db, seeded: SeededCompany, recording: Recording, prompt: EvalPrompt) {
-  const scripted = new ScriptedPipelineLlm(replayInputs(recording, seeded.ids).map((x) => () => ({ tool: x })));
+export async function replaySecondRun(db: Db, seeded: SeededCompany, recording: Recording, prompt: EvalPrompt, answer?: PlainAnswerer) {
+  const scripted = new ScriptedPipelineLlm(replayInputs(recording, seeded.ids).map((x) => () => ({ tool: x })), answer);
   const r = await analyzeSources(db, prompt === "v7" ? new WithV7Instruction(scripted) : scripted, seeded.accountId, { store: null });
   if (r.failed) throw new Error(`update scenario: the replay of run 2 failed: ${r.failed}`);
   return r;

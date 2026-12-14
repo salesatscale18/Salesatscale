@@ -41,10 +41,11 @@ const MONEY_LEGAL: RegExp[] = [
 ];
 
 /**
- * Payload keys that hold no seller-facing text (ids, enums, call outcomes), and `updates`: the text an item
- * replaces (already in the playbook; the "replaces" outcome makes the item one to decide alone).
+ * Payload keys that hold no seller-facing text (ids, enums, call outcomes), `updates`: the text an item
+ * replaces (already in the playbook; the "replaces" outcome makes the item one to decide alone), and `sameAs`: the
+ * identity key of a waiting suggestion (same-meaning.ts), never shown.
  */
-const SKIP_KEYS = new Set(["kind", "key", "stage", "outcome", "play", "sku", "setting", "askedInCalls", "updates"]);
+const SKIP_KEYS = new Set(["kind", "key", "stage", "outcome", "play", "sku", "setting", "askedInCalls", "updates", "sameAs"]);
 
 function texts(v: unknown, out: string[] = []): string[] {
   if (typeof v === "string") out.push(v);

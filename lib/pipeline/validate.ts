@@ -33,9 +33,25 @@ const s = (v: unknown, max = 2000) => (typeof v === "string" ? v.replace(/\s+/g,
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-/** Same statement, whatever the case, spacing, quotes or end punctuation. */
+/**
+ * Same statement, whatever the case, spacing, quotes or punctuation (anywhere in the text: "25 years, with the owner."
+ * is "25 years with the owner"). What punctuation means in a number stays: a decimal point or comma between digits
+ * ("2.5"), a percent sign, a minus before a number; a thousands separator is dropped ("1,000" is "1000"). Keys are
+ * computed from payloads when read (identity.ts), never stored, so old and new rows compare the same way.
+ */
 export function normalizeStatement(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim().replace(/[\s.!?؟;:,]+$/u, "");
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/["'“”‘’`׳״]/gu, "")
+    .replace(/(\d),(?=\d{3}(?!\d))/gu, "$1")
+    .replace(/\p{P}/gu, (ch: string, at: number, all: string) => {
+      if (ch === "%") return ch;
+      const before = all[at - 1] ?? "";
+      const after = all[at + 1] ?? "";
+      if ((ch === "." || ch === ",") && /\d/u.test(before) && /\d/u.test(after)) return ch;
+      if (ch === "-" && /\d/u.test(after) && !/[\p{L}\p{N}]/u.test(before)) return ch;
+      return " ";
+    })
+    .replace(/\s+/g, " ").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +272,8 @@ export type SuggestionPayload =
   | { kind: "field"; key: string; label: string; labelHe: string; stage: FieldStage; example: string; exampleHe: string; askedInCalls: number }
   /** `stage`: the question's role the analysis suggested (decision 1); missing on older runs = helps the pitch. */
   | { kind: "discovery_question"; label: string; question: string; questionHe: string; askedInCalls: number; stage?: FieldStage; updates?: string }
-  | { kind: "objection"; objection: string; objectionHe: string; answer: string; answerHe: string; outcome: string }
+  /** `sameAs`: see LimitPayload. */
+  | { kind: "objection"; objection: string; objectionHe: string; answer: string; answerHe: string; outcome: string; sameAs?: string }
   | LimitPayload
   | { kind: "never"; rule: string; ruleHe: string; updates?: string }
   | OpenerPayload
@@ -297,6 +314,12 @@ export type LimitPayload = {
   sku?: string;
   qty?: number;
   when?: string;
+  /**
+   * The target (identity.ts targetKey) of the waiting suggestion this one says the same as, set by the same-meaning
+   * check (same-meaning.ts) on objections and limits, which have no `updates`: the newer replaces the older on the
+   * review page. Never shown and never merged.
+   */
+  sameAs?: string;
 };
 
 const SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;

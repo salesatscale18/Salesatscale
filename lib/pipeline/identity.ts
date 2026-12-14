@@ -14,10 +14,12 @@
  * A never-do rule, discovery question or play fact that names the item it
  * updates (`updates`, playbook-v8: validate.ts keeps it only when that item
  * exists) takes that item's target, so it supersedes a waiting suggestion with
- * that target on the review page; its contentKey stays its own content.
+ * that target on the review page; its contentKey stays its own content. An objection or limit the same-meaning check
+ * found to say the same as a waiting suggestion carries that suggestion's target in `sameAs` (same-meaning.ts), with
+ * the same effect.
  *
  * Words are compared as lib/pipeline/validate.ts normalizeStatement does
- * (case, punctuation and spacing ignored).
+ * (case, punctuation anywhere in the text and spacing ignored).
  */
 import { limitSetting, normalizeStatement, openerPayloadTopics, type SuggestionPayload } from "./validate";
 
@@ -29,6 +31,7 @@ export function targetKey(p: SuggestionPayload): string {
     case "never": return join("never", n(p.updates || p.rule));
     case "discovery_question": return join("discovery_question", n(p.updates || p.question));
     case "play_content": return join("play_content", p.play, n(p.updates || p.content));
+    case "objection": case "limit": return p.sameAs || ownTarget(p);
     default: return ownTarget(p);
   }
 }
@@ -52,7 +55,8 @@ function ownTarget(p: SuggestionPayload): string {
 }
 
 export function contentKey(p: SuggestionPayload): string {
-  const target = targetKey(p);
+  // Always the suggestion's own target: a removed rule stays removed whichever item a later suggestion names.
+  const target = ownTarget(p);
   switch (p.kind) {
     case "goal": case "tone": return join(target, n(p.text));
     case "opener": return join(target, openerPayloadTopics(p).map((x) => n(x.en || x.he)).join(","), n(p.openingQuestion));
@@ -61,8 +65,7 @@ export function contentKey(p: SuggestionPayload): string {
     case "play_card": return join(target, n(p.when), p.do.map(n).join(","), n(p.example), n(p.notThis));
     case "catalog_item": return join(target, n(p.plainName), n(p.valueLine));
     case "limit": return join(target, n(p.rule), p.maxDiscountPercent, p.qty ?? "", n(p.when));
-    // Its own content: a removed rule stays removed whichever item a later suggestion names in `updates`.
-    default: return ownTarget(p);
+    default: return target;
   }
 }
 

@@ -115,8 +115,9 @@ class CappedPipelineLlm implements PipelineLlm {
   recorded: RecordedCall[] = [];
   constructor(private inner: PipelineLlm, private meter: SpendMeter) {}
   async create(req: PipelineRequest): Promise<PipelineResponse> {
-    const input = tokensOf(SYSTEM_PROMPT) + tokensOf(req.corpus) + tokensOf(req.instruction) + 3_000;
-    const maxTokens = this.meter.allow(req.model, input, req.maxTokens, 4_000);
+    // A plain request (the same-meaning check's vote) is its instruction only, and a few output tokens.
+    const input = req.plain ? tokensOf(req.instruction) + 50 : tokensOf(SYSTEM_PROMPT) + tokensOf(req.corpus) + tokensOf(req.instruction) + 3_000;
+    const maxTokens = this.meter.allow(req.model, input, req.maxTokens, req.plain ? 1 : 4_000);
     const res = await this.inner.create({ ...req, maxTokens });
     this.meter.add(res.model, res.usage);
     if (res.tool) this.recorded.push({ tool: res.tool.name, input: res.tool.input, model: res.model, usage: res.usage });

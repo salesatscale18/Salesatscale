@@ -42,7 +42,7 @@
  * cost back.
  */
 import { cache } from "react";
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { assistantMessages, auditLog, messages, pipelineRuns, sellerAccounts, voiceSessions } from "@/db/schema";
 import { formatMoney } from "@/lib/domain/money";
@@ -123,7 +123,8 @@ async function rollup(db: Db, accountId: string | null, now: Date, parts: Readon
     .from(assistantMessages)
     .where(and(isNotNull(au), gte(assistantMessages.createdAt, from), accountId ? eq(assistantMessages.accountId, accountId) : undefined))
     .groupBy(sql`1`);
-  // Automatic agent-name versions: one audit entry per model call, its tokens in details.usage (setup spend).
+  // Automatic agent-name versions (one audit entry per model call) and the analysis's same-meaning check (one per
+  // analysis): tokens in details.usage, priced by details.model (setup spend).
   const nu = sql`(${auditLog.details}->'usage')`;
   const nameRows = !parts.has("names") ? [] : await db
     .select({
@@ -135,7 +136,7 @@ async function rollup(db: Db, accountId: string | null, now: Date, parts: Readon
       cacheWrite: sql<string>`coalesce(sum((${nu}->>'cacheWriteTokens')::bigint), 0)`,
     })
     .from(auditLog)
-    .where(and(eq(auditLog.action, NAMES_USAGE_ACTION), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
+    .where(and(inArray(auditLog.action, [NAMES_USAGE_ACTION, SAME_MEANING_USAGE_ACTION]), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
     .groupBy(sql`1`);
   const merged = new Map<string, { model: string; calls: number; input: number; output: number; cacheRead: number; cacheWrite: number }>();
   for (const r of [...rows, ...runRows, ...assistantRows, ...nameRows]) {
@@ -198,6 +199,11 @@ async function voiceRollup(db: Db, accountId: string | null, from: Date): Promis
 export const TRANSCRIPTION_USAGE_ACTION = "source.transcribed";
 /** The audit action one automatic agent-name model call writes (lib/agent/names-auto.ts; tokens in `details.usage`). */
 export const NAMES_USAGE_ACTION = "agent.names_generated";
+/**
+ * The audit action that holds the usage of the source analysis's same-meaning check (lib/pipeline/same-meaning.ts):
+ * its light-model votes, priced at that model's rates (the playbook run's own row is priced at the main model's).
+ */
+export const SAME_MEANING_USAGE_ACTION = "pipeline.same_meaning_checked";
 
 /** Call-recording transcriptions since `from`, per model: no tokens, the stored cost (audio seconds x price). */
 async function transcriptionRollup(db: Db, accountId: string | null, from: Date): Promise<ModelUsage[]> {
