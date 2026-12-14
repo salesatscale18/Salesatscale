@@ -47,6 +47,7 @@ const { ensureDraftVersion, publishDraftVersion } = await import("@/lib/agent/se
 const { createSimulatedBuyer, startSimulatorConversation, resolveChatLink } = await import("@/lib/simulator/service");
 const { buyerVoiceGate, buyerVoiceState, setVoiceBuyerCalls, startBuyerVoiceCall, SHOWN_BLOCKS } = await import("@/lib/voice/buyer");
 const { callRunsFlow } = await import("@/lib/voice/flow-support");
+const { resolveRecordingSettings } = await import("@/lib/voice/recording-settings");
 const { saveVoiceBuyerCallsAction } = await import("@/app/app/[account]/settings/voice-actions");
 const { VoiceSection } = await import("@/app/app/[account]/settings/voice");
 const { endMyVoiceCallAction, startVoiceCallAction } = await import("@/app/app/[account]/setup/test-lab/voice-actions");
@@ -63,6 +64,8 @@ const steps = () => SALES_STAGE_IDS.map((id) => ({ id, kind: id }));
 /** A flow calls cannot run: a later step kind. */
 const BAD = { v: 1, steps: [...steps(), { id: "book_meeting", kind: "book_meeting" }] };
 const BAD_SENTENCE = 'Calls cannot run the step "Book a meeting" yet.';
+/** A flow with three problems: BAD's, plus two more later step kinds. */
+const BAD3 = { v: 1, steps: [...BAD.steps, { id: "present", kind: "present" }, { id: "qualify", kind: "qualify" }] };
 /** A flow calls can run: Recommend off. */
 const OK = { v: 1, steps: steps().map((s) => (s.id === "recommend" ? { ...s, on: false } : s)) };
 
@@ -115,6 +118,9 @@ describe("the flow used in these tests", () => {
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.reasons[0].message).toBe(BAD_SENTENCE);
     expect(callRunsFlow(OK)).toEqual({ ok: true });
+    const bad3 = callRunsFlow(BAD3);
+    expect(!bad3.ok && bad3.reasons.length).toBe(3);
+    if (!bad3.ok) expect(bad3.reasons[0].message).toBe(BAD_SENTENCE);
   });
 });
 
@@ -159,33 +165,55 @@ describe("A. turning buyer calls on re-checks the live version", () => {
     }
   });
 
-  it("the Settings form: redirected with the error, and the page shows the lead-in, the sentence and the flow link", async () => {
+  /** The buyer calls switch's <input> in the rendered page. */
+  const callsSwitch = (html: string) => html.match(/<input[^>]*name="buyerCalls"[^>]*>/)?.[0] ?? "";
+  const accountRow = async () => (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0];
+
+  it("the Settings form: refused, the other settings saved, the switch off again; the alert: lead-in, sentence, flow link, then \"Your other settings were saved.\"", async () => {
     vi.stubEnv("VOICE_REALTIME", "scripted");
     const live = await liveVersion();
     await setAccount({ voiceBuyerCallsOff: true });
     await setFlow(live.id, BAD);
+    const voiceSettingsBefore = (await accountRow()).voiceSettings;
+    expect(resolveRecordingSettings(voiceSettingsBefore)).toEqual({ recordCalls: true, recordingNotice: true, keepDays: 180 });
     try {
+      // Calls ON (refused) with the other settings changed: recording off, its notice off, kept 30 days.
       const f = new FormData();
       f.set("slug", account.slug);
       f.set("buyerCalls", "on");
-      f.set("recordCalls", "on");
-      f.set("recordingNotice", "on");
+      f.set("recordingKeepDays", "30");
       const e = await saveVoiceBuyerCallsAction(f).catch((x: { url?: string }) => x);
       expect((e as { url?: string }).url).toBe(`/app/${account.slug}/settings?section=voice&error=flow_not_on_calls`);
       expect(await callsOff()).toBe(true);
-      const [acc] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id));
+      // "Your other settings were saved." is true: the recording settings of the same form are stored (and audited).
+      const acc = await accountRow();
+      expect(resolveRecordingSettings(acc.voiceSettings)).toEqual({ recordCalls: false, recordingNotice: false, keepDays: 30 });
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.accountId, account.id), eq(auditLog.action, "voice.recording_changed")))).not.toHaveLength(0);
       const html = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
+      // The page re-renders from the stored values: calls switch OFF again, the recording controls as saved.
+      expect(callsSwitch(html)).toContain('data-voice-buyer-calls=""');
+      expect(callsSwitch(html)).not.toContain("checked");
+      expect(html).toMatch(/<input[^>]*name="recordCalls"[^>]*>/);
+      expect(html.match(/<input[^>]*name="recordCalls"[^>]*>/)![0]).not.toContain("checked");
+      expect(html).toMatch(/<option value="30" selected="">/);
       expect(html).toContain('data-voice-calls-refused="flow_not_on_calls"');
       expect(html).toContain('role="alert"');
-      expect(html).toContain(`${t("settings.voice.calls_flow_refused").replace(/'/g, "&#x27;")} Calls cannot run the step &quot;Book a meeting&quot; yet.`);
-      expect(html).toContain(`href="/app/${account.slug}/setup/playbook/flow"`);
-      expect(html).toContain(t("voice.flow.open_flow"));
+      const link = `<a href="/app/${account.slug}/setup/playbook/flow">${t("voice.flow.open_flow")}</a>`;
+      expect(html).toContain(`${t("settings.voice.calls_flow_refused").replace(/'/g, "&#x27;")} Calls cannot run the step &quot;Book a meeting&quot; yet. ${link} ${t("settings.voice.calls_flow_refused_saved")}</span>`);
+      expect(t("settings.voice.calls_flow_refused_saved")).toBe("Your other settings were saved.");
+      // One problem: no " (and n more)".
+      expect(html).not.toContain("more)");
       expect(html).not.toContain(t("settings.voice.saved"));
+      // More than one problem: " (and n more)" after the first sentence.
+      await setFlow(live.id, BAD3);
+      const html3 = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
+      expect(html3).toContain(`Calls cannot run the step &quot;Book a meeting&quot; yet. (and 2 more) ${link} ${t("settings.voice.calls_flow_refused_saved")}`);
       // The live version fixed meanwhile: no stale alert.
       await setFlow(live.id, OK);
       expect(renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }))).not.toContain("data-voice-calls-refused");
     } finally {
       await setFlow(live.id, undefined);
+      await db.update(sellerAccounts).set({ voiceSettings: voiceSettingsBefore }).where(eq(sellerAccounts.id, account.id));
       await setAccount({ voiceBuyerCallsOff: false });
     }
   });
@@ -281,6 +309,10 @@ describe("B. a call never starts on a flow it cannot run", () => {
         const before = await testConvs();
         expect(await startVoiceCallAction({ slug: account.slug })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: BAD_SENTENCE });
         expect(await startVoiceCallAction({ slug: account.slug, versionId: draft.id })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: BAD_SENTENCE });
+        expect(await testConvs()).toBe(before);
+        // More than one problem: the first sentence, then " (and n more)".
+        await setFlow(draft.id, BAD3);
+        expect(await startVoiceCallAction({ slug: account.slug })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: `${BAD_SENTENCE} (and 2 more)` });
         expect(await testConvs()).toBe(before);
         // The chosen live version (no stored flow): starts as today.
         const live = await liveVersion();

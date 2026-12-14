@@ -9,7 +9,7 @@ import he from "@/lib/i18n/messages/he.json";
 import { translator, type MessageKey } from "@/lib/i18n";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { STEP_DEFAULTS } from "@/lib/sales-core/flow";
-import { callFlowProblemText, callRunsFlow, type CallFlowProblem, type CallFlowProblemCode, type CallFlowText } from "@/lib/voice/flow-support";
+import { callFlowProblemText, callFlowProblemsText, callRunsFlow, type CallFlowProblem, type CallFlowProblemCode, type CallFlowText } from "@/lib/voice/flow-support";
 
 const CODES: CallFlowProblemCode[] = [
   "flow_unreadable", "flow_invalid", "ending_not_on_calls", "kind_not_on_calls", "custom_step", "step_field_not_on_calls",
@@ -84,5 +84,27 @@ describe("call flow problems by key", () => {
 
   it("a problem without a key: its English message", () => {
     expect(callFlowProblemText({ message: "As is." }, HE)).toBe("As is.");
+  });
+
+  it("a field written on a built-in step: \"you wrote for\", in English and Hebrew", () => {
+    const field = ALL.find((p) => p.code === "step_field_not_on_calls" && p.key === "voice.flow.step_field_not_on_calls" && p.stepId === "understand" && p.field === "title");
+    expect(field).toBeDefined();
+    expect(field!.message).toBe(`Calls cannot use the name you wrote for "${en["flow.step.understand.name"]}" yet.`);
+    expect(callFlowProblemText(field!, HE)).toBe(`שיחות קוליות עדיין לא משתמשות ב${he["voice.flow.field.title"]} שכתבת עבור "${he["flow.step.understand.name"]}".`);
+  });
+});
+
+describe("one sentence for a screen: the first problem, then \" (and n more)\"", () => {
+  const one: Pick<CallFlowProblem, "message"> = { message: "First." };
+  const more = (n: number) => [one, ...Array.from({ length: n }, (_, i) => ({ message: `Other ${i}.` }))];
+  it("one problem: its sentence only", () => {
+    expect(callFlowProblemsText([one], EN)).toBe("First.");
+    expect(callFlowProblemsText([], EN)).toBe("");
+  });
+  it("two or more: \" (and n more)\" after the first sentence, in English and Hebrew", () => {
+    expect(callFlowProblemsText(more(1), EN)).toBe("First. (and 1 more)");
+    expect(callFlowProblemsText(more(3), EN)).toBe("First. (and 3 more)");
+    expect(callFlowProblemsText(more(1), HE)).toBe("First. (ועוד 1)");
+    expect(callFlowProblemsText(more(2), HE)).toBe("First. (ועוד 2)");
   });
 });

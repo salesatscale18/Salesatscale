@@ -130,7 +130,7 @@ describe("callRunsFlow: refused", () => {
   it("texts or other fields written on a step", () => {
     const p = problems(stored({ understand: { title: "Discovery", guidance: "Be brief." } }));
     expect(p.map((x) => [x.code, x.field])).toEqual([["step_field_not_on_calls", "title"], ["step_field_not_on_calls", "guidance"]]);
-    expect(p[0].message).toBe('Calls cannot use the name written on the step "Understand" yet.');
+    expect(p[0].message).toBe('Calls cannot use the name you wrote for "Understand" yet.');
     expect(problems(stored({ open: { colour: "red" } }))[0].message).toBe('Calls cannot use a setting of the step "Open" yet.');
   });
 
