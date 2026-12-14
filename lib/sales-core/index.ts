@@ -33,3 +33,5 @@ export {
   type RecommendParams, type ResolvedStep, type StepId, type StepKind, type StepVariant,
   type StepParamsByKind, type StepParamsPatch, type StoredFlow, type UnderstandParams,
 } from "./flow";
+/** Which sale play's card belongs to which step kind (step-cards.ts): one platform table, read through lib/agent/step-content.ts. */
+export { STEP_CARD_PLAYS, stepCardPlays, type StepCardPlay } from "./step-cards";

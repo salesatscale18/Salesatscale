@@ -4,28 +4,28 @@
  *
  * - Which steps exist, their order and which are on: `storedFlowSteps` (the stored flow as checked on its own, the
  *   standard flow when there is none or it cannot be read), so the screen lists exactly what `resolveFlow` runs.
- * - Numbers, names and goals: `resolveSteps(resolveFlow(flow), stages)` for the steps that are on (numbered by
- *   position), `resolveStages(stages)` for a step that is off. A name or goal the company did not change is shown in
+ * - Numbers, names and goals: `stepContent` (lib/agent/step-content.ts: resolveSteps for the steps that are on,
+ *   numbered by position, resolveStages for a step that is off). A name or goal the company did not change is shown in
  *   the screen's own words (i18n `flow.step.<id>.*`), never the model-facing default text.
  * - "Done when" in plain words: i18n sentences filled from the step's current params (`stepParamsOf`) and the
  *   playbook's question budget (`questionBudgetOf`).
- * - Cards at a step: read from `stageShowsPlay` (lib/agent/v2/sale-cards.ts), not a second copy of the rule.
+ * - Each step's name, goal, questions and cards: `stepContent` (lib/agent/step-content.ts), the resolver the chat stage
+ *   block reads too (cards: the platform table lib/sales-core/step-cards.ts), not a second copy of the rule.
  * - The flow check: `validateFlow` with the playbook's sales settings and stage texts, as a save checks it. Errors are
  *   one alert; notes a quiet line.
  *
  * Strings come from `t` (lib/i18n); the screen is UI copy, nothing here is read by the agent.
  */
-import { PLAY_KEYS, type Playbook, type PlayKey } from "@/db/schema";
+import type { Playbook, PlayKey } from "@/db/schema";
 import { t, type MessageKey } from "@/lib/i18n";
 import {
-  FLOW_CHECK_MESSAGES, resolveFlow, resolveSteps, stepParamsOf, validateFlow, type StepParamsPatch,
+  FLOW_CHECK_MESSAGES, resolveFlow, stepParamsOf, validateFlow, type StepParamsPatch,
 } from "@/lib/sales-core/flow";
-import { resolveStages, SALES_STAGE_IDS, type SalesStageId } from "@/lib/sales-core/stages";
+import { SALES_STAGE_IDS, type SalesStageId } from "@/lib/sales-core/stages";
 import { storedFlowSteps } from "./flow-definitions";
 import { questionBudgetOf } from "./core/stage";
-import { isOrderFormField } from "./playbook-parts";
 import { activeOffers, offersOf } from "./offer-settings";
-import { stageShowsPlay } from "./v2/sale-cards";
+import { stepContent } from "./step-content";
 
 /** What the screen reads of a playbook. */
 export type FlowViewSource = Pick<Playbook, "fields" | "objections" | "questionBudget" | "plays" | "maxDiscountBp"> & {
@@ -88,19 +88,6 @@ export type FlowView = {
 };
 
 const LOCKS: Partial<Record<SalesStageId, FlowLock>> = { open: "always_first", quote_close: "follows_ending", order_form: "follows_ending", after: "follows_ending" };
-
-/** A stored flow with one step off (the flow check accepts both): used to ask stageShowsPlay which step shows a card. */
-const flowWithOff = (off: SalesStageId) => ({ v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(id === off ? { on: false } : {}) })) });
-
-/**
- * The sale cards each step kind shows, read from the chat rule itself (`stageShowsPlay`): a card belongs to Understand
- * when a flow with only Understand of the two shows it, to Recommend when a flow with only Recommend shows it. Today:
- * Understand "Finding the real need" and "Fitting the solution", Recommend "Fitting the solution".
- */
-const CARDS_AT: Partial<Record<SalesStageId, readonly PlayKey[]>> = {
-  understand: PLAY_KEYS.filter((k) => stageShowsPlay({ flow: flowWithOff("recommend") }, k)),
-  recommend: PLAY_KEYS.filter((k) => stageShowsPlay({ flow: flowWithOff("understand") }, k)),
-};
 
 const count = (n: number, one: MessageKey, many: MessageKey, none?: MessageKey, vars: Record<string, string | number> = {}) =>
   n === 0 && none ? t(none, vars) : t(n === 1 ? one : many, { n, ...vars });
@@ -184,23 +171,20 @@ const GOAL_KEY = (id: SalesStageId) => `flow.step.${id}.goal` as MessageKey;
 /** The conversation flow screen's whole content for a playbook (the draft). Pure and total. */
 export function flowView(p: FlowViewSource): FlowView {
   const stored = storedFlowSteps(p);
-  const onSteps = resolveSteps(resolveFlow(p.flow), p.stages);
-  const texts = resolveStages(p.stages);
+  const flow = resolveFlow(p.flow);
   const budget = questionBudgetOf(p);
-  const chat = p.fields.filter((f) => !isOrderFormField(f) && f.label.trim());
-  const orderFields = p.fields.filter((f) => isOrderFormField(f) && f.label.trim()).map((f) => f.label.trim());
   // Counted as the Offers part's own line counts them (summaries.ts offersLine): the active offers.
   const offers = activeOffers(offersOf(p)).length;
 
   const steps = stored.steps.map((s): FlowViewStep => {
     const id = s.id as SalesStageId;
-    const resolved = onSteps.find((r) => r.id === id);
-    const on = s.on && !!resolved;
-    const text = resolved ?? texts.find((r) => r.id === id)!;
+    const c = stepContent(p, flow, id)!;
+    const on = s.on && c.on;
     const lock = LOCKS[id] ?? null;
-    const cards = on ? (CARDS_AT[id] ?? []).map((key) => ({ key, own: !!p.plays?.[key]?.own })) : [];
-    const questions = [...text.questions];
-    const fields = id === "understand" ? chat.map((f) => ({ label: f.label.trim(), need: f.stage === "before_quote" ? "quote" as const : "pitch" as const })) : [];
+    const cards = on ? c.cards : [];
+    const questions = c.questions.extra;
+    const fields = c.questions.fields.map((f) => ({ label: f.label, need: f.need }));
+    const orderFields = c.questions.orderFields.map((f) => f.label);
     const belongs: FlowBelong[] = [];
     if (on) {
       if (id === "open") belongs.push({ to: "opening", text: t("flow.belongs.opening") });
@@ -208,7 +192,7 @@ export function flowView(p: FlowViewSource): FlowView {
       if (id === "quote_close" && offers) belongs.push({ to: "offers", text: count(offers, "flow.belongs.offers_one", "flow.belongs.offers") });
       if (questions.length) belongs.push({ to: null, text: count(questions.length, "flow.belongs.extra_one", "flow.belongs.extra") });
       if (cards.length) {
-        const own = cards.filter((c) => c.own).length;
+        const own = cards.filter((x) => x.own).length;
         const text = own
           ? count(cards.length, "flow.belongs.card_own", "flow.belongs.cards_own", undefined, { own })
           : count(cards.length, "flow.belongs.card", "flow.belongs.cards");
@@ -217,12 +201,12 @@ export function flowView(p: FlowViewSource): FlowView {
       if (id === "order_form") belongs.push({ to: "order_form", text: count(orderFields.length, "flow.belongs.order_form_one", "flow.belongs.order_form_n", "flow.belongs.order_form") });
     }
     return {
-      id, number: on ? resolved!.number : null, on,
-      name: text.overridden.title ? text.title : t(NAME_KEY(id)), ownName: text.overridden.title,
-      goal: text.overridden.goal ? text.goal : t(GOAL_KEY(id)), ownGoal: text.overridden.goal,
+      id, number: on ? c.number : null, on,
+      name: c.ownTitle ? c.title : t(NAME_KEY(id)), ownName: c.ownTitle,
+      goal: c.ownGoal ? c.goal : t(GOAL_KEY(id)), ownGoal: c.ownGoal,
       state: lock ? "locked" : on ? "on" : "off", lock,
       doneWhen: on ? doneWhenText(id, s.params, budget) : null,
-      belongs, questions, fields, orderFields: id === "order_form" ? orderFields : [], cards,
+      belongs, questions, fields, orderFields, cards,
     };
   });
 

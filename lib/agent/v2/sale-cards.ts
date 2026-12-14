@@ -7,7 +7,8 @@
 import type { Playbook, PlayKey } from "@/db/schema";
 import { DEFAULT_PLAYS, effectivePlay } from "../core/plays";
 import { callRoleOf, withCallRole } from "../core/call-role";
-import { resolveFlow, stepOn } from "@/lib/sales-core/flow";
+import { resolveFlow } from "@/lib/sales-core/flow";
+import { flowShowsCard } from "../step-content";
 
 /** What the lines read of a playbook: the plays and the call role. */
 type CardSource = Pick<Playbook, "plays" | "callRole">;
@@ -44,14 +45,12 @@ export function salePlayLines(p: CardSource, key: PlayKey): string {
 }
 
 /**
- * Whether the company's flow has a step whose stage block prints this sale play's lines (lib/agent/v2/stage.ts):
+ * Whether the company's flow has a step that is on whose stage block prints this sale play's lines (lib/agent/v2/stage.ts):
+ * the step's cards come from the platform table (lib/sales-core/step-cards.ts, read through lib/agent/step-content.ts):
  * "Finding the real need" at Understand; "Fitting the solution" at Understand or Recommend. When it has none (e.g.
  * Understand off), the lines stay in the stable prompt's "## Sales plays" section as before, so no company loses its
- * text (coordinator, 12 Dec 2026). Other plays: false (never printed in a stage block).
+ * text (coordinator, 12 Dec 2026). Other plays: false (no step carries them).
  */
 export function stageShowsPlay(p: { flow?: unknown }, key: PlayKey): boolean {
-  const flow = resolveFlow(p.flow);
-  if (key === "need") return stepOn(flow, "understand");
-  if (key === "fit") return stepOn(flow, "understand") || stepOn(flow, "recommend");
-  return false;
+  return flowShowsCard(resolveFlow(p.flow), key);
 }
