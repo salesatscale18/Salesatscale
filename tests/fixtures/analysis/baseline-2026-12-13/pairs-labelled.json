@@ -1,0 +1,2009 @@
+[
+ {
+  "company": "a",
+  "a": "Customers book free slots online themselves from the website, a booking link or a QR code",
+  "b": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+  "overlap": 0.73,
+  "token": true,
+  "i": 0,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Customers book free slots online themselves from the website, a booking link or a QR code",
+  "b": "All bookings and customers can be exported at any time as a spreadsheet.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 1,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Customers book free slots online themselves from the website, a booking link or a QR code",
+  "b": "Online booking shows only slots that are really free, with the right length per service, so double bookings are avoided.",
+  "overlap": 0.36,
+  "token": false,
+  "i": 2,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "One calendar for all locations, per person and per room, on desk computer and phones",
+  "b": "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and room.",
+  "overlap": 0.86,
+  "token": true,
+  "i": 3,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "One calendar for all locations, per person and per room, on desk computer and phones",
+  "b": "Phone bookings can continue: the desk person enters them in the same calendar and the customer still gets reminders.",
+  "overlap": 0.57,
+  "token": true,
+  "i": 4,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "One calendar for all locations, per person and per room, on desk computer and phones",
+  "b": "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+  "overlap": 0.29,
+  "token": false,
+  "i": 5,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Text and email reminders the day before and two hours before with a link to confirm or move",
+  "b": "Reminders go out by text and email, one the day before and one two hours before, each with a link to confirm, move or cancel.",
+  "overlap": 1,
+  "token": true,
+  "i": 6,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Text and email reminders the day before and two hours before with a link to confirm or move",
+  "b": "Reminders include 500 text messages per location per month; more come in packs of 500, and email reminders are unlimited.",
+  "overlap": 0.3,
+  "token": false,
+  "i": 7,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Text and email reminders the day before and two hours before with a link to confirm or move",
+  "b": "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 8,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Text reminders include 500 text messages per location per month; email reminders unlimited",
+  "b": "Reminders include 500 text messages per location per month; more come in packs of 500, and email reminders are unlimited.",
+  "overlap": 1,
+  "token": true,
+  "i": 9,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Text reminders include 500 text messages per location per month; email reminders unlimited",
+  "b": "Reminders go out by text and email, one the day before and one two hours before, each with a link to confirm, move or cancel.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 10,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Text reminders include 500 text messages per location per month; email reminders unlimited",
+  "b": "All plans include unlimited staff users, unlimited bookings and the phone app.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 11,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Deposits or card details at booking for chosen services; no-shows and late cancellations charged automatically",
+  "b": "Deposits or card details can be taken at booking for chosen services; the seller sets the amount and cancellation window, no-shows and late cancellations are charged automatically, and timely cancellations are refunded automatically.",
+  "overlap": 1,
+  "token": true,
+  "i": 12,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Deposits or card details at booking for chosen services; no-shows and late cancellations charged automatically",
+  "b": "Deposits or card details at booking mean a no-show is paid for.",
+  "overlap": 0.71,
+  "token": true,
+  "i": 13,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "Deposits or card details at booking for chosen services; no-shows and late cancellations charged automatically",
+  "b": "Harbour Physio runs three clinics with eleven physiotherapists; about 60% of bookings are now online, and no-shows fell from around one in eight appointments to one in twenty in the first three months, after reminders and deposits for first visits were switched on.",
+  "overlap": 0.27,
+  "token": false,
+  "i": 14,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "A waiting list offers a freed slot to the next customer automatically",
+  "b": "When a customer cancels, the freed slot is offered to the waiting list straight away.",
+  "overlap": 0.63,
+  "token": true,
+  "i": 15,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "A waiting list offers a freed slot to the next customer automatically",
+  "b": "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum notice, buffer time, maximum bookings per day) and reports.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 16,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "A waiting list offers a freed slot to the next customer automatically",
+  "b": "Unlike a free booking app, Clearline offers deposits, card at booking and an automatic waiting list.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 17,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "Works best for businesses with two to twenty people taking appointments in one to ten locations",
+  "b": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations.",
+  "overlap": 1,
+  "token": true,
+  "i": 18,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Works best for businesses with two to twenty people taking appointments in one to ten locations",
+  "b": "Businesses that switch on reminders usually see no-shows fall by about half within two months; the effect is largest for first visits and appointments booked more than a week ahead.",
+  "overlap": 0.3,
+  "token": false,
+  "i": 19,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Works best for businesses with two to twenty people taking appointments in one to ten locations",
+  "b": "Clearline is for appointment businesses such as physiotherapy and dental practices, hair and beauty salons, repair workshops, tutoring centres and studios.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 20,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Up and running in about a week: setup call, import, one training session, switch on",
+  "b": "Clearline is up and running in a week: a 30-minute call, account setup and import, a 45-minute front desk training, then online booking is switched on.",
+  "overlap": 0.75,
+  "token": true,
+  "i": 21,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Up and running in about a week: setup call, import, one training session, switch on",
+  "b": "Setup covers services, opening hours, staff and rooms, import of existing bookings and customers, and one online training session for the front desk.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 22,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "Up and running in about a week: setup call, import, one training session, switch on",
+  "b": "The first two weeks after go-live include a weekly check-in call with the setup specialist.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 23,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Imports from common booking tools and spreadsheets take one or two working days",
+  "b": "Imports from common booking tools and spreadsheets take one or two working days; from a paper diary, up to a week for the next eight weeks of bookings.",
+  "overlap": 1,
+  "token": true,
+  "i": 24,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Imports from common booking tools and spreadsheets take one or two working days",
+  "b": "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or photographed diary for the next eight weeks at no extra cost.",
+  "overlap": 0.56,
+  "token": true,
+  "i": 25,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Imports from common booking tools and spreadsheets take one or two working days",
+  "b": "All bookings and customers can be exported at any time as a spreadsheet.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 26,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Bookings can be imported from a paper diary for the next eight weeks at no extra cost",
+  "b": "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or photographed diary for the next eight weeks at no extra cost.",
+  "overlap": 0.78,
+  "token": true,
+  "i": 27,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Bookings can be imported from a paper diary for the next eight weeks at no extra cost",
+  "b": "Imports from common booking tools and spreadsheets take one or two working days; from a paper diary, up to a week for the next eight weeks of bookings.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 28,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "Bookings can be imported from a paper diary for the next eight weeks at no extra cost",
+  "b": "Front desk teams usually need one afternoon to feel at home; the calendar looks like a paper diary and moving a booking is drag and drop.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 29,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The front desk is trained in one 45-minute online session",
+  "b": "Front desk is trained in one online session (length not stated).",
+  "overlap": 0.83,
+  "token": false,
+  "i": 30,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The front desk is trained in one 45-minute online session",
+  "b": "Front desk training is one 45-minute online session.",
+  "overlap": 0.83,
+  "token": true,
+  "i": 31,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "The front desk is trained in one 45-minute online session",
+  "b": "Setup covers services, opening hours, staff and rooms, import of existing bookings and customers, and one online training session for the front desk.",
+  "overlap": 0.67,
+  "token": false,
+  "i": 32,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "All plans include unlimited staff users, unlimited bookings and the phone app",
+  "b": "All plans include unlimited staff users, unlimited bookings and the phone app.",
+  "overlap": 1,
+  "token": true,
+  "i": 33,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "All plans include unlimited staff users, unlimited bookings and the phone app",
+  "b": "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 34,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "All plans include unlimited staff users, unlimited bookings and the phone app",
+  "b": "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum notice, buffer time, maximum bookings per day) and reports.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 35,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline is sold per location",
+  "b": "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+  "overlap": 1,
+  "token": true,
+  "i": 36,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Clearline is sold per location",
+  "b": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 37,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline is sold per location",
+  "b": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 38,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Support by chat and email on working days from 8:00 to 18:00, phone for urgent calendar problems",
+  "b": "Support is by chat and email on working days 8:00 to 18:00, and by phone for urgent calendar problems.",
+  "overlap": 1,
+  "token": true,
+  "i": 39,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Support by chat and email on working days from 8:00 to 18:00, phone for urgent calendar problems",
+  "b": "Imports from common booking tools and spreadsheets take one or two working days; from a paper diary, up to a week for the next eight weeks of bookings.",
+  "overlap": 0.17,
+  "token": false,
+  "i": 40,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Support by chat and email on working days from 8:00 to 18:00, phone for urgent calendar problems",
+  "b": "Phone bookings can continue: the desk person enters them in the same calendar and the customer still gets reminders.",
+  "overlap": 0.17,
+  "token": false,
+  "i": 41,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Data is stored in the EU, backed up daily and encrypted",
+  "b": "Data is stored in the EU, backed up daily and encrypted in transit and at rest.",
+  "overlap": 1,
+  "token": true,
+  "i": 42,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "All bookings and customers can be exported as a spreadsheet at any time",
+  "b": "All bookings and customers can be exported at any time as a spreadsheet.",
+  "overlap": 1,
+  "token": true,
+  "i": 43,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "All bookings and customers can be exported as a spreadsheet at any time",
+  "b": "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum notice, buffer time, maximum bookings per day) and reports.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 44,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "All bookings and customers can be exported as a spreadsheet at any time",
+  "b": "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or photographed diary for the next eight weeks at no extra cost.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 45,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Businesses that switch on reminders usually see no-shows fall by about half within two months",
+  "b": "Businesses that switch on reminders usually see no-shows fall by about half within two months; the effect is largest for first visits and appointments booked more than a week ahead.",
+  "overlap": 1,
+  "token": true,
+  "i": 46,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Businesses that switch on reminders usually see no-shows fall by about half within two months",
+  "b": "Harbour Physio runs three clinics with eleven physiotherapists; about 60% of bookings are now online, and no-shows fell from around one in eight appointments to one in twenty in the first three months, after reminders and deposits for first visits were switched on.",
+  "overlap": 0.27,
+  "token": false,
+  "i": 47,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Businesses that switch on reminders usually see no-shows fall by about half within two months",
+  "b": "Reminders go out by text and email, one the day before and one two hours before, each with a link to confirm, move or cancel.",
+  "overlap": 0.18,
+  "token": false,
+  "i": 48,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Customers do not need an app; they book in the browser",
+  "b": "Customers do not need an app; they book in the browser. Only staff use the Clearline phone app.",
+  "overlap": 1,
+  "token": true,
+  "i": 49,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Customers do not need an app; they book in the browser",
+  "b": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 50,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Customers do not need an app; they book in the browser",
+  "b": "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and room.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 51,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Deposits are taken online through the payment partner, not the card terminal",
+  "b": "Deposits are taken online through the payment partner, not through the buyer's card terminal; the terminal keeps working for desk payments.",
+  "overlap": 1,
+  "token": true,
+  "i": 52,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Deposits are taken online through the payment partner, not the card terminal",
+  "b": "Card payments go through Clearline's payment partner; the payment fee is shown at checkout and paid to the partner, not to Clearline.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 53,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Deposits are taken online through the payment partner, not the card terminal",
+  "b": "Deposits or card details can be taken at booking for chosen services; the seller sets the amount and cancellation window, no-shows and late cancellations are charged automatically, and timely cancellations are refunded automatically.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 54,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline Booking costs 79 dollars per location per month on the monthly plan",
+  "b": "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 55,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline Booking costs 79 dollars per location per month on the monthly plan",
+  "b": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 56,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline Booking costs 79 dollars per location per month on the monthly plan",
+  "b": "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or photographed diary for the next eight weeks at no extra cost.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 57,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "A 14-day trial on one location at no cost",
+  "b": "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 58,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "A 14-day trial on one location at no cost",
+  "b": "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 59,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "A 14-day trial on one location at no cost",
+  "b": "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 60,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Monthly plans can be cancelled with 30 days' notice",
+  "b": "Monthly plans can be cancelled with 30 days' notice.",
+  "overlap": 1,
+  "token": true,
+  "i": 61,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Monthly plans can be cancelled with 30 days' notice",
+  "b": "A monthly plan can be cancelled at any time with 14 days' notice.",
+  "overlap": 0.83,
+  "token": false,
+  "i": 62,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "How do we get from where we are to the new thing without chaos; losing our existing bookings",
+  "b": "How do we move from the old program without chaos?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 63,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "How do we get from where we are to the new thing without chaos; losing our existing bookings",
+  "b": "It is too expensive for a salon my size, I get a free app now.",
+  "overlap": 0.1,
+  "token": false,
+  "i": 64,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "It is too expensive for a business my size, for something I get for free now",
+  "b": "It is too expensive for a salon my size, I get a free app now.",
+  "overlap": 0.8,
+  "token": true,
+  "i": 65,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "It is too expensive for a business my size, for something I get for free now",
+  "b": "Not now, it is our busy season.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 66,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "It is too expensive for a business my size, for something I get for free now",
+  "b": "I don't have time to set it up.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 67,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "My clients will not accept paying a deposit; I do not want to lose regulars",
+  "b": "I don't have time to set it up.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 68,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "My clients will not accept paying a deposit; I do not want to lose regulars",
+  "b": "It is too expensive for a salon my size, I get a free app now.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 69,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "We tried software before; the team hated it and went back to the whiteboard",
+  "b": "We tried software before and the team hated it.",
+  "overlap": 1,
+  "token": true,
+  "i": 70,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Now is not a good time; I am not changing anything during the busy season",
+  "b": "Not now, it is our busy season.",
+  "overlap": 1,
+  "token": true,
+  "i": 71,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Now is not a good time; I am not changing anything during the busy season",
+  "b": "I don't have time to set it up.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 72,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Now is not a good time; I am not changing anything during the busy season",
+  "b": "It is too expensive for a salon my size, I get a free app now.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 73,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "My brother pays the bills; anything with a monthly fee goes past him",
+  "b": "It is too expensive for a salon my size, I get a free app now.",
+  "overlap": 0.1,
+  "token": false,
+  "i": 74,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Number of locations",
+  "b": "Number of locations. How many locations, clinics or workshops do you have?",
+  "overlap": 1,
+  "token": true,
+  "i": 75,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Number of locations",
+  "b": "Number of staff, chairs or bays. How many chairs, bays or practitioners take appointments?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 76,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "People taking appointments",
+  "b": "Number of staff, chairs or bays. How many chairs, bays or practitioners take appointments?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 77,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "How bookings are made today",
+  "b": "How bookings are handled today. How do customers book with you today?",
+  "overlap": 0.75,
+  "token": true,
+  "i": 78,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "How bookings are made today",
+  "b": "Number of locations. How many locations, clinics or workshops do you have?",
+  "overlap": 0.25,
+  "token": false,
+  "i": 79,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "How bookings are made today",
+  "b": "Number of staff, chairs or bays. How many chairs, bays or practitioners take appointments?",
+  "overlap": 0.25,
+  "token": false,
+  "i": 80,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "What made them look now",
+  "b": "Trigger. What made you look now?",
+  "overlap": 0.8,
+  "token": true,
+  "i": 81,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "What made them look now",
+  "b": "Cost of a no-show. What does a no-show cost you?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 82,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "What made them look now",
+  "b": "Legal company name. What is the company's legal name for the order form?",
+  "overlap": 0.2,
+  "token": false,
+  "i": 83,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "What a no-show costs",
+  "b": "Cost of a no-show. What does a no-show cost you?",
+  "overlap": 1,
+  "token": true,
+  "i": 84,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "What a no-show costs",
+  "b": "Legal company name. What is the company's legal name for the order form?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 85,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "What a no-show costs",
+  "b": "Signer name and role. Who will sign the order form, and what is their role?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 86,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Who decides",
+  "b": "Who decides. Who else would be involved in deciding?",
+  "overlap": 1,
+  "token": true,
+  "i": 87,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Company legal name",
+  "b": "Legal company name. What is the company's legal name for the order form?",
+  "overlap": 1,
+  "token": true,
+  "i": 88,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Company legal name",
+  "b": "Signer name and role. Who will sign the order form, and what is their role?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 89,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Up to 10% off the first year of a yearly plan without approval",
+  "b": "Discounts are for yearly plans only; up to 10% off the first year without asking the owner. Monthly plans get no discount.",
+  "overlap": 0.88,
+  "token": true,
+  "i": 90,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Up to 10% off the first year of a yearly plan without approval",
+  "b": "A rep offered 20% off the setup fee if the order form is signed before month end (above the 10% cap; needs approval).",
+  "overlap": 0.38,
+  "token": false,
+  "i": 91,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Up to 10% off the first year of a yearly plan without approval",
+  "b": "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+  "overlap": 0.13,
+  "token": false,
+  "i": 92,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The setup fee is not charged when the trial location continues",
+  "b": "Setup fee waived for a trial salon that continues after the free trial.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 93,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "The setup fee is not charged when the trial location continues",
+  "b": "A rep offered 20% off the setup fee if the order form is signed before month end (above the 10% cap; needs approval).",
+  "overlap": 0.33,
+  "token": false,
+  "i": 94,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The setup fee is not charged when the trial location continues",
+  "b": "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+  "overlap": 0.17,
+  "token": false,
+  "i": 95,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "20% off the setup fee when the order form is signed this month",
+  "b": "A rep offered 20% off the setup fee if the order form is signed before month end (above the 10% cap; needs approval).",
+  "overlap": 1,
+  "token": true,
+  "i": 96,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "20% off the setup fee when the order form is signed this month",
+  "b": "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 97,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "20% off the setup fee when the order form is signed this month",
+  "b": "Setup fee waived for a trial salon that continues after the free trial.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 98,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "promise that it connects to another tool before the setup team has checked",
+  "b": "promise that Clearline connects to another tool (accounting, a practice system, a website builder) before the setup team has checked it.",
+  "overlap": 1,
+  "token": true,
+  "i": 99,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "give a discount on a monthly plan",
+  "b": "offer a discount on a monthly plan.",
+  "overlap": 0.75,
+  "token": true,
+  "i": 100,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "The phone rings all day and the front desk cannot answer while serving customers",
+  "b": "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and room.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 101,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "The phone rings all day and the front desk cannot answer while serving customers",
+  "b": "Clearline only does bookings. Staff see their day on the phone app; the front desk usually needs one afternoon, the calendar looks like a paper diary, and we stay for the first two weeks.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 102,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The phone rings all day and the front desk cannot answer while serving customers",
+  "b": "Front desk training is one 45-minute online session.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 103,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Two people booked into the same slot; overbooking",
+  "b": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 104,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Two people booked into the same slot; overbooking",
+  "b": "Businesses that switch on reminders usually see no-shows fall by about half within two months; the effect is largest for first visits and appointments booked more than a week ahead.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 105,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Two people booked into the same slot; overbooking",
+  "b": "Ridgeway Motors, a repair workshop with two bays and a tyre service, uses Clearline for online MOT and tyre change bookings and to stop overbooking bays on Monday mornings.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 106,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "No-shows leave empty slots that nobody fills",
+  "b": "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows that nobody could fill.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 107,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "No-shows leave empty slots that nobody fills",
+  "b": "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows nobody could fill.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 108,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "No-shows leave empty slots that nobody fills",
+  "b": "Reminders usually cut no-shows by about half within two months. Deposits mean a no-show is paid for. A waiting list fills freed slots automatically.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 109,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "The diary only runs at the reception desk; staff cannot see their day",
+  "b": "Clearline only does bookings. Staff see their day on the phone app; the front desk usually needs one afternoon, the calendar looks like a paper diary, and we stay for the first two weeks.",
+  "overlap": 0.63,
+  "token": true,
+  "i": 110,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "The diary only runs at the reception desk; staff cannot see their day",
+  "b": "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 111,
+  "label": "B"
+ },
+ {
+  "company": "a",
+  "a": "The diary only runs at the reception desk; staff cannot see their day",
+  "b": "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and room.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 112,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "online booking for the business",
+  "b": "online booking for your business",
+  "overlap": 1,
+  "token": true,
+  "i": 113,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "online booking for the business",
+  "b": "deposits at booking",
+  "overlap": 0.5,
+  "token": true,
+  "i": 114,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "reminders to cut no-shows",
+  "b": "reminders to cut no-shows",
+  "overlap": 1,
+  "token": true,
+  "i": 115,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "deposits at booking",
+  "b": "deposits at booking",
+  "overlap": 1,
+  "token": true,
+  "i": 116,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "deposits at booking",
+  "b": "online booking for your business",
+  "overlap": 0.5,
+  "token": true,
+  "i": 117,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline Booking costs 79 dollars per location per month on the monthly plan",
+  "b": "Yearly plans are paid for twelve months in advance.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 118,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "A monthly plan can be cancelled at any time with 14 days' notice",
+  "b": "A monthly plan can be cancelled at any time with 14 days' notice.",
+  "overlap": 1,
+  "token": true,
+  "i": 119,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "We import bookings, customers and services for you in one or two working days and take a second export just before the switch; you keep working in the old tool meanwhile",
+  "b": "We import bookings, patients and services from an export in one or two working days, the buyer checks it, and a second export just before switch-over keeps late bookings. Live in about a week.",
+  "overlap": 0.65,
+  "token": true,
+  "i": 120,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Set the monthly price against what no-shows cost; stopping one long no-show a month pays for it",
+  "b": "Find out if it is the monthly amount or doubts about payback. Compare it to a lost colour no-show: if deposits stop one a month, it pays for itself; deposits can be limited to colour and new clients.",
+  "overlap": 0.36,
+  "token": false,
+  "i": 121,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Ask for deposits only on long appointments and new clients; regulars see nothing different except a reminder",
+  "b": "Offer to do the set-up together in 15 minutes before opening; the buyer only names the services.",
+  "overlap": 0,
+  "token": false,
+  "i": 122,
+  "label": "N"
+ },
+ {
+  "company": "a",
+  "a": "Clearline only does bookings; staff see only the day's jobs on a phone or screen and the customer types in the details",
+  "b": "Clearline only does bookings. Mechanics only see the day's jobs on phone or screen, and customers enter their own details. Offer a short video of what staff see.",
+  "overlap": 0.91,
+  "token": true,
+  "i": 123,
+  "label": "Y"
+ },
+ {
+  "company": "a",
+  "a": "Agree, send a short video now and book a time after the season",
+  "b": "Accept the timing, send material for the other decision maker, and book a call for after the season at a time they choose.",
+  "overlap": 0.56,
+  "token": true,
+  "i": 124,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Designs, installs and maintains rooftop solar systems for businesses: factories, warehouses, offices, farms",
+  "b": "גג פעיל (Gag Pail) designs, installs and maintains solar systems on business roofs: factories, warehouses, office buildings, commercial centers and agricultural buildings.",
+  "overlap": 0.73,
+  "token": true,
+  "i": 125,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Designs, installs and maintains rooftop solar systems for businesses: factories, warehouses, offices, farms",
+  "b": "With purchase, the system belongs to the business and can be moved or sold with the building.",
+  "overlap": 0.14,
+  "token": false,
+  "i": 126,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Designs, installs and maintains rooftop solar systems for businesses: factories, warehouses, offices, farms",
+  "b": "The company works with roofs of 300 square meters and up, and systems of 50 kilowatts and up.",
+  "overlap": 0.11,
+  "token": false,
+  "i": 127,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Works with roofs of 300 square metres and up and systems of 50 kW and up",
+  "b": "The company works with roofs of 300 square meters and up, and systems of 50 kilowatts and up.",
+  "overlap": 0.75,
+  "token": true,
+  "i": 128,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Works with roofs of 300 square metres and up and systems of 50 kW and up",
+  "b": "גג פעיל (Gag Pail) designs, installs and maintains solar systems on business roofs: factories, warehouses, office buildings, commercial centers and agricultural buildings.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 129,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Works with roofs of 300 square metres and up and systems of 50 kW and up",
+  "b": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 130,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Handles all licensing with the electric company and the local authority",
+  "b": "The company handles all licensing with the electric company and the local authority.",
+  "overlap": 1,
+  "token": true,
+  "i": 131,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Handles all licensing with the electric company and the local authority",
+  "b": "Electric company approval usually takes two to four months; the company submits all requests and never promises an approval date.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 132,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Handles all licensing with the electric company and the local authority",
+  "b": "After the electric company's inspection the system starts producing, and the app shows the production.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 133,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Installation by the company's own crews, no subcontractors",
+  "b": "Installation is done by the company's own crews, with no subcontractors.",
+  "overlap": 1,
+  "token": true,
+  "i": 134,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Installation by the company's own crews, no subcontractors",
+  "b": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 135,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Installation by the company's own crews, no subcontractors",
+  "b": "For an old roof, the engineer checks its condition at the survey; a roof needing repair is repaired before installation and the company quotes the repair too.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 136,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "An app shows how much electricity the system produced today, this month and this year",
+  "b": "An app shows how much electricity the system produced today, this month and this year.",
+  "overlap": 1,
+  "token": true,
+  "i": 137,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "An app shows how much electricity the system produced today, this month and this year",
+  "b": "After the electric company's inspection the system starts producing, and the app shows the production.",
+  "overlap": 0.3,
+  "token": false,
+  "i": 138,
+  "label": "B"
+ },
+ {
+  "company": "b",
+  "a": "An app shows how much electricity the system produced today, this month and this year",
+  "b": "The investment in a purchased system is usually returned within five to six years.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 139,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Panels are cleaned twice a year and the whole system is checked yearly, included in maintenance",
+  "b": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 140,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Panels are cleaned twice a year and the whole system is checked yearly, included in maintenance",
+  "b": "The investment in a purchased system is usually returned within five to six years.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 141,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Panels are cleaned twice a year and the whole system is checked yearly, included in maintenance",
+  "b": "An app shows how much electricity the system produced today, this month and this year.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 142,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "On a purchase the investment usually pays back within five to six years",
+  "b": "The investment in a purchased system is usually returned within five to six years.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 143,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "On a purchase the investment usually pays back within five to six years",
+  "b": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 144,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "On a purchase the investment usually pays back within five to six years",
+  "b": "A structured quote arrives within 10 working days, with system size, expected yearly production, and the purchase price or rental payment.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 145,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof lease: the company builds the system at its own cost and pays the roof owner a yearly rent; no investment",
+  "b": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+  "overlap": 0.75,
+  "token": true,
+  "i": 146,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Roof lease: the company builds the system at its own cost and pays the roof owner a yearly rent; no investment",
+  "b": "The company works with roofs of 300 square meters and up, and systems of 50 kilowatts and up.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 147,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof lease: the company builds the system at its own cost and pays the roof owner a yearly rent; no investment",
+  "b": "Installation is done by the company's own crews, with no subcontractors.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 148,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "25-year manufacturer warranty on panel output and 10 years on the installation work",
+  "b": "Panels have a 25-year manufacturer warranty on output, and the installation work has a 10-year warranty.",
+  "overlap": 0.88,
+  "token": true,
+  "i": 149,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "25-year manufacturer warranty on panel output and 10 years on the installation work",
+  "b": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 150,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "25-year manufacturer warranty on panel output and 10 years on the installation work",
+  "b": "Installation takes two to three weeks on site without stopping the business's work.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 151,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A site survey with an engineer and a salesperson takes about an hour and a half and costs nothing",
+  "b": "The process starts with a free site survey of about an hour and a half, where an engineer and a salesperson go up on the roof and check the structure, shade and electrical panel.",
+  "overlap": 0.67,
+  "token": true,
+  "i": 152,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "A site survey with an engineer and a salesperson takes about an hour and a half and costs nothing",
+  "b": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 153,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A site survey with an engineer and a salesperson takes about an hour and a half and costs nothing",
+  "b": "Installation takes two to three weeks on site without stopping the business's work.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 154,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A detailed proposal within 10 working days of the survey",
+  "b": "A structured quote arrives within 10 working days, with system size, expected yearly production, and the purchase price or rental payment.",
+  "overlap": 0.57,
+  "token": true,
+  "i": 155,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "A detailed proposal within 10 working days of the survey",
+  "b": "The investment in a purchased system is usually returned within five to six years.",
+  "overlap": 0.14,
+  "token": false,
+  "i": 156,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A detailed proposal within 10 working days of the survey",
+  "b": "The process starts with a free site survey of about an hour and a half, where an engineer and a salesperson go up on the roof and check the structure, shade and electrical panel.",
+  "overlap": 0.14,
+  "token": false,
+  "i": 157,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The electric company's approval usually takes two to four months",
+  "b": "Electric company approval usually takes two to four months; the company submits all requests and never promises an approval date.",
+  "overlap": 1,
+  "token": true,
+  "i": 158,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The electric company's approval usually takes two to four months",
+  "b": "The company handles all licensing with the electric company and the local authority.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 159,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The electric company's approval usually takes two to four months",
+  "b": "Installation takes two to three weeks on site without stopping the business's work.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 160,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Installation takes two to three weeks on site without stopping work",
+  "b": "Installation takes two to three weeks on site without stopping the business's work.",
+  "overlap": 1,
+  "token": true,
+  "i": 161,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Installation takes two to three weeks on site without stopping work",
+  "b": "Panels have a 25-year manufacturer warranty on output, and the installation work has a 10-year warranty.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 162,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Installation takes two to three weeks on site without stopping work",
+  "b": "Electric company approval usually takes two to four months; the company submits all requests and never promises an approval date.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 163,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A roof lease contract is signed for 25 years and the rent is paid once a year",
+  "b": "The roof rental contract is with the property owner and stays with the building if it is sold; the buyer keeps receiving the rent.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 164,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A roof lease contract is signed for 25 years and the rent is paid once a year",
+  "b": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 165,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "A roof lease contract is signed for 25 years and the rent is paid once a year",
+  "b": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+  "overlap": 0.22,
+  "token": false,
+  "i": 166,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The roof lease contract stays with the building when it is sold",
+  "b": "The roof rental contract is with the property owner and stays with the building if it is sold; the buyer keeps receiving the rent.",
+  "overlap": 0.83,
+  "token": true,
+  "i": 167,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The roof lease contract stays with the building when it is sold",
+  "b": "גג פעיל (Gag Pail) designs, installs and maintains solar systems on business roofs: factories, warehouses, office buildings, commercial centers and agricultural buildings.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 168,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The roof lease contract stays with the building when it is sold",
+  "b": "With purchase, the system belongs to the business and can be moved or sold with the building.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 169,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "No installation on asbestos roofs; the survey checks which part needs replacing",
+  "b": "The company does not install on asbestos roofs; the engineer checks which parts are fine and which need replacement, and a roof replacement quote is given.",
+  "overlap": 0.63,
+  "token": true,
+  "i": 170,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "No installation on asbestos roofs; the survey checks which part needs replacing",
+  "b": "For an old roof, the engineer checks its condition at the survey; a roof needing repair is repaired before installation and the company quotes the repair too.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 171,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "No installation on asbestos roofs; the survey checks which part needs replacing",
+  "b": "The process starts with a free site survey of about an hour and a half, where an engineer and a salesperson go up on the roof and check the structure, shade and electrical panel.",
+  "overlap": 0.38,
+  "token": false,
+  "i": 172,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The roof is not ours, we rent the building",
+  "b": "The roof isn't mine / I need to check with the property owner.",
+  "overlap": 0.25,
+  "token": false,
+  "i": 173,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "I need to check with the property owner, the roof is his",
+  "b": "The roof isn't mine / I need to check with the property owner.",
+  "overlap": 0.86,
+  "token": true,
+  "i": 174,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The landlord has to sign this, it is not my decision",
+  "b": "The roof isn't mine / I need to check with the property owner.",
+  "overlap": 0,
+  "token": false,
+  "i": 175,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The roof is not ours, we rent the building",
+  "b": "What happens if the owner sells the building?",
+  "overlap": 0.25,
+  "token": false,
+  "i": 176,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "I need to check with the property owner, the roof is his",
+  "b": "What happens if the owner sells the building?",
+  "overlap": 0.17,
+  "token": false,
+  "i": 177,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The landlord has to sign this, it is not my decision",
+  "b": "What happens if the owner sells the building?",
+  "overlap": 0,
+  "token": false,
+  "i": 178,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "I heard it is expensive and the payback takes many years",
+  "b": "It's expensive and payback takes ten years.",
+  "overlap": 0.8,
+  "token": true,
+  "i": 179,
+  "label": "B"
+ },
+ {
+  "company": "b",
+  "a": "I heard it is expensive and the payback takes many years",
+  "b": "The roof isn't mine / I need to check with the property owner.",
+  "overlap": 0.14,
+  "token": false,
+  "i": 180,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Give me a rough number for the price",
+  "b": "Give me an approximate price.",
+  "overlap": 0.75,
+  "token": true,
+  "i": 181,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Twenty-five years is a long time; what if he sells the building",
+  "b": "What happens if the owner sells the building?",
+  "overlap": 0.67,
+  "token": true,
+  "i": 182,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Twenty-five years is a long time; what if he sells the building",
+  "b": "It's expensive and payback takes ten years.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 183,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof size",
+  "b": "Roof size. How big is the roof, roughly?",
+  "overlap": 1,
+  "token": true,
+  "i": 184,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Roof size",
+  "b": "Roof type and condition. What is the roof made of and what condition is it in?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 185,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof size",
+  "b": "Roof ownership. Is the roof yours, or does a property owner need to approve?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 186,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof type and condition",
+  "b": "Roof type and condition. What is the roof made of and what condition is it in?",
+  "overlap": 1,
+  "token": true,
+  "i": 187,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Roof type and condition",
+  "b": "Roof size. How big is the roof, roughly?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 188,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Roof type and condition",
+  "b": "Roof ownership. Is the roof yours, or does a property owner need to approve?",
+  "overlap": 0.33,
+  "token": false,
+  "i": 189,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Owned or rented building",
+  "b": "Business and building. Tell me about the business and the building.",
+  "overlap": 0.33,
+  "token": false,
+  "i": 190,
+  "label": "B"
+ },
+ {
+  "company": "b",
+  "a": "What the business does",
+  "b": "Roof type and condition. What is the roof made of and what condition is it in?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 191,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "What the business does",
+  "b": "Daytime electricity use. What does your electricity use look like during the day?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 192,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "What the business does",
+  "b": "Reason for reaching out. What made you reach out now?",
+  "overlap": 0.5,
+  "token": true,
+  "i": 193,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Electricity use during the day",
+  "b": "Daytime electricity use. What does your electricity use look like during the day?",
+  "overlap": 1,
+  "token": true,
+  "i": 194,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "What made them get in touch",
+  "b": "Roof type and condition. What is the roof made of and what condition is it in?",
+  "overlap": 0.4,
+  "token": false,
+  "i": 195,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "What made them get in touch",
+  "b": "Reason for reaching out. What made you reach out now?",
+  "overlap": 0.4,
+  "token": false,
+  "i": 196,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "What made them get in touch",
+  "b": "Daytime electricity use. What does your electricity use look like during the day?",
+  "overlap": 0.2,
+  "token": false,
+  "i": 197,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Offer the site survey meeting before any price is given",
+  "b": "Offer a survey meeting in every conversation; no price quote without a survey.",
+  "overlap": 0.57,
+  "token": true,
+  "i": 198,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "Offer the site survey meeting before any price is given",
+  "b": "Survey meeting with the engineer is free and takes about an hour and a half.",
+  "overlap": 0.29,
+  "token": false,
+  "i": 199,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Offer the site survey meeting before any price is given",
+  "b": "Hand over to a person when the buyer asks about אור-גז prices, promotions or warranties: refer them to that separate company.",
+  "overlap": 0.14,
+  "token": false,
+  "i": 200,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "promise a date for the electric company's approval",
+  "b": "promise a date for electric company approval; say it usually takes two to four months and the company handles it.",
+  "overlap": 1,
+  "token": true,
+  "i": 201,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "promise a date for the electric company's approval",
+  "b": "quote prices, promotions or warranties of אור-גז; refer to that company.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 202,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "give a price before the site survey",
+  "b": "give a price quote or estimate before a site survey.",
+  "overlap": 1,
+  "token": true,
+  "i": 203,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "give a price before the site survey",
+  "b": "quote prices, promotions or warranties of אור-גז; refer to that company.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 204,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The business's electricity bill went up",
+  "b": "Most customers come for one of three reasons: a higher electricity bill, an empty roof earning nothing, or wanting to show their customers that the business produces clean energy.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 205,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The business's electricity bill went up",
+  "b": "The service includes engineering design based on the roof, shade and the business's electricity use.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 206,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The business's electricity bill went up",
+  "b": "With purchase, the business buys the system; the electricity it produces saves on the bill and is sold to the grid.",
+  "overlap": 0.5,
+  "token": true,
+  "i": 207,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "The roof stands empty and earns nothing",
+  "b": "Most customers come for one of three reasons: a higher electricity bill, an empty roof earning nothing, or wanting to show their customers that the business produces clean energy.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 208,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The roof stands empty and earns nothing",
+  "b": "Roof rental lets a business with an empty roof earn annual rent with no investment, while the company handles maintenance.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 209,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The roof stands empty and earns nothing",
+  "b": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+  "overlap": 0.4,
+  "token": false,
+  "i": 210,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Tenants or customers ask about clean energy",
+  "b": "Most customers come for one of three reasons: a higher electricity bill, an empty roof earning nothing, or wanting to show their customers that the business produces clean energy.",
+  "overlap": 0.6,
+  "token": true,
+  "i": 211,
+  "label": "B"
+ },
+ {
+  "company": "b",
+  "a": "Tenants or customers ask about clean energy",
+  "b": "When the roof is not the customer's, the company offers a ready letter to the property owner and invites the owner to the survey meeting.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 212,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Tenants or customers ask about clean energy",
+  "b": "No price quote is given without a site survey, even if the customer asks for a price by phone.",
+  "overlap": 0.2,
+  "token": false,
+  "i": 213,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "a solar system on the business roof",
+  "b": "a solar system on your business roof",
+  "overlap": 1,
+  "token": true,
+  "i": 214,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "a solar system on the business roof",
+  "b": "roof rental",
+  "overlap": 0.5,
+  "token": true,
+  "i": 215,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "a solar system on the business roof",
+  "b": "payback on buying a system",
+  "overlap": 0.33,
+  "token": false,
+  "i": 216,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "a roof lease with no investment",
+  "b": "roof rental",
+  "overlap": 0.5,
+  "token": true,
+  "i": 217,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "a roof lease with no investment",
+  "b": "a solar system on your business roof",
+  "overlap": 0.33,
+  "token": false,
+  "i": 218,
+  "label": "N"
+ },
+ {
+  "company": "b",
+  "a": "Offer the ready letter for the property owner and invite the owner to the site survey",
+  "b": "Offer the ready letter to the property owner and invite them to the survey meeting.",
+  "overlap": 0.88,
+  "token": true,
+  "i": 219,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "On a purchase the payback is usually five to six years with daytime use; with a roof lease there is no investment at all",
+  "b": "Ask what they compare to, then say payback on purchase is usually five to six years, depending on daytime use. Offer roof rental if they don't want to invest.",
+  "overlap": 0.82,
+  "token": true,
+  "i": 220,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The price comes after the site survey: without seeing the roof and the electrical board a number would be wrong",
+  "b": "Explain that without seeing the roof and electrical panel the number would be wrong, so the price comes after the survey.",
+  "overlap": 0.85,
+  "token": true,
+  "i": 221,
+  "label": "Y"
+ },
+ {
+  "company": "b",
+  "a": "The contract stays with the building and the new owner keeps receiving the rent",
+  "b": "The rental contract stays with the building and the buyer keeps paying the rent; the engineer can explain at the survey.",
+  "overlap": 0.63,
+  "token": true,
+  "i": 222,
+  "label": "B"
+ }
+]

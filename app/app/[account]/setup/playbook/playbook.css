@@ -459,3 +459,42 @@
 .sas-app .pb-prices__status .pb-link { white-space: normal; }
 .pb-prices__status .sas-ico { color: var(--success); }
 @media (max-width: 767px) { .pb-prices { padding-inline: 16px; } }
+
+/* Conversation flow (steps manager WP1, read only): the ending line, the steps in order (number when on, name, goal,
+   when it ends, what belongs to it, state), "At any time", the flow check, testing on the side. */
+.pb-flow__ending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border-top: 0; }
+.pb-flow { list-style: none; margin: 0; padding: 0; }
+.pb-flow__step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; align-items: start; min-height: 44px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.pb-flow__num { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-pill); background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pb-flow__num--off { background: var(--surface-sunken); color: var(--ink-muted); }
+.pb-flow__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pb-flow__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.pb-flow__sep { padding-inline: 6px; }
+.pb-flow__belong { display: inline-flex; align-items: center; }
+.pb-flow__name { font-weight: 600; line-height: 28px; overflow-wrap: anywhere; }
+.pb-flow__goal, .pb-flow__done, .pb-flow__extra { overflow-wrap: anywhere; }
+.pb-flow__done { color: var(--ink); }
+.pb-flow__belongs { display: flex; flex-wrap: wrap; align-items: center; padding-top: 2px; }
+.sas-app .pb-flow__belongs a { display: inline-flex; align-items: center; min-height: 28px; font-weight: 500; }
+.pb-flow__state { display: inline-flex; align-items: center; min-height: 28px; }
+.pb-flow__step[data-off] .pb-flow__name, .pb-flow__step[data-off] .pb-flow__goal { color: var(--ink-muted); }
+.pb-flow__step[data-off] .pb-flow__name { font-weight: 500; }
+.pb-flow__any { display: flex; flex-direction: column; gap: 4px; }
+.pb-flow__any-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.pb-flow__any-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+.sas-app .pb-flow__any-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: none; }
+.sas-app .pb-flow__any-links a:hover { background: var(--surface-sunken); }
+.pb-flow__note { display: flex; gap: 8px; align-items: flex-start; }
+.pb-flow__note .sas-ico { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.pb-flow-aside { position: sticky; top: 16px; min-width: 0; }
+@media (max-width: 1359px) {
+  .pb-part-layout[data-with-preview] > .pb-flow-aside { position: static; grid-column: 2 / -1; max-width: 760px; }
+}
+@media (max-width: 899px) {
+  .pb-part-layout[data-with-preview] > .pb-flow-aside { grid-column: 1 / -1; }
+  .pb-flow__step { padding-inline: 16px; }
+  .sas-app .pb-flow__belongs a { min-height: 44px; }
+  .sas-app .pb-flow__any-links a { min-height: 44px; }
+}
+/* No preview toggle on this part: no room kept for it at the bottom. */
+.pb-part-layout[data-with-preview]:has(> .pb-flow-aside) { padding-block-end: 0; }

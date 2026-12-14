@@ -35,12 +35,12 @@ async function noticeCookie(): Promise<string | undefined> {
  * PlaybookLimits, PlaybookNever, PlaybookOpening2, PlaybookAsks,
  * PlaybookObjections, PlaybookOffers). Every part but After the order is read first, one row
  * edited at a time; After the order keeps its editor. Always the draft.
- * Sales plays keep their own pages (plays/).
+ * Sales plays and Conversation flow keep their own pages (plays/, flow/).
  */
 export default async function PlaybookPartPage({ params, searchParams }: { params: Promise<{ account: string; part: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug, part } = await params;
   const sp = await searchParams;
-  if (!isPlaybookPart(part) || part === "plays") notFound();
+  if (!isPlaybookPart(part) || part === "plays" || part === "flow") notFound();
   const access = await requireAccount(slug);
   const { account, user } = access;
   const data = await loadPlaybook(access);

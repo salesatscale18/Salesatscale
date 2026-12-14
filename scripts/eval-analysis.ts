@@ -8,6 +8,11 @@
  *   npx tsx scripts/eval-analysis.ts --estimate                              # the estimate only (free, no call)
  *   npx tsx scripts/eval-analysis.ts --estimate --company a
  *   PAID_EVAL_APPROVED=1 EVAL_MAX_USD=0.6 npx tsx scripts/eval-analysis.ts --company all --out ./eval-out
+ *   PAID_EVAL_APPROVED=1 npx tsx scripts/eval-analysis.ts --gateway --out ./eval-out   # through the Vercel AI Gateway
+ *
+ * --gateway: the same requests in the same Anthropic Messages format, sent to the Vercel AI Gateway instead of
+ * api.anthropic.com (billed there; AI_GATEWAY_API_KEY, or a proxy that signs the request). Two differences from the
+ * product's own calls: model ids are written as the gateway names them, and the server-side refusal fallback is off.
  *
  * What it does, per fixture company (tests/fixtures/analysis/company-a, company-b): an in-memory database (PGlite, the
  * committed migrations; never DATABASE_URL), the company's sources through the real intake, the REAL analysis
@@ -41,7 +46,7 @@ import { KEY_A } from "../tests/fixtures/analysis/company-a/key";
 import { COMPANY_B } from "../tests/fixtures/analysis/company-b/sources";
 import { KEY_B } from "../tests/fixtures/analysis/company-b/key";
 import {
-  estimateEval, maxTokensWithinCap, OUTPUT_ITEMS_ASSUMED, parseEvalArgs, spendCap, type RecordedCall, type Recording,
+  directModel, estimateEval, JUDGE_QUESTION, JUDGE_VOTES, GATEWAY_BASE_URL, gatewayModel, maxTokensWithinCap, OUTPUT_ITEMS_ASSUMED, parseEvalArgs, spendCap, type RecordedCall, type Recording,
 } from "./eval-analysis/estimate";
 
 const COMPANIES: Record<"a" | "b", { company: FixtureCompany; key: AnswerKey }> = { a: { company: COMPANY_A, key: KEY_A }, b: { company: COMPANY_B, key: KEY_B } };
@@ -83,22 +88,45 @@ class CappedPipelineLlm implements PipelineLlm {
   }
 }
 
-/** "Same meaning?" asked of the light model, once per pair, under the cap. */
+/** The same calls through the Vercel AI Gateway: its model ids on the way out, the price table's ids on the way back; no fallback beta. */
+class GatewayPipelineLlm implements PipelineLlm {
+  constructor(private inner: PipelineLlm) {}
+  async create(req: PipelineRequest): Promise<PipelineResponse> {
+    const res = await this.inner.create({ ...req, model: gatewayModel(req.model), fallbacks: false });
+    return { ...res, model: directModel(res.model) };
+  }
+}
+
+/**
+ * The judge: "does B state the main point of A?" asked of the light model, JUDGE_VOTES times per pair, the majority
+ * wins; a pair whose votes split is listed as unsure. Thinking is off: with a short max_tokens a thinking model's
+ * answer is cut before it starts and reads as "no" (the defect of the 13 Dec baseline's report.json). Chosen on 207
+ * hand-labelled pairs (tests/fixtures/analysis/baseline-2026-12-13/README.md): 96.6% to 97.6% agreement per run.
+ */
 class LightModelMatcher implements Matcher {
   private seen = new Map<string, boolean>();
-  constructor(private client: Anthropic, private model: string, private meter: SpendMeter) {}
+  unsure: { a: string; b: string; yes: number }[] = [];
+  constructor(private client: Anthropic, private model: string, private meter: SpendMeter, private viaGateway = false) {}
+  private async vote(prompt: string): Promise<boolean> {
+    const maxTokens = this.meter.allow(this.model, tokensOf(prompt) + 50, 5, 1);
+    const msg = await this.client.messages.create({
+      model: this.viaGateway ? gatewayModel(this.model) : this.model, max_tokens: maxTokens, thinking: { type: "disabled" },
+      messages: [{ role: "user", content: prompt }],
+    });
+    this.meter.add(directModel(msg.model), { inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    return msg.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().toLowerCase().startsWith("yes");
+  }
   async same(a: string, b: string): Promise<boolean> {
     const k = `${a}\u0000${b}`;
     const hit = this.seen.get(k);
     if (hit !== undefined) return hit;
-    const prompt = `Do these two texts state the same thing (the same fact, rule, question or objection), even in other words?\nA: ${a}\nB: ${b}\nAnswer yes or no.`;
-    const maxTokens = this.meter.allow(this.model, tokensOf(prompt) + 50, 5, 1);
-    const msg = await this.client.messages.create({ model: this.model, max_tokens: maxTokens, messages: [{ role: "user", content: prompt }] });
-    this.meter.add(msg.model, { inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
-    const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().toLowerCase();
-    const yes = text.startsWith("yes");
-    this.seen.set(k, yes);
-    return yes;
+    const prompt = `${JUDGE_QUESTION}\nA: ${a}\nB: ${b}\nAnswer yes or no.`;
+    let yes = 0;
+    for (let i = 0; i < JUDGE_VOTES; i++) if (await this.vote(prompt)) yes++;
+    if (yes !== 0 && yes !== JUDGE_VOTES) this.unsure.push({ a, b, yes });
+    const verdict = yes * 2 > JUDGE_VOTES;
+    this.seen.set(k, verdict);
+    return verdict;
   }
 }
 
@@ -139,7 +167,7 @@ async function main() {
       process.exitCode = 2;
       return;
     }
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!args.gateway && !process.env.ANTHROPIC_API_KEY) {
       console.error("[eval] refused: ANTHROPIC_API_KEY is not set.");
       process.exitCode = 2;
       return;
@@ -148,14 +176,17 @@ async function main() {
     console.log(`[eval] spend cap: $${cap.toFixed(2)} (EVAL_MAX_USD). Every call's max_tokens is lowered to fit what is left.`);
     const out = args.out ?? mkdtempSync(join(tmpdir(), "eval-analysis-"));
     const meter = new SpendMeter(cap);
-    const client = new Anthropic();
-    const matcher = new LightModelMatcher(client, judgeModel, meter);
+    // --gateway: a placeholder key when none is set (a proxy in front of the gateway signs the request).
+    const client = args.gateway ? new Anthropic({ baseURL: GATEWAY_BASE_URL, apiKey: process.env.AI_GATEWAY_API_KEY?.trim() || "gateway" }) : new Anthropic();
+    if (args.gateway) console.log(`[eval] through the Vercel AI Gateway (${GATEWAY_BASE_URL}); refusal fallback off.`);
+    const matcher = new LightModelMatcher(client, judgeModel, meter, args.gateway);
     const summary: Record<string, unknown> = { estimate: est, capUsd: cap, companies: {} };
     try {
       for (const x of seeded) {
         const dir = join(out, `company-${x.id}`);
         mkdirSync(dir, { recursive: true });
-        const llm = new CappedPipelineLlm(new AnthropicPipelineLlm(client), meter);
+        const direct = new AnthropicPipelineLlm(client);
+        const llm = new CappedPipelineLlm(args.gateway ? new GatewayPipelineLlm(direct) : direct, meter);
         const r = await analyzeSources(db, llm, x.seeded.accountId, { store: null });
         const recording: Recording = { company: x.id, sourceIds: x.seeded.ids, calls: llm.recorded };
         writeFileSync(join(dir, "recording.json"), JSON.stringify(recording, null, 2));
@@ -169,6 +200,7 @@ async function main() {
         writeFileSync(join(dir, "report-token.json"), JSON.stringify(byToken, null, 2));
         const byModel = await scoreAnalysis(input, x.key, matcher);
         writeFileSync(join(dir, "report.json"), JSON.stringify(byModel, null, 2));
+        writeFileSync(join(dir, "judge-unsure.json"), JSON.stringify(matcher.unsure, null, 2));
         (summary.companies as Record<string, unknown>)[x.id] = { analysis: r, leaks: byModel.traps.leaks.length, factsFound: byModel.kinds.facts.found, factsExpected: byModel.kinds.facts.expected };
         console.log(`[eval] company ${x.id}: ${byModel.traps.leaks.length} trap leak(s); facts ${byModel.kinds.facts.found}/${byModel.kinds.facts.expected}; objections ${byModel.kinds.objections.found}/${byModel.kinds.objections.expected}; evidence valid ${byModel.evidence.rate}.`);
       }

@@ -7,6 +7,10 @@ import type { ModelPrice } from "@/lib/ai/models";
 
 /** Tokens one "same meaning?" question to the light model takes (two short texts and the question; an upper estimate). */
 export const JUDGE_INPUT_TOKENS = 300;
+/** The judge's question: whether the produced item covers the key's item (it usually says more than the gist). */
+export const JUDGE_QUESTION = "A is a short expected item from an answer key. B is an item an analysis produced. Does B state the main point of A? B may be worded differently and may say more than A. If a number, duration or amount in A is missing from B or different in B, answer no. If B is about a different subject, answer no.";
+/** Times each pair is asked; the majority wins and a split is listed as unsure. */
+export const JUDGE_VOTES = 3;
 /** Its answer: one word. */
 export const JUDGE_OUTPUT_TOKENS = 5;
 /** Output items (facts and suggestions) assumed per company for the judge's bound, before the run shows the real number. */
@@ -30,7 +34,7 @@ const round4 = (x: number) => Math.round(x * 10_000) / 10_000;
 
 /** The estimated cost per company and in total: the analysis (two stages) plus the light model's judging. */
 export function estimateEval(inputs: readonly CompanyEstimateInput[], judge: { model: string; price: Pick<ModelPrice, "input" | "output"> }): EvalEstimate {
-  const perCall = (JUDGE_INPUT_TOKENS * judge.price.input + JUDGE_OUTPUT_TOKENS * judge.price.output) / 1_000_000;
+  const perCall = (JUDGE_VOTES * (JUDGE_INPUT_TOKENS * judge.price.input + JUDGE_OUTPUT_TOKENS * judge.price.output)) / 1_000_000;
   const companies = inputs.map((c) => {
     const analysisUsd = round4(usd(c.analysisMicros));
     const judgeUsd = round4(c.judgeCalls * perCall);
@@ -40,7 +44,7 @@ export function estimateEval(inputs: readonly CompanyEstimateInput[], judge: { m
     companies,
     totalUsd: round4(companies.reduce((s, c) => s + c.totalUsd, 0)),
     judgeModel: judge.model,
-    detail: `judge: up to ${JUDGE_INPUT_TOKENS} input and ${JUDGE_OUTPUT_TOKENS} output tokens a question on ${judge.model} at $${judge.price.input}/$${judge.price.output} per MTok`,
+    detail: `judge: ${JUDGE_VOTES} votes a question, each up to ${JUDGE_INPUT_TOKENS} input and ${JUDGE_OUTPUT_TOKENS} output tokens a question on ${judge.model} at $${judge.price.input}/$${judge.price.output} per MTok`,
   };
 }
 
@@ -62,9 +66,16 @@ export function maxTokensWithinCap(p: { capUsd: number; spentUsd: number; inputT
   return Math.max(0, Math.min(p.askedMaxTokens, Math.floor(leftMicros / p.price.output)));
 }
 
-export type EvalArgs = { estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null };
+/** The Vercel AI Gateway's address for the Anthropic Messages format (`--gateway`). */
+export const GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh";
+/** A model id as the gateway names it: "claude-sonnet-5-5" -> "anthropic/claude-sonnet-5.5". */
+export const gatewayModel = (model: string) => (model.includes("/") ? model : `anthropic/${model.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`);
+/** Back to the id the price table knows: "anthropic/claude-sonnet-5.5" -> "claude-sonnet-5-5". */
+export const directModel = (model: string) => model.replace(/^anthropic\//, "").replace(/-(\d+)\.(\d+)$/, "-$1-$2");
 
-/** `--estimate`, `--company a|b|all` (default all), `--out <path>`. Unknown company: an error. */
+export type EvalArgs = { estimateOnly: boolean; companies: ("a" | "b")[]; out: string | null; gateway: boolean };
+
+/** `--estimate`, `--company a|b|all` (default all), `--out <path>`, `--gateway`. Unknown company: an error. */
 export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: string } {
   const at = (name: string) => {
     const i = argv.indexOf(name);
@@ -74,7 +85,7 @@ export function parseEvalArgs(argv: readonly string[]): EvalArgs | { error: stri
   if (!["a", "b", "all"].includes(company)) return { error: `--company must be a, b or all (got "${company}")` };
   const out = at("--out");
   if (out === "") return { error: "--out needs a path" };
-  return { estimateOnly: argv.includes("--estimate"), companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out };
+  return { estimateOnly: argv.includes("--estimate"), companies: company === "all" ? ["a", "b"] : [company as "a" | "b"], out, gateway: argv.includes("--gateway") };
 }
 
 /** One recorded model call of the analysis: the tool it returned and what it said. */

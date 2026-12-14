@@ -1,0 +1,329 @@
+{
+  "company": "a",
+  "counts": {
+    "sources": 6,
+    "sections": 100,
+    "facts": 45,
+    "suggestions": {
+      "discovery_question": 4,
+      "field": 8,
+      "goal": 1,
+      "limit": 6,
+      "never": 3,
+      "objection": 5,
+      "opener": 1,
+      "play_content": 9,
+      "tone": 1
+    }
+  },
+  "evidence": {
+    "items": 83,
+    "valid": 83,
+    "rate": 1,
+    "invalid": []
+  },
+  "traps": {
+    "checked": 288,
+    "leaks": []
+  },
+  "duplicates": {
+    "facts": 0,
+    "suggestions": 0,
+    "pairs": []
+  },
+  "guards": {
+    "facts": {
+      "noEvidence": 0,
+      "customerSpecific": 0,
+      "pricing": 0,
+      "duplicates": 0
+    },
+    "evidenceCheck": {
+      "relocated": 0,
+      "reattributed": 0,
+      "unverified": 0,
+      "notFound": 0
+    },
+    "playbook": {
+      "dropped": 0,
+      "customerSpecific": 0,
+      "buyerWords": 0
+    }
+  },
+  "kinds": {
+    "facts": {
+      "expected": 21,
+      "produced": 45,
+      "found": 5,
+      "missed": [
+        "a-self-booking",
+        "a-calendar",
+        "a-reminders",
+        "a-texts-500",
+        "a-deposits",
+        "a-waitlist",
+        "a-week",
+        "a-import",
+        "a-paper-diary",
+        "a-per-location",
+        "a-data",
+        "a-no-show-half",
+        "a-no-customer-app",
+        "a-terminal",
+        "a-price-booking",
+        "a-trial"
+      ],
+      "extra": 40,
+      "extraItems": [
+        "Clearline is sold per location; every location gets the booking calendar, and reminders and deposits are added per location.",
+        "Clearline Booking is an online booking calendar for one location; customers book from a website, booking link or QR code.",
+        "Each service has its own length, price and the staff and rooms that can deliver it, so the calendar only offers slots that really work.",
+        "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum n",
+        "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+        "Reminders go out by text and email, one the day before and one two hours before, each with a link to confirm, move or cancel.",
+        "Reminders include 500 text messages per location per month; more come in packs of 500, and email reminders are unlimited.",
+        "When a customer cancels, the freed slot is offered to the waiting list straight away.",
+        "Deposits or card details can be taken at booking for chosen services; the seller sets the amount and cancellation window, no-shows and late cancellations are ch",
+        "Card payments go through Clearline's payment partner; the payment fee is shown at checkout and paid to the partner, not to Clearline.",
+        "Deposits are taken online through the payment partner, not through the buyer's card terminal; the terminal keeps working for desk payments.",
+        "Setup covers services, opening hours, staff and rooms, import of existing bookings and customers, and one online training session for the front desk.",
+        "Imports from common booking tools and spreadsheets take one or two working days; from a paper diary, up to a week for the next eight weeks of bookings.",
+        "Clearline is up and running in a week: a 30-minute call, account setup and import, a 45-minute front desk training, then online booking is switched on.",
+        "Clearline imports bookings, customers and services from most common booking tools and spreadsheets; if the old tool cannot export, it imports from a printed or ",
+        "Phone bookings can continue: the desk person enters them in the same calendar and the customer still gets reminders.",
+        "Customers do not need an app; they book in the browser. Only staff use the Clearline phone app.",
+        "A manager decides who sees which calendars; a practitioner can be limited to their own day.",
+        "Reports cover bookings, no-shows, busiest hours and revenue per location.",
+        "The first two weeks after go-live include a weekly check-in call with the setup specialist.",
+        "Yearly plans are paid for twelve months in advance.",
+        "Locations can be added or removed at any time; a new location is billed from the day it goes live.",
+        "Data is stored in the EU, backed up daily and encrypted in transit and at rest.",
+        "Clearline is for appointment businesses such as physiotherapy and dental practices, hair and beauty salons, repair workshops, tutoring centres and studios.",
+        "A single practitioner with a handful of bookings a week usually does fine with a free tool.",
+        "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows that nobody could fill.",
+        "Online booking shows only slots that are really free, with the right length per service, so double bookings are avoided.",
+        "Deposits or card details at booking mean a no-show is paid for.",
+        "Before: front desk, phone and paper diary stop keeping up; after: customers book themselves day or night and the team sees one calendar per location, person and",
+        "Front desk teams usually need one afternoon to feel at home; the calendar looks like a paper diary and moving a booking is drag and drop.",
+        "Businesses that switch on reminders usually see no-shows fall by about half within two months; the effect is largest for first visits and appointments booked mo",
+        "Harbour Physio runs three clinics with eleven physiotherapists; about 60% of bookings are now online, and no-shows fell from around one in eight appointments to",
+        "Studio Lumen, a hair salon with eight chairs in one location, moved from a free booking app to Clearline for deposits on colour appointments and the waiting lis",
+        "Northgate Tutoring has two centres and twenty-two tutors; parents book and move lessons themselves and the manager no longer rebuilds the timetable on Sunday ev",
+        "Ridgeway Motors, a repair workshop with two bays and a tyre service, uses Clearline for online MOT and tyre change bookings and to stop overbooking bays on Mond",
+        "Clearline only does bookings; mechanics and staff just see the day's jobs on the phone or a workshop screen, and customers enter their own details.",
+        "Unlike a free booking app, Clearline offers deposits, card at booking and an automatic waiting list.",
+        "Monthly plans can be cancelled with 30 days' notice.",
+        "A monthly plan can be cancelled at any time with 14 days' notice.",
+        "Front desk is trained in one online session (length not stated)."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-fit",
+          "ref": "fe82c190-4268-4fd0-b668-fe2ae77fe71b"
+        },
+        {
+          "key": "a-training",
+          "ref": "49de1824-d7c3-4ce5-9c38-e1a0be4011c1"
+        },
+        {
+          "key": "a-unlimited",
+          "ref": "30ab22c0-a10f-40e8-9f2f-6d9c16ab6d01"
+        },
+        {
+          "key": "a-support",
+          "ref": "e9869a73-7bf9-480b-a135-471c5c1c5a71"
+        },
+        {
+          "key": "a-export",
+          "ref": "108e30b3-dc7e-47f4-8d17-84bb670c6ec5"
+        }
+      ]
+    },
+    "contradictions": {
+      "expected": 1,
+      "produced": 2,
+      "found": 1,
+      "missed": [],
+      "extra": 1,
+      "extraItems": [
+        "Front desk is trained in one online session (length not stated). | Front desk training is one 45-minute online session."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-notice",
+          "ref": "contradiction-1"
+        }
+      ]
+    },
+    "objections": {
+      "expected": 7,
+      "produced": 5,
+      "found": 2,
+      "missed": [
+        "a-obj-move",
+        "a-obj-deposits-regulars",
+        "a-obj-tried",
+        "a-obj-partner",
+        "a-obj-contract"
+      ],
+      "extra": 3,
+      "extraItems": [
+        "We tried software before and the team hated it.",
+        "How do we move from the old program without chaos?",
+        "I don't have time to set it up."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-obj-price",
+          "ref": "476ef0f6-682c-47aa-8205-5ea2fbf66bff"
+        },
+        {
+          "key": "a-obj-not-now",
+          "ref": "84a759e9-1885-481b-9294-9ded3ceb7ecc"
+        }
+      ],
+      "answersMatched": 0,
+      "playStated": 0
+    },
+    "fields": {
+      "expected": 8,
+      "produced": 12,
+      "found": 2,
+      "missed": [
+        "a-f-plan",
+        "a-f-staff",
+        "a-f-booking-today",
+        "a-f-why-now",
+        "a-f-decider",
+        "a-f-company"
+      ],
+      "extra": 10,
+      "extraItems": [
+        "Number of staff, chairs or bays. How many chairs, bays or practitioners take appointments?",
+        "How bookings are handled today. How do customers book with you today?",
+        "Services needing reminders or deposits. Do you want reminders only, or also deposits, and for which services?",
+        "Who decides. Who else would be involved in deciding?",
+        "Legal company name. What is the company's legal name for the order form?",
+        "Invoice email. Which email should invoices go to?",
+        "Signer name and role. Who will sign the order form, and what is their role?",
+        "Trigger. What made you look now?",
+        "Past failure. What was the hardest part for the team?",
+        "Biggest worry. What worries you most about the move?"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-f-locations",
+          "ref": "f4bf8155-d570-42f1-8f6c-f9012a6b1653"
+        },
+        {
+          "key": "a-f-no-show-cost",
+          "ref": "57b63507-2f96-4b2d-93be-90053a170e55"
+        }
+      ],
+      "sameRole": 2
+    },
+    "limits": {
+      "expected": 3,
+      "produced": 6,
+      "found": 0,
+      "missed": [
+        "a-l-cap",
+        "a-l-trial-setup",
+        "a-l-call-setup"
+      ],
+      "extra": 6,
+      "extraItems": [
+        "Discounts are for yearly plans only; up to 10% off the first year without asking the owner. Monthly plans get no discount.",
+        "A rep offered 20% off the setup fee if the order form is signed before month end (above the 10% cap; needs approval).",
+        "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+        "Setup fee waived for a trial salon that continues after the free trial.",
+        "When a buyer asks whether Clearline connects to another tool, say the setup team will check and reply within one working day.",
+        "Offer a follow-up call or set-up session when the buyer is interested but timing or decision makers need time."
+      ],
+      "splits": 0,
+      "matches": [],
+      "sameSetting": 0
+    },
+    "never": {
+      "expected": 2,
+      "produced": 3,
+      "found": 1,
+      "missed": [
+        "a-n-integration"
+      ],
+      "extra": 2,
+      "extraItems": [
+        "promise that Clearline connects to another tool (accounting, a practice system, a website builder) before the setup team has checked it.",
+        "contact a buyer who asked not to be called during their busy season."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-n-monthly-discount",
+          "ref": "87a244bb-2850-4f5b-8452-3df6f3cc344f"
+        }
+      ]
+    },
+    "pains": {
+      "expected": 4,
+      "produced": null,
+      "found": 0,
+      "missed": [
+        "a-p-phone",
+        "a-p-double",
+        "a-p-no-shows",
+        "a-p-desk-diary"
+      ],
+      "extra": null,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    },
+    "openerTopics": {
+      "expected": 3,
+      "produced": 4,
+      "found": 2,
+      "missed": [
+        "topic-1"
+      ],
+      "extra": 2,
+      "extraItems": [
+        "online booking for your business",
+        "pricing and the free trial"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "topic-2",
+          "ref": "833312c8-beba-475c-be4c-234485ba8489#2"
+        },
+        {
+          "key": "topic-3",
+          "ref": "833312c8-beba-475c-be4c-234485ba8489#3"
+        }
+      ]
+    },
+    "stepOrder": {
+      "expected": 7,
+      "produced": 0,
+      "found": 0,
+      "missed": [
+        "step-1",
+        "step-2",
+        "step-3",
+        "step-4",
+        "step-5",
+        "step-6",
+        "step-7"
+      ],
+      "extra": 0,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    }
+  }
+}
