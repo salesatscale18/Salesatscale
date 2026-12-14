@@ -2,8 +2,9 @@
  * Make live asks whether calls can run the version's flow (steps manager WP0; owner, 14 Dec 2026: a version that uses
  * something calls cannot run yet cannot be made live for a company that takes calls, with a plain message). The answer
  * and its reason text are Voice's (lib/voice/settings.ts voiceRunsFlows); "takes calls" is the platform voice mode not
- * off and the account's buyer calls not turned off (lib/agent/service.ts takesCalls). No stored flow (every version
- * today) and the standard flow: never asked. No model calls.
+ * off and the account's buyer calls not turned off (lib/agent/service.ts takesCalls). Voice is asked with the stored
+ * flow (voiceRunsFlows(voiceSettings, { flow })). No stored flow (every version today) and the standard flow: never
+ * asked. No model calls.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
@@ -11,7 +12,7 @@ import { agentVersions, sellerAccounts, users, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import {
-  ensureDraftVersion, listVersions, makeLive, makeLiveCallsProblem, makeLiveProblems, saveAndMakeLive, saveDraftPlaybook, saveVersion, takesCalls,
+  ensureDraftVersion, listVersions, makeLive, makeLiveCallsProblem, makeLiveChecks, makeLiveProblems, saveAndMakeLive, saveDraftPlaybook, saveVersion, takesCalls,
 } from "@/lib/agent/service";
 import { SALES_STAGE_IDS } from "@/lib/sales-core";
 import { voiceRunsFlows } from "@/lib/voice/settings";
@@ -26,6 +27,9 @@ const RECOMMEND_OFF = flowOff(["recommend"]);
 /** An engine that follows only the standard steps (a version cannot choose it today; voiceRunsFlows reads it defensively). */
 const CLASSIC = { engine: "classic" };
 const CLASSIC_REASON = (voiceRunsFlows(CLASSIC) as { reason: string }).reason;
+/** A stored flow calls cannot run (and the flow check refuses): Voice's reason for it on today's engine. */
+const NO_STEPS = { v: 1, steps: [] };
+const NO_STEPS_REASON = (voiceRunsFlows(null, { flow: NO_STEPS }) as { reason: string }).reason;
 
 describe("takesCalls and makeLiveCallsProblem (pure)", () => {
   it("takes calls: platform voice not off and buyer calls not turned off", () => {
@@ -35,15 +39,22 @@ describe("takesCalls and makeLiveCallsProblem (pure)", () => {
     expect(takesCalls({ voiceBuyerCallsOff: false }, { VOICE_REALTIME: "live" })).toBe(false); // live without a gateway key is off
   });
 
-  it("no stored flow, the standard flow stored, or a flow that fails the check: never a calls problem", () => {
-    for (const flow of [undefined, null, STANDARD_STORED, { v: 1, steps: [] }, "junk"]) {
+  it("no stored flow or the standard flow stored: never a calls problem, whatever the engine", () => {
+    for (const flow of [undefined, null, STANDARD_STORED]) {
       expect(makeLiveCallsProblem({ flow, voiceSettings: CLASSIC, takesCalls: true })).toBeNull();
     }
   });
 
+  it("a stored flow calls cannot run: Voice's reason, one plain sentence", () => {
+    expect(voiceRunsFlows(null, { flow: NO_STEPS }).ok).toBe(false);
+    expect(NO_STEPS_REASON.trim()).not.toBe("");
+    expect(makeLiveCallsProblem({ flow: NO_STEPS, voiceSettings: null, takesCalls: true })).toBe(NO_STEPS_REASON);
+    expect(makeLiveCallsProblem({ flow: NO_STEPS, voiceSettings: null, takesCalls: false })).toBeNull();
+  });
+
   it("Recommend off: whatever voiceRunsFlows says (today ok on every version's settings)", () => {
     for (const voiceSettings of [null, {}, { pace: "slower" }, { model: "openai/gpt-realtime-2.1" }]) {
-      expect(voiceRunsFlows(voiceSettings).ok).toBe(true);
+      expect(voiceRunsFlows(voiceSettings, { flow: RECOMMEND_OFF }).ok).toBe(true);
       expect(makeLiveCallsProblem({ flow: RECOMMEND_OFF, voiceSettings, takesCalls: true })).toBeNull();
     }
     expect(makeLiveCallsProblem({ flow: RECOMMEND_OFF, voiceSettings: CLASSIC, takesCalls: true })).toBe(CLASSIC_REASON);
@@ -99,6 +110,19 @@ describe("Make live with calls", () => {
     await callsOff(true);
     try {
       expect(await makeLiveProblems(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual([]);
+    } finally {
+      await callsOff(false);
+    }
+  });
+
+  it("a stored flow calls cannot run: blocked for a company that takes calls, not for one without calls", async () => {
+    const d = await setDraft(NO_STEPS, null);
+    expect(await makeLiveProblems(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual(["flow", "calls"]);
+    expect(await makeLiveChecks(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual({ problems: ["flow", "calls"], callsReason: NO_STEPS_REASON });
+    expect(await makeLiveProblems(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: OFF })).toEqual(["flow"]);
+    await callsOff(true);
+    try {
+      expect(await makeLiveChecks(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual({ problems: ["flow"], callsReason: null });
     } finally {
       await callsOff(false);
     }

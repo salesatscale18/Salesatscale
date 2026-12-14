@@ -154,17 +154,18 @@ export function takesCalls(account: { voiceBuyerCallsOff: boolean }, env: Record
 
 /**
  * Why a version cannot go live because of calls (owner, 14 Dec 2026: "a version that uses something calls cannot run
- * yet cannot be made live for a company that takes calls, with a plain message"), or null. Only a stored flow other
- * than the standard one is asked about (absent, or equal to the standard flow: null; a flow that fails the flow check
- * is the `flow` problem, not this one), only for a company that takes calls, and the answer and its reason text are
- * Voice's own (lib/voice/settings.ts voiceRunsFlows). Pure. The one place Make live asks Voice; the test lab's alert
- * shows the same reason text.
+ * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a stored
+ * flow other than the standard one (absent, or a stored flow equal to the standard flow: null), only for a company
+ * that takes calls; the answer and its reason (one plain sentence) are Voice's own (lib/voice/settings.ts
+ * voiceRunsFlows with the flow: the engine, then lib/voice/flow-support.ts callRunsFlow). A flow that fails the flow
+ * check is also the `flow` problem; Voice refuses it too. Pure. The one place Make live asks Voice; the test lab's
+ * alert shows the same reason text.
  */
 export function makeLiveCallsProblem(o: { flow: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
-  if (!o.takesCalls) return null;
+  if (!o.takesCalls || o.flow === undefined || o.flow === null) return null;
   const check = validateFlow(o.flow);
-  if (!check.ok || check.value === undefined) return null;
-  const calls = voiceRunsFlows(o.voiceSettings);
+  if (check.ok && check.value === undefined) return null;
+  const calls = voiceRunsFlows(o.voiceSettings, { flow: o.flow });
   return calls.ok ? null : calls.reason;
 }
 
@@ -173,9 +174,9 @@ export function makeLiveCallsProblem(o: { flow: unknown; voiceSettings: unknown;
  * "catalog" and "prices"): the agent needs products to sell and a live price
  * list to quote from. The playbook names no catalog items, so there is no
  * per-version item check beyond these. With the version's playbook: its flow
- * passes the flow check ("flow") and, when it is not the standard flow and the
- * company takes calls, calls can run it ("calls"; `voiceSettings`: the
- * version's own, `env`: for tests).
+ * passes the flow check ("flow") and, when a flow other than the standard one
+ * is stored and the company takes calls, calls can run it ("calls";
+ * `voiceSettings`: the version's own, `env`: for tests).
  */
 export async function makeLiveProblems(
   db: Db, accountId: string, playbook?: unknown, version: { voiceSettings?: unknown; env?: Record<string, string | undefined> } = {},
@@ -198,8 +199,8 @@ export async function makeLiveChecks(
   const flowOk = !p || validateFlow(p.flow, { settings: p.settings, stages: p.stages }).ok;
   // Calls: asked only for a stored flow other than the standard one (the account is read only then).
   let callsReason: string | null = null;
-  const stored = p && flowOk ? validateFlow(p.flow) : null;
-  if (p && stored?.ok && stored.value !== undefined) {
+  const stored = p && p.flow !== undefined && p.flow !== null ? validateFlow(p.flow) : null;
+  if (p && stored && !(stored.ok && stored.value === undefined)) {
     const [account] = await db.select({ voiceBuyerCallsOff: sellerAccounts.voiceBuyerCallsOff }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
     callsReason = makeLiveCallsProblem({ flow: p.flow, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
   }
