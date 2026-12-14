@@ -498,3 +498,39 @@
 }
 /* No preview toggle on this part: no room kept for it at the bottom. */
 .pb-part-layout[data-with-preview]:has(> .pb-flow-aside) { padding-block-end: 0; }
+/* Conversation flow edits (steps manager WP2): only rendered with the server switch on. */
+.sas-app a.pb-flow__name--link { display: inline-flex; align-items: center; gap: 2px; min-height: 28px; color: var(--ink); text-decoration: none; }
+.sas-app a.pb-flow__name--link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pb-flow__name--link .sas-ico { width: 16px; height: 16px; color: var(--ink-muted); }
+[dir="rtl"] .pb-flow__name--link .sas-ico { transform: scaleX(-1); }
+.pb-flow__switch { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.pb-flow__step-note { display: flex; gap: 6px; align-items: flex-start; padding-top: 2px; }
+.pb-flow__step-note .sas-ico { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.pb-flow__strip { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-sunken); }
+.pb-flow__strip-text { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.pb-flow__strip-buttons { display: inline-flex; gap: 8px; flex: none; }
+.pb-flow__strip--in { margin-top: 0; }
+.pb-flow__reset { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pb-step-edit__crumbs { padding: 12px 20px 0; }
+.pb-step-edit__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px 4px; }
+.pb-step-edit__title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.pb-step-edit { display: flex; flex-direction: column; }
+.pb-step-edit > .sas-alert { margin: 12px 20px 0; }
+.pb-step-edit__sec { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.pb-step-edit__h { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.pb-step-edit__switch, .pb-step-edit__param { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 44px; }
+.pb-step-edit__control { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.sas-app .pb-step-edit__num { width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+.pb-step-edit__locked { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-sunken); overflow-wrap: anywhere; }
+.pb-step-edit__list { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.sas-app .pb-step-edit__list a { display: inline-flex; align-items: center; min-height: 28px; }
+.pb-step-edit__buttons { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.pb-budget-read { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+@media (max-width: 899px) {
+  .pb-flow__switch { min-height: 44px; }
+  .pb-step-edit__crumbs { padding-inline: 16px; }
+  .pb-step-edit__head, .pb-step-edit__sec, .pb-step-edit__buttons { padding-inline: 16px; }
+  .pb-step-edit > .sas-alert { margin-inline: 16px; }
+  .pb-step-edit__buttons .sas-btn { flex: 1 1 140px; justify-content: center; min-height: 44px; }
+  .sas-app .pb-step-edit__list a, .sas-app a.pb-flow__name--link { min-height: 44px; }
+}
