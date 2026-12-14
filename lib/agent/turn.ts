@@ -17,7 +17,7 @@ import { stableSystemPrompt, turnContext, type TurnExtra } from "./prompt";
 import { CARD_REPLY, HANDOFF_REPLY, isOptOut, maskCardNumbers, OPT_OUT_REPLY } from "./safety";
 import { readDealState } from "./service";
 import { buildHistory, previousHistoryEndOf, storedCallsOf, type StoredCall } from "./history";
-import { conversationFactsFigures, leadFacts, NO_FACTS, renderConversationFacts } from "./conversation-facts";
+import { conversationFactsChatFigures, conversationFactsFigures, leadFacts, NO_FACTS, renderConversationFacts, renderConversationFactsChat } from "./conversation-facts";
 import { resultForModel, runTool, TOOL_DEFS, type ToolContext, type ToolResult, type TurnMemo } from "./tools";
 import { allowedFigures, figureNote, unverifiedFigures, withoutSentences } from "./figure-check";
 import { playFacts } from "./core/plays";
@@ -271,7 +271,9 @@ export async function runBuyerTurn(
       teamCall: teamCallLogLine(loggedCall, (at) => formatBuyerLocal(at, buyerZone ?? contact.timezone)),
       teamQuestions,
       priceApproval,
-      facts: renderConversationFacts(facts) || null,
+      // V2 chat: the quotes' amounts in the basis the agent says, each labelled (P3, 14 Dec 2026); calls and the old
+      // path: the default rendering.
+      facts: (v2 ? renderConversationFactsChat(facts, salesSettings) : renderConversationFacts(facts)) || null,
       // The clock the agent reads local times by: the tools read them in the buyer's stored zone, else the market's.
       localNow: localNowLine(new Date(), buyerZone ?? contact.timezone),
     })}${afterCall ? "\nThe voice call has just ended, and the buyer's last line from it is unanswered. Answer it now, here in the chat, in writing, as a natural continuation: answer the question directly, without referring back to the call unless that is needed to make the answer clear. Do not mention a technical problem." : ""}\nReply language: ${lang} (the language of the buyer's latest message). Write your reply and any text you pass to tools in it.${callLine ? `\n${callLine}` : ""}`,
@@ -333,6 +335,8 @@ export async function runBuyerTurn(
   const earlierOk = replayed.filter((c) => c.outcome === "ok").map((c) => ({ name: c.name, result: resultForModel(c.result) }));
   // Owner decision 3 (27 Nov): the facts in the per-turn context may be restated; a held quote's stay withheld.
   const factFigures = conversationFactsFigures(facts);
+  // V2 chat: the facts block shows the quotes' amounts in the basis said (renderConversationFactsChat); those may be restated.
+  if (v2) factFigures.allowed.push(...conversationFactsChatFigures(facts, salesSettings));
   // The tools' strict mode of this turn's first call, sent again on every later round: the
   // model's thinking blocks are bound to the exact tool list they were made with.
   let strictTools: boolean | undefined;
