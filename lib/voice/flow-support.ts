@@ -70,7 +70,12 @@
  * Quote and close, Order form and After on, Understand and/or Recommend possibly off, the steps that are on in the
  * default order, the ending "paid on the call", only the params above, and it passes the flow check (validateFlow).
  * That is exactly the set the flow check accepts today.
+ *
+ * Each problem's `message` is its English sentence (Make live shows it verbatim). The same sentence, by key, is
+ * `key` + `params` (lib/i18n/messages, keys `voice.flow.*`); callFlowProblemText renders it in a viewer's language
+ * (tests/unit/voice-flow-text.test.ts pins that the English rendering equals `message`).
  */
+import type { MessageKey } from "@/lib/i18n";
 import {
   DEFAULT_FLOW, DEFAULT_STEP_PARAMS, exchangesForQuestions, FLOW_PARAM_LIMITS, STEP_DEFAULTS, validateFlow, type FlowOutcome,
 } from "@/lib/sales-core/flow";
@@ -96,11 +101,20 @@ export type CallFlowProblem = {
   kind?: string;
   /** The param or field it is about. */
   field?: string;
-  /** One short plain sentence a seller can read. */
+  /** One short plain sentence a seller can read (English). */
   message: string;
+  /** The same sentence as a message key (`voice.flow.*`) and its params, for a UI in the viewer's language. */
+  key: MessageKey;
+  params: Record<string, CallFlowText>;
   /** flow_invalid: the flow check's own message. */
   detail?: string;
 };
+
+/**
+ * A word in a problem's sentence: as given (a step's own title, clipped), or a message key whose text is the words (a
+ * built-in step's title `flow.step.<kind>.name`, a field, an ending, a later kind's name).
+ */
+export type CallFlowText = string | { key: MessageKey };
 
 export type CallFlowSupport = { ok: true } | { ok: false; reasons: CallFlowProblem[] };
 
@@ -119,16 +133,17 @@ export const CALL_FLOW_PARAMS: { readonly [K in SalesStageId]?: readonly string[
 /** The only ending a call runs. */
 export const CALL_FLOW_OUTCOME: FlowOutcome = "paid_on_call";
 
-/** Plain names of the step kinds not built yet (lib/sales-core/flow.ts StepKind). */
+/** Plain names of the step kinds not built yet (lib/sales-core/flow.ts StepKind); keyed `voice.flow.kind.<kind>`. */
 const KIND_NAMES: Readonly<Record<string, string>> = {
   explore_needs: "Explore needs", size_solution: "Size the solution", qualify: "Qualify", present: "Present",
   book_meeting: "Book a meeting", next_step: "Agree a next step",
 };
-/** How each ending reads after "Calls cannot end a conversation by …". */
+/** How each ending reads after "Calls cannot end a conversation by …"; keyed `voice.flow.ending.<outcome>`. */
 const OUTCOME_WORDS: Readonly<Record<string, string>> = {
   quote_given: "giving a quote", meeting_booked: "booking a meeting", handed_over: "handing over to a person",
   next_meeting_other_person: "setting up a meeting with someone else",
 };
+/** Keyed `voice.flow.field.<field>`. */
 const FIELD_WORDS: Readonly<Record<string, string>> = {
   title: "name", goal: "goal", guidance: "guidance", questions: "questions", finds: "facts to find out",
 };
@@ -139,20 +154,26 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const isBuiltIn = (k: unknown): k is SalesStageId => (SALES_STAGE_IDS as readonly unknown[]).includes(k);
 const clip = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 
+/** A built-in step's title: its English words and its key. */
+const titleOf = (kind: SalesStageId) => ({ text: STEP_DEFAULTS[kind].title, param: { key: `flow.step.${kind}.name` as MessageKey } });
+
 /**
  * A step's name for a message: a built-in step's title, its own title, a new kind's plain name, or (a built-in kind
  * under another id) the kind's title; null when it has none a seller would know (never an id).
  */
-function nameOf(step: Record<string, unknown>): string | null {
+function nameOf(step: Record<string, unknown>): { text: string; param: CallFlowText } | null {
   const kind = step.kind;
-  if (isBuiltIn(kind) && step.id === kind) return STEP_DEFAULTS[kind].title;
-  if (typeof step.title === "string" && step.title.trim()) return clip(step.title.trim());
-  if (typeof kind === "string" && Object.hasOwn(KIND_NAMES, kind)) return KIND_NAMES[kind];
-  if (isBuiltIn(kind)) return STEP_DEFAULTS[kind].title;
+  if (isBuiltIn(kind) && step.id === kind) return titleOf(kind);
+  if (typeof step.title === "string" && step.title.trim()) {
+    const own = clip(step.title.trim());
+    return { text: own, param: own };
+  }
+  if (typeof kind === "string" && Object.hasOwn(KIND_NAMES, kind)) return { text: KIND_NAMES[kind], param: { key: `voice.flow.kind.${kind}` as MessageKey } };
+  if (isBuiltIn(kind)) return titleOf(kind);
   return null;
 }
 
-const UNREADABLE: CallFlowProblem = { code: "flow_unreadable", message: "Calls cannot read this conversation flow." };
+const UNREADABLE: CallFlowProblem = { code: "flow_unreadable", message: "Calls cannot read this conversation flow.", key: "voice.flow.flow_unreadable", params: {} };
 
 /** Whether a param holds its default (Understand's exchanges may follow its questions, as stepParamsOf ties them). */
 function isDefaultParam(kind: SalesStageId, key: string, value: unknown, params: Record<string, unknown>): boolean {
@@ -193,6 +214,9 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
     out.push({
       code: "ending_not_on_calls", ...(typeof outcome === "string" ? { field: clip(outcome) } : {}),
       message: words ? `Calls cannot end a conversation by ${words} yet.` : "Calls cannot end a conversation this way yet.",
+      ...(words
+        ? { key: "voice.flow.ending_not_on_calls", params: { ending: { key: `voice.flow.ending.${outcome as string}` as MessageKey } } }
+        : { key: "voice.flow.ending_not_on_calls_other", params: {} }),
     });
   }
 
@@ -206,21 +230,30 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
     const name = nameOf(raw);
     const about = { stepId, kind };
     if (raw.kind === "custom" || (isBuiltIn(raw.kind) && raw.id !== raw.kind)) {
-      out.push({ code: "custom_step", ...about, message: name ? `Calls cannot run your own step "${name}" yet.` : "Calls cannot run steps you wrote yourself yet." });
+      out.push({
+        code: "custom_step", ...about, message: name ? `Calls cannot run your own step "${name.text}" yet.` : "Calls cannot run steps you wrote yourself yet.",
+        ...(name ? { key: "voice.flow.custom_step", params: { step: name.param } } : { key: "voice.flow.custom_step_unnamed", params: {} }),
+      });
       continue;
     }
     if (!isBuiltIn(raw.kind)) {
-      out.push({ code: "kind_not_on_calls", ...about, message: name ? `Calls cannot run the step "${name}" yet.` : "Calls cannot run one of the steps of this flow yet." });
+      out.push({
+        code: "kind_not_on_calls", ...about, message: name ? `Calls cannot run the step "${name.text}" yet.` : "Calls cannot run one of the steps of this flow yet.",
+        ...(name ? { key: "voice.flow.kind_not_on_calls", params: { step: name.param } } : { key: "voice.flow.kind_not_on_calls_unnamed", params: {} }),
+      });
       continue;
     }
     const builtIn = raw.kind;
-    const title = STEP_DEFAULTS[builtIn].title;
+    const { text: title, param: step } = titleOf(builtIn);
     for (const key of Object.keys(raw)) {
       if (STEP_KEYS.has(key)) continue;
       const words = Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key] : null;
       out.push({
         code: "step_field_not_on_calls", ...about, field: clip(key),
-        message: words ? `Calls cannot use the ${words} written on the step "${title}" yet.` : `Calls cannot use a setting of the step "${title}" yet.`,
+        message: words ? `Calls cannot use the ${words} you wrote for "${title}" yet.` : `Calls cannot use a setting of the step "${title}" yet.`,
+        ...(words
+          ? { key: "voice.flow.step_field_not_on_calls", params: { field: { key: `voice.flow.field.${key}` as MessageKey }, step } }
+          : { key: "voice.flow.step_field_not_on_calls_other", params: { step } }),
       });
     }
     if (raw.params !== undefined) {
@@ -229,12 +262,15 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
       const honoured = CALL_FLOW_PARAMS[builtIn] ?? [];
       for (const [key, value] of Object.entries(params)) {
         if (honoured.includes(key) || isDefaultParam(builtIn, key, value, params)) continue;
-        out.push({ code: "step_param_not_on_calls", ...about, field: clip(key), message: `Calls cannot use a setting of the step "${title}" yet.` });
+        out.push({
+          code: "step_param_not_on_calls", ...about, field: clip(key), message: `Calls cannot use a setting of the step "${title}" yet.`,
+          key: "voice.flow.step_param_not_on_calls", params: { step },
+        });
       }
     }
     const on = raw.on !== false;
     if (!on && !CALL_OPTIONAL_KINDS.includes(builtIn)) {
-      out.push({ code: "step_needed_on_calls", ...about, message: `Calls need the step "${title}" to stay on.` });
+      out.push({ code: "step_needed_on_calls", ...about, message: `Calls need the step "${title}" to stay on.`, key: "voice.flow.step_needed_on_calls", params: { step } });
     }
     builtIns.push({ kind: builtIn, on });
   }
@@ -242,7 +278,8 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
   // The steps a call cannot do without.
   for (const kind of CALL_FLOW_KINDS) {
     if (CALL_OPTIONAL_KINDS.includes(kind) || builtIns.some((s) => s.kind === kind)) continue;
-    out.push({ code: "step_needed_on_calls", stepId: kind, kind, message: `Calls need the step "${STEP_DEFAULTS[kind].title}".` });
+    const t = titleOf(kind);
+    out.push({ code: "step_needed_on_calls", stepId: kind, kind, message: `Calls need the step "${t.text}".`, key: "voice.flow.step_needed_on_calls_missing", params: { step: t.param } });
   }
 
   // The order of the steps that are on (a step that is off may sit anywhere: point 5 of the file's comment).
@@ -255,6 +292,7 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
       out.push({
         code: "order_not_on_calls", stepId: s.kind, kind: s.kind,
         message: `Calls cannot run "${STEP_DEFAULTS[s.kind].title}" after "${STEP_DEFAULTS[before.kind].title}" yet.`,
+        key: "voice.flow.order_not_on_calls", params: { step: titleOf(s.kind).param, before: titleOf(before.kind).param },
       });
       break;
     }
@@ -265,7 +303,35 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
   const check = validateFlow(flow);
   if (!check.ok) {
     const first = Object.values(check.errors)[0];
-    return [{ code: "flow_invalid", message: "Calls cannot run this conversation flow because it is not valid.", ...(first ? { detail: first } : {}) }];
+    return [{
+      code: "flow_invalid", message: "Calls cannot run this conversation flow because it is not valid.", key: "voice.flow.flow_invalid", params: {},
+      ...(first ? { detail: first } : {}),
+    }];
   }
   return [];
+}
+
+/** A translator: lib/i18n `translator(locale)` (or `t` for English). */
+export type CallFlowTranslate = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+/**
+ * A problem's sentence in the viewer's language: its key with its params, each word rendered through its own key
+ * (a built-in step's title in that language) or as given. In English it equals `message`. A problem without a key (a
+ * caller's own, or an older shape): its English `message`. Pure.
+ */
+export function callFlowProblemText(problem: Pick<CallFlowProblem, "message"> & Partial<Pick<CallFlowProblem, "key" | "params">>, t: CallFlowTranslate): string {
+  if (!problem.key) return problem.message;
+  const vars: Record<string, string> = {};
+  for (const [name, value] of Object.entries(problem.params ?? {})) vars[name] = typeof value === "string" ? value : t(value.key);
+  return t(problem.key, vars);
+}
+
+/**
+ * The first problem's sentence for a screen that shows one (Settings › Voice, the test lab's call bar), followed by
+ * " (and {n} more)" when there are further problems (`voice.flow.more_problems`). Empty list: "". Pure.
+ */
+export function callFlowProblemsText(problems: readonly (Pick<CallFlowProblem, "message"> & Partial<Pick<CallFlowProblem, "key" | "params">>)[], t: CallFlowTranslate): string {
+  if (!problems.length) return "";
+  const first = callFlowProblemText(problems[0], t);
+  return problems.length > 1 ? `${first}${t("voice.flow.more_problems", { n: problems.length - 1 })}` : first;
 }

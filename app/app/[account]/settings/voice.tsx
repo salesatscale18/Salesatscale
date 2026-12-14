@@ -9,6 +9,9 @@ import { formatMoney } from "@/lib/domain/money";
 import { buyerVoiceMonth } from "@/lib/voice/buyer";
 import { callLimitShort, voiceSettingsSummary } from "@/lib/voice/lab";
 import { maxCallSeconds, resolveVoiceSettings, versionModelId, voiceModelLabel } from "@/lib/voice/settings";
+import { callFlowProblems } from "@/lib/voice/flow-gate";
+import { callFlowProblemsText } from "@/lib/voice/flow-support";
+import { BUYER_VOICE_ENGINE } from "@/lib/voice-classic/engine-choice";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
 import { RECORDING_KEEP_DAYS, RECORDING_NOTICE, resolveRecordingSettings } from "@/lib/voice/recording-settings";
 import { saveVoiceBuyerCallsAction } from "./voice-actions";
@@ -29,11 +32,19 @@ const Row = ({ title, hint, children, id }: { title: string; hint: string; child
  * for the platform: "Let buyers call the agent" (checked unless the account's voiceBuyerCallsOff,
  * call recording and its spoken notice (company level, both on by default), and read-only what the call uses
  * and what buyers are told. This month: the paid buyer
- * calls (live model only).
+ * calls (live model only). `error` "flow_not_on_calls": turning calls on was refused (saveVoiceBuyerCallsAction); the
+ * reason is read again here from the live version (nothing but the code travels in the URL), and the alert is shown
+ * only while that version still has the problem: the first problem's sentence (" (and n more)" when there are more), the
+ * flow link, then "Your other settings were saved." The calls switch renders from the stored value, which a refusal
+ * never changes (so it shows off again when calls were off).
  */
-export async function VoiceSection({ account, saved }: { account: SellerAccount; saved: boolean }) {
+export async function VoiceSection({ account, saved, error = "" }: { account: SellerAccount; saved: boolean; error?: string }) {
   const [versions, month] = await Promise.all([listVersions(appDb, account.id), buyerVoiceMonth(appDb, account.id)]);
-  const live = versions.find((v) => v.status === "live") ?? versions.find((v) => v.status === "draft");
+  const liveVersion = versions.find((v) => v.status === "live");
+  const live = liveVersion ?? versions.find((v) => v.status === "draft");
+  const flowProblems = error === "flow_not_on_calls" && liveVersion
+    ? callFlowProblems({ voiceSettings: liveVersion.voiceSettings, flow: (liveVersion.playbook as { flow?: unknown } | null)?.flow }, BUYER_VOICE_ENGINE)
+    : null;
   const settings = resolveVoiceSettings(live?.voiceSettings);
   const recording = resolveRecordingSettings(account.voiceSettings);
   const limit = maxCallSeconds({ settings: live?.voiceSettings ?? null, deadlineSec: deploymentCallLimitSec() });
@@ -45,6 +56,17 @@ export async function VoiceSection({ account, saved }: { account: SellerAccount;
     <form action={saveVoiceBuyerCallsAction} className="sas-stack-4 st-voice-page">
       <input type="hidden" name="slug" value={account.slug} />
       {saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("settings.voice.saved")}</span></div> : null}
+      {flowProblems ? (
+        <div className="sas-alert sas-alert--danger" role="alert" data-voice-calls-refused="flow_not_on_calls">
+          <Icon name="alert-triangle" />
+          <span>
+            {t("settings.voice.calls_flow_refused")} {callFlowProblemsText(flowProblems, t)}{" "}
+            <a href={`${base}/setup/playbook/flow`}>{t("voice.flow.open_flow")}</a>{" "}
+            {/* True on this path: saveVoiceBuyerCallsAction saves the recording settings whatever the calls answer. */}
+            {t("settings.voice.calls_flow_refused_saved")}
+          </span>
+        </div>
+      ) : null}
       <section className="sas-panel" aria-labelledby="voice-h" data-settings-voice="">
         <div className="sas-panel__body sas-stack-2">
           <h2 id="voice-h" className="sas-heading">{t("settings.voice.title")}</h2>

@@ -545,7 +545,7 @@ export class VoiceClient {
   }
 
   /** The server refused to create the call. */
-  unavailable(reason: VoiceUnavailableReason, detail: { retryAt?: string | null; ownCall?: boolean } = {}) {
+  unavailable(reason: VoiceUnavailableReason, detail: { retryAt?: string | null; ownCall?: boolean; detail?: string } = {}) {
     // Without failAttempt first: "other" (the page said nothing more).
     this.failCall("other");
     this.attempt++;

@@ -102,7 +102,7 @@ describe("callRunsFlow: refused", () => {
 
   it("a custom step, and a built-in kind under its own id", () => {
     const custom = { v: 1, steps: [...stored().steps.slice(0, 2), { id: "c_ab12cd34", kind: "custom", title: "Site visit" }, ...stored().steps.slice(2)] };
-    expect(problems(custom)).toEqual([{ code: "custom_step", stepId: "c_ab12cd34", kind: "custom", message: 'Calls cannot run your own step "Site visit" yet.' }]);
+    expect(problems(custom)).toEqual([{ code: "custom_step", stepId: "c_ab12cd34", kind: "custom", message: 'Calls cannot run your own step "Site visit" yet.', key: "voice.flow.custom_step", params: { step: "Site visit" } }]);
     const copy = { v: 1, steps: [...stored().steps, { id: "c_zz", kind: "understand" }] };
     expect(codes(copy)).toEqual(["custom_step"]);
     plain(problems(copy)[0].message);
@@ -130,7 +130,7 @@ describe("callRunsFlow: refused", () => {
   it("texts or other fields written on a step", () => {
     const p = problems(stored({ understand: { title: "Discovery", guidance: "Be brief." } }));
     expect(p.map((x) => [x.code, x.field])).toEqual([["step_field_not_on_calls", "title"], ["step_field_not_on_calls", "guidance"]]);
-    expect(p[0].message).toBe('Calls cannot use the name written on the step "Understand" yet.');
+    expect(p[0].message).toBe('Calls cannot use the name you wrote for "Understand" yet.');
     expect(problems(stored({ open: { colour: "red" } }))[0].message).toBe('Calls cannot use a setting of the step "Open" yet.');
   });
 
@@ -148,7 +148,10 @@ describe("callRunsFlow: refused", () => {
 
   it("order: the steps that are on out of the standard order", () => {
     const swapped = { v: 1, steps: ["open", "recommend", "understand", "quote_close", "order_form", "after"].map((id) => ({ id, kind: id })) };
-    expect(problems(swapped)).toEqual([{ code: "order_not_on_calls", stepId: "understand", kind: "understand", message: 'Calls cannot run "Understand" after "Recommend" yet.' }]);
+    expect(problems(swapped)).toEqual([{
+      code: "order_not_on_calls", stepId: "understand", kind: "understand", message: 'Calls cannot run "Understand" after "Recommend" yet.',
+      key: "voice.flow.order_not_on_calls", params: { step: { key: "flow.step.understand.name" }, before: { key: "flow.step.recommend.name" } },
+    }]);
     const quoteFirst = { v: 1, steps: ["open", "quote_close", "understand", "recommend", "order_form", "after"].map((id) => ({ id, kind: id })) };
     expect(codes(quoteFirst)).toEqual(["order_not_on_calls"]);
     // Recommend after the quote: on (refused for its order) …
