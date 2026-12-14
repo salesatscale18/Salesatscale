@@ -689,7 +689,7 @@
   "flow.edit.name": "שם",
   "flow.edit.name_hint": "עד {n} תווים. ריק: השם הרגיל.",
   "flow.edit.goal": "מטרה",
-  "flow.edit.goal_hint": "שורה אחת, עד {n} תווים. ריק: המטרה הרגילה.",
+  "flow.edit.goal_hint": "עד {n} תווים. ריק: המטרה הרגילה.",
   "flow.edit.goal_own": "המטרה שלך.",
   "flow.edit.goal_default": "חזרה לברירת המחדל",
   "flow.edit.done": "מסתיים כאשר",
