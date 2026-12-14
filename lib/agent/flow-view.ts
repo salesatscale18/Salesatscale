@@ -24,18 +24,19 @@ import { resolveStages, SALES_STAGE_IDS, type SalesStageId } from "@/lib/sales-c
 import { storedFlowSteps } from "./flow-definitions";
 import { questionBudgetOf } from "./core/stage";
 import { isOrderFormField } from "./playbook-parts";
+import { activeOffers, offersOf } from "./offer-settings";
 import { stageShowsPlay } from "./v2/sale-cards";
 
 /** What the screen reads of a playbook. */
-export type FlowViewSource = Pick<Playbook, "fields" | "objections" | "questionBudget" | "plays"> & {
-  flow?: unknown; stages?: unknown; settings?: unknown;
+export type FlowViewSource = Pick<Playbook, "fields" | "objections" | "questionBudget" | "plays" | "maxDiscountBp"> & {
+  flow?: unknown; stages?: unknown; settings?: unknown; offers?: unknown;
 };
 
 /** Why a step cannot be switched: Open always comes first; Quote, Order form and After follow the ending. */
 export type FlowLock = "always_first" | "follows_ending";
 
 /** Where a "belongs to" item links (the page turns it into the part's URL). `null`: plain text, nothing to open. */
-export type FlowLinkTo = "opening" | "asks" | "plays" | "order_form" | null;
+export type FlowLinkTo = "opening" | "asks" | "plays" | "offers" | "order_form" | null;
 
 export type FlowBelong = { to: FlowLinkTo; text: string; play?: PlayKey };
 
@@ -52,7 +53,7 @@ export type FlowViewStep = {
   /** On, off, or locked (with its reason); a locked step is always on. */
   state: "on" | "off" | "locked";
   lock: FlowLock | null;
-  /** When the step ends, in plain words, for its current params (null: off). */
+  /** When the step ends, in plain words, for its current params (null: off, or After, the last step, which has none). */
   doneWhen: string | null;
   /** The quiet "belongs to" line, in order (empty: off, or nothing belongs to it). */
   belongs: FlowBelong[];
@@ -154,8 +155,11 @@ export function flowCheckView(p: Pick<FlowViewSource, "flow" | "settings" | "sta
   return { alerts, notes, standard: false };
 }
 
-/** When a step ends, in plain words, for its params (the stored patch) and the playbook's question budget. */
-export function doneWhenText(id: SalesStageId, params: StepParamsPatch | Record<string, never>, budget: number): string {
+/**
+ * When a step ends, in plain words, for its params (the stored patch) and the playbook's question budget. After, the
+ * last step, has no done-when line (null): its goal says it all.
+ */
+export function doneWhenText(id: SalesStageId, params: StepParamsPatch | Record<string, never>, budget: number): string | null {
   switch (id) {
     case "open":
       return t("flow.done.open");
@@ -170,7 +174,7 @@ export function doneWhenText(id: SalesStageId, params: StepParamsPatch | Record<
     case "order_form":
       return t("flow.done.order_form");
     case "after":
-      return t("flow.done.after");
+      return null;
   }
 }
 
@@ -185,6 +189,8 @@ export function flowView(p: FlowViewSource): FlowView {
   const budget = questionBudgetOf(p);
   const chat = p.fields.filter((f) => !isOrderFormField(f) && f.label.trim());
   const orderFields = p.fields.filter((f) => isOrderFormField(f) && f.label.trim()).map((f) => f.label.trim());
+  // Counted as the Offers part's own line counts them (summaries.ts offersLine): the active offers.
+  const offers = activeOffers(offersOf(p)).length;
 
   const steps = stored.steps.map((s): FlowViewStep => {
     const id = s.id as SalesStageId;
@@ -199,6 +205,7 @@ export function flowView(p: FlowViewSource): FlowView {
     if (on) {
       if (id === "open") belongs.push({ to: "opening", text: t("flow.belongs.opening") });
       if (id === "understand") belongs.push({ to: "asks", text: count(fields.length, "flow.belongs.questions_one", "flow.belongs.questions", "flow.belongs.questions_none") });
+      if (id === "quote_close" && offers) belongs.push({ to: "offers", text: count(offers, "flow.belongs.offers_one", "flow.belongs.offers") });
       if (questions.length) belongs.push({ to: null, text: count(questions.length, "flow.belongs.extra_one", "flow.belongs.extra") });
       if (cards.length) {
         const own = cards.filter((c) => c.own).length;

@@ -4,7 +4,6 @@ import { requireAccount } from "@/lib/auth/account";
 import { flowView, type FlowBelong, type FlowViewStep } from "@/lib/agent/flow-view";
 import { flowTestEnabled } from "@/lib/flow-test/config";
 import { t, type MessageKey } from "@/lib/i18n";
-import { PlatformFixed } from "../parts";
 import { loadPlaybook, type PlaybookData } from "../data";
 import { PartShell } from "../shell";
 
@@ -14,6 +13,7 @@ function belongHref(b: FlowBelong, data: PlaybookData): string | null {
     case "opening": return data.hrefs.opening;
     case "asks": return data.hrefs.asks;
     case "plays": return b.play ? `${data.hrefs.plays}/${b.play}` : data.hrefs.plays;
+    case "offers": return data.hrefs.offers;
     case "order_form": return `${data.base}/setup/order-form`;
     default: return null;
   }
@@ -62,8 +62,8 @@ function StepRow({ s, data }: { s: FlowViewStep; data: PlaybookData }) {
 /**
  * Setup · Playbook › Conversation flow (steps manager WP1, brief section D): the company's conversation as one ordered
  * list of steps, read only. How a conversation ends; each step with its number (when on), name, goal, state, when it
- * ends and what belongs to it (linked to the part that holds it); "At any time"; the flow check's result; testing on
- * the side. No control: nothing on this page writes. The same page for everyone who may open the account.
+ * ends and what belongs to it (linked to the part that holds it); "At any time"; testing on the side. The flow check's
+ * alert sits at the top, under the draft bar (the shell's notice slot); its quiet notes stay under "At any time". No control: nothing on this page writes. The same page for everyone who may open the account.
  */
 export default async function FlowPage({ params }: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug } = await params;
@@ -80,8 +80,21 @@ export default async function FlowPage({ params }: { params: Promise<{ account: 
       </section>
     </aside>
   );
+  // The flow check's alert (and "could not be read") sits at the top, under the draft bar, above the part.
+  const checkAlert = v.check.alerts.length ? (
+    <div className="sas-alert sas-alert--warning" role="alert" data-testid="flow-check">
+      <Icon name="alert-triangle" />
+      <span className="sas-stack-2" style={{ gap: 4 }}>
+        {v.check.alerts.map((a, i) => (
+          <span key={i} data-check-step={a.step ?? ""}>
+            {a.message}{a.step ? <> <a href={`#flow-step-${a.step}`}>{t("flow.check.go_to_step", { name: name(a.step) })}</a></> : null}
+          </span>
+        ))}
+      </span>
+    </div>
+  ) : null;
   return (
-    <PartShell data={data} part="flow" preview={aside}>
+    <PartShell data={data} part="flow" notice={checkAlert} preview={aside}>
       <div className="pb-rows__note pb-flow__ending" data-testid="flow-ending">
         <span><strong>{t("flow.ending.label")}</strong> {t("flow.ending.paid_on_call")}</span>
         {v.standard ? <span className="sas-pill" data-testid="flow-standard">{t("flow.standard")}</span> : null}
@@ -95,33 +108,16 @@ export default async function FlowPage({ params }: { params: Promise<{ account: 
         <span className="pb-flow__any-links">
           <a href={data.hrefs.objections} data-any="objections">{t(v.anyTime.objections === 0 ? "flow.any.objections_none" : v.anyTime.objections === 1 ? "flow.any.objections_one" : "flow.any.objections", { n: v.anyTime.objections })}</a>
           <a href={`${data.base}/setup/knowledge`} data-any="questions">{t("flow.any.questions")}</a>
-          <a href={data.hrefs.close} data-any="prices">{t("flow.any.prices")}</a>
+          <a href={`${data.hrefs.close}#pb-prices-h`} data-any="prices">{t("flow.any.prices")}</a>
           <a href={data.hrefs.limits} data-any="person">{t("flow.any.person")}</a>
         </span>
       </section>
-      {v.check.alerts.length ? (
-        <div className="pb-rows__note" data-testid="flow-check">
-          <div className="sas-alert sas-alert--warning" role="alert">
-            <Icon name="alert-triangle" />
-            <span className="sas-stack-2" style={{ gap: 4 }}>
-              {v.check.alerts.map((a, i) => (
-                <span key={i} data-check-step={a.step ?? ""}>
-                  {a.message}{a.step ? <> <a href={`#flow-step-${a.step}`}>{t("flow.check.go_to_step", { name: name(a.step) })}</a></> : null}
-                </span>
-              ))}
-            </span>
-          </div>
-        </div>
-      ) : null}
       {v.check.notes.length ? (
         <div className="pb-rows__note sas-small pb-flow__note" data-testid="flow-notes">
           <Icon name="info" />
           <span>{v.check.notes.join(" ")}</span>
         </div>
       ) : null}
-      <div className="pb-rows__note">
-        <PlatformFixed>{t("flow.fixed")}</PlatformFixed>
-      </div>
     </PartShell>
   );
 }

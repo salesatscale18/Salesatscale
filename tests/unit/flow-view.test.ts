@@ -8,7 +8,7 @@ import type { Playbook } from "@/db/schema";
 import { defaultPlaybook } from "@/lib/agent/playbook";
 import { flowCheckText, flowLine, flowView } from "@/lib/agent/flow-view";
 import { stageShowsPlay } from "@/lib/agent/v2/sale-cards";
-import { FLOW_CHECK_MESSAGES } from "@/lib/sales-core/flow";
+import { DEFAULT_FLOW, FLOW_CHECK_MESSAGES, resolveFlow } from "@/lib/sales-core/flow";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { partLines } from "@/app/app/[account]/setup/playbook/summaries";
 
@@ -45,8 +45,10 @@ describe("Conversation flow view: the standard flow", () => {
       "Ends when the buyer confirms the recommendation.",
       "Ends when the quote is ready. A buyer who asks the price with everything known comes straight here.",
       "Ends when the order form is sent or the order is signed.",
-      "The last step: the agent answers questions until the order is paid.",
+      null,
     ]);
+    // After, the last step: its goal line only.
+    expect(step(v, "after").goal).toBe("Answer the buyer's questions until the order is paid. No new selling.");
   });
 
   it("what belongs to each step: the opening, the questions and cards, the order-form fields", () => {
@@ -57,7 +59,11 @@ describe("Conversation flow view: the standard flow", () => {
     expect(step(v, "recommend").belongs).toEqual([{ to: "plays", text: "1 card", play: "fit" }]);
     expect(step(v, "order_form").belongs).toEqual([{ to: "order_form", text: "Order form: 1 field of your own" }]);
     expect(step(v, "order_form").orderFields).toEqual(["Decision maker"]);
-    for (const id of ["quote_close", "after"]) expect(step(v, id).belongs).toEqual([]);
+    // Quote and close: the offers, counted as the Offers part counts them (a smaller first step + the 5% general discount).
+    expect(step(v, "quote_close").belongs).toEqual([{ to: "offers", text: "2 offers" }]);
+    expect(partLines(pb(), { plays: { total: 19, withFacts: 0, sharper: 0, noneNeeded: 19, own: 0, suggested: 0 } }).offers.short).toBe("2 offers");
+    expect(step(flowView(pb({ maxDiscountBp: 0 })), "quote_close").belongs).toEqual([{ to: "offers", text: "1 offer" }]);
+    expect(step(v, "after").belongs).toEqual([]);
     expect(v.anyTime).toEqual({ objections: 0 });
   });
 
@@ -111,7 +117,10 @@ describe("Conversation flow view: a stored flow that cannot be read", () => {
     });
   }
   it("the unreadable message, about the whole flow", () => {
-    expect(flowView(pb({ flow: "junk" })).check.alerts).toEqual([{ message: "This flow could not be read. Start again from the standard flow.", step: null }]);
+    expect(flowView(pb({ flow: "junk" })).check.alerts).toEqual([{ message: "This flow could not be read. Buyers get the standard flow until it is fixed.", step: null }]);
+  });
+  it("the sentence is true: the engine runs the standard flow for a stored flow it cannot read", () => {
+    for (const flow of ["junk", { v: 2, steps: [] }, { v: 1, steps: "nope" }]) expect(resolveFlow(flow)).toBe(DEFAULT_FLOW);
   });
 });
 
@@ -135,6 +144,7 @@ describe("Conversation flow view: a playbook the company edited", () => {
     const r = step(v, "recommend");
     expect([r.name, r.ownName, r.goal, r.ownGoal]).toEqual(["Suggest", true, "Suggest one set.", true]);
     expect(r.belongs).toEqual([{ to: "plays", text: "1 card, your own", play: "fit" }]);
+    expect(step(v, "quote_close").belongs).toEqual([{ to: "offers", text: "2 offers" }]);
     const u = step(v, "understand");
     expect(u.questions).toEqual(["Who decides?", "When do you start?"]);
     expect(u.fields).toEqual([{ label: "Number of sites", need: "quote" }, { label: "What they use today", need: "pitch" }]);
@@ -161,10 +171,12 @@ describe("Conversation flow view: a playbook the company edited", () => {
 });
 
 describe("flow check messages in the screen's words", () => {
-  it("every message has its i18n text (same English), the number range is filled in, an unknown one stays as written", () => {
+  it("every message has its i18n text (same English but \"could not be read\"), the number range is filled in, an unknown one stays as written", () => {
     for (const m of Object.values(FLOW_CHECK_MESSAGES)) {
-      if (typeof m === "string") expect(flowCheckText(m)).toBe(m);
+      if (typeof m === "string" && m !== FLOW_CHECK_MESSAGES.unreadable) expect(flowCheckText(m)).toBe(m);
     }
+    // The screen says what happens meanwhile (UX sign-off).
+    expect(flowCheckText(FLOW_CHECK_MESSAGES.unreadable)).toBe("This flow could not be read. Buyers get the standard flow until it is fixed.");
     expect(flowCheckText(FLOW_CHECK_MESSAGES.wholeNumber(2, 6))).toBe("Enter a whole number from 2 to 6.");
     expect(flowCheckText("Something new.")).toBe("Something new.");
   });

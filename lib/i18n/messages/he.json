@@ -563,7 +563,7 @@
   "buyer.voice.stage.card.quote": "הצעת מחיר",
   "buyer.voice.stage.card.booking": "קביעת שיחה",
   "playbook.part.flow": "מהלך השיחה",
-  "playbook.part_sub.flow": "שלבי השיחה, לפי הסדר. כל חלק מחזיק את הפרטים.",
+  "playbook.part_sub.flow": "השלבים שהסוכן שלך עובר, לפי הסדר.",
   "playbook.sum.flow_all_on": "{n} שלבים. מסתיים בהזמנה במהלך השיחה.",
   "playbook.sum.flow_one_off": "{n} שלבים. {name} כבוי.",
   "playbook.sum.flow_two_off": "{n} שלבים. {a} ו{b} כבויים.",
@@ -595,7 +595,6 @@
   "flow.done.quote_close": "מסתיים כשהצעת המחיר מוכנה. קונה ששואל על המחיר כשהכול ידוע מגיע ישר לכאן.",
   "flow.done.quote_close_no_jump": "מסתיים כשהצעת המחיר מוכנה. שאלה על המחיר לא מדלגת על השלבים שלפניו.",
   "flow.done.order_form": "מסתיים כשטופס ההזמנה נשלח או כשההזמנה נחתמה.",
-  "flow.done.after": "השלב האחרון: הסוכן עונה על שאלות עד שההזמנה משולמת.",
   "flow.belongs.label": "בשלב הזה",
   "flow.belongs.opening": "הודעת הפתיחה",
   "flow.belongs.questions": "{n} שאלות",
@@ -603,6 +602,8 @@
   "flow.belongs.questions_none": "עדיין אין שאלות",
   "flow.belongs.extra": "{n} שאלות נוספות",
   "flow.belongs.extra_one": "שאלה נוספת אחת",
+  "flow.belongs.offers": "{n} הצעות",
+  "flow.belongs.offers_one": "הצעה אחת",
   "flow.belongs.cards": "{n} כרטיסים",
   "flow.belongs.card": "כרטיס אחד",
   "flow.belongs.cards_own": "{n} כרטיסים, {own} שלך",
@@ -620,7 +621,7 @@
   "flow.any.prices": "שאלות על מחיר",
   "flow.any.person": "נציג אנושי או שיחה חוזרת",
   "flow.check.go_to_step": "מעבר אל {name}",
-  "flow.check.unreadable": "לא ניתן לקרוא את המהלך הזה. כדאי להתחיל מחדש מהמהלך הרגיל.",
+  "flow.check.unreadable": "לא ניתן לקרוא את המהלך הזה. הקונים מקבלים את המהלך הרגיל עד שיתוקן.",
   "flow.check.unknown_step": "השלב הזה לא מוכר.",
   "flow.check.step_twice": "שלב מופיע פעמיים.",
   "flow.check.step_not_yet": "השלב הזה עדיין לא זמין.",
@@ -638,6 +639,5 @@
   "flow.check.note_no_questions": "הסוכן ישאל רק את מה שהצעת המחיר צריכה, ואז ייתן הצעת מחיר.",
   "flow.check.note_no_recommend": "המחירים נפתחים כשהשאלות הסתיימו, או כשהקונה שואל.",
   "flow.aside.title": "לנסות את השיחה",
-  "flow.test_agent": "בדיקת הסוכן",
-  "flow.fixed": "השלבים רצים בסדר הזה."
+  "flow.test_agent": "בדיקת הסוכן"
 }
