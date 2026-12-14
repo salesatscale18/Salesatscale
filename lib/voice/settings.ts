@@ -11,6 +11,7 @@ import {
 } from "@/lib/voice-rt-eleven/catalog";
 import { isSalesProfile, type SalesProfileId } from "./sales-profile";
 import { isAgentPicture, type AgentPicture } from "./agent-picture";
+import { callRunsFlow, type CallFlowProblem } from "./flow-support";
 
 /**
  * A version's voice settings (agent_versions.voice_settings JSON) with `speech` ("Voice from", see VOICE_SPEECH).
@@ -189,11 +190,14 @@ const BUYER_ENGINE = "guarded";
  * FLOW_CALL_ENGINES (buyer calls: BUYER_VOICE_ENGINE). Not ok, with a reason an admin can read, when the buyer
  * switches are rolled back or the engine is one that follows only the standard steps. `voiceSettings`: the version's
  * (read defensively; a version cannot choose its engine today, so only an `engine` it might carry is read). `o`: for
- * tests and for a test call's engine (`engine`: "practice" for the Simulation room).
+ * tests and for a test call's engine (`engine`: "practice" for the Simulation room). `o.flow`: the version's stored
+ * flow (`playbook.flow`); given, and the engine follows flows, the flow itself must be one calls can run
+ * (lib/voice/flow-support.ts callRunsFlow): not ok, `reason` is its first problem's message and `problems` all of them.
+ * Not given: only the engine check, as before.
  */
 export function voiceRunsFlows(
-  voiceSettings: unknown, o: { leanBuyerCalls?: boolean; engine?: string } = {},
-): { ok: true } | { ok: false; reason: string } {
+  voiceSettings: unknown, o: { leanBuyerCalls?: boolean; engine?: string; flow?: unknown } = {},
+): { ok: true } | { ok: false; reason: string; problems?: CallFlowProblem[] } {
   if (!(o.leanBuyerCalls ?? LEAN_BUYER_CALLS)) {
     return { ok: false, reason: "Voice calls are back on the older call instructions, which follow only the standard steps. Turn the lean buyer calls back on before you make a version with its own steps live." };
   }
@@ -204,7 +208,12 @@ export function voiceRunsFlows(
     stored = undefined;
   }
   const engine = o.engine ?? (typeof stored === "string" ? stored : BUYER_ENGINE);
-  if (FLOW_CALL_ENGINES.includes(engine)) return { ok: true };
+  if (FLOW_CALL_ENGINES.includes(engine)) {
+    if (o.flow === undefined) return { ok: true };
+    // The engine follows flows: can it follow THIS one (lib/voice/flow-support.ts)?
+    const r = callRunsFlow(o.flow);
+    return r.ok ? { ok: true } : { ok: false, reason: r.reasons[0]!.message, problems: r.reasons };
+  }
   const what = engine === "practice"
     ? "Practice calls (the Simulation room) play a buyer and follow only the standard steps."
     : engine === "classic" || engine === "current"
