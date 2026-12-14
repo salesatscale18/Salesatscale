@@ -111,7 +111,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
             {section === "whatsapp" ? await WhatsAppSection({ account, sp, baseUrl: await baseUrl() }) : null}
             {section === "simulation" ? <SimulationSection account={account} saved={one(sp.saved) === "simulation"} /> : null}
             {section === "practice" ? <PracticeRoomSection account={account} saved={one(sp.saved) === "practice"} /> : null}
-            {section === "voice" ? await VoiceSection({ account, saved: one(sp.saved) === "voice" }) : null}
+            {section === "voice" ? await VoiceSection({ account, saved: one(sp.saved) === "voice", error: one(sp.error) }) : null}
             {section === "payments" ? await PaymentsSection({ account }) : null}
             {section === "users" ? await UsersSection({ access, sp }) : null}
             {section === "notifications" ? <NotificationsSection account={account} saved={!!sp.saved} /> : null}

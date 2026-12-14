@@ -133,7 +133,7 @@ function useStartCall() {
         return;
       }
       if (!r.ok) {
-        c.unavailable(r.reason, { retryAt: r.retryAt, ownCall: r.ownCall });
+        c.unavailable(r.reason, { retryAt: r.retryAt, ownCall: r.ownCall, detail: r.detail });
         return;
       }
       setCall({ conversationId: r.conversationId, fx: r.fx, versionId: input.versionId, scenario: input.scenario, handedOff: false, model: r.model, engine: r.engine, voiceUsed: r.voiceUsed, agentPicture: r.agentPicture, salesProfile: r.salesProfile });
@@ -269,7 +269,7 @@ export function VoiceLabChoices({
       </form>
       {own ? (
         <div className="lab-call__bar">
-          <VoiceCallBar view={barView(s, Date.now(), { usageHref })} onAction={onAction} />
+          <VoiceCallBar view={barView(s, Date.now(), { usageHref, flowHref: `/app/${slug}/setup/playbook/flow` })} onAction={onAction} />
           {s.phase === "unavailable" ? (
             <button type="button" className={`${buttonClass("ghost", "sm")} lab-call__dismiss`} onClick={() => c.cancel()}>{t("voice.cancel")}</button>
           ) : null}

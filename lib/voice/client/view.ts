@@ -106,6 +106,8 @@ export type BarContext = {
   savedNote?: string;
   /** Where "Open AI usage" goes when calls are paused (seller pages only; hidden for buyers). */
   usageHref?: string | null;
+  /** Where "Open Conversation flow" goes when the version's flow cannot run on calls (the test lab). */
+  flowHref?: string | null;
   fx?: CostFormat | null;
   /**
    * The buyer page: the buyer's words, no cost, no Call again (the composer's button starts the next call). "practice":
@@ -121,7 +123,7 @@ export type BarContext = {
 const UNAVAILABLE_TITLE: Record<VoiceUnavailableReason, MessageKey> = {
   spend_cap: "voice.unavailable.title.paused", platform_budget: "voice.unavailable.title.paused", account_paused: "voice.unavailable.title.paused",
   rate_limited: "voice.unavailable.title.rate_limited", voice_off: "voice.unavailable.title.off", not_allowed: "voice.unavailable.title.off",
-  already_in_call: "voice.unavailable.title.in_call", error: "voice.unavailable.title.off",
+  already_in_call: "voice.unavailable.title.in_call", error: "voice.unavailable.title.off", flow_not_on_calls: "voice.unavailable.title.flow",
 };
 
 /** The ended line's second part: cost or "No cost", plus the saved note. */
@@ -184,10 +186,13 @@ function fullBarView(s: VoiceSnapshot, now: number, ctx: BarContext): Omit<BarVi
       if (buyer) return { ...base, state: "unavailable", tone: "warn", icon: "alert-triangle", title: T("voice.unavailable.buyer_title" as MessageKey), sub: T("voice.unavailable.buyer_sub" as MessageKey) };
       const reason = s.unavailable ?? "error";
       const action: BarAction | null = reason === "spend_cap" && ctx.usageHref ? { kind: "link", label: T("voice.open_ai_usage"), href: ctx.usageHref }
-        : reason === "already_in_call" && s.ownCall ? { kind: "end_other", label: T("voice.end_that_call") } : null;
+        : reason === "already_in_call" && s.ownCall ? { kind: "end_other", label: T("voice.end_that_call") }
+          : reason === "flow_not_on_calls" && ctx.flowHref ? { kind: "link", label: T("voice.flow.open_flow"), href: ctx.flowHref } : null;
       let sub = T(`voice.unavailable.${reason}` as MessageKey);
       if (reason === "rate_limited" && s.retryAt) sub = T("voice.unavailable.rate_limited_at", { time: clockTime(s.retryAt) });
       if (reason === "already_in_call") sub = T(s.ownCall ? "voice.unavailable.already_in_call" : "voice.unavailable.already_in_call_other");
+      // The server's reason sentence (lib/voice/flow-support.ts callFlowProblemText), else the general line.
+      if (reason === "flow_not_on_calls" && s.unavailableDetail) sub = s.unavailableDetail;
       return { ...base, state: "unavailable", tone: "warn", icon: "alert-triangle", title: T(UNAVAILABLE_TITLE[reason]), sub, action };
     }
     case "live": {

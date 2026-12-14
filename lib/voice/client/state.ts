@@ -30,7 +30,9 @@ export type VoicePhase =
 
 /** Why a call could not start (server action refusals). */
 export type VoiceUnavailableReason =
-  | "spend_cap" | "platform_budget" | "rate_limited" | "voice_off" | "account_paused" | "not_allowed" | "already_in_call" | "error";
+  | "spend_cap" | "platform_budget" | "rate_limited" | "voice_off" | "account_paused" | "not_allowed" | "already_in_call" | "error"
+  /** The test lab: the chosen version stores a conversation flow calls cannot run (`unavailableDetail`: why). */
+  | "flow_not_on_calls";
 
 export type VoiceLine = { kind: "line"; key: string; turnId: string; role: "buyer" | "agent"; text: string; final: boolean; atMs: number; typed?: boolean };
 export type VoiceToolItem = { kind: "tool"; key: string; name: string; label: string; status: ToolStatus };
@@ -66,6 +68,8 @@ export type VoiceSnapshot = {
   retryAt: string | null;
   /** A call already runs and this person started it (they may end it). */
   ownCall: boolean;
+  /** flow_not_on_calls: the reason sentence, in the page's language (from the server action). */
+  unavailableDetail?: string;
   /** Lines typed as the buyer, waiting for the relay to echo them (they show a keyboard mark, not a mic). */
   typedPending: string[];
 };
@@ -79,7 +83,7 @@ export type VoiceEvent =
   | { type: "server"; msg: ServerMessage; now: number }
   | { type: "phase"; phase: "idle" | "mic_prompt" | "mic_blocked" | "no_mic" | "starting" | "connecting" | "ending" }
   | { type: "reset"; maxSec?: number | null; mode?: "scripted" | "live" | null }
-  | { type: "unavailable"; reason: VoiceUnavailableReason; retryAt?: string | null; ownCall?: boolean }
+  | { type: "unavailable"; reason: VoiceUnavailableReason; retryAt?: string | null; ownCall?: boolean; detail?: string }
   | { type: "mute"; on: boolean }
   /** The person typed a line as the buyer. */
   | { type: "typed"; text: string }
@@ -174,7 +178,7 @@ export function voiceReducer(s: VoiceSnapshot, e: VoiceEvent): VoiceSnapshot {
     case "phase":
       return { ...s, phase: e.phase, ...(e.phase === "starting" || e.phase === "mic_prompt" ? { unavailable: null } : {}) };
     case "unavailable":
-      return { ...s, phase: "unavailable", unavailable: e.reason, live: null, retryAt: e.retryAt ?? null, ownCall: !!e.ownCall };
+      return { ...s, phase: "unavailable", unavailable: e.reason, live: null, retryAt: e.retryAt ?? null, ownCall: !!e.ownCall, unavailableDetail: e.detail || undefined };
     case "mute":
       return { ...s, muted: e.on };
     case "typed":
