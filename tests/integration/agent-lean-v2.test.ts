@@ -130,17 +130,25 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(followUp).toMatchObject({ scheduled: true, buyer_gets: expect.stringContaining("text message") });
   });
 
-  it("early price ask: price_asked opens prices, the stage block says so, and the stage detail is the current step only", () => {
+  it("early price ask: the first ask holds prices back (the price step: ask first), the stage block says so, and the stage detail is the current step only", () => {
     const first = req("early-price", 1, 1).system[1];
     expect(first).toContain("## Stage now: 2 Understand");
     expect(first).toContain("Prices: not yet");
     expect(first).not.toContain("4 Quote and close");
     const [saved, search] = lastResults(req("early-price", 1, 2));
-    expect(saved.stage).toContain("Prices: allowed");
+    // P1 (owner, 14 Dec 2026): one price gate. The first ask with something missing opens no unit price (second_ask).
+    expect(saved.stage).toContain("Prices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).");
+    expect(saved.stage).not.toContain("Prices: allowed");
     expect(saved.stage).toContain("The buyer asked the price");
-    // Before VAT (owner, 4 Dec 2026); the list's own price (including VAT 18%) only under the only-if-asked fact.
-    expect((search.items as { one_time_price?: string }[])[0].one_time_price).toBe("₪500.00");
-    expect(search.vat).toMatchObject({ list_prices_including_vat: { "SNS-200": { one_time_price: "₪590.00" } }, mention: "only if the buyer asks about VAT" });
+    expect(search.prices).toBe("withheld until the buyer asks the price again or the quote is made");
+    expect(JSON.stringify(search)).not.toContain("₪");
+    // The draft's ₪590 (from no tool) is refused once by the figure check, then written again without it.
+    const turn1 = run("early-price").turns[0];
+    expect(turn1.requests).toHaveLength(3);
+    expect(turn1.text).not.toMatch(/\d/);
+    // The quote turn: prices open (a quote), before VAT (owner, 4 Dec 2026).
+    const [, fit] = lastResults(req("early-price", 2, 2));
+    expect(fit.totals).toBeDefined();
   });
 
   it("quantity missing at the recommendation: the flag shows the recommendation is given; what is missing is state", () => {

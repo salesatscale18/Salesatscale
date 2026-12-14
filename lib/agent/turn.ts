@@ -280,6 +280,8 @@ export async function runBuyerTurn(
   const ctx = (callId: string): ToolContext => ({
     db, accountId: args.accountId, conversationId: conv.id, leadId: lead.id, playbook: version.playbook, currency: account.currency,
     callId, language: lang, memo, agentMessages, salesSettings,
+    // V2 chat only: the lookups' prices follow the price step (lib/agent/tools.ts pricesOpen; P1, 14 Dec 2026).
+    ...(priceAsks ? { chatPriceAsks: priceAsks } : {}),
   });
   // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
   // v2View: V2 turns, what the model read for this call (its result's V2 view; lib/agent/v2/trace.ts).
