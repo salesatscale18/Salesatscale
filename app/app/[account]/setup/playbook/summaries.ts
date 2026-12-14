@@ -13,16 +13,17 @@ import { unpaidRemindersOf, type PlaybookWithUnpaid } from "@/lib/orders/unpaid-
 import type { PlaybookPart } from "@/lib/agent/playbook-parts";
 import { activeOffers, offersOf, type StoredOffer } from "@/lib/agent/offer-settings";
 import { DEFAULT_QUOTE_ORDER, quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { flowLine } from "@/lib/agent/flow-view";
 import type { PlaysSummary } from "./plays/overview";
 
 export const PART_LABEL: Record<PlaybookPart, MessageKey> = {
-  agent: "playbook.part.agent", opening: "playbook.part.opening", asks: "playbook.part.asks", plays: "playbook.part.plays", objections: "playbook.part.objections",
+  agent: "playbook.part.agent", flow: "playbook.part.flow", opening: "playbook.part.opening", asks: "playbook.part.asks", plays: "playbook.part.plays", objections: "playbook.part.objections",
   offers: "playbook.part.offers", close: "playbook.part.close", limits: "playbook.part.limits", never: "playbook.part.never", after: "playbook.part.after",
 };
 
 /** One line under the part's name in its view (UX: one line each; the rest sits behind the part's "How … works" disclosure). */
 export const PART_SUB: Record<PlaybookPart, MessageKey> = {
-  agent: "playbook.part_sub.agent", opening: "playbook.part_sub.opening", asks: "playbook.part_sub.asks", plays: "playbook.part_sub.plays", objections: "playbook.part_sub.objections",
+  agent: "playbook.part_sub.agent", flow: "playbook.part_sub.flow", opening: "playbook.part_sub.opening", asks: "playbook.part_sub.asks", plays: "playbook.part_sub.plays", objections: "playbook.part_sub.objections",
   offers: "playbook.part_sub.offers", close: "playbook.part_sub.close", limits: "playbook.part_sub.limits", never: "playbook.part_sub.never", after: "playbook.part_sub.after",
 };
 
@@ -87,6 +88,7 @@ export function partLines(p: Playbook, ctx: { plays: PlaysSummary }): Record<Pla
       summary: `${count(asks, "playbook.sum.questions_one", "playbook.sum.questions", "playbook.sum.questions_none")} · ${t("playbook.sum.recommends_after", { n: questionBudgetOf(p) })}`,
       short: count(asks, "playbook.sum.questions_one", "playbook.sum.questions", "playbook.sum.questions_none"),
     },
+    flow: flowLine(p),
     plays: { summary: t("playbook.sum.plays", { total: ctx.plays.total, n: ctx.plays.withFacts }), short: t("playbook.sum.plays_short", { total: ctx.plays.total }) },
     objections: {
       summary: `${count(objections, "playbook.sum.objections_one", "playbook.sum.objections", "playbook.sum.objections_none")} · ${t(objectionAttemptsOf(p) === 1 ? "playbook.sum.attempts_one" : "playbook.sum.attempts", { n: objectionAttemptsOf(p) })}`,

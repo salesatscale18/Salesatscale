@@ -1,0 +1,12 @@
+Item,Plan,Price (USD),Per,Notes
+Clearline Booking,Monthly,79,location per month,
+Text reminders,Monthly,19,location per month,Includes 500 text messages
+Extra text pack,Any,12,pack of 500 messages,
+Deposits and card at booking,Any,0,location per month,The payment partner's fee applies per payment
+Setup and import,Monthly,250,location (one time),
+Clearline Booking,Yearly,69,location per month (paid yearly),
+Text reminders,Yearly,17,location per month (paid yearly),
+Setup and import,Yearly,0,location (one time),Free from three locations on a yearly plan
+Trial,Any,0,14 days on one location,Setup fee not charged if the customer continues
+Discount,Yearly,10%,first year,Sales may offer without approval; more needs the sales manager
+Discount,Any,15%,on request,Non-profits

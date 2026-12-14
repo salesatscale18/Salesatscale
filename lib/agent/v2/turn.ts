@@ -26,7 +26,7 @@ import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
-import { chatPriceNext, chatPriceStep, missingFieldsOf, recordThisLine, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
+import { chatPriceCard, chatPriceNext, chatPriceStep, missingFieldsOf, PRICE_CARD_NEXT, priceEarlyFiguresOpen, recordThisLine, type ChatPriceCard, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures, INCLUDING_VAT_KEY, includingVatFigures, VOLUME_SHOWN_KEY, volumeShownOf } from "./vat-view";
@@ -148,8 +148,10 @@ export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: st
  * save with price_asked true counts this buyer line (once) and gets the facts under price_question (on the stored
  * result too: the figure check and the replay read the unit prices there) and the step as `next`; a plain save that
  * leaves nothing missing after the buyer asked the price gets the quote step as `next`. Null: no price step.
+ * A recorded price question of a company with its own "Price asked early" card or facts also gets `card` (chatPriceCard,
+ * for the live view only) and the PRICE_CARD_NEXT clause at the end of `next` (owner, 12 Dec 2026, cards on demand A).
  */
-export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, r: ToolResult, asks: PriceAsks | null | undefined): Promise<string | null> {
+export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, r: ToolResult, asks: PriceAsks | null | undefined): Promise<{ next: string; card?: ChatPriceCard } | null> {
   if (!asks || r.outcome !== "ok") return null;
   const recorded = !!input && typeof input === "object" && (input as { price_asked?: unknown }).price_asked === true;
   const [deal, stage] = await Promise.all([readDealState(db, ctx.accountId, ctx.leadId), loadStageFacts(db, ctx.accountId, ctx.leadId)]);
@@ -158,10 +160,13 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   const n = recorded ? recordThisLine(asks) : asks.counter.count;
   // unit_prices_when (absent: second_ask) decides from which ask the unit prices come (never: with_quote_only).
   const step = chatPriceStep(Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields), ctx.salesSettings?.unit_prices_when);
-  if (!recorded) return step.kind === "quote" ? chatPriceNext(step) : null;
+  if (!recorded) return step.kind === "quote" ? { next: chatPriceNext(step) } : null;
   const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume, deal?.fields) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
-  return chatPriceNext(step, !!unit, ctx.salesSettings, Math.max(1, n));
+  const next = chatPriceNext(step, !!unit, ctx.salesSettings, Math.max(1, n));
+  // No quote here (returned above): the card's amounts are open exactly when the figure gate opens them.
+  const card = chatPriceCard(ctx.playbook, priceEarlyFiguresOpen(false, Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields), ctx.salesSettings?.unit_prices_when));
+  return card ? { next: `${next}; ${PRICE_CARD_NEXT}`, card } : { next };
 }
 
 const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -193,8 +198,15 @@ export function quoteNext(result: Record<string, unknown>, s?: VatSettings): str
   return null;
 }
 
-/** A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step). */
-export async function liveResult(db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null): Promise<Record<string, unknown>> {
+/**
+ * A result of this turn as the V2 model reads it. `asks`: the buyer's price questions this turn (price step).
+ * `stageCards`: the sale plays whose seller lines a stage block already printed this turn (the per-turn block first,
+ * lib/agent/v2/prompt.ts turnContextV2): update_deal_state's stage prints only the others (a step reached in the turn
+ * that brings a card not given yet), and records them.
+ */
+export async function liveResult(
+  db: Db, ctx: ToolContext, name: string, input: unknown, r: ToolResult, factsOf: FactsOf, asks?: PriceAsks | null, stageCards?: Set<PlayKey>,
+): Promise<Record<string, unknown>> {
   const extras: Record<string, unknown> = {};
   const sales = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
   if (name === "create_quote") {
@@ -217,11 +229,18 @@ export async function liveResult(db: Db, ctx: ToolContext, name: string, input: 
       latestQuoteOf(db, ctx.accountId, ctx.leadId),
     ]);
     const done = await doneFlagsOf(db, ctx.accountId, ctx.leadId, deal?.fields, facts);
-    extras.stage = stageBlockV2({ ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done, unitPricesWhen: ctx.salesSettings?.unit_prices_when }).block;
+    const now = stageBlockV2({
+      ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done,
+      unitPricesWhen: ctx.salesSettings?.unit_prices_when, ...(stageCards ? { hideCards: stageCards } : {}),
+    });
+    extras.stage = now.block;
+    for (const k of now.cards) stageCards?.add(k);
     const card = cardOf(r.result, input, ctx.playbook, quote);
     if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
-    const next = await priceQuestionV2(db, ctx, input, r, asks);
-    if (next) extras.next = next;
+    const price = await priceQuestionV2(db, ctx, input, r, asks);
+    // The seller's price card: in the live view only (never on the stored result: not an allowed figure, not replayed).
+    if (price?.card) extras.price_card = price.card;
+    if (price) extras.next = price.next;
   }
   // List amounts including VAT: their before-VAT amounts, stored with the result (lib/agent/v2/vat-view.ts); amounts
   // said including VAT (amounts_said) on a list before VAT: their amounts including VAT too. search_catalog: which

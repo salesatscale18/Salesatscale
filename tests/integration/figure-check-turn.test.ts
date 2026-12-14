@@ -40,7 +40,10 @@ describe("reply figure check (text chat)", () => {
     await seedPricing(db, acc, [{ sku: "SNS-200", oneTime: 59_000 }], { pricesIncludeTax: false, taxRateBp: 1800, userId: me.id });
     const d = await ensureDraftVersion(db, acc);
     await saveDraftPlaybook(db, acc, { ...d.playbook, fields: [], exceptions: [{ id: "exc1", text: "Free installation from 3 sites", approvedAt: "2026-11-20T10:00:00Z", approvedBy: null }],
-      plays: { price_early: { facts: [{ text: "A sensor is 590 ILS before VAT, or 550 ILS each from 10.", source: "Price list" }] } } });
+      plays: {
+        price_early: { facts: [{ text: "A sensor is 590 ILS before VAT, or 550 ILS each from 10.", source: "Price list" }] },
+        too_expensive: { facts: [{ text: "One spoiled fridge costs a shop about 4,200 ILS in stock; 1 in 12 shops loses one a year.", source: "Customer survey" }] },
+      } });
   });
   afterAll(async () => t.close());
 
@@ -74,10 +77,14 @@ describe("reply figure check (text chat)", () => {
     expect(await figureRows(c.conversationId)).toEqual([]);
   });
 
-  it("figures from the seller's approved play facts pass with no tool call; a figure from nowhere still fails", async () => {
+  // Owner, 10 Dec 2026: the amounts of "Price asked early" (price_early) facts no longer pass on their own; they pass only
+  // once a quote exists or the price step gives the unit prices (priceEarlyFiguresOpen). This test used the price_early
+  // fact's 590/550; it now proves the same point with a too_expensive fact. The price_early case (caught on the first ask,
+  // passes once open, per unit_prices_when) is covered in tests/integration/price-early-gate.test.ts.
+  it("figures from the seller's approved play facts (too_expensive) pass with no tool call; a figure from nowhere still fails", async () => {
     const c = await conv();
-    const ok = new ScriptedLlm([say("It starts from ₪590 per sensor, or ₪550 each from 10. How many fridges do you have?")]);
-    expect(await runBuyerTurn(db, ok, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" })).toMatchObject({ status: "replied" });
+    const ok = new ScriptedLlm([say("I understand. One spoiled fridge costs a shop about ₪4,200 in stock, and 1 in 12 shops loses one a year. Is it more than you planned to spend?")]);
+    expect(await runBuyerTurn(db, ok, { accountId: acc, conversationId: c.conversationId, text: "That sounds expensive." })).toMatchObject({ status: "replied" });
     expect(ok.requests).toHaveLength(1);
     const c2 = await conv();
     const bad = new ScriptedLlm([say("It starts from ₪575 per sensor."), say("How many fridges do you have?")]);

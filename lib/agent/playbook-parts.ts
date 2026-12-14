@@ -6,7 +6,7 @@
  */
 
 /** In menu order: Previous / Next follow it. */
-export const PLAYBOOK_PARTS = ["agent", "opening", "asks", "plays", "objections", "offers", "close", "limits", "never", "after"] as const;
+export const PLAYBOOK_PARTS = ["agent", "flow", "opening", "asks", "plays", "objections", "offers", "close", "limits", "never", "after"] as const;
 export type PlaybookPart = (typeof PLAYBOOK_PARTS)[number];
 
 export type PartGroup = "who" | "conversation" | "rules" | "after";
@@ -14,14 +14,14 @@ export type PartGroup = "who" | "conversation" | "rules" | "after";
 /** Home and the part menu show the parts in these groups, in this order. */
 export const PART_GROUPS: readonly { group: PartGroup; parts: readonly PlaybookPart[] }[] = [
   { group: "who", parts: ["agent"] },
-  { group: "conversation", parts: ["opening", "asks", "plays", "objections", "offers", "close"] },
+  { group: "conversation", parts: ["flow", "opening", "asks", "plays", "objections", "offers", "close"] },
   { group: "rules", parts: ["limits", "never"] },
   { group: "after", parts: ["after"] },
 ];
 
 export const isPlaybookPart = (x: string): x is PlaybookPart => (PLAYBOOK_PARTS as readonly string[]).includes(x);
 
-/** The part view's URL under the playbook (`/app/<slug>/setup/playbook`). Sales plays keep their own pages. */
+/** The part view's URL under the playbook (`/app/<slug>/setup/playbook`). Sales plays and Conversation flow keep their own pages. */
 export const partHref = (playbookHref: string, part: PlaybookPart): string => `${playbookHref}/${part}`;
 
 /** The parts before and after this one in menu order (null at the ends). */
