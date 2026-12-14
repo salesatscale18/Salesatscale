@@ -8,7 +8,8 @@
  * `voiceBuyerCallsOff`) and is live; under the
  * spend cap and the platform budget
  * (live mode); the chat's conversation is open and held by the agent (not a
- * person, not closed, the buyer not opted out). Any chat language: a call starts in
+ * person, not closed, the buyer not opted out); the version the call runs on (the conversation's own, else the live
+ * version) stores no conversation flow calls cannot run (lib/voice/flow-gate.ts). Any chat language: a call starts in
  * the chat's language and the buyer can switch (lib/voice/instructions.ts). Contact hours do not apply: a buyer can chat or talk at
  * any hour (they limit only what the agent starts). A real buyer never sees why it is not there; on a
  * simulated chat (the seller's own test link), or when the person viewing the chat is signed in as a
@@ -34,6 +35,9 @@ import { consoleVoiceLog } from "./log";
 import { writtenOpenerAfterCall, type WrittenOpenerFn } from "./written-opener";
 import { maxCallSeconds, voiceMode } from "./settings";
 import { agentPictureOf, type AgentPicture } from "./agent-picture";
+import { callFlowProblems, versionFlowFacts } from "./flow-gate";
+import type { CallFlowProblem } from "./flow-support";
+import { BUYER_VOICE_ENGINE } from "@/lib/voice-classic/engine-choice";
 
 /**
  * The live call stage's look on this chat (components/sas/voice/live-call-stage.tsx): the agent picture of the version
@@ -55,7 +59,9 @@ export const BUYER_CALLS_PER_HOUR = 6;
 
 export type BuyerVoiceBlock =
   | "voice_off" | "buyer_calls_off" | "account_not_live" | "spend_cap" | "platform_budget"
-  | "no_conversation" | "not_agent" | "opted_out" | "no_consent";
+  | "no_conversation" | "not_agent" | "opted_out" | "no_consent"
+  /** The version the call would run on stores a conversation flow calls cannot run (lib/voice/flow-gate.ts). */
+  | "flow_not_on_calls";
 
 export type BuyerVoiceGate =
   /** `conversation` null: the chat has not started; the call starts it (startChatForCall: empty, the call speaks the opener). */
@@ -63,7 +69,7 @@ export type BuyerVoiceGate =
   | { ok: false; reason: BuyerVoiceBlock };
 
 /** Reasons a tester on a simulated chat is shown (the others hide the button: no chat yet, the buyer opted out, voice off). */
-export const SHOWN_BLOCKS: ReadonlySet<BuyerVoiceBlock> = new Set(["buyer_calls_off", "account_not_live", "spend_cap", "platform_budget", "not_agent", "no_consent"]);
+export const SHOWN_BLOCKS: ReadonlySet<BuyerVoiceBlock> = new Set(["buyer_calls_off", "account_not_live", "spend_cap", "platform_budget", "not_agent", "no_consent", "flow_not_on_calls"]);
 
 /** The chat's conversation (the latest on the chat page's channel), or null. */
 export async function buyerConversation(db: Db, ctx: Pick<ChatContext, "lead" | "account">): Promise<Conversation | null> {
@@ -131,13 +137,19 @@ export async function buyerVoiceGate(db: Db, ctx: Pick<ChatContext, "lead" | "ac
     // A chat that has not started: the call will start it (startBuyerVoiceCall, startChatForCall). Only
     // what that path would refuse or hand to a person is checked here: a published agent, and the spend cap (a new
     // buyer-started conversation at the cap waits for a person), in every mode.
-    const [live] = await db.select({ id: agentVersions.id }).from(agentVersions).where(and(eq(agentVersions.accountId, account.id), eq(agentVersions.status, "live")));
+    // The call starts the chat on the live version (startEmptyChat / ensureChatStarted): its flow is the one checked.
+    const live = await versionFlowFacts(db, account.id, "live");
     if (!live) return { ok: false, reason: "account_not_live" };
+    if (callFlowProblems(live, BUYER_VOICE_ENGINE)) return { ok: false, reason: "flow_not_on_calls" };
     if (await spendCapped(db, account.id, now)) return { ok: false, reason: "spend_cap" };
     if (mode === "live" && (await platformBudget(db, now)).exceeded) return { ok: false, reason: "platform_budget" };
     return { ok: true, conversation: null, consented: await hasVoiceConsent(db, account.id, lead.id) };
   }
   if (conversation.status !== "open") return { ok: false, reason: "not_agent" };
+  // The call runs on the conversation's own version (createVoiceSession pins conversation.agentVersionId; the engine
+  // loads it), which may be an earlier live version than today's: that version's flow is the one checked.
+  const pinned = await versionFlowFacts(db, account.id, { id: conversation.agentVersionId });
+  if (pinned && callFlowProblems(pinned, BUYER_VOICE_ENGINE)) return { ok: false, reason: "flow_not_on_calls" };
   // No contact-hours gate: contact hours limit only when the agent contacts the buyer (openers, follow-ups,
   // callback times it proposes). A buyer can chat or talk at any hour (owner decision).
   if (mode === "live") {
@@ -359,11 +371,26 @@ export async function buyerCallRows(db: Db, accountId: string, conversationIds: 
 // Seller side: Settings › Voice
 // ---------------------------------------------------------------------------
 
-/** Settings › Voice: "Let buyers call the agent". Audited. The caller checks access and the voice mode. */
-export async function setVoiceBuyerCalls(db: Db, actor: Actor, accountId: string, on: boolean): Promise<void> {
+export type SetVoiceBuyerCallsResult =
+  | { ok: true }
+  /** Turning calls ON refused: the live version stores a conversation flow calls cannot run (`problems`: Voice's). */
+  | { ok: false; reason: "flow_not_on_calls"; problems: CallFlowProblem[] };
+
+/**
+ * Settings › Voice: "Let buyers call the agent". Audited. The caller checks access and the voice mode. Turning calls
+ * ON is refused (nothing written, no audit) while the account's LIVE version stores a conversation flow buyer calls
+ * cannot run (lib/voice/flow-gate.ts callFlowProblems, on the buyers' engine); turning them OFF is always allowed.
+ */
+export async function setVoiceBuyerCalls(db: Db, actor: Actor, accountId: string, on: boolean): Promise<SetVoiceBuyerCallsResult> {
+  if (on) {
+    const live = await versionFlowFacts(db, accountId, "live");
+    const problems = live ? callFlowProblems(live, BUYER_VOICE_ENGINE) : null;
+    if (problems) return { ok: false, reason: "flow_not_on_calls", problems };
+  }
   // Stored as an opt-out: on = not turned off.
   await db.update(sellerAccounts).set({ voiceBuyerCallsOff: !on }).where(eq(sellerAccounts.id, accountId));
   await writeAudit(db, actor, { accountId, action: "voice.buyer_calls_changed", targetType: "account", targetId: accountId, details: { buyerCalls: on, voiceBuyerCallsOff: !on } });
+  return { ok: true };
 }
 
 export type VoiceMonth = { calls: number; minutes: number; costMicros: number };

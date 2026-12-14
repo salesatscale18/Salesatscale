@@ -17,6 +17,9 @@ import { usdRate } from "@/lib/ai/models";
 import { createVoiceSession, endUserTestVoiceSessions, runningTestVoiceSession, saveDraftVoiceSettings, startVoiceTestConversation } from "@/lib/voice/service";
 import { isOpenAiVoiceModel, maxCallSeconds, resolveVoiceSettings, sentCallVoice, storedSpeech, versionModelId, type CallVoiceInfo, voiceCapabilities, voiceFormExtras, voiceMode, voiceModelLabel } from "@/lib/voice/settings";
 import { voiceLabAccess } from "@/lib/voice/lab";
+import { callFlowProblems, versionFlowFacts } from "@/lib/voice/flow-gate";
+import { callFlowProblemText } from "@/lib/voice/flow-support";
+import { translator } from "@/lib/i18n";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
 import { isGatewayPipelineEngine, isPipelineEngine, labEngineChoice, labEngineRefused, type VoiceEngineName } from "@/lib/voice-classic/engine-choice";
 import { speechFor } from "@/lib/voice-rt-eleven/rule";
@@ -53,7 +56,11 @@ export type StartVoiceCallResult =
    * `retryAt` (ISO): when a rate-limited caller may try again. `ownCall`: the
    * running call that blocks a new one was started by this user (they may end it).
    */
-  | { ok: false; reason: VoiceUnavailableReason; retryAt?: string; ownCall?: boolean };
+  | {
+      ok: false; reason: VoiceUnavailableReason; retryAt?: string; ownCall?: boolean;
+      /** flow_not_on_calls: the reason sentence (lib/voice/flow-support.ts callFlowProblemText), shown under the bar's title. */
+      detail?: string;
+    };
 
 /** Starts a test-lab call: a new voice test conversation on the chosen version and scenario, and its one-time socket ticket. */
 export async function startVoiceCallAction(input: { slug: string; versionId?: string | null; scenario?: string | null; language?: string | null; engine?: string | null }): Promise<StartVoiceCallResult> {
@@ -81,14 +88,22 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
   const language = a.account.languages.includes(wanted) ? wanted : "en";
   const rawVersion = input?.versionId;
   const versionId = isUuid(rawVersion) ? rawVersion : undefined;
+  // The voice engine: the buyers' engine (BUYER_VOICE_ENGINE) while the lab select is off; with it on, honoured from
+  // a platform admin only (checked here on the server). lib/voice-classic/engine-choice.ts labEngineChoice.
+  const engine = labEngineChoice(a.user, input?.engine);
+  // The version the call runs on (the chosen one, else the draft, as startTestConversation picks it) must not store a
+  // conversation flow this engine cannot run (a draft never passed Make live): refused before anything is created,
+  // with Voice's sentence. An engine that follows only the standard steps keeps its path (lib/voice/flow-gate.ts).
+  const target = versionId ? await versionFlowFacts(appDb, a.account.id, { id: versionId }) : await ensureDraftVersion(appDb, a.account.id);
+  const flowProblems = target
+    ? callFlowProblems({ voiceSettings: target.voiceSettings, flow: "flow" in target ? target.flow : (target.playbook as { flow?: unknown } | null)?.flow }, engine)
+    : null;
+  if (flowProblems) return { ok: false, reason: "flow_not_on_calls", detail: callFlowProblemText(flowProblems[0], translator("en")) };
   const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, {
     // The lean prompt runs on every test call (VOICE_LEAN_FOR_TEST_CALLS, lib/voice/settings.ts): no marker is written.
     scenario: scenario && scenario.language === language ? scenario.id : null, versionId, language,
   });
   if (!conv) return { ok: false, reason: "error" };
-  // The voice engine: the buyers' engine (BUYER_VOICE_ENGINE) while the lab select is off; with it on, honoured from
-  // a platform admin only (checked here on the server). lib/voice-classic/engine-choice.ts labEngineChoice.
-  const engine = labEngineChoice(a.user, input?.engine);
   const s = await createVoiceSession(appDb, { accountId: a.account.id, conversationId: conv.conversationId, userId: a.user.id, isTest: true }, { engine });
   if (!s.ok) {
     const reason: VoiceUnavailableReason =
