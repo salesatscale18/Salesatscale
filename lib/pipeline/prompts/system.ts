@@ -17,7 +17,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { PLAY_KEYS } from "@/db/schema";
 
-export const PROMPT_VERSION = "system-v9";
+export const PROMPT_VERSION = "system-v10";
 
 export const FACTS_TOOL = "record_facts";
 export const PLAYBOOK_TOOL = "record_playbook";
@@ -49,6 +49,20 @@ const obj = (properties: Record<string, unknown>, description?: string) => ({
   additionalProperties: false,
 });
 const arr = (items: unknown, description: string) => ({ type: "array", description, items });
+/** An object whose `optional` properties are not required (the others are). */
+const objWith = (properties: Record<string, unknown>, optional: Record<string, unknown>) => ({
+  type: "object",
+  properties: { ...properties, ...optional },
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+/**
+ * playbook-v8 (DRAFT wording awaiting the owner's approval): the optional `updates` field of never,
+ * discovery_questions and play_content items. lib/pipeline/validate.ts keeps it only when it names an item that exists.
+ */
+export const UPDATES_DESCRIPTION = "The text of the current playbook item, or waiting suggestion, this is a newer version of, copied exactly; an empty string when the item is new.";
+const UPDATES = { updates: str(UPDATES_DESCRIPTION) };
 
 const EVIDENCE = arr(
   obj({
@@ -134,19 +148,19 @@ const PLAYBOOK_SCHEMA = obj({
     evidence: EVIDENCE,
   }), "Pricing, discounts, free extras, special terms and meeting or hand-over rules heard or written. They need the seller's explicit approval."),
   tone: obj({ text: str("One sentence on how the seller's reps talk."), text_he: str("Hebrew or empty."), evidence: EVIDENCE }),
-  never: arr(obj({
+  never: arr(objWith({
     rule: str("Something the agent must never say or do, worded to follow the word Never."),
     rule_he: str("Hebrew or empty."),
     evidence: EVIDENCE,
-  }), "Things the agent must never say or do."),
-  discovery_questions: arr(obj({
+  }, UPDATES), "Things the agent must never say or do."),
+  discovery_questions: arr(objWith({
     label: str("Short English label of what the question learns, e.g. Cost of the last failure."),
     question: str("The open question, in English."),
     question_he: str("Hebrew or empty."),
     role: ROLE,
     asked_in_calls: int("In how many call transcripts this was asked; 0 if not from calls."),
     evidence: EVIDENCE,
-  }), "Good open questions reps ask that are not already a field, each with its role."),
+  }, UPDATES), "Good open questions reps ask that are not already a field, each with its role."),
   opener: obj({
     leads_ask_about: str("The most common thing leads ask about when they contact the seller, a few English words that fit \"You asked about ...\", at most 120 characters, e.g. a team plan for 20 users. Empty if unclear."),
     topics: arr(obj({
@@ -157,11 +171,11 @@ const PLAYBOOK_SCHEMA = obj({
     opening_question_he: str("The opening question in Hebrew, or empty."),
     evidence: EVIDENCE,
   }, "The agent's first message: what leads ask about and the opening question."),
-  play_content: arr(obj({
+  play_content: arr(objWith({
     play: PLAY,
     content: str("The seller's facts for this situation, in English, at most 600 characters. Only what the evidence supports."),
     evidence: EVIDENCE,
-  }), "Per selling situation (play), the seller's facts the agent may use. Only plays the corpus supports."),
+  }, UPDATES), "Per selling situation (play), the seller's facts the agent may use. Only plays the corpus supports."),
   play_cards: arr(obj({
     play: PLAY,
     when: str("When the seller's way applies, one English sentence, at most 200 characters."),

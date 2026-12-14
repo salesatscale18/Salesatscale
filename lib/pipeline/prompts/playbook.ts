@@ -1,13 +1,15 @@
 /**
  * Stage 2 (playbook draft): the instruction sent after the cached corpus,
- * followed by the run's data (facts, catalog summary, current playbook) as
- * JSON with a fixed key order. Bump PROMPT_VERSION on any change.
+ * followed by the run's data (facts, catalog summary, current playbook, and
+ * from the second analysis on: the sources new or changed since the last one
+ * and what the seller decided about earlier suggestions) as JSON with a fixed
+ * key order. Bump PROMPT_VERSION on any change.
  */
 import { PLAY_KEYS } from "@/db/schema";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { PLAYBOOK_TOOL } from "./system";
 
-export const PROMPT_VERSION = "playbook-v7";
+export const PROMPT_VERSION = "playbook-v8";
 
 /** Field keys the order form prefill reads (lib/orders/prefill.ts): suggest these exact keys for those details. */
 export const ORDER_FORM_KEYS: Record<string, string> = {
@@ -21,7 +23,8 @@ export const ORDER_FORM_KEYS: Record<string, string> = {
   po_number: "purchase order number",
 };
 
-export const PLAYBOOK_INSTRUCTION = `Task: draft the sales agent's playbook from the corpus above. Call ${PLAYBOOK_TOOL} once.
+/** playbook-v7 (kept verbatim for the eval A/B; remove after v8 is live). v8 = this text with the V8_* sentences below. */
+export const PLAYBOOK_INSTRUCTION_V7 = `Task: draft the sales agent's playbook from the corpus above. Call ${PLAYBOOK_TOOL} once.
 Below this task you get, as JSON: the facts found so far (approved and suggested), a summary of the catalog, the current playbook, the order-form field keys, and the selling situations (plays) the agent has a default card for.
 Base the playbook first on how the seller's reps actually sell in the recorded calls, then on documents and the website.
 - goal: who the agent sells to and what a win is: a signed order form with payment, or a meeting with the seller's team.
@@ -38,22 +41,93 @@ Base the playbook first on how the seller's reps actually sell in the recorded c
 - Leave out anything the current playbook already says with the same meaning. Use only items you can support with evidence from the corpus.
 - Evidence must cite the source the words come from: the quote is copied from the section whose source id and locator you give. Never credit words from a call to a document or note, or the other way round.`;
 
+// ---------------------------------------------------------------------------
+// playbook-v8: the sentences added to v7 (DRAFT wording awaiting the owner's approval: change them here only).
+// ---------------------------------------------------------------------------
+
+/** Added to the sentence that lists what comes as JSON, before "and the selling situations (plays)". */
+export const V8_DATA_LIST_ADDITION = "which sources are new or changed since the last analysis, what the seller decided about earlier suggestions,";
+/** Part 4: the sources new or changed since the last analysis (data key new_or_changed_sources). */
+export const V8_NEW_OR_CHANGED_LINE = "- new_or_changed_sources: the sources added or changed since the last analysis; the current playbook was drafted from the others. Read every source, and look first at what the new or changed ones add or correct. When the list is missing, treat every source as new.";
+/** Part 2: the seller's earlier decisions (data key earlier_suggestions). */
+export const V8_EARLIER_SUGGESTIONS_LINE = "- earlier_suggestions: what happened to suggestions of earlier analyses. removed: the seller removed these; do not suggest them again, in any wording or language. rewritten: the seller changed these to the text shown; that text is right, do not suggest another version of it. waiting: already suggested and waiting for the seller's review; do not suggest them again.";
+/** Part 3: the item a suggestion updates (tool field `updates`; its description is UPDATES_DESCRIPTION in system.ts). */
+export const V8_UPDATES_LINE = "- updates (never, discovery_questions, play_content): when the corpus now says something different from an item of the current playbook or from a waiting suggestion (another number, another condition, a rule that changed), return the new version and copy into updates that item's text exactly. Leave updates empty for an item that is new.";
+
+/** Where the v8 sentences go in the v7 text: the data sentence's last part, and the line after which the three new lines come. */
+const V7_DATA_LIST_END = "the order-form field keys, and the selling situations (plays)";
+const V7_LEAVE_OUT_LINE = "- Leave out anything the current playbook already says with the same meaning. Use only items you can support with evidence from the corpus.";
+
+function v8From(v7: string): string {
+  if (!v7.includes(V7_DATA_LIST_END) || !v7.includes(V7_LEAVE_OUT_LINE)) throw new Error("playbook-v8: the v7 anchors are missing");
+  return v7
+    .replace(V7_DATA_LIST_END, `the order-form field keys, ${V8_DATA_LIST_ADDITION} and the selling situations (plays)`)
+    .replace(V7_LEAVE_OUT_LINE, `${V7_LEAVE_OUT_LINE}\n${V8_NEW_OR_CHANGED_LINE}\n${V8_EARLIER_SUGGESTIONS_LINE}\n${V8_UPDATES_LINE}`);
+}
+
+/** The instruction (playbook-v8): v7 with the sentences above. */
+export const PLAYBOOK_INSTRUCTION = v8From(PLAYBOOK_INSTRUCTION_V7);
+
+/** One earlier suggestion as the model sees it: its kind and its main text (identity.ts suggestionItemText, cut at a word). */
+export type EarlierSuggestion = { kind: string; text: string };
+/** What the seller decided about earlier suggestions (service.ts earlierSuggestions). */
+export type EarlierSuggestions = { removed: EarlierSuggestion[]; rewritten: EarlierSuggestion[]; waiting: EarlierSuggestion[] };
+
 export type PlaybookStageData = {
   facts: { topic: string; statement: string; status: string }[];
   catalog: { sku: string; name: string; kind: string; unit: string; charge: string; plainName?: string | null; valueLine?: string | null }[];
   playbook: unknown;
   calls: number;
+  /** Ids of the sources new or changed since the last finished analysis, sorted. Missing on a first analysis (and when it would name every source). */
+  newOrChangedSources?: string[];
+  /** Missing when all three lists are empty (a first analysis sends no new data). */
+  earlierSuggestions?: EarlierSuggestions;
 };
+
+const playList = () => PLAY_KEYS.map((k) => ({ play: k, title: DEFAULT_PLAYS[k].title, when: DEFAULT_PLAYS[k].when, seller_hint: DEFAULT_PLAYS[k].sellerContentHint }));
+const catalogList = (data: PlaybookStageData) =>
+  data.catalog.map((c) => ({ sku: c.sku, name: c.name, kind: c.kind, unit: c.unit, charge: c.charge, plain_name: c.plainName ?? "", value_line: c.valueLine ?? "" }));
+const factList = (data: PlaybookStageData) => data.facts.map((f) => ({ topic: f.topic, statement: f.statement, status: f.status }));
 
 /** The instruction plus the stage data. Keys in a fixed order, so the same data gives the same bytes. */
 export function playbookInstruction(data: PlaybookStageData): string {
+  const earlier = data.earlierSuggestions;
   const json = JSON.stringify({
     calls_in_corpus: data.calls,
     order_form_keys: ORDER_FORM_KEYS,
-    facts: data.facts.map((f) => ({ topic: f.topic, statement: f.statement, status: f.status })),
-    catalog: data.catalog.map((c) => ({ sku: c.sku, name: c.name, kind: c.kind, unit: c.unit, charge: c.charge, plain_name: c.plainName ?? "", value_line: c.valueLine ?? "" })),
+    facts: factList(data),
+    catalog: catalogList(data),
     current_playbook: data.playbook,
-    plays: PLAY_KEYS.map((k) => ({ play: k, title: DEFAULT_PLAYS[k].title, when: DEFAULT_PLAYS[k].when, seller_hint: DEFAULT_PLAYS[k].sellerContentHint })),
+    ...(data.newOrChangedSources ? { new_or_changed_sources: data.newOrChangedSources } : {}),
+    ...(earlier ? {
+      earlier_suggestions: {
+        removed: earlier.removed.map((x) => ({ kind: x.kind, text: x.text })),
+        rewritten: earlier.rewritten.map((x) => ({ kind: x.kind, text: x.text })),
+        waiting: earlier.waiting.map((x) => ({ kind: x.kind, text: x.text })),
+      },
+    } : {}),
+    plays: playList(),
   });
   return `${PLAYBOOK_INSTRUCTION}\n\n<data>\n${json}\n</data>`;
+}
+
+// ---------------------------------------------------------------------------
+// playbook-v7, kept for the eval A/B (scripts/eval-analysis.ts EVAL_PLAYBOOK_PROMPT=v7); remove after v8 is live.
+// Never used by the product.
+// ---------------------------------------------------------------------------
+
+/** The data keys v8 added (v7 never sends them). */
+export const V8_DATA_KEYS = ["new_or_changed_sources", "earlier_suggestions"] as const;
+
+/** The v7 instruction plus the stage data, byte for byte as playbook-v7 built it (the v8 data is left out). */
+export function playbookInstructionV7(data: PlaybookStageData): string {
+  const json = JSON.stringify({
+    calls_in_corpus: data.calls,
+    order_form_keys: ORDER_FORM_KEYS,
+    facts: factList(data),
+    catalog: catalogList(data),
+    current_playbook: data.playbook,
+    plays: playList(),
+  });
+  return `${PLAYBOOK_INSTRUCTION_V7}\n\n<data>\n${json}\n</data>`;
 }

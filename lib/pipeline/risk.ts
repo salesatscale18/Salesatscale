@@ -10,7 +10,8 @@
  * - "alone": a suggested own play card. Not money, but it replaces the
  *   default card of a play, so it is decided on its own (as before). The same
  *   goes for any item that would replace text the company already has (its
- *   goal, tone or opening, or the answer of an objection in the playbook):
+ *   goal, tone or opening, the answer of an objection in the playbook, or a
+ *   never-do rule, question or play fact a suggestion names in `updates`):
  *   the caller passes what merging would do (lib/pipeline/merge.ts).
  * - "low": everything else: goal, tone, fields, discovery questions,
  *   objection answers, never-do rules, the opener, play facts and catalog item
@@ -39,8 +40,11 @@ const MONEY_LEGAL: RegExp[] = [
   /הנח[הות]|החזר|זיכוי|חינם|ללא תשלום|תשלומים|אחריות|חוזה|הסכם|מבצע|קופון|פרטיות|הסכמה|הקלטה/,
 ];
 
-/** Payload keys that hold no seller-facing text (ids, enums, call outcomes). */
-const SKIP_KEYS = new Set(["kind", "key", "stage", "outcome", "play", "sku", "setting", "askedInCalls"]);
+/**
+ * Payload keys that hold no seller-facing text (ids, enums, call outcomes), and `updates`: the text an item
+ * replaces (already in the playbook; the "replaces" outcome makes the item one to decide alone).
+ */
+const SKIP_KEYS = new Set(["kind", "key", "stage", "outcome", "play", "sku", "setting", "askedInCalls", "updates"]);
 
 function texts(v: unknown, out: string[] = []): string[] {
   if (typeof v === "string") out.push(v);

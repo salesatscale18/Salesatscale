@@ -246,16 +246,21 @@ export type SuggestionKind =
   | "opener" | "play_content" | "play_card" | "catalog_item";
 export type FieldStage = "before_quote" | "before_order_form" | "optional";
 
+/**
+ * `updates` (playbook-v8, on never, discovery_question and play_content): the text of the item this suggestion is a
+ * newer version of, an item of the working playbook or a suggestion still waiting for review. Set only when the
+ * model named one that exists (parsePlaybookOutput); the merge then replaces that item in place (merge.ts).
+ */
 export type SuggestionPayload =
   | { kind: "goal" | "tone"; text: string; textHe: string }
   | { kind: "field"; key: string; label: string; labelHe: string; stage: FieldStage; example: string; exampleHe: string; askedInCalls: number }
   /** `stage`: the question's role the analysis suggested (decision 1); missing on older runs = helps the pitch. */
-  | { kind: "discovery_question"; label: string; question: string; questionHe: string; askedInCalls: number; stage?: FieldStage }
+  | { kind: "discovery_question"; label: string; question: string; questionHe: string; askedInCalls: number; stage?: FieldStage; updates?: string }
   | { kind: "objection"; objection: string; objectionHe: string; answer: string; answerHe: string; outcome: string }
   | LimitPayload
-  | { kind: "never"; rule: string; ruleHe: string }
+  | { kind: "never"; rule: string; ruleHe: string; updates?: string }
   | OpenerPayload
-  | { kind: "play_content"; play: PlayKey; content: string }
+  | { kind: "play_content"; play: PlayKey; content: string; updates?: string }
   | { kind: "play_card"; play: PlayKey; when: string; do: string[]; example: string; notThis: string }
   | CatalogItemPayload;
 
@@ -349,11 +354,22 @@ const within = (v: unknown, max: number) => {
  * catalog suggestions), and no play facts that are prices heard only in calls.
  */
 export function parsePlaybookOutput(
-  input: unknown, index: CorpusIndex, known: { skus?: ReadonlySet<string> } = {},
-): { suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck } {
+  input: unknown, index: CorpusIndex, known: { skus?: ReadonlySet<string>; updatable?: readonly UpdateTarget[] } = {},
+): { suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck; updatesUnmatched: number } {
   const r = rec(input);
   const out: CleanSuggestion[] = [];
   let dropped = 0;
+  let updatesUnmatched = 0;
+  /** The `updates` to keep: the target text of the item it names, or nothing (an unmatched one is counted). */
+  const updatesOf = (raw: unknown, kind: UpdateTarget["kind"], own: string, play?: PlayKey): { updates?: string } => {
+    // A never-do rule is stored without its leading "Never" (ruleText): so is the text it names.
+    const v = kind === "never" ? ruleText(raw) : s(raw, 1000);
+    if (!v) return {};
+    const target = matchUpdateTarget(known.updatable ?? [], kind, v, play);
+    if (target === null) { updatesUnmatched++; return {}; }
+    // Naming itself is no update (the merge would find the same text).
+    return normalizeStatement(target) === normalizeStatement(own) ? {} : { updates: target };
+  };
   const check = noEvidenceCheck();
   const seen = new Set<string>();
   const push = (dedupe: string, payload: SuggestionPayload, rawEvidence: unknown) => {
@@ -388,6 +404,7 @@ export function parsePlaybookOutput(
       kind: "discovery_question", label: s(x.label, 60) || question.slice(0, 60), question, questionHe: s(x.question_he, 200), askedInCalls: count(x.asked_in_calls),
       // A discovery question is asked in chat: needed for the quote or helps the pitch, never an order-form field.
       stage: s(x.role, 30) === "before_quote" ? "before_quote" : "optional",
+      ...updatesOf(x.updates, "discovery_question", question),
     }, x.evidence);
   }
   for (const o of list(r.objections)) {
@@ -412,7 +429,7 @@ export function parsePlaybookOutput(
   for (const n of list(r.never)) {
     const x = rec(n);
     const rule = ruleText(x.rule);
-    if (rule) push(normalizeStatement(rule), { kind: "never", rule, ruleHe: s(x.rule_he, 200) }, x.evidence);
+    if (rule) push(normalizeStatement(rule), { kind: "never", rule, ruleHe: s(x.rule_he, 200), ...updatesOf(x.updates, "never", rule) }, x.evidence);
   }
 
   // P11: opener inputs, play facts and own cards, catalog item texts.
@@ -449,7 +466,7 @@ export function parsePlaybookOutput(
     const content = within(x.content, PLAY_CONTENT_MAX);
     if (!isPlayKey(play) || !content) { dropped++; continue; }
     if (isPricingHeardInCalls(content, cleanEvidence(x.evidence, index), index)) { dropped++; continue; }
-    push(play, { kind: "play_content", play, content }, x.evidence);
+    push(play, { kind: "play_content", play, content, ...updatesOf(x.updates, "play_content", content, play) }, x.evidence);
   }
   for (const c of list(r.play_cards)) {
     const x = rec(c);
@@ -466,7 +483,24 @@ export function parsePlaybookOutput(
     if (!known.skus?.has(sku) || (!plainName && !valueLine)) { dropped++; continue; }
     push(sku, { kind: "catalog_item", sku, plainName, valueLine }, x.evidence);
   }
-  return { suggestions: out, dropped, evidenceCheck: check };
+  return { suggestions: out, dropped, evidenceCheck: check, updatesUnmatched };
+}
+
+/**
+ * An item a suggestion may name in `updates` (playbook-v8): an item of the working playbook (a never-do rule, a
+ * field's example question, a play fact) or a suggestion still waiting for review. `texts`: the wordings the model was
+ * shown (the full text, and the cut one of earlier_suggestions); `target`: what the suggestion's `updates` keeps (the
+ * playbook item's text; for a waiting suggestion that itself updates an item, that item's text, so both have one
+ * target: identity.ts).
+ */
+export type UpdateTarget = { kind: "never" | "discovery_question" | "play_content"; play?: PlayKey; texts: string[]; target: string };
+
+/** The target text an `updates` names (same kind, same play for play facts; case, spacing and end punctuation ignored), or null. */
+export function matchUpdateTarget(list: readonly UpdateTarget[], kind: UpdateTarget["kind"], updates: string, play?: PlayKey): string | null {
+  const want = normalizeStatement(updates);
+  if (!want) return null;
+  const hit = list.find((t) => t.kind === kind && (kind !== "play_content" || t.play === play) && t.texts.some((x) => normalizeStatement(x) === want));
+  return hit ? hit.target : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -50,18 +50,19 @@ import {
 } from "./corpus";
 import type { PipelineLlm, PipelineRequest, PipelineUsage } from "./llm";
 import { mergeSuggestionsReport, notMerged, type MergeDefaults, type MergeItem, type MergeOutcome } from "./merge";
-import { contentKey, targetKey } from "./identity";
+import { contentKey, cutAtWord, suggestionItemText, targetKey } from "./identity";
+import { playFacts } from "@/lib/agent/core/plays";
 import { differs, nearDuplicate, subjectSimilarity, wordsKey } from "./dedup";
 import { DOCUMENT_PAGE_TOKENS, documentRefs, loadDocuments, type DocumentRef } from "./documents";
 import { fileStore, type FileStore } from "@/lib/sources/blob";
 import { FACTS_INSTRUCTION, FACTS_ONE_SOURCE_INSTRUCTION, factsInstruction, KNOWN_FACTS_MAX, knownFactIndex, PROMPT_VERSION as FACTS_VERSION } from "./prompts/facts";
-import { playbookInstruction, PROMPT_VERSION as PLAYBOOK_VERSION, type PlaybookStageData } from "./prompts/playbook";
+import { playbookInstruction, PROMPT_VERSION as PLAYBOOK_VERSION, type EarlierSuggestions, type PlaybookStageData } from "./prompts/playbook";
 import { FACTS_TOOL, PLAYBOOK_TOOL, PROMPT_VERSION as SYSTEM_VERSION } from "./prompts/system";
 import { suggestionRisk } from "./risk";
 import {
   guardCustomerSpecific, limitSetting, noEvidenceCheck, normalizeQuote, normalizeStatement, openerPayloadTopics, parseFactsOutput, parsePlaybookOutput,
   type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
-  type SuggestionKind, type SuggestionPayload,
+  type SuggestionKind, type SuggestionPayload, type UpdateTarget,
 } from "./validate";
 
 /** Sources that go into the corpus: read, with text (a partly failed source still has usable text). */
@@ -108,6 +109,8 @@ export type PlaybookRunResult = {
   customerGuard?: { dropped: number; items: CustomerGuardDrop[] };
   /** Suggestions that arrived as removed: the owner removed one with the same content before (identity.ts). Missing on older runs. */
   removedBefore?: number;
+  /** `updates` the model gave that named no item of the playbook or waiting suggestion: dropped (validate.ts). Missing on older runs. */
+  updatesUnmatched?: number;
 };
 
 /** pipeline_runs.usage: token counts at the top level (the usage roll-up reads them), results under `result`. */
@@ -174,8 +177,78 @@ async function workingPlaybook(db: Db, accountId: string): Promise<Playbook | nu
   return v?.playbook ?? null;
 }
 
-/** Facts (approved and suggested), catalog summary and playbook: what stage 2 gets after the corpus. */
-export async function playbookStageData(db: Db, accountId: string, callsInCorpus: number): Promise<PlaybookStageData> {
+/** Most earlier suggestions of each list stage 2 gets (earlier_suggestions), and the most characters of each text. */
+export const EARLIER_MAX = { removed: 80, rewritten: 40, waiting: 80 } as const;
+export const EARLIER_TEXT_MAX = 300;
+
+type EarlierRow = Pick<Suggestion, "id" | "kind" | "payload" | "createdAt"> & { decidedAt?: Date | null };
+
+/**
+ * What stage 2 gets about earlier suggestions (pure): removed (rejected, any run) and rewritten (edited: the seller's
+ * final text) newest decision first, waiting (still undecided, as the review page shows them) newest first; each
+ * with its kind and main text cut at a word; the same kind and text once; at most EARLIER_MAX of each. Ties are
+ * broken by id, so the same rows give the same bytes. Undefined when all three are empty.
+ */
+export function earlierSuggestions(rows: { removed: EarlierRow[]; rewritten: EarlierRow[]; waiting: EarlierRow[] }): EarlierSuggestions | undefined {
+  const time = (r: EarlierRow) => (r.decidedAt ?? r.createdAt).getTime();
+  const newest = (a: EarlierRow, b: EarlierRow) => time(b) - time(a) || b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  const list = (rs: EarlierRow[], max: number) => {
+    const seen = new Set<string>();
+    const out: { kind: string; text: string }[] = [];
+    for (const r of [...rs].sort(newest)) {
+      const text = cutAtWord(suggestionItemText(r.payload), EARLIER_TEXT_MAX);
+      const key = `${r.kind}|${normalizeStatement(text)}`;
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: r.kind, text });
+      if (out.length >= max) break;
+    }
+    return out;
+  };
+  const out = { removed: list(rows.removed, EARLIER_MAX.removed), rewritten: list(rows.rewritten, EARLIER_MAX.rewritten), waiting: list(rows.waiting, EARLIER_MAX.waiting) };
+  return out.removed.length || out.rewritten.length || out.waiting.length ? out : undefined;
+}
+
+/**
+ * The sources new or changed since the last finished analysis (pure), sorted by id. Undefined on a first analysis
+ * (the model then treats every source as new) and when the list would name every source (the same meaning).
+ */
+export function newOrChangedSources(list: readonly { id: string; changed: boolean }[], firstRun: boolean): string[] | undefined {
+  if (firstRun) return undefined;
+  const ids = list.filter((s) => s.changed).map((s) => s.id).sort();
+  return list.length > 0 && ids.length === list.length ? undefined : ids;
+}
+
+/**
+ * The items a suggestion may name in `updates` (pure; validate.ts matchUpdateTarget): the working playbook's never-do
+ * rules, its fields' example questions (a discovery question merges into one) and its play facts, and the waiting
+ * suggestions of those kinds (by their full text and the cut text stage 2 was shown).
+ */
+export function updateTargets(playbook: Playbook | null, waiting: readonly SuggestionPayload[]): UpdateTarget[] {
+  const out: UpdateTarget[] = [];
+  if (playbook) {
+    for (const r of playbook.neverDo) out.push({ kind: "never", texts: [r], target: r });
+    for (const f of playbook.fields) if (f.example) out.push({ kind: "discovery_question", texts: [f.example], target: f.example });
+    for (const [play, v] of Object.entries(playbook.plays ?? {}) as [PlayKey, NonNullable<Playbook["plays"]>[PlayKey]][]) {
+      for (const f of playFacts(v)) out.push({ kind: "play_content", play, texts: [f.text], target: f.text });
+    }
+  }
+  for (const p of waiting) {
+    if (p.kind !== "never" && p.kind !== "discovery_question" && p.kind !== "play_content") continue;
+    const own = p.kind === "never" ? p.rule : p.kind === "discovery_question" ? p.question : p.content;
+    out.push({ kind: p.kind, ...(p.kind === "play_content" ? { play: p.play } : {}), texts: [own, cutAtWord(suggestionItemText(p), EARLIER_TEXT_MAX)], target: p.updates || own });
+  }
+  return out;
+}
+
+/**
+ * Stage 2's data after the corpus: facts (approved and suggested), catalog summary and the working playbook; from
+ * the second analysis on, the sources new or changed since the last one (`opts.sources`: the plan's sources) and the
+ * seller's earlier decisions. Also the items a suggestion may name in `updates`.
+ */
+async function playbookStage(
+  db: Db, accountId: string, callsInCorpus: number, opts: { sources?: readonly { id: string; changed: boolean }[]; firstRun?: boolean } = {},
+): Promise<{ data: PlaybookStageData; updatable: UpdateTarget[] }> {
   const facts = await db
     .select({ topic: knowledgeFacts.topic, statement: knowledgeFacts.statement, status: knowledgeFacts.status })
     .from(knowledgeFacts)
@@ -188,19 +261,45 @@ export async function playbookStageData(db: Db, accountId: string, callsInCorpus
     .orderBy(sql`case when ${catalogVersions.status} = 'published' then 0 else 1 end`)
     .limit(1);
   const items = version ? await itemsOf(db, accountId, version.id) : [];
+  const playbook = await workingPlaybook(db, accountId);
+  const decided = (await db.select().from(playbookSuggestions)
+    .where(and(eq(playbookSuggestions.accountId, accountId), inArray(playbookSuggestions.status, ["rejected", "edited"])))).map(asSuggestion);
+  const waiting = (await latestSuggestions(db, accountId)).items.filter((x) => x.status === "suggested");
+  const earlier = earlierSuggestions({
+    removed: decided.filter((x) => x.status === "rejected"), rewritten: decided.filter((x) => x.status === "edited"), waiting,
+  });
+  const changed = opts.sources ? newOrChangedSources(opts.sources, opts.firstRun === true) : undefined;
   return {
-    facts,
-    catalog: items.filter((i) => i.active).map((i) => ({
-      sku: i.sku, name: i.name, kind: i.kind ?? "product", unit: i.unit, charge: i.chargeType === "recurring" ? `recurring per ${i.period ?? "month"}` : "one-time",
-      plainName: i.plainName, valueLine: i.valueLine,
-    })),
-    playbook: await workingPlaybook(db, accountId),
-    calls: callsInCorpus,
+    data: {
+      facts,
+      catalog: items.filter((i) => i.active).map((i) => ({
+        sku: i.sku, name: i.name, kind: i.kind ?? "product", unit: i.unit, charge: i.chargeType === "recurring" ? `recurring per ${i.period ?? "month"}` : "one-time",
+        plainName: i.plainName, valueLine: i.valueLine,
+      })),
+      playbook,
+      calls: callsInCorpus,
+      ...(changed ? { newOrChangedSources: changed } : {}),
+      ...(earlier ? { earlierSuggestions: earlier } : {}),
+    },
+    updatable: updateTargets(playbook, waiting.map((x) => x.payload)),
   };
 }
 
+/** What stage 2 gets after the corpus (playbookStage). */
+export async function playbookStageData(
+  db: Db, accountId: string, callsInCorpus: number, opts: { sources?: readonly { id: string; changed: boolean }[]; firstRun?: boolean } = {},
+): Promise<PlaybookStageData> {
+  return (await playbookStage(db, accountId, callsInCorpus, opts)).data;
+}
+
+/**
+ * The stage 2 hash: prompt versions, model, corpus, facts, catalog and playbook. The sources marked new or changed
+ * and the earlier decisions are left out: they are sent to the model but never make a run worth repeating on their
+ * own (the corpus already covers what changed in the sources; and a run's own suggestions become "waiting" right
+ * after it, so with them in the hash an analysis would never be up to date).
+ */
 const playbookHash = (model: string, corpus: string, data: PlaybookStageData) =>
-  inputHash({ versions: [SYSTEM_VERSION, PLAYBOOK_VERSION], model, corpus, data });
+  inputHash({ versions: [SYSTEM_VERSION, PLAYBOOK_VERSION], model, corpus, data: { facts: data.facts, catalog: data.catalog, playbook: data.playbook, calls: data.calls } });
 
 async function doneRunWithHash(db: Db, accountId: string, kind: "facts" | "playbook", hash: string) {
   const [r] = await db.select({ id: pipelineRuns.id }).from(pipelineRuns)
@@ -353,7 +452,8 @@ export async function planAnalysis(
   };
   const factsHash = inputHash({ versions: [SYSTEM_VERSION, FACTS_VERSION], model, corpus: factsCorpus, data: Object.keys(factsData).length ? factsData : undefined });
   const calls = list.filter((s) => s.kind === "call").length;
-  const data = await playbookStageData(db, accountId, calls);
+  const noAnalysisYet = !(await anyDoneFactsRun(db, accountId));
+  const data = await playbookStageData(db, accountId, calls, { sources: list, firstRun: noAnalysisYet });
   const stage2Corpus = large ? assembleCorpus(trimCorpus(list)) : corpus;
   const pbHash = playbookHash(model, stage2Corpus, data);
   const factsReuse = (factsScope === "changed" && factsSources.length === 0) || !!(await doneRunWithHash(db, accountId, "facts", factsHash));
@@ -377,7 +477,7 @@ export async function planAnalysis(
     factsScope, factsSources, factsCorpus, factsLarge, documents, model,
     facts: { hash: factsHash, reuse: factsReuse }, playbook: { hash: pbHash, reuse: pbReuse }, estimate,
     token: `${factsHash.slice(0, 16)}${pbHash.slice(0, 16)}`,
-    firstRun: factsReuse ? false : !(await anyDoneFactsRun(db, accountId)),
+    firstRun: factsReuse ? false : noAnalysisYet,
   };
 }
 
@@ -718,7 +818,7 @@ export async function executeAnalysis(
   if (runs.playbookRunId) {
     const id = runs.playbookRunId;
     const calls = plan.sources.filter((s) => s.kind === "call").length;
-    const data = await playbookStageData(db, accountId, calls);
+    const { data, updatable } = await playbookStage(db, accountId, calls, { sources: plan.sources, firstRun: plan.firstRun === true });
     const stage2Sources = plan.large ? trimCorpus(plan.sources) : plan.sources;
     const corpus = plan.large ? assembleCorpus(stage2Sources) : plan.corpus;
     const hash = playbookHash(plan.model, corpus, data);
@@ -734,7 +834,7 @@ export async function executeAnalysis(
           model: plan.model, effort: EFFORT, corpus, cacheCorpus: sharedCache, instruction: playbookInstruction(data), maxTokens: MAX_TOKENS, fallbacks: true,
         }, PLAYBOOK_TOOL).catch((e) => { usage = usageOf(e); throw e; });
         usage = res.usage;
-        const raw = parsePlaybookOutput(res.tool!.input, index, { skus: new Set(data.catalog.map((c) => c.sku)) });
+        const raw = parsePlaybookOutput(res.tool!.input, index, { skus: new Set(data.catalog.map((c) => c.sku)), updatable });
         // One customer's material (stage 1's customer_specific) never reaches plays or objections.
         const guard = guardCustomerSpecific(raw.suggestions, await customerNotesOf(db, accountId, plan.sources.map((s) => s.id)), index);
         const parsed = { ...raw, suggestions: guard.suggestions, dropped: raw.dropped + guard.dropped.length };
@@ -754,6 +854,7 @@ export async function executeAnalysis(
           suggestions: parsed.suggestions.length, dropped: parsed.dropped, callsInCorpus: calls, evidenceCheck: raw.evidenceCheck,
           customerGuard: { dropped: guard.dropped.length, items: guard.dropped.slice(0, 50) },
           removedBefore: parsed.suggestions.filter(isRemoved).length,
+          updatesUnmatched: raw.updatesUnmatched,
         }, null);
         result.playbook = { reused: false, suggestions: parsed.suggestions.length };
       } catch (e) {

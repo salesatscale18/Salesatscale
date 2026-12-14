@@ -38,7 +38,7 @@ import { FACTS_TOOL, PIPELINE_TOOLS, PLAYBOOK_TOOL } from "@/lib/pipeline/prompt
 import {
   analyzeSources, approveAllSuggestedFacts, decideSuggestion, latestSuggestions, saveSuggestionsToDraft,
 } from "@/lib/pipeline/service";
-import { parsePlaybookOutput, type CorpusIndex, type SuggestionPayload } from "@/lib/pipeline/validate";
+import { parsePlaybookOutput, type CorpusIndex, type SuggestionPayload, type UpdateTarget } from "@/lib/pipeline/validate";
 import { entriesOf, listPriceLists } from "@/lib/pricing/price-lists";
 import { addNote, listSections } from "@/lib/sources/service";
 import { PLAY_FACTS_MAX } from "@/lib/agent/play-limits";
@@ -94,6 +94,8 @@ export const CONTRACT: Record<string, Row> = {
   "discovery_question.askedInCalls": { lands: null, read: ["no"] },
   "discovery_question.evidence.source": { lands: null, read: ["no"] },
   "discovery_question.evidence.quote": { lands: null, read: ["no"] },
+  // playbook-v8: the item it updates; the merge puts the question in that field's example (in place), nothing stores it.
+  "discovery_question.updates": { lands: null, read: ["routing"] },
 
   "objection.objection": { lands: "playbook.objections[].objection", read: ["stable", "card"] },
   "objection.objectionHe": { lands: null, read: ["no"] },
@@ -134,6 +136,7 @@ export const CONTRACT: Record<string, Row> = {
   "never.ruleHe": { lands: null, read: ["no"] },
   "never.evidence.source": { lands: null, read: ["no"] },
   "never.evidence.quote": { lands: null, read: ["no"] },
+  "never.updates": { lands: null, read: ["routing"] },
 
   "opener.topics[].en": { lands: "playbook.opener.topics[].en", read: ["turn"] },
   "opener.topics[].he": { lands: "playbook.opener.topics[].he", read: ["turn"] },
@@ -145,6 +148,7 @@ export const CONTRACT: Record<string, Row> = {
   "play_content[sale].content": { lands: "playbook.plays.value.facts[].text", read: ["stable"] },
   "play_content[sale].evidence.source": { lands: "playbook.plays.value.facts[].source", read: ["no"] },
   "play_content[sale].evidence.quote": { lands: null, read: ["no"] },
+  "play_content[sale].updates": { lands: null, read: ["routing"] },
   "play_content[price_early].content": { lands: "playbook.plays.price_early.facts[].text", read: ["card"] },
   "play_content[price_early].evidence.source": { lands: "playbook.plays.price_early.facts[].source", read: ["no"] },
   "play_content[price_early].evidence.quote": { lands: null, read: ["no"] },
@@ -492,7 +496,29 @@ function observeNonText(): Record<string, Row> {
     "limit[custom_pricing].sku": { lands: null, read: ["routing"] },
     "limit[custom_pricing].qty": { lands: (stored.priceList as { customPricingFromQty: number | null }).customPricingFromQty === 25 ? "price_list.customPricingFromQty" : null, read: ["code"] },
     "catalog_item.sku": { lands: null, read: ["routing"] },
+    "never.updates": probeUpdates(pb, (p) => p.neverDo.push(OLD), { kind: "never", rule: NEW, ruleHe: "", updates: OLD }, (p, x) => p.neverDo.indexOf(x)),
+    "discovery_question.updates": probeUpdates(pb, (p) => p.fields.push({ key: "zq_old", label: "Old", stage: "optional", example: OLD }),
+      { kind: "discovery_question", label: "New", question: NEW, questionHe: "", askedInCalls: 0, updates: OLD }, (p, x) => p.fields.findIndex((f) => f.example === x)),
+    "play_content[sale].updates": probeUpdates(pb, (p) => { p.plays = { ...p.plays, value: { facts: [{ text: OLD }, ...(p.plays?.value?.facts ?? [])] } }; },
+      { kind: "play_content", play: "value", content: NEW, updates: OLD }, (p, x) => (p.plays?.value?.facts ?? []).findIndex((f) => f.text === x)),
   };
+}
+
+const OLD = "zqupdatedold";
+const NEW = "zqupdatednew";
+type Pb = ReturnType<typeof defaultPlaybook>;
+
+/**
+ * An `updates` field (playbook-v8), probed with the real merge on the stored draft plus the item it names: it is never
+ * stored (lands null unless its text or the key is found after the merge), and it decides where the new text goes
+ * ("routing": the new text took the old item's place).
+ */
+function probeUpdates(pb: Pb, add: (p: Pb) => void, payload: SuggestionPayload, at: (p: Pb, text: string) => number): Row {
+  const before = structuredClone(pb);
+  add(before);
+  const merged = mergeSuggestions(before, [{ payload }]);
+  const stored = at(merged, OLD) >= 0 || JSON.stringify(merged).includes('"updates"');
+  return { lands: stored ? "playbook" : null, read: at(before, OLD) >= 0 && at(merged, NEW) === at(before, OLD) ? ["routing"] : ["no"] };
 }
 
 function observed(): Record<string, Row> {
@@ -527,16 +553,21 @@ describe("analysis contract: producer -> stored -> read by the chat agent", () =
     const raw = {
       goal: { text: "g", text_he: "", evidence: e }, tone: { text: "t", text_he: "", evidence: e },
       fields: [{ key: "k", label: "l", label_he: "", stage: "helpful", example_question: "x", example_question_he: "", asked_in_calls: 1, evidence: e }],
-      discovery_questions: [{ label: "l", question: "q", question_he: "", role: "helpful", asked_in_calls: 1, evidence: e }],
+      discovery_questions: [{ label: "l", question: "q", question_he: "", role: "helpful", asked_in_calls: 1, updates: "old question", evidence: e }],
       objections: [{ objection: "o", objection_he: "", answer: "a", answer_he: "", outcome: "", evidence: e }],
       limits: [{ rule: "r", rule_he: "", setting: "custom_pricing_quantity", max_discount_percent: 0, sku: SKU, quantity: 3, condition: "", evidence: e }],
-      never: [{ rule: "n", rule_he: "", evidence: e }],
+      never: [{ rule: "n", rule_he: "", updates: "old rule", evidence: e }],
       opener: { leads_ask_about: "a topic", topics: [{ text: "a topic", text_he: "נושא" }], opening_question: "How?", opening_question_he: "איך?", evidence: e },
-      play_content: [{ play: "value", content: "c", evidence: e }],
+      play_content: [{ play: "value", content: "c", updates: "old fact", evidence: e }],
       play_cards: [{ play: "fit", when: "w", moves: ["m1", "m2"], example: "x", not_this: "y", evidence: e }],
       catalog_items: [{ sku: SKU, plain_name: "p", value_line: "v", evidence: e }],
     };
-    const produced = parsePlaybookOutput(raw, index, { skus: new Set([SKU]) }).suggestions.flatMap((s) => [
+    // `updates` is kept only when it names an item that exists (playbook-v8): these do.
+    const updatable: UpdateTarget[] = [
+      { kind: "never", texts: ["old rule"], target: "old rule" }, { kind: "discovery_question", texts: ["old question"], target: "old question" },
+      { kind: "play_content", play: "value", texts: ["old fact"], target: "old fact" },
+    ];
+    const produced = parsePlaybookOutput(raw, index, { skus: new Set([SKU]), updatable }).suggestions.flatMap((s) => [
       ...Object.keys(s.payload).filter((k) => !["kind", "play", "leadsAskAbout"].includes(k)).map((k) => `${s.payload.kind}.${k}`),
       `${s.payload.kind}.evidence`,
     ]);
