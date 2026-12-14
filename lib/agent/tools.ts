@@ -309,6 +309,8 @@ export type ToolContext = {
    * the quote: pricesOpen).
    */
   salesSettings?: SalesSettings;
+  /** A chat turn on V2 (lib/agent/v2/switch.ts): the stage counts each step's own questions (core/stage.ts `stepQuestions`). Never on a call. */
+  stepQuestions?: boolean;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */
@@ -413,7 +415,10 @@ async function pricesOpen(ctx: ToolContext): Promise<boolean> {
   if (recommendGates(ctx)) return pricesAllowed(deal?.fields, !!quoted);
   if (quoted) return true;
   const facts = await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
-  return deriveStage({ ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 }).pricesAllowed;
+  return deriveStage({
+    ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1,
+    ...(ctx.stepQuestions ? { stepQuestions: true } : {}),
+  }).pricesAllowed;
 }
 
 const withQuoteOnly = (ctx: ToolContext) => ctx.salesSettings?.unit_prices_when === "with_quote_only";
