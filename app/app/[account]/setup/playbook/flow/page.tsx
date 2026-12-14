@@ -2,6 +2,7 @@ import { buttonClass } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
 import { requireAccount } from "@/lib/auth/account";
 import { flowEditEnabled } from "@/lib/agent/flow-edit";
+import { makeLiveCallsProblem, takesCalls } from "@/lib/agent/service";
 import {
   flowNotesByStep, flowReadable, flowStored, flowSwitchPreview, flowView, type FlowBelong, type FlowViewStep,
 } from "@/lib/agent/flow-view";
@@ -108,10 +109,18 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
     switchable: readable && (s.state === "on" || s.state === "off"),
     notes: notesAt.filter((n) => n.step === s.id).map((n) => n.text),
   } : null);
+  // A company that takes calls, with a draft flow calls cannot run: Voice's reason, as Make live would refuse it
+  // (lib/agent/service.ts makeLiveCallsProblem; null for the standard flow or a company that takes no calls).
+  const callsReason = makeLiveCallsProblem({ flow: p.flow, voiceSettings: data.draft.voiceSettings, takesCalls: takesCalls(access.account) });
   const aside = (
     <aside className="pb-flow-aside" data-testid="flow-aside">
       <section className="sas-panel pb-aside" aria-labelledby="pb-flow-test-h">
         <h2 className="sas-heading" id="pb-flow-test-h">{t("flow.aside.title")}</h2>
+        {callsReason ? (
+          <div className="sas-alert sas-alert--warning sas-small" role="status" data-testid="flow-calls">
+            <Icon name="alert-triangle" /><span dir="auto">{t("flow.aside.calls", { reason: callsReason })}</span>
+          </div>
+        ) : null}
         <a className={buttonClass("secondary", "sm")} href={data.lab}><Icon name="flask-conical" />{t("playbook.test_in_lab")}</a>
         {flowTestEnabled() ? <a className={buttonClass("secondary", "sm")} href={data.lab} data-flow-test="">{t("flow.test_agent")}</a> : null}
       </section>

@@ -75,6 +75,8 @@ const { resetFlowAction, saveFlowStepAction, savePlaybookRowAction } = await imp
 const { default: FlowPage } = await import("@/app/app/[account]/setup/playbook/flow/page");
 const { default: FlowStepPage } = await import("@/app/app/[account]/setup/playbook/flow/[step]/page");
 const { oneLine } = await import("@/app/app/[account]/setup/playbook/flow/flow-edit");
+const { LiveError } = await import("@/app/app/[account]/setup/test-lab/versions");
+const { voiceRunsFlows } = await import("@/lib/voice/settings");
 const { default: PartPage } = await import("@/app/app/[account]/setup/playbook/[part]/page");
 
 type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
@@ -433,6 +435,38 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       await setDraft({});
       const html = await render(FlowPage, {}, acc, { saved: "understand" });
       expect(html).toContain('data-testid="flow-saved"');
+    });
+
+  });
+
+  describe("calls (Voice's reason, as Make live refuses it)", () => {
+    afterAll(() => { vi.unstubAllEnvs(); });
+    // A stored flow calls cannot run (Voice's reason on today's engine; the flow check refuses it too).
+    const NO_STEPS = { v: 1, steps: [] };
+    const reason = (voiceRunsFlows(null, { flow: NO_STEPS }) as { reason: string }).reason;
+
+    it("the flow screen's side panel: one warning line with Voice's reason, only for a company that takes calls", async () => {
+      await setDraft({ flow: NO_STEPS });
+      vi.stubEnv("VOICE_REALTIME", "scripted");
+      const html = await render(FlowPage, {});
+      save("flow-calls", html);
+      const aside = html.slice(html.indexOf('data-testid="flow-aside"'));
+      expect(aside).toContain('data-testid="flow-calls"');
+      expect(text(aside)).toContain(tr("flow.aside.calls", { reason }));
+      if (!HE) expect(text(aside)).toContain(`Calls cannot run this conversation flow: ${reason}`);
+      vi.stubEnv("VOICE_REALTIME", "");
+      expect(await render(FlowPage, {})).not.toContain('data-testid="flow-calls"');
+      vi.stubEnv("VOICE_REALTIME", "scripted");
+      await setDraft({});
+      expect(await render(FlowPage, {})).not.toContain('data-testid="flow-calls"');
+    });
+
+    it("the test lab's Make live alert: the lead-in before Voice's reason and a link to Conversation flow", () => {
+      const html = renderToStaticMarkup(LiveError({ base: "/app/polar", version: 3, problems: ["flow", "calls"], callsReason: reason }));
+      expect(html).toContain('href="/app/polar/setup/playbook/flow"');
+      expect(text(html)).toContain(`${tr("lab.live_problem.calls_lead")} ${reason} ${tr("lab.live_problem.fix_calls")}`);
+      if (!HE) expect(text(html)).toContain(`Calls cannot run this conversation flow: ${reason} Open Conversation flow`);
+      expect(html).toContain('href="/app/polar/setup/playbook"'); // the flow check's own problem keeps its link
     });
   });
 });
