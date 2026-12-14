@@ -705,7 +705,7 @@
   "flow.edit.edit_in_order_form": "עריכה בטופס ההזמנה",
   "flow.edit.cards": "כרטיסים",
   "flow.edit.card_own": "שלך",
-  "flow.edit.crumbs": "איפה את/ה נמצא/ת",
+  "flow.edit.crumbs": "ניווט",
   "flow.edit.open_step": "פתיחת {name}",
   "flow.edit.back_to_standard": "חזרה למהלך הרגיל",
   "flow.edit.back_to_standard_confirm": "לחזור למהלך הרגיל? השמות, המטרות, השאלות הנוספות והמתגים של השלבים יוסרו מהטיוטה.",
