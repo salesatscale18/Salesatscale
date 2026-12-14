@@ -120,7 +120,7 @@ export const PLAYBOOK_OUTPUT_TOKENS = THINKING_TOKENS + 6_500;
  * Stage 2's instruction with the play list (P11; 19 plays since O1; playbook-v8 about 2,630, v7 was 2,320): larger
  * than the facts instruction. The earlier suggestions and changed sources of an update are counted with the data.
  */
-export const PLAYBOOK_INSTRUCTION_TOKENS = 2_650;
+export const PLAYBOOK_INSTRUCTION_TOKENS = 2_700;
 
 export type StageEstimate = { stage: "facts" | "playbook"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };
 export type AnalysisEstimate = { stages: StageEstimate[]; tokens: number; costMicros: number };
