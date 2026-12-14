@@ -317,6 +317,8 @@ export type ToolContext = {
    * pricesOpen as before, byte for byte.
    */
   chatPriceAsks?: PriceAsks;
+  /** A chat turn on V2 (lib/agent/v2/switch.ts): the stage counts each step's own questions (core/stage.ts `stepQuestions`). Never on a call. */
+  stepQuestions?: boolean;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */
@@ -424,7 +426,10 @@ async function pricesOpen(ctx: ToolContext): Promise<boolean | typeof ASKED_ONCE
   }
   if (quoted) return true;
   const facts = await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
-  const open = deriveStage({ ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 }).pricesAllowed;
+  const open = deriveStage({
+    ...facts, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1,
+    ...(ctx.stepQuestions ? { stepQuestions: true } : {}),
+  }).pricesAllowed;
   return open && ctx.chatPriceAsks ? chatAskHold(ctx, deal, facts) : open;
 }
 
@@ -437,7 +442,10 @@ const ASKED_ONCE = "asked_once";
  */
 async function chatAskHold(ctx: ToolContext, deal: Awaited<ReturnType<typeof readDealState>>, facts?: Awaited<ReturnType<typeof loadStageFacts>>): Promise<true | typeof ASKED_ONCE> {
   const stage = facts ?? await loadStageFacts(ctx.db, ctx.accountId, ctx.leadId);
-  const input = { ...stage, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1 };
+  const input = {
+    ...stage, playbook: ctx.playbook, fields: deal?.fields, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1,
+    ...(ctx.stepQuestions ? { stepQuestions: true } : {}),
+  };
   return pricesHeldByAsk(input, ctx.chatPriceAsks!.counter.count, ctx.salesSettings?.unit_prices_when) ? ASKED_ONCE : true;
 }
 

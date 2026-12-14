@@ -78,9 +78,9 @@ export async function afterReplyV2(
   if (!stepOn(resolveFlow((ctx.playbook as { flow?: unknown }).flow), "recommend")) return;
   const deal = await readDealState(db, ctx.accountId, ctx.leadId);
   if (doneFlag(deal?.fields, "recommendation_given")) return;
-  const atStart = deriveStage({ ...i.atStart, playbook: ctx.playbook }).stage;
+  const atStart = deriveStage({ ...i.atStart, playbook: ctx.playbook, stepQuestions: true }).stage;
   const stageFacts = await loadStageFacts(db, ctx.accountId, ctx.leadId);
-  const now = deriveStage({ ...stageFacts, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: i.atStart.agentMessages }).stage;
+  const now = deriveStage({ ...stageFacts, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: i.atStart.agentMessages, stepQuestions: true }).stage;
   if (!replyGaveRecommendation({ stages: [atStart, now], text: i.text, priceAsked: priceAsked(deal?.fields), catalog: i.catalog })) return;
   await applyAgentUpdates(db, ctx.accountId, ctx.leadId, ctx.playbook, [], { done: { [DONE_KEYS.recommendation_given]: true } });
 }
