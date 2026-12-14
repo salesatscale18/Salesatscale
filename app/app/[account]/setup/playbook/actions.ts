@@ -129,8 +129,8 @@ export async function saveFlowStepAction(slug: string, raw: unknown): Promise<Fl
 }
 
 /**
- * "Back to the standard flow" (and "Start again from the standard flow"): removes the draft's stored flow and step
- * texts (resetDraftSteps). Same access check, audit and server switch as saveFlowStepAction.
+ * "Back to the standard flow" (and "Start again from the standard flow"): removes the draft's stored flow, step texts
+ * and question budget (resetDraftSteps). Same access check, audit and server switch as saveFlowStepAction.
  */
 export async function resetFlowAction(slug: string): Promise<RowSaveResult> {
   const a = await requireAccount(String(slug ?? ""));

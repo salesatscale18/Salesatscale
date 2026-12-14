@@ -196,6 +196,8 @@ describe("the editor's view, the switch preview and the messages", () => {
     expect(stepSaveErrorText("Say what the stage is for; when it moves on is set by the platform.")).toBe("Say what the step is for. When it moves on is set by the platform.");
     expect(stepSaveErrorText(M.unreadable)).toBe("This flow could not be read. Buyers get the standard flow until it is fixed.");
     expect([flowStored(pb()), flowStored(pb({ stages: { open: {} } })), flowStored(pb({ flow: flowOff("recommend") }))]).toEqual([false, true, true]);
+    // "Standard flow" also needs the question budget at its default (3): stored as 3 is the default.
+    expect([flowStored(pb({ questionBudget: 4 })), flowStored(pb({ questionBudget: 2 })), flowStored(pb({ questionBudget: 3 }))]).toEqual([true, true, false]);
     expect([flowEditEnabled({}), flowEditEnabled({ FLOW_EDIT_ENABLED: "0" }), flowEditEnabled({ FLOW_EDIT_ENABLED: " 1 " })]).toEqual([false, false, true]);
   });
 });

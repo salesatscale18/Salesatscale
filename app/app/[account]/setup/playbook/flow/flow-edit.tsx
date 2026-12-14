@@ -8,7 +8,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 import type { FlowStepEditor, FlowSwitchPreview, StepParamField } from "@/lib/agent/flow-view";
 import type { SalesStageId } from "@/lib/sales-core/stages";
 import { resetFlowAction, saveFlowStepAction } from "../actions";
-import { LockTag } from "../parts";
+import { enterSaves, growProps, LockTag } from "../parts";
 
 /**
  * Conversation flow edits (steps manager WP2), the browser side. Rendered only when the server switch is on (the page
@@ -100,7 +100,7 @@ export function StepSwitch() {
 // "Back to the standard flow" / "Start again from the standard flow"
 // ---------------------------------------------------------------------------
 
-/** One confirm, then the stored flow and step texts are removed from the draft. */
+/** One confirm, then the stored flow, the step texts and the question budget are removed from the draft. */
 export function ResetFlow({ slug, label, confirmText, testId }: { slug: string; label: MessageKey; confirmText: MessageKey; testId: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -150,6 +150,12 @@ function DefaultMark({ on }: { on: boolean }) {
 function FieldError({ id, msg }: { id: string; msg?: string }) {
   return msg ? <span className="sas-error" id={`${id}-error`} role="alert" data-field-error="">{msg}</span> : null;
 }
+
+/**
+ * The goal is one line for the engine (a line break is refused), shown in a textarea that grows so a long goal is not
+ * cut off on a phone: Enter saves (enterSaves) and a pasted line break becomes a space.
+ */
+export const oneLine = (v: string): string => v.replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " ");
 
 const aria = (id: string, msg?: string) => ({ "aria-invalid": msg ? true : undefined, "aria-describedby": msg ? `${id}-error ${id}-hint` : `${id}-hint` });
 
@@ -243,9 +249,9 @@ export function StepEditorForm({ slug, flowHref, v, after, refused }: {
             </span>
             <span className="sas-input-group">
               <label className="sas-input-label" htmlFor={`${uid}-goal`}>{t("flow.edit.goal")}</label>
-              <input
-                className="sas-input" id={`${uid}-goal`} name="goal" maxLength={v.limits.goal} value={goal} placeholder={v.platformGoal} dir="auto"
-                onChange={(ev) => setGoal(ev.target.value)} {...aria(`${uid}-goal`, err(keys.goal))} data-field="goal"
+              <textarea
+                className="sas-textarea pb-grow pb-grow--2" id={`${uid}-goal`} name="goal" rows={2} maxLength={v.limits.goal} value={goal} placeholder={v.platformGoal} dir="auto"
+                onChange={(ev) => setGoal(oneLine(ev.target.value))} onKeyDown={enterSaves} {...growProps()} {...aria(`${uid}-goal`, err(keys.goal))} data-field="goal"
               />
               <span className="sas-hint" id={`${uid}-goal-hint`}>
                 {goal.trim() && goal.trim() !== v.platformGoal ? (

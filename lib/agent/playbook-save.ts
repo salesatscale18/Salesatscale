@@ -221,14 +221,14 @@ export async function saveDraftSteps(db: Db, accountId: string, change: StepChan
 
 /**
  * "Back to the standard flow" (and "Start again from the standard flow" for a flow that cannot be read): removes the
- * stored flow and the step texts (names, goals, extra questions) from the draft. The question budget, a setting of
- * its own since before the flow, is kept. Writes nothing when neither is stored.
+ * stored flow, the step texts (names, goals, extra questions) and the question budget from the draft, so the
+ * defaults apply (the budget: QUESTION_BUDGET.default). Writes nothing when none of the three is stored.
  */
 export async function resetDraftSteps(db: Db, accountId: string): Promise<{ ok: true }> {
   const current = (await ensureDraftVersion(db, accountId)).playbook as StepsDraft;
-  if (current.flow === undefined && current.stages === undefined) return { ok: true };
-  const { flow: _f, stages: _s, ...rest } = current;
-  void _f; void _s;
+  if (current.flow === undefined && current.stages === undefined && current.questionBudget === undefined) return { ok: true };
+  const { flow: _f, stages: _s, questionBudget: _b, ...rest } = current;
+  void _f; void _s; void _b;
   await saveDraftPlaybook(db, accountId, rest as Playbook);
   return { ok: true };
 }
