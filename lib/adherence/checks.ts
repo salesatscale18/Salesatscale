@@ -15,8 +15,6 @@ import { ASKED_PREFIX, askedCount } from "@/lib/agent/core/facts";
 import { extractFigures, allowedFigures } from "@/lib/agent/figure-check";
 import { normalizeQuestion } from "@/lib/agent/knowledge";
 import { looksLikePriceQuestion } from "@/lib/sales-core";
-import { resolveFlow } from "@/lib/sales-core/flow";
-import { defaultFieldStep, fieldStepOf } from "@/lib/agent/step-content";
 import { STEP_KINDS, asksForConcession } from "@/lib/voice-guarded/objection-card";
 import { playbookText } from "@/lib/trace/build";
 import type { Locale } from "@/lib/i18n";
@@ -532,12 +530,8 @@ export function checkQuestionBudget(c: AdherenceCase): CheckResult[] {
   }
   if (pb) {
     const budget = contextOf(c)?.questionBudget ?? null;
-    // Questions that only help the pitch: the playbook's optional fields (before_quote and before_order_form ones are needed)
-    // of the step the budget belongs to (Understand; steps manager WP4: a question moved to another step is that step's,
-    // asked once, not counted here). Every question in its default home: all of them, as before.
-    const flow = resolveFlow((pb as { flow?: unknown }).flow);
-    const home = defaultFieldStep(flow);
-    const optional = new Set(pb.fields.filter((f) => f.stage === "optional" && fieldStepOf(f, flow) === home).map((f) => f.key));
+    // Questions that only help the pitch: the playbook's optional fields (before_quote and before_order_form ones are needed).
+    const optional = new Set(pb.fields.filter((f) => f.stage === "optional").map((f) => f.key));
     const pitch = askedKeys.filter((k) => optional.has(k)).reduce((s, k) => s + askedCount(c.fields, k), 0);
     if (budget !== null && pitch > budget) out.push(result(id, "fail", "agent_reported", "warning", null, { rule: "over_budget", asked: pitch, budget }));
   }

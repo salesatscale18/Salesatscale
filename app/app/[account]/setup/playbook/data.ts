@@ -3,7 +3,6 @@
  * (created from live when missing), the live version, the draft bar's change
  * count and the part lines. Server only; scoped by the account.
  */
-import { flowEditEnabled } from "@/lib/agent/flow-edit";
 import { actorOf, appDb } from "@/lib/auth/account";
 import type { AccountAccess } from "@/lib/accounts/service";
 import { seesPlatformDetails } from "@/lib/auth/display";
@@ -59,8 +58,6 @@ export type PlaybookData = {
   bar: DraftBarData;
   /** The market languages of the agent's name (for its "Names in other languages" rows). */
   nameLanguages: string[];
-  /** Flow edits on (FLOW_EDIT_ENABLED, WP4): questions live in their steps; "What it asks" is not in the menu. */
-  questionsInSteps: boolean;
 };
 
 export async function loadPlaybook(access: AccountAccess, db: Db = appDb): Promise<PlaybookData> {
@@ -83,6 +80,5 @@ export async function loadPlaybook(access: AccountAccess, db: Db = appDb): Promi
     lines: partLines(draft.playbook, { plays: summary }),
     hrefs: Object.fromEntries(PLAYBOOK_PARTS.map((p) => [p, partHref(home, p)])) as Record<PlaybookPart, string>,
     bar: draftBarOf(access, draft, live),
-    questionsInSteps: flowEditEnabled(),
   };
 }

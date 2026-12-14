@@ -34,11 +34,6 @@ export type TurnGuard = { kind: GuardKind; code?: string; tool?: string; rule?: 
 export type TurnStep = {
   id: string; kind: string; number: number; label: string; variant?: string;
   paused: boolean; pricesAllowed: boolean; missingForQuote: string[];
-  /**
-   * The step's own open questions (steps manager WP4), only in a chat turn whose step's questions differ from the
-   * default homes (a company moved a question): what the stage line N1 listed. Absent otherwise (older records too).
-   */
-  questions?: { notAsked: string[]; askedOnce: string[] };
 };
 
 export type TurnCard = {

@@ -20,7 +20,7 @@ import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings
 import { OFFER_BEYOND_THIS, OFFER_IF_DECLINED, TOOL_DEFS } from "@/lib/agent/tools";
 import { historySources, renderHistoryText, replayedResult, resultContent } from "@/lib/agent/history";
 import { v2ResultForModel } from "@/lib/agent/v2/tools";
-import { conversationFacts, renderConversationFacts } from "@/lib/agent/conversation-facts";
+import { conversationFacts, renderConversationFacts, renderConversationFactsChat } from "@/lib/agent/conversation-facts";
 import { createQuote } from "@/lib/quotes/service";
 import { parseQuoteRef, quoteNumberLabel } from "@/lib/quotes/numbers";
 import { runBuyerTurn } from "@/lib/agent/turn";
@@ -253,7 +253,12 @@ describe("agent memory", () => {
     // In the chat turn's per-turn context; the held quote's line price stays blocked in the reply.
     const llm = new ScriptedLlm([say("The three sensors come to ₪1,770.00 before VAT."), say("The team is checking that price.")]);
     const r = await turn(c.id, llm, "And the three?");
-    expect(llm.requests[0].system[1]).toContain(text);
+    // V2 chat (P3, 14 Dec 2026): the quote amounts in the basis said, labelled (renderConversationFactsChat); calls read
+    // the default rendering above.
+    const chat = renderConversationFactsChat(facts);
+    expect(chat).toBe(text.replace("  Lines: 2 × SNS-200 (Wireless fridge sensor), one-time: ₪1,180.00.\n  Totals: today ₪1,392.40 including VAT.",
+      "  Lines (before VAT): 2 × SNS-200 (Wireless fridge sensor), one-time: ₪1,180.00.\n  Totals (before VAT): today ₪1,180.00.\n  Including VAT 18% (only if the buyer asks about VAT): today ₪1,392.40."));
+    expect(llm.requests[0].system[1]).toContain(chat);
     expect(r).toMatchObject({ status: "replied", text: "The team is checking that price." });
   });
 
@@ -267,7 +272,7 @@ describe("agent memory", () => {
     const r = await turn(c.id, llm, "What does my quote come to?");
     expect(r).toMatchObject({ status: "replied", text: "Your quote comes to ₪696.20 including VAT." });
     expect(llm.requests).toHaveLength(1);
-    expect(llm.requests[0].system[1]).toContain("Totals: today ₪696.20 including VAT.");
+    expect(llm.requests[0].system[1]).toContain("  Including VAT 18% (only if the buyer asks about VAT): today ₪696.20.");
     // A figure from nowhere is still caught.
     const bad = new ScriptedLlm([say("It is ₪650.00 now."), say("It is in the quote.")]);
     expect(await turn(c.id, bad, "Any better price?")).toMatchObject({ text: "It is in the quote." });
