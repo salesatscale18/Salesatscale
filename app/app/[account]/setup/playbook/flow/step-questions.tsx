@@ -132,13 +132,24 @@ function QuestionMenu({ id, q, step, targets, onEdit, initialOpen = null }: {
   );
 }
 
-/** ↑ / ↓ beside a question on wide screens (one `order` save each). */
+/**
+ * ↑ / ↓ beside a question on wide screens (one `order` save each). The first question's ↑ and the last one's ↓ stay in
+ * place, marked aria-disabled (still focusable and announced, so the row's controls do not shift); a click does nothing.
+ */
 function UpDown({ q, step }: { q: QuestionRow; step: SalesStageId }) {
   const save = useRowSave(() => {});
+  const first = q.pos === 0;
+  const last = q.pos >= q.of - 1;
   return (
     <span className="pb-q__updown">
-      <button type="button" className="pb-icon-btn" disabled={save.pending || q.pos === 0} aria-label={`${t("flow.q.up")}: ${q.label}`} title={t("flow.q.up")} onClick={() => save.run({ op: "order", step, ref: q.ref, to: q.pos - 1 })} data-q-up-btn=""><Icon name="arrow-up" /></button>
-      <button type="button" className="pb-icon-btn" disabled={save.pending || q.pos >= q.of - 1} aria-label={`${t("flow.q.down")}: ${q.label}`} title={t("flow.q.down")} onClick={() => save.run({ op: "order", step, ref: q.ref, to: q.pos + 1 })} data-q-down-btn=""><Icon name="arrow-down" /></button>
+      <button
+        type="button" className="pb-icon-btn" disabled={save.pending} aria-disabled={first || undefined} aria-label={`${t("flow.q.up")}: ${q.label}`} title={t("flow.q.up")}
+        onClick={() => { if (!first) save.run({ op: "order", step, ref: q.ref, to: q.pos - 1 }); }} data-q-up-btn=""
+      ><Icon name="arrow-up" /></button>
+      <button
+        type="button" className="pb-icon-btn" disabled={save.pending} aria-disabled={last || undefined} aria-label={`${t("flow.q.down")}: ${q.label}`} title={t("flow.q.down")}
+        onClick={() => { if (!last) save.run({ op: "order", step, ref: q.ref, to: q.pos + 1 }); }} data-q-down-btn=""
+      ><Icon name="arrow-down" /></button>
     </span>
   );
 }
