@@ -10,7 +10,8 @@ import { StepEditorForm } from "../flow-edit";
 
 /**
  * Setup · Playbook › Conversation flow › one step (steps manager WP2): the step editor, a page of its own (never a
- * dialog). Only with the server switch on (FLOW_EDIT_ENABLED): off, this route is not found and the flow screen stays
+ * dialog). No part card header ("Conversation flow" and its line): the breadcrumb and the step's title say where it
+ * is. Only with the server switch on (FLOW_EDIT_ENABLED): off, this route is not found and the flow screen stays
  * read only. Same access as the other Playbook pages (requireAccount); the save action checks it again.
  */
 export default async function FlowStepPage({ params }: { params: Promise<{ account: string; step: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -63,7 +64,7 @@ export default async function FlowStepPage({ params }: { params: Promise<{ accou
   ) : null;
 
   return (
-    <PartShell data={data} part="flow">
+    <PartShell data={data} part="flow" label={v.step.name}>
       <nav aria-label={t("flow.edit.crumbs")} className="sas-small pb-crumbs pb-step-edit__crumbs">
         <a href={flowHref}>{t("playbook.part.flow")}</a>
         <span aria-hidden="true">›</span>
@@ -71,7 +72,7 @@ export default async function FlowStepPage({ params }: { params: Promise<{ accou
       </nav>
       <div className="pb-step-edit__head" data-testid="step-head">
         <span className={v.step.number ? "pb-flow__num" : "pb-flow__num pb-flow__num--off"} aria-hidden="true">{v.step.number ?? "–"}</span>
-        <h3 className="pb-step-edit__title" dir="auto">{v.step.name}</h3>
+        <h2 className="pb-step-edit__title" dir="auto">{v.step.name}</h2>
         {v.step.lock ? <span className="pb-lock-tag" data-step-lock={v.step.lock}>{t(`flow.lock.${v.step.lock}` as MessageKey)}</span> : null}
       </div>
       {v.notes.length ? <div className="pb-rows__note sas-small pb-flow__note" data-testid="step-notes"><span>{v.notes.join(" ")}</span></div> : null}

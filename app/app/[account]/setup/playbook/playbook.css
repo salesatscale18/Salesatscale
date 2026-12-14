@@ -163,6 +163,7 @@
 /* Textareas that grow with their text instead of cutting it off */
 .sas-textarea.pb-grow { field-sizing: content; min-height: 36px; resize: none; overflow-wrap: anywhere; }
 .sas-textarea.pb-grow--3 { min-height: 72px; resize: vertical; }
+.sas-textarea.pb-grow--2 { min-height: 58px; }
 
 /* Stepper (− 3 +) */
 .pb-stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-raised); }
@@ -511,7 +512,7 @@
 .pb-flow__strip-buttons { display: inline-flex; gap: 8px; flex: none; }
 .pb-flow__strip--in { margin-top: 0; }
 .pb-flow__reset { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.pb-step-edit__crumbs { padding: 12px 20px 0; }
+.pb-step-edit__crumbs { padding: 16px 20px 0; }
 .pb-step-edit__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px 4px; }
 .pb-step-edit__title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
 .pb-step-edit { display: flex; flex-direction: column; }

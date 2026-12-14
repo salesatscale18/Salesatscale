@@ -355,9 +355,13 @@ export function flowStepEditor(p: FlowViewSource, id: SalesStageId): FlowStepEdi
   };
 }
 
-/** Nothing of the flow is stored: no flow and no step texts ("Standard flow"; else "Back to the standard flow"). */
-export function flowStored(p: Pick<FlowViewSource, "flow" | "stages">): boolean {
-  return (p.flow !== undefined && p.flow !== null) || (p.stages !== undefined && p.stages !== null);
+/**
+ * Something of the flow differs from the standard: a stored flow, step texts, or a question budget other than the
+ * default ("Back to the standard flow"; false: "Standard flow").
+ */
+export function flowStored(p: Pick<FlowViewSource, "flow" | "stages" | "questionBudget">): boolean {
+  return (p.flow !== undefined && p.flow !== null) || (p.stages !== undefined && p.stages !== null)
+    || questionBudgetOf(p) !== QUESTION_BUDGET.default;
 }
 
 /** "6 steps. Ends with an order on the call." / "5 steps. Recommend is off." (home), "6 steps" (menu). */

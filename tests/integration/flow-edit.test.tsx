@@ -69,9 +69,12 @@ const { questionBudgetOf } = await import("@/lib/agent/core/stage");
 const { diffVersions } = await import("@/lib/agent/version-diff");
 const { FLOW_CHECK_MESSAGES: M, resolveFlow, resolveSteps, stepParamsOf } = await import("@/lib/sales-core/flow");
 const { SALES_STAGE_IDS } = await import("@/lib/sales-core/stages");
+// The screen's words in the run's language (English, or Hebrew with FLOW_RENDER_LOCALE=he): the actions return them.
+const { t: tr } = await import("@/lib/i18n");
 const { resetFlowAction, saveFlowStepAction, savePlaybookRowAction } = await import("@/app/app/[account]/setup/playbook/actions");
 const { default: FlowPage } = await import("@/app/app/[account]/setup/playbook/flow/page");
 const { default: FlowStepPage } = await import("@/app/app/[account]/setup/playbook/flow/[step]/page");
+const { oneLine } = await import("@/app/app/[account]/setup/playbook/flow/flow-edit");
 const { default: PartPage } = await import("@/app/app/[account]/setup/playbook/[part]/page");
 
 type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
@@ -146,9 +149,9 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
     it("the actions refuse and write nothing", async () => {
       const before = await draft();
       const n = await audits();
-      expect(await step({ step: "recommend", on: false })).toEqual({ ok: false, errors: { form: "Editing the conversation flow is not switched on." } });
+      expect(await step({ step: "recommend", on: false })).toEqual({ ok: false, errors: { form: tr("flow.edit.err.off") } });
       use();
-      expect(await resetFlowAction(acc.slug)).toEqual({ ok: false, errors: { form: "Editing the conversation flow is not switched on." } });
+      expect(await resetFlowAction(acc.slug)).toEqual({ ok: false, errors: { form: tr("flow.edit.err.off") } });
       expect(await draft()).toEqual(before);
       expect(await audits()).toBe(n);
     });
@@ -192,7 +195,8 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       await setDraft({});
       expect(await step({ step: "understand", name: "Discovery", goal: "Learn how they store food today.", params: { afterQuestions: "5", questionsWhenNothingMissing: "2" } })).toEqual({ ok: true, notes: [] });
       expect(await step({ step: "quote_close", params: { enterOnPriceAsked: false } })).toEqual({ ok: true, notes: [] });
-      expect(await step({ step: "recommend", on: false })).toEqual({ ok: true, notes: ["Prices open when the questions are done, or when the buyer asks."] });
+      expect(await step({ step: "recommend", on: false })).toEqual({ ok: true, notes: [tr("flow.check.note_no_recommend")] });
+      if (!HE) expect(tr("flow.check.note_no_recommend")).toBe("Prices open when the questions are done, or when the buyer asks.");
       const p = await draft();
       expect(p.stages).toEqual({ understand: { title: "Discovery", goal: "Learn how they store food today." } });
       expect(p.questionBudget).toBe(5);
@@ -214,7 +218,7 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       await setDraft({});
       expect(await step({ step: "understand", on: false })).toEqual({ ok: true, notes: [] });
       expect((await draft()).flow).toEqual(flowOff("understand"));
-      expect(await step({ step: "recommend", on: false })).toEqual({ ok: true, notes: [M.noteNoQuestions] });
+      expect(await step({ step: "recommend", on: false })).toEqual({ ok: true, notes: [HE ? tr("flow.check.note_no_questions") : M.noteNoQuestions] });
       expect((await draft()).flow).toEqual(flowOff("understand", "recommend"));
       expect(resolveFlow((await draft()).flow).steps.filter((s) => s.on).map((s) => s.id)).toEqual(["open", "quote_close", "order_form", "after"]);
     });
@@ -224,28 +228,40 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       const before = await draft();
       const n = await audits();
       expect(await step({ step: "understand", name: "x".repeat(41), params: { afterQuestions: "9" } })).toEqual({
-        ok: false, errors: { "stages.understand.title": "At most 40 characters.", "flow.steps.understand.afterQuestions": "Enter a whole number from 2 to 6." },
+        ok: false, errors: { "stages.understand.title": tr("flow.edit.err.max", { n: 40 }), "flow.steps.understand.afterQuestions": tr("flow.check.whole_number", { min: 2, max: 6 }) },
       });
-      expect(await step({ step: "recommend", name: "Discovery" })).toEqual({ ok: false, errors: { "stages.recommend.title": "Two steps have the same name." } });
-      expect(await step({ step: "open", on: false })).toEqual({ ok: false, errors: { "flow.steps.open": "Open is always the first step." } });
-      expect(await step({ step: "custom" })).toEqual({ ok: false, errors: { form: "This change could not be read. Reload the page and try again." } });
+      expect(await step({ step: "recommend", name: "Discovery" })).toEqual({ ok: false, errors: { "stages.recommend.title": tr("flow.check.same_name") } });
+      expect(await step({ step: "open", on: false })).toEqual({ ok: false, errors: { "flow.steps.open": tr("flow.check.open_first") } });
+      expect(await step({ step: "custom" })).toEqual({ ok: false, errors: { form: tr("flow.edit.err.unread") } });
+      if (!HE) expect([tr("flow.edit.err.max", { n: 40 }), tr("flow.check.whole_number", { min: 2, max: 6 }), tr("flow.check.same_name"), tr("flow.check.open_first")]).toEqual(["At most 40 characters.", "Enter a whole number from 2 to 6.", "Two steps have the same name.", "Open is always the first step."]);
       expect(await draft()).toEqual(before);
       expect(await audits()).toBe(n);
       // A stored flow that cannot be read: refused, kept; "Start again" is the way out.
       await setDraft({ flow: { v: 1, steps: "nope" } });
-      expect(await step({ step: "recommend", on: false })).toEqual({ ok: false, errors: { flow: "This flow could not be read. Buyers get the standard flow until it is fixed." } });
+      expect(await step({ step: "recommend", on: false })).toEqual({ ok: false, errors: { flow: tr("flow.check.unreadable") } });
       expect((await draft()).flow).toEqual({ v: 1, steps: "nope" });
     });
 
-    it("'Back to the standard flow' clears the stored flow and step texts; the question budget stays", async () => {
+    it("'Back to the standard flow' clears the stored flow, the step texts and the question budget (back to the default)", async () => {
       await setDraft({ flow: flowOff("recommend"), stages: { understand: { title: "Discovery", questions: ["Do you have a generator?"] } }, questionBudget: 4 });
       const n = await audits();
       use();
       expect(await resetFlowAction(acc.slug)).toEqual({ ok: true });
       const p = await draft();
-      expect("flow" in p || "stages" in p).toBe(false);
-      expect(p.questionBudget).toBe(4);
+      expect("flow" in p || "stages" in p || "questionBudget" in p).toBe(false);
+      expect(questionBudgetOf(p)).toBe(3);
       expect(await audits()).toBe(n + 1);
+      // Only the budget differs: still offered, and it resets the budget.
+      await setDraft({ questionBudget: 5 });
+      expect(await render(FlowPage, {})).toContain('data-testid="flow-back-to-standard"');
+      expect(await resetFlowAction(acc.slug)).toEqual({ ok: true });
+      expect("questionBudget" in (await draft())).toBe(false);
+      expect(await render(FlowPage, {})).toContain('data-testid="flow-standard"');
+      // Nothing to reset: nothing is written.
+      const before = await draft();
+      use();
+      expect(await resetFlowAction(acc.slug)).toEqual({ ok: true });
+      expect(await draft()).toEqual(before);
     });
 
     it("Compare lists each change (live → draft)", async () => {
@@ -342,9 +358,19 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       save("edit-understand", html);
       const p = part(html);
       expect(p).toContain('data-step-editor="understand"');
+      // No part card header on the step page: the breadcrumb and the step title say where it is.
+      expect(p).not.toContain('class="pb-part__head"');
+      expect(p).toMatch(/<nav aria-label="[^"]+" class="sas-small pb-crumbs pb-step-edit__crumbs">/);
+      expect(p).toMatch(/<h2 class="pb-step-edit__title" dir="auto">(Understand|הבנה)<\/h2>/);
       expect(p).toMatch(/role="switch"[^>]*name="on"/);
       expect(p).toMatch(/maxLength="40" placeholder="(Understand|הבנה)"[^>]*name="name" value=""/);
-      expect(p).toMatch(/maxLength="240"[^>]*name="goal" value=""/);
+      // The goal: a textarea that grows (2 rows to start), still 240 characters, empty with the standard goal as placeholder.
+      // A line break (typed or pasted) becomes a space: the engine takes a goal as one line.
+      expect(oneLine("Learn how\nthey store\r\nfood\u2028today.")).toBe("Learn how they store food today.");
+      expect(await step({ step: "understand", goal: oneLine("Learn how\nthey store food.") })).toEqual({ ok: true, notes: [] });
+      expect((await draft()).stages).toEqual({ understand: { goal: "Learn how they store food." } });
+      await setDraft({});
+      expect(p).toMatch(/<textarea class="sas-textarea pb-grow pb-grow--2"[^>]*name="goal" rows="2" maxLength="240" placeholder="[^"]+"[^>]*><\/textarea>/);
       expect(p).toMatch(/inputMode="numeric"[^>]*name="afterQuestions" value="3"/);
       expect(p).toMatch(/inputMode="numeric"[^>]*name="questionsWhenNothingMissing" value="1"/);
       expect((p.match(/data-default-mark=""/g) ?? []).length).toBe(2);
@@ -399,7 +425,7 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       expect(asks).toContain('href="/app/polar/setup/playbook/flow/understand" data-budget-link=""');
       expect(asks).not.toContain('data-testid="budget-stepper"');
       use();
-      expect(await savePlaybookRowAction(acc.slug, { kind: "set", values: { questionBudget: "5" } })).toEqual({ ok: false, errors: { questionBudget: "The number of questions is set in Conversation flow, in the Understand step." } });
+      expect(await savePlaybookRowAction(acc.slug, { kind: "set", values: { questionBudget: "5" } })).toEqual({ ok: false, errors: { questionBudget: tr("flow.edit.err.budget_elsewhere") } });
       expect((await draft()).questionBudget).toBe(4);
     });
 
