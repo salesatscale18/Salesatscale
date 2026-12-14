@@ -14,6 +14,7 @@ import { resolveFlow, resolveSteps, stepOn, type FlowStep, type StepKind, type S
 import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
 import { salePlayLines } from "./sale-cards";
 import { stepCards } from "../step-content";
+import { PRICES_ASKED_ONCE_LINE, pricesHeldByAsk } from "./price-ask";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
@@ -188,9 +189,10 @@ export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show
  * the sales setting (absent: the default); with `with_quote_only` no price is shown before the quote
  * (lib/agent/tools.ts pricesOpen), and the price state says so. The company's stage definitions (the playbook's
  * `stages`, lib/sales-core/stages.ts) are applied last: a renamed title, an edited goal, extra questions; with none
- * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages).
+ * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages). `priceAsks` (V2 chat turns only):
+ * the buyer's price questions counted by the app; with it, the price line follows the price step (pricesHeldByAsk).
  */
-export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen; hideCards?: ReadonlySet<PlayKey> }): { block: string; missingForQuote: string[]; cards: PlayKey[] } {
+export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen; hideCards?: ReadonlySet<PlayKey>; priceAsks?: number }): { block: string; missingForQuote: string[]; cards: PlayKey[] } {
   const s = deriveStage(input);
   const questionsAsked = agentQuestionsAsked(input.fields);
   const asked = priceAsked(input.fields);
@@ -220,7 +222,9 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   }
   if (input.unitPricesWhen === "with_quote_only" && input.quote === "none") lines.push(PRICES_WITH_QUOTE_LINE);
   else {
-    lines.push(s.pricesAllowed ? "Prices: allowed (from the tools)."
+    // V2 chat (`priceAsks`, the app's count): a price question alone opens prices only with the price step (P1, 14 Dec 2026).
+    const held = input.priceAsks !== undefined && s.pricesAllowed && pricesHeldByAsk(input, input.priceAsks, input.unitPricesWhen);
+    lines.push(held ? PRICES_ASKED_ONCE_LINE : s.pricesAllowed ? "Prices: allowed (from the tools)."
       : recommendGates ? "Prices: not yet (lookups withhold them until the buyer confirms or asks the price)." : PRICES_NOT_YET_FLOW_LINE);
   }
   const open = openObjections(input.objections);
