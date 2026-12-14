@@ -26,9 +26,7 @@ import { SALES_STAGE_IDS, STAGE_LIMITS, type SalesStageId } from "@/lib/sales-co
 import { storedFlowSteps } from "./flow-definitions";
 import { QUESTION_BUDGET, questionBudgetOf } from "./core/stage";
 import { activeOffers, offersOf } from "./offer-settings";
-import { questionNotes, questionSteps, stepContent, type QuestionNote } from "./step-content";
-import type { QuestionNeed, QuestionRef } from "./playbook-save";
-import { isOrderFormField } from "./playbook-parts";
+import { stepContent } from "./step-content";
 
 /** What the screen reads of a playbook. */
 export type FlowViewSource = Pick<Playbook, "fields" | "objections" | "questionBudget" | "plays" | "maxDiscountBp"> & {
@@ -39,7 +37,7 @@ export type FlowViewSource = Pick<Playbook, "fields" | "objections" | "questionB
 export type FlowLock = "always_first" | "follows_ending";
 
 /** Where a "belongs to" item links (the page turns it into the part's URL). `null`: plain text, nothing to open. */
-export type FlowLinkTo = "opening" | "asks" | "plays" | "offers" | "order_form" | "step" | null;
+export type FlowLinkTo = "opening" | "asks" | "plays" | "offers" | "order_form" | null;
 
 export type FlowBelong = { to: FlowLinkTo; text: string; play?: PlayKey };
 
@@ -171,18 +169,13 @@ export function doneWhenText(id: SalesStageId, params: StepParamsPatch | Record<
 const NAME_KEY = (id: SalesStageId) => `flow.step.${id}.name` as MessageKey;
 const GOAL_KEY = (id: SalesStageId) => `flow.step.${id}.goal` as MessageKey;
 
-/**
- * The conversation flow screen's whole content for a playbook (the draft). Pure and total. `questionsInSteps` (flow
- * edits on, WP4): each step before the quote shows "N questions" (its own fields and extra questions), linked to its
- * editor; off: exactly the read-only screen of WP1 to WP3.
- */
-export function flowView(p: FlowViewSource, opts: { questionsInSteps?: boolean } = {}): FlowView {
+/** The conversation flow screen's whole content for a playbook (the draft). Pure and total. */
+export function flowView(p: FlowViewSource): FlowView {
   const stored = storedFlowSteps(p);
   const flow = resolveFlow(p.flow);
   const budget = questionBudgetOf(p);
   // Counted as the Offers part's own line counts them (summaries.ts offersLine): the active offers.
   const offers = activeOffers(offersOf(p)).length;
-  const asks = new Set(questionSteps(flow).map((s) => s.id));
 
   const steps = stored.steps.map((s): FlowViewStep => {
     const id = s.id as SalesStageId;
@@ -196,13 +189,9 @@ export function flowView(p: FlowViewSource, opts: { questionsInSteps?: boolean }
     const belongs: FlowBelong[] = [];
     if (on) {
       if (id === "open") belongs.push({ to: "opening", text: t("flow.belongs.opening") });
-      if (opts.questionsInSteps) {
-        // WP4: a step's own questions (its fields and its extra questions), opened in its editor.
-        const n = fields.length + questions.length;
-        if (asks.has(id) && (n || id === "understand")) belongs.push({ to: "step", text: count(n, "flow.belongs.questions_one", "flow.belongs.questions", "flow.belongs.questions_none") });
-      } else if (id === "understand") belongs.push({ to: "asks", text: count(fields.length, "flow.belongs.questions_one", "flow.belongs.questions", "flow.belongs.questions_none") });
+      if (id === "understand") belongs.push({ to: "asks", text: count(fields.length, "flow.belongs.questions_one", "flow.belongs.questions", "flow.belongs.questions_none") });
       if (id === "quote_close" && offers) belongs.push({ to: "offers", text: count(offers, "flow.belongs.offers_one", "flow.belongs.offers") });
-      if (questions.length && !opts.questionsInSteps) belongs.push({ to: null, text: count(questions.length, "flow.belongs.extra_one", "flow.belongs.extra") });
+      if (questions.length) belongs.push({ to: null, text: count(questions.length, "flow.belongs.extra_one", "flow.belongs.extra") });
       if (cards.length) {
         const own = cards.filter((x) => x.own).length;
         const text = own
@@ -278,22 +267,10 @@ const NOTE_STEP: Record<string, SalesStageId> = {
   [FLOW_CHECK_MESSAGES.noteNoQuestions]: "understand",
 };
 
-/** A note about a question (lib/agent/step-content.ts questionNotes) in the screen's words. */
-export function questionNoteText(n: Pick<QuestionNote, "kind" | "label">): string {
-  return t(n.kind === "quote_at_quote" ? "flow.note.quote_at_quote" : "flow.note.pitch_not_asked", { label: n.label });
-}
-
-/**
- * The flow check's notes for the stored flow, each with the step it shows under. With `questions` (WP4: the screen with
- * questions in their steps): also the notes about questions whose step is off, under that step.
- */
-export function flowNotesByStep(
-  p: Pick<FlowViewSource, "flow" | "settings" | "stages"> & { fields?: FlowViewSource["fields"] }, opts: { questions?: boolean } = {},
-): { step: SalesStageId | null; text: string }[] {
+/** The flow check's notes for the stored flow, each with the step it shows under. */
+export function flowNotesByStep(p: Pick<FlowViewSource, "flow" | "settings" | "stages">): { step: SalesStageId | null; text: string }[] {
   const r = validateFlow(p.flow, { settings: p.settings, stages: p.stages });
-  const flowNotes = [...new Set(r.notes)].map((n) => ({ step: NOTE_STEP[n] ?? null, text: flowCheckText(n) }));
-  const asked = opts.questions && p.fields ? questionNotes(p.fields, resolveFlow(p.flow)).map((n) => ({ step: n.step as SalesStageId, text: questionNoteText(n) })) : [];
-  return [...flowNotes, ...asked];
+  return [...new Set(r.notes)].map((n) => ({ step: NOTE_STEP[n] ?? null, text: flowCheckText(n) }));
 }
 
 /** Messages of a refused step save that are not flow check messages: the stage-text check's and the save's own. */
@@ -304,10 +281,6 @@ const SAVE_KEYS: Record<string, MessageKey> = {
   "Open's name and goal are set by the platform.": "flow.edit.err.open_texts",
   "This change could not be read. Reload the page and try again.": "flow.edit.err.unread",
   "Conversation flow edits are not switched on.": "flow.edit.err.off",
-  "Questions belong to the steps before the quote.": "flow.edit.err.not_question_step",
-  "The Order form step holds only order-form fields.": "flow.edit.err.form_only",
-  "This row changed in the meantime. Reload the page and try again.": "flow.edit.err.changed",
-  "At most 5 questions.": "flow.edit.err.five_questions",
 };
 
 /** A refused step save's message in the screen's words (an unknown one as written). */
@@ -345,22 +318,6 @@ export type FlowStepEditor = {
   /** The flow check's note that belongs to this step. */
   notes: string[];
   readable: boolean;
-  /**
-   * "What to find out" (WP4, flow edits on): the step's questions as one sortable list, or null for a step that holds
-   * none (Quote and close, After). `form`: the Order form step (its order-form fields, never asked in conversation).
-   * `targets`: the other steps a question can move to (steps before the quote), with their names.
-   */
-  board: { form: boolean; items: QuestionRow[]; targets: { id: SalesStageId; name: string }[]; /** The playbook's number of fields (a new one's place). */ total: number } | null;
-};
-
-/** One question of a step's list: what the save needs to name it (`ref`), and what the row shows and edits. */
-export type QuestionRow = {
-  ref: QuestionRef;
-  /** Its error keys' prefix: `field.<i>` (its place in the playbook's fields) or `stages.<id>.questions.<n>`. */
-  at: string;
-  label: string; need: QuestionNeed; example: string; hint: string;
-  /** Its place among the step's questions of its kind (facts, or extra questions), for "Move up" / "Move down". */
-  pos: number; of: number;
 };
 
 /** The step editor's content for step `id` of a playbook (the draft). Pure. */
@@ -393,35 +350,9 @@ export function flowStepEditor(p: FlowViewSource, id: SalesStageId): FlowStepEdi
     lockedDone: params.length ? null : id === "after" ? t("flow.edit.done_after") : doneWhenText(id, stored.params, questionBudgetOf(p)),
     switchable: SWITCHABLE_STEPS.includes(id),
     preview: flowSwitchPreview(p, id),
-    notes: flowNotesByStep(p, { questions: true }).filter((n) => n.step === id).map((n) => n.text),
+    notes: flowNotesByStep(p).filter((n) => n.step === id).map((n) => n.text),
     readable,
-    board: stepBoard(p, id),
   };
-}
-
-/** The step's questions for the editor's list (flowStepEditor `board`). Pure. */
-export function stepBoard(p: FlowViewSource, id: SalesStageId): FlowStepEditor["board"] {
-  const flow = resolveFlow(p.flow);
-  const asks = questionSteps(flow).map((s) => s.id as SalesStageId);
-  const form = flow.steps.find((s) => s.kind === "order_form")?.id === id;
-  if (!asks.includes(id) && !form) return null;
-  const c = stepContent(p, flow, id);
-  if (!c) return null;
-  const index = new Map(p.fields.map((f, i) => [f.key, i] as const));
-  const byKey = new Map(p.fields.map((f) => [f.key, f] as const));
-  const facts = form ? c.questions.orderFields.map((f) => ({ key: f.key, need: "form" as const })) : c.questions.fields.map((f) => ({ key: f.key, need: f.need }));
-  const items: QuestionRow[] = facts.map((f, pos) => {
-    const field = byKey.get(f.key)!;
-    return {
-      ref: { field: f.key }, at: `field.${index.get(f.key)}`, label: field.label.trim(), need: isOrderFormField(field) ? "form" : f.need,
-      example: field.example ?? "", hint: field.hint ?? "", pos, of: facts.length,
-    };
-  });
-  if (!form) {
-    c.questions.extra.forEach((q, n) => items.push({ ref: { extra: n }, at: `stages.${id}.questions.${n}`, label: q, need: "extra", example: "", hint: "", pos: n, of: c.questions.extra.length }));
-  }
-  const names = new Map(flowView(p).steps.map((s) => [s.id, s.name] as const));
-  return { form, items, targets: form ? [] : asks.filter((s) => s !== id).map((s) => ({ id: s, name: names.get(s) ?? s })), total: p.fields.length };
 }
 
 /**

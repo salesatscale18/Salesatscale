@@ -19,24 +19,15 @@ export const PART_GROUPS: readonly { group: PartGroup; parts: readonly PlaybookP
   { group: "after", parts: ["after"] },
 ];
 
-/**
- * The groups as shown: with flow edits on (steps manager WP4, `questionsInSteps`) "What it asks" is left out (each
- * step's questions are edited in Conversation flow); off, PART_GROUPS as they are.
- */
-export function partGroups(questionsInSteps = false): readonly { group: PartGroup; parts: readonly PlaybookPart[] }[] {
-  return questionsInSteps ? PART_GROUPS.map((g) => ({ ...g, parts: g.parts.filter((p) => p !== "asks") })) : PART_GROUPS;
-}
-
 export const isPlaybookPart = (x: string): x is PlaybookPart => (PLAYBOOK_PARTS as readonly string[]).includes(x);
 
 /** The part view's URL under the playbook (`/app/<slug>/setup/playbook`). Sales plays and Conversation flow keep their own pages. */
 export const partHref = (playbookHref: string, part: PlaybookPart): string => `${playbookHref}/${part}`;
 
 /** The parts before and after this one in menu order (null at the ends). */
-export function partNeighbours(part: PlaybookPart, questionsInSteps = false): { previous: PlaybookPart | null; next: PlaybookPart | null } {
-  const parts: readonly PlaybookPart[] = questionsInSteps ? PLAYBOOK_PARTS.filter((p) => p !== "asks") : PLAYBOOK_PARTS;
-  const i = parts.indexOf(part);
-  return { previous: i > 0 ? parts[i - 1] : null, next: i >= 0 && i < parts.length - 1 ? parts[i + 1] : null };
+export function partNeighbours(part: PlaybookPart): { previous: PlaybookPart | null; next: PlaybookPart | null } {
+  const i = PLAYBOOK_PARTS.indexOf(part);
+  return { previous: i > 0 ? PLAYBOOK_PARTS[i - 1] : null, next: i < PLAYBOOK_PARTS.length - 1 ? PLAYBOOK_PARTS[i + 1] : null };
 }
 
 /**

@@ -651,13 +651,6 @@ export type PlaybookField = {
   hint?: string;
   /** How the agent might ask for it (optional; adapted to the buyer and language). */
   example?: string;
-  /**
-   * The step this question belongs to (its home; steps manager WP4), a step id of the conversation flow before the
-   * quote. Absent, or a step that is not one of those: the default home (Understand), today's behaviour. Stored only
-   * when the company moved the question; never on an order-form field (its home is the Order form step). Read only
-   * through lib/agent/step-content.ts fieldStepOf. `stage` stays the field's role (what the answer is needed for).
-   */
-  step?: string;
 };
 
 /**

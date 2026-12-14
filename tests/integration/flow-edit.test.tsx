@@ -377,15 +377,13 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       expect(p).toMatch(/inputMode="numeric"[^>]*name="questionsWhenNothingMissing" value="1"/);
       expect((p.match(/data-default-mark=""/g) ?? []).length).toBe(2);
       expect(p).toContain('data-testid="step-find-out"');
-      // WP4: the step's questions are edited here (tests/integration/step-questions.test.tsx), not in What it asks.
-      expect(p).toContain('data-testid="step-questions"');
-      expect(p).not.toContain('data-edit-in="asks"');
+      expect(p).toContain('href="/app/polar/setup/playbook/asks" data-edit-in="asks"');
       expect(p).toContain('href="/app/polar/setup/playbook/plays/need" data-card="need"');
       expect(p).toContain('href="/app/polar/setup/playbook/plays/fit" data-card="fit"');
       expect(p).not.toMatch(/role="dialog"|<dialog/);
       if (!HE) {
         const s = text(p);
-        for (const x of ["Questions before it moves on", "2 to 6. This is the agent's question budget.", "Ask at least this many questions even when the quote's facts are already known", "1 to 6.", "Default", "What to find out", "Needed for the quote", "Add a question", "Cards"]) expect(s).toContain(x);
+        for (const x of ["Questions before it moves on", "2 to 6. This is the agent's question budget.", "Ask at least this many questions even when the quote's facts are already known", "1 to 6.", "Default", "What to find out", "Needed for the quote", "Edit in What it asks", "Cards"]) expect(s).toContain(x);
       }
     });
 
@@ -421,9 +419,13 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       expect(p).not.toContain("data-flow-error");
     });
 
-    it("What it asks goes to Conversation flow (WP4); the row save of the number of questions is refused (one writer)", async () => {
+    it("What it asks: the number of questions read only with a link to the Understand step; the row save refuses it (one writer)", async () => {
       await setDraft({ questionBudget: 4 });
-      await expect(render(PartPage, { part: "asks" })).rejects.toMatchObject({ url: "/app/polar/setup/playbook/flow" });
+      const asks = await render(PartPage, { part: "asks" });
+      save("edit-asks-budget", asks);
+      expect(asks).toContain("data-budget-read");
+      expect(asks).toContain('href="/app/polar/setup/playbook/flow/understand" data-budget-link=""');
+      expect(asks).not.toContain('data-testid="budget-stepper"');
       use();
       expect(await savePlaybookRowAction(acc.slug, { kind: "set", values: { questionBudget: "5" } })).toEqual({ ok: false, errors: { questionBudget: tr("flow.edit.err.budget_elsewhere") } });
       expect((await draft()).questionBudget).toBe(4);

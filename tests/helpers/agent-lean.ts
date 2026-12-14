@@ -177,6 +177,9 @@ export const SCENARIOS: Scenario[] = [
         rounds: (v2) => [
           () => ({ content: [use("ep-1a", "update_deal_state", deal(v2, { price_asked: true, asked: ["sites"] })), use("ep-1b", "search_catalog", { query: "sensor" })] }),
           () => ({ content: [say("Sensors start from ₪590 each, and the total depends on how many kitchens you have. How many sites is it for?")] }),
+          // V2 (P1, 14 Dec 2026): on the first ask the lookup withholds prices, so the figure check refuses ₪590 once
+          // and the model writes the reply again.
+          ...(v2 ? [() => ({ content: [say("Happy to give you the price; it depends on how many kitchens you have. How many sites is it for?")] })] : []),
         ],
       },
       {

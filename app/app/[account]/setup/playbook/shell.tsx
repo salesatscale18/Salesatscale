@@ -3,7 +3,7 @@ import { buttonClass } from "@/components/sas/primitives";
 import { Icon, type IconName } from "@/components/sas/icon";
 import { SetupSteps } from "@/components/sas/nav";
 import { t, type MessageKey } from "@/lib/i18n";
-import { partGroups, partNeighbours, type PartGroup, type PlaybookPart } from "@/lib/agent/playbook-parts";
+import { PART_GROUPS, partNeighbours, type PartGroup, type PlaybookPart } from "@/lib/agent/playbook-parts";
 import { DraftBar } from "./draft-bar";
 import { PreviewProvider } from "./preview";
 import { PART_LABEL, PART_SUB } from "./summaries";
@@ -44,7 +44,7 @@ function PartMenu({ data, part }: { data: PlaybookData; part: PlaybookPart }) {
   return (
     <nav className="pb-menu" aria-label={t("playbook.menu")} data-testid="part-menu">
       <a className="pb-menu__home" href={data.home}><Icon name="chevron-left" />{t("playbook.menu.home")}</a>
-      {partGroups(data.questionsInSteps).map((g) => (
+      {PART_GROUPS.map((g) => (
         <div key={g.group} className="pb-menu__group">
           <span className="pb-menu__label">{t(GROUP_LABEL[g.group])}</span>
           {g.parts.map((p) => (
@@ -69,7 +69,7 @@ function PartPicker({ data, part }: { data: PlaybookData; part: PlaybookPart }) 
       </summary>
       <div className="pb-picker__list">
         <a className="pb-menu__home" href={data.home}><Icon name="chevron-left" />{t("playbook.menu.home")}</a>
-        {partGroups(data.questionsInSteps).map((g) => (
+        {PART_GROUPS.map((g) => (
           <div key={g.group} className="pb-menu__group">
             <span className="pb-menu__label">{t(GROUP_LABEL[g.group])}</span>
             {g.parts.map((p) => (
@@ -97,7 +97,7 @@ export function PartShell({ data, part, notice, preview, children, label }: {
   /** A page under the part with its own breadcrumb and title (a flow step): no part card header; the panel's name. */
   label?: string;
 }) {
-  const { previous, next } = partNeighbours(part, data.questionsInSteps);
+  const { previous, next } = partNeighbours(part);
   return (
     <main className="sas-shell__content">
       <PlaybookHeader data={data} />

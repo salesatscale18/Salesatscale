@@ -7,7 +7,6 @@ import { t, type MessageKey } from "@/lib/i18n";
 import { loadPlaybook } from "../../data";
 import { PartShell } from "../../shell";
 import { StepEditorForm } from "../flow-edit";
-import { StepQuestions } from "../step-questions";
 
 /**
  * Setup · Playbook › Conversation flow › one step (steps manager WP2): the step editor, a page of its own (never a
@@ -25,15 +24,7 @@ export default async function FlowStepPage({ params }: { params: Promise<{ accou
   const flowHref = data.hrefs.flow;
   const playTitle = new Map(data.plays.map((x) => [x.key, x.title]));
 
-  // WP4: a step that holds questions (before the quote, or the Order form) shows them as its own list, saved one change
-  // at a time (outside the step's form: each row is a form of its own).
-  const board = v.board ? (
-    <section className="pb-step-edit__sec pb-step-edit__sec--board" aria-labelledby="pb-step-find-h" data-testid="step-find-out">
-      <h3 className="pb-step-edit__h" id="pb-step-find-h">{t("flow.edit.find_out")}</h3>
-      <StepQuestions slug={access.account.slug} step={step as SalesStageId} hrefs={data.hrefs} board={v.board} />
-    </section>
-  ) : null;
-  const findOut = board ? null : v.step.fields.length || v.step.questions.length || v.step.orderFields.length ? (
+  const findOut = v.step.fields.length || v.step.questions.length || v.step.orderFields.length ? (
     <section className="pb-step-edit__sec" aria-labelledby="pb-step-find-h" data-testid="step-find-out">
       <h3 className="pb-step-edit__h" id="pb-step-find-h">{t("flow.edit.find_out")}</h3>
       {v.step.fields.length ? (
@@ -86,7 +77,6 @@ export default async function FlowStepPage({ params }: { params: Promise<{ accou
       </div>
       {v.notes.length ? <div className="pb-rows__note sas-small pb-flow__note" data-testid="step-notes"><span>{v.notes.join(" ")}</span></div> : null}
       <StepEditorForm key={JSON.stringify([v.ownName, v.ownGoal, v.step.on, v.params])} slug={access.account.slug} flowHref={flowHref} v={v} after={<>{findOut}{cards}</>} />
-      {board}
     </PartShell>
   );
 }
