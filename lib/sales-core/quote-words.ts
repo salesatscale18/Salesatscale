@@ -13,6 +13,12 @@
  * the facts then giving each total before VAT; `mention_vat: always` adds one last part that states the basis
  * (lib/sales-core/vat-words.ts vatBasisPart).
  *
+ * `priceParts` (Dec 2026, "How the agent presents the price"): the same figures as labelled groups with no order between
+ * them (the order and the amount of detail then come from the company's text or the platform default, given next to
+ * them by the channel): each item with its price for the quantity (`lines`, on the basis `amounts_said` gives), the
+ * main products' unit prices, the quantities, and the totals (the discount worded on the first; with `mention_vat:
+ * always`, the basis last). The same phrases `parts` uses, whatever the seller's order; `parts` is unchanged.
+ *
  * Pure: no database, no engine, no React. Amounts and quantities are formatted by the caller (`money`, `count`): voice
  * passes words ("five hundred and ninety shekels"), chat may pass digits ("₪590"). The labels are English or Hebrew.
  */
@@ -133,6 +139,18 @@ export type QuoteWordsInput = {
   sales?: VatSettings;
 };
 
+/** The quote's figures as labelled groups, in no order between them (QuoteWords.priceParts). */
+export type QuotePriceParts = {
+  /** Each item with its price for the quantity ("<quantity>: <amount>", "…, plus <amount> a month"; "<item>: included" at no charge). */
+  lines: string[];
+  /** The main products' unit prices (the "each …" parts). */
+  unitPrices: string[];
+  /** The quantities (the "for …" part). */
+  set: string;
+  /** The totals (the discount worded on the first; "free of charge" when there is nothing to pay), then the basis part with mention_vat always. */
+  totals: string[];
+};
+
 export type QuoteWords = {
   /** The order used (the seller's order where it applies), and its label. */
   order: QuoteOrder;
@@ -151,6 +169,8 @@ export type QuoteWords = {
   amounts: Map<string, number>;
   /** The main products' unit prices said (before VAT, or including VAT under `amounts_said: including_vat`; minor units). */
   unitMinors: number[];
+  /** The same figures as labelled groups, in no order between them (each item's price for its quantity added). */
+  priceParts: QuotePriceParts;
 };
 
 const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -217,6 +237,19 @@ export function quoteWords(q: QuoteWordsInput): QuoteWords {
       ? firstWithDiscount([monthEntry, ...unitEntries, setEntry, todayEntry])
       : firstWithDiscount([...unitEntries, setEntry, ...(nothingToPay ? [freeEntry] : [todayEntry, monthEntry])]);
   const parts = basis ? [...ordered, basis] : ordered;
+  // The labelled groups: each item with its price for the quantity (on the basis said, as a unit price is converted),
+  // the unit prices, the quantities and the totals as the default order words them.
+  const lines = all.map((i) => {
+    const name = i.service && i.qty === 1 ? i.name : q.count(i.qty, i.name);
+    if (isFreeItem(i)) return `${name}: ${he ? "כלול" : "included"}`;
+    const price = [
+      i.oneTotal !== null && i.oneTotal > 0 ? money(net(i.oneTotal)) : "",
+      i.recTotal !== null && i.recTotal > 0 ? `${money(net(i.recTotal))} ${perWord}` : "",
+    ].filter(Boolean).join(he ? ", ועוד " : ", plus ");
+    return `${name}: ${price || (he ? "המחיר לפי המוכר" : "priced by the seller")}`;
+  });
+  const totalParts = nothingToPay ? [freeEntry] : firstWithDiscount([todayEntry, monthEntry]);
+  const priceParts: QuotePriceParts = { lines, unitPrices: unitEntries, set: setEntry, totals: basis ? [...totalParts, basis] : totalParts };
   // The fixed sentence, in the same order.
   const unitLine = unitEntries.length ? `${capFirst(setWords(unitEntries.map((e) => e.replace(/^(each|כל) ([^:]+): /, he ? "כל $2 עולה " : "each $2 is ")), he))}.` : "";
   const todayWords = he ? `${today} בתשלום חד-פעמי` : recurring ? `${today} one time` : today;
@@ -245,5 +278,5 @@ export function quoteWords(q: QuoteWordsInput): QuoteWords {
         mention: vatMentionFact(q.sales),
       }
     : { applies: "no VAT", mention: "only if the buyer asks about VAT" };
-  return { order: used, orderLabel: QUOTE_WORDS_ORDER_LABEL[used], parts, vat, sentence, totals, totalsSay, nothingToPay, amounts, unitMinors };
+  return { order: used, orderLabel: QUOTE_WORDS_ORDER_LABEL[used], parts, vat, sentence, totals, totalsSay, nothingToPay, amounts, unitMinors, priceParts };
 }
