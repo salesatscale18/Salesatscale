@@ -310,7 +310,7 @@ describe("Buyer simulator", () => {
     try {
       const { token } = await simBuyer(acc, "Form Buyer");
       const ctx = await ctxFor(token);
-      const r = await receiveSimulatorInbound(db, ctx, "1 cafe, I am the owner. Send me the order form.", randomUUID());
+      const r = await receiveSimulatorInbound(db, ctx, "1 cafe with 2 fridges, I am the owner. Send me the order form.", randomUUID());
       if (r.kind !== "stored") throw new Error(r.kind);
       const llm = new ScriptedLlm([
         step(use("u", "update_deal_state", {

@@ -59,10 +59,10 @@ describe("inbox, templates and the order-form link on WhatsApp", () => {
     return lead;
   };
   /** A WhatsApp conversation with one buyer message at `at`. */
-  const waConversation = async (accountId: string, leadId: string, at = new Date()) => {
+  const waConversation = async (accountId: string, leadId: string, at = new Date(), body = "Hello") => {
     const [live] = await db.select().from(agentVersions).where(and(eq(agentVersions.accountId, accountId), eq(agentVersions.status, "live")));
     const [conv] = await db.insert(conversations).values({ accountId, leadId, channel: "whatsapp", agentVersionId: live.id, language: "en" }).returning();
-    await db.insert(messages).values({ accountId, conversationId: conv.id, actor: "buyer", body: "Hello", createdAt: at });
+    await db.insert(messages).values({ accountId, conversationId: conv.id, actor: "buyer", body, createdAt: at });
     return conv;
   };
 
@@ -111,7 +111,7 @@ describe("inbox, templates and the order-form link on WhatsApp", () => {
     // A bare host in APP_URL still yields an absolute https link.
     process.env.APP_URL = "salesatscale.example";
     const lead = await addLead(acc, "+972501230001", { company: "Burger Lab", email: "yossi@burgerlab.test" });
-    const r = await receiveInbound(db, inbound(lead.phone, "We have 1 cafe. I'm the owner, send me the order form."));
+    const r = await receiveInbound(db, inbound(lead.phone, "We have 1 cafe with 2 fridges. I'm the owner, send me the order form."));
     if (r.kind !== "stored") throw new Error(r.kind);
 
     const llm = new ScriptedLlm([
@@ -179,7 +179,7 @@ describe("inbox, templates and the order-form link on WhatsApp", () => {
 
   it("adds the link on its own line when the model leaves it out", async () => {
     const lead = await addLead(acc, "+972501230002");
-    const r = await receiveInbound(db, inbound(lead.phone, "Cafe, 1 site, I decide. Send the form."));
+    const r = await receiveInbound(db, inbound(lead.phone, "Cafe, 1 site, 1 fridge, I decide. Send the form."));
     if (r.kind !== "stored") throw new Error(r.kind);
     const llm = new ScriptedLlm([
       step(use("u2", "update_deal_state", { updates: [{ key: "business_type", value: "Cafe", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }, { key: "decision_maker", value: "Owner", provenance: "buyer" }], next_step: null, objection: null })),
@@ -197,7 +197,7 @@ describe("inbox, templates and the order-form link on WhatsApp", () => {
 
   it("outside the 24-hour window the agent does not send the link, and the seller sees window_closed", async () => {
     const lead = await addLead(acc, "+972501230003");
-    const conv = await waConversation(acc, lead.id, new Date(Date.now() - 25 * 3600_000));
+    const conv = await waConversation(acc, lead.id, new Date(Date.now() - 25 * 3600_000), "Hello, one sensor please.");
     const llm = new ScriptedLlm([
       step(use("u3", "update_deal_state", { updates: [{ key: "business_type", value: "Cafe", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }, { key: "decision_maker", value: "Owner", provenance: "buyer" }], next_step: null, objection: null })),
       step(use("q3", "create_quote", { lines: [{ sku: "SNS-200", qty: 1 }, { sku: "GW-10", qty: 1 }], discount_percent: 0, sites: 1 })),

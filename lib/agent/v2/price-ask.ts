@@ -184,7 +184,8 @@ export function unitPricesVatWords(s?: VatSettings): string {
 
 /** The one action a price step leaves open, as a result's `next` and the per-turn "Price question" line say it. */
 export const CHAT_PRICE_NEXT = {
-  quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)",
+  // Q5 (owner-approved wording, 15 Dec 2026): a quantity the buyer has not given is asked, never invented.
+  quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead",
   ask: (missing: readonly string[]) => `ask for what the quote still needs, in your own words, saying it is so you can give the price ${stillMissing(missing)}`,
   unitPrices: (missing: readonly string[], s?: VatSettings) =>
     `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for what the quote still needs ${stillMissing(missing)}`,
