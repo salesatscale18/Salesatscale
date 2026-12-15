@@ -232,8 +232,9 @@ export async function runBuyerTurn(
   const { history, replayed } = buildHistory(recent, storedCalls, new Set(tools.map((t) => t.name)));
   // The version's sales settings (lib/sales-core/settings.ts), resolved once for the turn (absent: every default).
   const salesSettings = salesSettingsOf(version.playbook);
-  // V2: the replayed results in their V2 view (the stored rows stay as they are), with the turn's VAT settings.
-  if (v2) replayHistory(history, replayed, salesSettings);
+  // V2: the replayed results in their V2 view (the stored rows stay as they are), with the turn's VAT settings and how
+  // the agent presents the price (the version's playbook).
+  if (v2) replayHistory(history, replayed, salesSettings, version.playbook);
   // The per-turn context goes right after the history (lib/agent/llm.ts withTurnContext): the history is cached
   // across turns. Fixed before the turn's rounds add to `history`.
   const historyLength = history.length;

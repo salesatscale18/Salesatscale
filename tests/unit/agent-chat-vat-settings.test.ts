@@ -61,7 +61,7 @@ describe("chat VAT settings: the prompt lines (defaults: today's text, byte for 
     expect(CHAT_PRICE_NEXT.unitPrices(["x"], INCL_ASKED)).toContain("with no VAT words (not even \"including VAT\") unless the buyer asked about VAT");
     expect(CHAT_PRICE_NEXT.unitPrices(["x"], BEFORE_ALWAYS)).toContain("as plain amounts, with their say_basis said once, and briefly");
 
-    const ready = { status: "ready", price_logic: { parts: [] } };
+    const ready = { status: "ready", price_logic: { totals: [] } };
     expect(quoteNext(ready, BEFORE_ASKED)).toBe(quoteNext(ready));
     expect(quoteNext(ready)).toContain("every amount before VAT, with no VAT words unless the buyer asked about VAT; then");
     expect(quoteNext(ready, INCL_ASKED)).toContain(`${quoteLogicVatWords(INCL_ASKED)}; then`);
@@ -125,15 +125,17 @@ describe("chat VAT settings: a ready quote's price logic (sales passed to quoteW
     expect(quotePriceLogic(polar).amounts).toBe("before VAT, said with no VAT words");
     const incl = quotePriceLogic({ ...polar, sales: INCL_ASKED });
     expect(incl.amounts).toBe("including VAT, said with no VAT words");
-    expect(incl.parts).toEqual(["each fridge sensor: ₪696.20", "for 3 × fridge sensor and monitoring plan", "the one-time total: ₪2,088.60", "the monthly total: ₪106.20 a month"]);
+    expect(incl.unit_prices).toEqual(["each fridge sensor: ₪696.20"]);
+    expect(incl.lines).toEqual(["3 × fridge sensor: ₪2,088.60", "monitoring plan: ₪106.20 a month"]);
+    expect(incl.totals).toEqual(["the one-time total: ₪2,088.60", "the monthly total: ₪106.20 a month"]);
     const always = quotePriceLogic({ ...polar, sales: BEFORE_ALWAYS });
     expect(always.amounts).toBe(quotePriceLogicAmounts(BEFORE_ALWAYS));
-    expect(always.parts.at(-1)).toBe("these prices are before VAT");
-    expect(quotePriceLogic({ ...polar, sales: INCL_ALWAYS }).parts.at(-1)).toBe("these prices include VAT");
+    expect(always.totals.at(-1)).toBe("these prices are before VAT");
+    expect(quotePriceLogic({ ...polar, sales: INCL_ALWAYS }).totals.at(-1)).toBe("these prices include VAT");
     // No VAT: the amounts as they are, the default label, no basis part.
     const noVat = quotePriceLogic({ ...polar, taxRateBp: 0, oneTimeTaxMinor: 0, recurringTaxMinor: 0, oneTimeTotalMinor: 177_000, recurringTotalMinor: 9_000, sales: INCL_ALWAYS });
     expect(noVat.amounts).toBe("before VAT, said with no VAT words");
-    expect(noVat.parts.join(" ")).not.toMatch(/VAT/);
+    expect(JSON.stringify([noVat.lines, noVat.unit_prices, noVat.totals])).not.toMatch(/VAT/);
   });
 });
 

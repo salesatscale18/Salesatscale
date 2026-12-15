@@ -28,7 +28,7 @@ import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFl
 import { v2ResultForModel } from "./tools";
 import { chatPriceCard, chatPriceNext, chatPriceStep, missingFieldsOf, PRICE_CARD_NEXT, priceEarlyFiguresOpen, recordThisLine, type ChatPriceCard, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
-import { quotePresentationOf, type QuoteOrder } from "../quote-presentation";
+import { pricePresentationOf } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures, INCLUDING_VAT_KEY, includingVatFigures, VOLUME_SHOWN_KEY, volumeShownOf } from "./vat-view";
 import { amountsIncludeVat, DEFAULT_SALES_SETTINGS, vatAlwaysMentioned, type VatSettings } from "@/lib/sales-core";
 
@@ -115,7 +115,7 @@ async function chatUnitPrices(ctx: ToolContext, said: VolumeAsk, fields: Record<
 }
 
 /** A stored quote version's price logic (lib/agent/v2/price-logic.ts); null when the version is not found. */
-export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number, order?: QuoteOrder, sales?: VatSettings): Promise<QuotePriceLogic | null> {
+export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: string, version: number, sales?: VatSettings): Promise<QuotePriceLogic | null> {
   const [v] = await db.select().from(quoteVersions)
     .where(and(eq(quoteVersions.accountId, accountId), eq(quoteVersions.quoteId, quoteId), eq(quoteVersions.version, version)));
   if (!v) return null;
@@ -138,7 +138,6 @@ export async function loadQuotePriceLogic(db: Db, accountId: string, quoteId: st
     period: v.recurringPeriod === "year" ? "year" : "month",
     oneTimeTotalMinor: v.oneTimeTotalMinor, oneTimeTaxMinor: v.oneTimeTaxMinor,
     recurringTotalMinor: v.recurringTotalMinor, recurringTaxMinor: v.recurringTaxMinor,
-    ...(order ? { order } : {}),
     ...(sales ? { sales } : {}),
   });
 }
@@ -194,7 +193,9 @@ export function quoteNext(result: Record<string, unknown>, s?: VatSettings): str
   if (result.status === "ready") {
     const assumed = Array.isArray(result.quoted_on_assumption) && result.quoted_on_assumption.length > 0;
     const logic = !!result.price_logic;
-    return `${logic ? `lead with the price logic (price_logic, in its order and in your own words), ${quoteLogicVatWords(s)}; then ` : ""}your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card gives every line`;
+    // The price as the company's text (or the platform default) says, given as present_price next to price_logic in
+    // the view (lib/agent/v2/tools.ts v2ResultForModel; owner-approved P3, 15 Dec 2026).
+    return `${logic ? `present the price as present_price says, in your own words, ${quoteLogicVatWords(s)}; then ` : ""}your reply is the close: offer the order form as the next step, with the delivery from delivery_by${assumed ? ", and say in one short clause what you assumed (quoted_on_assumption) and that the buyer can correct it" : ""}; the quote card gives every line`;
   }
   return null;
 }
@@ -211,11 +212,12 @@ export async function liveResult(
   const extras: Record<string, unknown> = {};
   const sales = ctx.salesSettings ?? DEFAULT_SALES_SETTINGS;
   if (name === "create_quote") {
-    // A ready quote's price logic, on the stored result too (the figure check reads its unit prices there).
+    // A ready quote's price logic, on the stored result too (the figure check reads its figures there). How the price is
+    // presented (present_price) is added in the view only (v2ResultForModel): never stored, never an allowed figure.
     const id = r.result.quote_id;
     const version = r.result.quote_version;
     if (r.outcome === "ok" && r.result.status === "ready" && typeof id === "string" && typeof version === "number" && !r.result.price_logic) {
-      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, quotePresentationOf(ctx.playbook).order, sales).catch(() => null);
+      const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, sales).catch(() => null);
       if (logic) r.result.price_logic = logic;
     }
     const next = quoteNext(r.result, sales);
@@ -269,7 +271,7 @@ export async function liveResult(
   if (r.outcome === "failed" && typeof r.result.error === "string" && r.result.error.startsWith("The tool failed.")) {
     return { ...r.result, error: "The tool failed." };
   }
-  return v2ResultForModel(name, resultForModel(r.result), extras, sales);
+  return v2ResultForModel(name, resultForModel(r.result), extras, sales, pricePresentationOf(ctx.playbook));
 }
 
 function cardOf(result: Record<string, unknown>, input: unknown, playbook: Playbook, quote: LatestQuote) {
@@ -280,16 +282,18 @@ function cardOf(result: Record<string, unknown>, input: unknown, playbook: Playb
 
 /**
  * The history with every replayed tool result in its V2 view (pure; the tool_use ids are the stored rows' ids, as
- * lib/agent/history.ts makes them). Today's replay (replayedResult) first, then the V2 view of it.
+ * lib/agent/history.ts makes them). Today's replay (replayedResult) first, then the V2 view of it. `playbook`: the
+ * version's, for how the agent presents the price (a replayed ready quote's present_price: today's text).
  */
-export function replayHistory(history: Anthropic.Beta.BetaMessageParam[], replayed: readonly StoredCall[], sales?: VatSettings): void {
+export function replayHistory(history: Anthropic.Beta.BetaMessageParam[], replayed: readonly StoredCall[], sales?: VatSettings, playbook?: object | null): void {
+  const price = pricePresentationOf(playbook);
   const byId = new Map(replayed.map((c) => [historyToolUseId(c.id), c] as const));
   for (const m of history) {
     if (m.role !== "user" || !Array.isArray(m.content)) continue;
     m.content = m.content.map((b) => {
       if (b.type !== "tool_result") return b;
       const c = byId.get(b.tool_use_id);
-      return c ? { ...b, content: JSON.stringify(v2ResultForModel(c.name, replayedResult(c), {}, sales)) } : b;
+      return c ? { ...b, content: JSON.stringify(v2ResultForModel(c.name, replayedResult(c), {}, sales, price)) } : b;
     });
   }
 }

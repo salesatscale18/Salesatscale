@@ -24,7 +24,11 @@ import { offersOf } from "@/lib/agent/offer-settings";
 import { QUOTE_VALID_DAYS } from "@/lib/quotes/service";
 import { OffersRows } from "../offers";
 import { PricesQuoteSection } from "../prices-quote";
-import { PRICES_QUOTE_SETTINGS, salesSettingsOf } from "@/lib/agent/sales-settings";
+import { AGENT_SETTINGS, PRICES_QUOTE_SETTINGS, salesSettingsOf, salesSettingsWithTextsOf, settingTextsOf } from "@/lib/agent/sales-settings";
+import { settingTextOf } from "@/lib/sales-core";
+import { CHAT_QUESTIONS_PACKING } from "@/lib/agent/v2/said-settings";
+import { AgentSettingsSection } from "../agent-settings";
+import { takesCalls } from "@/lib/agent/service";
 
 /** The notice cookie, or nothing outside a request (render tests). */
 async function noticeCookie(): Promise<string | undefined> {
@@ -65,11 +69,21 @@ export default async function PlaybookPartPage({ params, searchParams }: { param
       const voice = voiceLabAccess(user) === "ok"
         ? { line: voiceSettingsSummary(resolveVoiceSettings(data.draft.voiceSettings, model), model), href: `${data.lab}?mode=voice&panel=voice` }
         : null;
+      // How the agent writes: the said settings of the Agent screen (AGENT_SETTINGS), with "Write your own".
+      const settings = salesSettingsWithTextsOf(p);
+      const settingValues = Object.fromEntries(AGENT_SETTINGS.map((k) => [k, settings[k]]));
+      const ownTexts = Object.fromEntries(AGENT_SETTINGS.flatMap((k) => {
+        const own = settingTextOf((p as { settings?: unknown }).settings, settingTextsOf(p), k);
+        return own === null ? [] : [[k, own]];
+      }));
       body = (
-        <AgentRows
-          {...base} p={p} voice={voice}
-          names={{ rows, source: p.agentName, notice: asWritten.length ? t("names.as_written_notice", { languages: asWritten.join(", ") }) : null, marketsHref: `${data.base}/markets` }}
-        />
+        <>
+          <AgentRows
+            {...base} p={p} voice={voice}
+            names={{ rows, source: p.agentName, notice: asWritten.length ? t("names.as_written_notice", { languages: asWritten.join(", ") }) : null, marketsHref: `${data.base}/markets` }}
+          />
+          <AgentSettingsSection slug={account.slug} values={settingValues} texts={ownTexts} standard={{ questions_per_message: CHAT_QUESTIONS_PACKING.one }} labHref={data.lab} takesCalls={takesCalls(account)} />
+        </>
       );
       preview = <AgentPreview p={opener} account={names} langs={langs} />;
       break;

@@ -4,8 +4,8 @@
     "normal_path": {
       "title": "Details, recommendation confirmed, check_fit, create_quote, order form sent",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -22,9 +22,9 @@
           },
           "price_block": null,
           "requests": [
-            "c8e77c8d8a5b4673",
-            "2826b6fffc3c4d8a",
-            "5b5c40f958d6123c"
+            "b55eed864f3371cf",
+            "e7045c32b63e14d8",
+            "1ebe253eb33f04ec"
           ],
           "calls": [
             "update_deal_state",
@@ -108,10 +108,10 @@
           },
           "price_block": null,
           "requests": [
-            "2d7a3caf28c3ab03",
-            "06c0d0001d99aa6b",
-            "584c709de3dc052e",
-            "2b3870fb2076ac7e"
+            "124043c9901b00a6",
+            "92d6c83ab386cd0f",
+            "02cfab061198d105",
+            "29d12fbd8aa4c128"
           ],
           "calls": [
             "update_deal_state",
@@ -231,15 +231,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -252,7 +263,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -278,8 +289,8 @@
           },
           "price_block": null,
           "requests": [
-            "bb3f11b5c3b4388a",
-            "ad0f9d3042d35e26"
+            "9c17b5f0a5f12d74",
+            "64afa911e9b4092c"
           ],
           "calls": [
             "send_order_form"
@@ -302,8 +313,8 @@
     "price_twice": {
       "title": "Price asked twice before the details: first what is missing, then the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -320,8 +331,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "9054d15730a98d15",
-            "a3055dcd57b610bf"
+            "4e24e96557b35b16",
+            "b4394e2ab1890f64"
           ],
           "calls": [
             "update_deal_state"
@@ -368,8 +379,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "131f884ac5d2ed6d",
-            "9e4c9f669df18479"
+            "f7bf063eacc0e32b",
+            "adca9a0a7fc537a1"
           ],
           "calls": [
             "update_deal_state"
@@ -437,9 +448,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "c3cd2e03b67b4266",
-            "71325a69ee11bd77",
-            "9525e63c4ed2531c"
+            "dcb3ca28b081ef61",
+            "196595439be5c6e9",
+            "701d1e0bba82ee52"
           ],
           "calls": [
             "update_deal_state",
@@ -480,15 +491,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -501,7 +523,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -511,8 +533,8 @@
     "too_expensive_twice": {
       "title": "\"Too expensive\" twice after the quote: the objection saved, its card, then check_offer on the second",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -529,9 +551,9 @@
           },
           "price_block": null,
           "requests": [
-            "c8e77c8d8a5b4673",
-            "b694132c0a37b64b",
-            "ebbf5d150408ebc9"
+            "b55eed864f3371cf",
+            "d8f44953a3ae2ad4",
+            "74f3fb2abe5cd429"
           ],
           "calls": [
             "update_deal_state",
@@ -615,10 +637,10 @@
           },
           "price_block": null,
           "requests": [
-            "2d7a3caf28c3ab03",
-            "82e88cc14926c612",
-            "712ac06732aac705",
-            "83bcaae98cccf5b7"
+            "124043c9901b00a6",
+            "22b31523b8d452d7",
+            "c657da609dd800a4",
+            "45ca1907ac0bc04d"
           ],
           "calls": [
             "update_deal_state",
@@ -738,15 +760,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -759,7 +792,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -785,8 +818,8 @@
           },
           "price_block": null,
           "requests": [
-            "d2b98001c650b5ea",
-            "268f0a82123e1170"
+            "a97149b364702576",
+            "c6fe11b9c8283db0"
           ],
           "calls": [
             "update_deal_state"
@@ -868,9 +901,9 @@
           },
           "price_block": null,
           "requests": [
-            "b816da93938e65b9",
-            "03ade913ca5a4ffb",
-            "83738d9d3e32c7f5"
+            "8eff4666f4d38a5d",
+            "bd6c8edace690447",
+            "3dc6de881ac29629"
           ],
           "calls": [
             "update_deal_state",
@@ -1019,8 +1052,8 @@
     "vat_question": {
       "title": "The buyer asks whether the quote includes VAT: the catalog's figures with the VAT apart",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -1037,9 +1070,9 @@
           },
           "price_block": null,
           "requests": [
-            "c8e77c8d8a5b4673",
-            "f20a8ec4f82a2d0a",
-            "2bacf4f3f5bfa7bd"
+            "b55eed864f3371cf",
+            "b0c7ae978228b9df",
+            "0a00a23f91655a1e"
           ],
           "calls": [
             "update_deal_state",
@@ -1123,10 +1156,10 @@
           },
           "price_block": null,
           "requests": [
-            "2d7a3caf28c3ab03",
-            "63621a91243884e2",
-            "133c49ff1201083f",
-            "29608f24b00bfda5"
+            "124043c9901b00a6",
+            "d1c5aca85f476ffb",
+            "470276f14db3ac90",
+            "bca5fda774fe743e"
           ],
           "calls": [
             "update_deal_state",
@@ -1246,15 +1279,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -1267,7 +1311,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -1293,8 +1337,8 @@
           },
           "price_block": null,
           "requests": [
-            "79b3d228981dcfbf",
-            "c3f800ebd7eb1b00"
+            "a324825e18ab475c",
+            "90ff614e1c0cb369"
           ],
           "calls": [
             "search_catalog"
@@ -1376,8 +1420,8 @@
     "volume_near_tier": {
       "title": "A quantity that reaches a volume price (12 sensors, a price from 10), price asked twice: the unit prices with that tier",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -1394,8 +1438,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "5613a1b174c1fa32",
-            "75e6122a0d9b7973"
+            "d025018563b4f599",
+            "af81d83ae255915d"
           ],
           "calls": [
             "update_deal_state"
@@ -1442,8 +1486,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "1e15af46ac9ce9ff",
-            "5172835632cecc20"
+            "83ed234d0d120b23",
+            "209003811c68c27e"
           ],
           "calls": [
             "update_deal_state"
@@ -1509,8 +1553,8 @@
     "callback_when_stuck": {
       "title": "Stuck on price after the quote: the answers run out, the buyer cannot decide, a call back is requested",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -1527,9 +1571,9 @@
           },
           "price_block": null,
           "requests": [
-            "c8e77c8d8a5b4673",
-            "f2791fe0164788d4",
-            "a7af793cc0762ee2"
+            "b55eed864f3371cf",
+            "e1e4fadb124ce4fd",
+            "ec8ded74dcc02025"
           ],
           "calls": [
             "update_deal_state",
@@ -1613,10 +1657,10 @@
           },
           "price_block": null,
           "requests": [
-            "2d7a3caf28c3ab03",
-            "dd282d890b6147fe",
-            "1ec6dcc9d69a0973",
-            "d50b20907296eafe"
+            "124043c9901b00a6",
+            "984ea9accaa55610",
+            "a1b36eb2639ff6b3",
+            "9511d57537f8fbf6"
           ],
           "calls": [
             "update_deal_state",
@@ -1736,15 +1780,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -1757,7 +1812,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -1783,8 +1838,8 @@
           },
           "price_block": null,
           "requests": [
-            "4de68d4afa7ac93c",
-            "9befa8090f011caa"
+            "31dad09437083986",
+            "7bfc8421e1c5c6a6"
           ],
           "calls": [
             "update_deal_state"
@@ -1866,8 +1921,8 @@
           },
           "price_block": null,
           "requests": [
-            "f22eed505185804c",
-            "460e0b6c2499ad38"
+            "63da703f1787b26a",
+            "c198b73c47f50b56"
           ],
           "calls": [
             "update_deal_state"
@@ -1949,8 +2004,8 @@
           },
           "price_block": null,
           "requests": [
-            "7763cdca78edf4d1",
-            "d272ea444892f0c6"
+            "c2e36917c4d67f6c",
+            "ae86bca2393a7221"
           ],
           "calls": [
             "request_callback"
@@ -1971,8 +2026,8 @@
     "volume_near_tier_80": {
       "title": "A quantity just under a volume price (9 sensors, a price from 10: within 20%), price asked twice: the unit prices and the catalog show that tier only",
       "prompt": {
-        "chars": 8374,
-        "sha256": "d41f7ff8e33e2814"
+        "chars": 8323,
+        "sha256": "83cec6238e45aada"
       },
       "tools": {
         "count": 13,
@@ -1989,8 +2044,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "770f24e949b02777",
-            "75ab64a41529b812"
+            "a7b5587bd04c8966",
+            "527a8741742a7524"
           ],
           "calls": [
             "update_deal_state"
@@ -2037,8 +2092,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "2316e5ffd67d21a8",
-            "0e0c551a51f1712e"
+            "bbec20c85373fbb3",
+            "4eaaf233458d9309"
           ],
           "calls": [
             "update_deal_state",
@@ -2142,8 +2197,8 @@
     "including_vat": {
       "title": "Sales setting amounts_said including_vat: the unit prices and the quote's totals said including VAT, the before-VAT figures under vat",
       "prompt": {
-        "chars": 8369,
-        "sha256": "8372d08c791cf624"
+        "chars": 8318,
+        "sha256": "4741b294c28d0853"
       },
       "tools": {
         "count": 13,
@@ -2160,8 +2215,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d243c49a1f8bfd0d",
-            "8ff0f0f82ca5f746"
+            "fa914ad000a53a8b",
+            "cce35887bda6f4f0"
           ],
           "calls": [
             "update_deal_state"
@@ -2208,8 +2263,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "4f112912d76e1090",
-            "f559abf08a7e2d81"
+            "0d61053927e7ff28",
+            "f45baa6bb2b6d65b"
           ],
           "calls": [
             "update_deal_state"
@@ -2291,9 +2346,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d3ccdf6503789fcc",
-            "361cde993e601faf",
-            "54707ee77472f2ac"
+            "db10369f617cd624",
+            "95b45f5def8f41b6",
+            "330096af50c83e33"
           ],
           "calls": [
             "update_deal_state",
@@ -2334,15 +2389,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "including VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,770.00",
+                    "1 × gateway: ₪660.00",
+                    "monitoring plan: ₪90.00 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪590.00",
-                    "each gateway: ₪660.00",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪660.00"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,430.00",
                     "the monthly total: ₪90.00 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2355,7 +2421,7 @@
                   "recurring_before_vat": "₪76.27/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount including VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount including VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2370,7 +2436,7 @@
           },
           "price_block": null,
           "requests": [
-            "c73e75a868ec1b7b"
+            "a60d02d182b26ef2"
           ],
           "calls": [],
           "results": []
@@ -2380,8 +2446,8 @@
     "vat_always": {
       "title": "Sales setting mention_vat always: amounts before VAT, the basis said once with the unit prices and the quote",
       "prompt": {
-        "chars": 8358,
-        "sha256": "78a2188d7eb2dba2"
+        "chars": 8307,
+        "sha256": "a4ad901f47bfe974"
       },
       "tools": {
         "count": 13,
@@ -2398,8 +2464,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "2f0dad01d01c4e83",
-            "3ff5da33c767ebd1"
+            "8d051fbddec669de",
+            "23a8384831a90363"
           ],
           "calls": [
             "update_deal_state"
@@ -2446,8 +2512,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "3edd1792c00a04a8",
-            "da701c8be0638bfd"
+            "50638e435907c660",
+            "64448d29842dd969"
           ],
           "calls": [
             "update_deal_state"
@@ -2516,9 +2582,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "00837b6c3e13aa5a",
-            "13ad7e98843eee02",
-            "21df7be4008f0582"
+            "0e66e31d147d06d7",
+            "64adc5e73f60ce3e",
+            "54db4725afc7417a"
           ],
           "calls": [
             "update_deal_state",
@@ -2559,16 +2625,27 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, the basis said once (the last part)",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month",
                     "these prices are before VAT"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2581,7 +2658,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "once with the amounts, as the part that states it says"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, saying so once (its last part); then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, saying so once (its last part); then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2596,7 +2673,7 @@
           },
           "price_block": null,
           "requests": [
-            "f122220adf7057f4"
+            "13b56245e9176fc0"
           ],
           "calls": [],
           "results": []
@@ -2606,8 +2683,8 @@
     "unit_prices_up_front": {
       "title": "Sales setting unit_prices_when up_front: the first price question gets the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8796,
-        "sha256": "5a5f13168d4bcca3"
+        "chars": 8745,
+        "sha256": "ebc3c06256412a0d"
       },
       "tools": {
         "count": 13,
@@ -2624,8 +2701,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "7000646452bf7582",
-            "581fdff82340ae92"
+            "ba2bdae2eb71232d",
+            "9d3b5f1bab1dbc08"
           ],
           "calls": [
             "update_deal_state"
@@ -2697,9 +2774,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "143cd79d7999f8b2",
-            "d4a94bfd04caada6",
-            "e7d7e277bfc03e41"
+            "301d9825242137f9",
+            "f1a5ef3090f78bde",
+            "ff40e5cae935d293"
           ],
           "calls": [
             "update_deal_state",
@@ -2740,15 +2817,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2761,7 +2849,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2771,8 +2859,8 @@
     "unit_prices_with_quote_only": {
       "title": "Sales setting unit_prices_when with_quote_only: price asked twice, no unit prices (the call back offered on the second); lookups show no price; then the quote",
       "prompt": {
-        "chars": 8530,
-        "sha256": "1ce4c4471ab079e3"
+        "chars": 8479,
+        "sha256": "a012fcea5fed6979"
       },
       "tools": {
         "count": 13,
@@ -2789,8 +2877,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "a17217e9f0cd142f",
-            "7407d9f69a0ece03"
+            "5974dcc421c1dc95",
+            "33007999d76728ce"
           ],
           "calls": [
             "update_deal_state",
@@ -2877,8 +2965,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "b8b7e27f7dc8f49b",
-            "a7108ffe093402fd"
+            "b9fb241af3f5ac75",
+            "5b3ffa8f1f485adc"
           ],
           "calls": [
             "update_deal_state"
@@ -2921,9 +3009,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "80496ef43290497d",
-            "4d01d22eb6547d67",
-            "ac03587f84d74857"
+            "d7036d540c582530",
+            "b130c1310ad2993c",
+            "b98117bf75f38c81"
           ],
           "calls": [
             "update_deal_state",
@@ -3010,15 +3098,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -3031,7 +3130,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]

@@ -365,10 +365,18 @@ describe("handoff_rule", () => {
 describe("question_budget", () => {
   const pitchy = playbook({ fields: [...playbook().fields, ...["a", "b", "c", "d"].map((key) => ({ key, label: key.toUpperCase(), stage: "optional" as const }))] });
   const asked = (keys: string[]) => Object.fromEntries(keys.map((k) => [`_asked_${k}`, { value: "1", provenance: "inferred" as const, updatedAt: "" }]));
+  const oneOrTwo = { ...playbook(), settings: { questions_per_message: "one_or_two" } } as Playbook;
+  const ownText = { ...playbook(), settings: { questions_per_message: "custom" }, settingTexts: { questions_per_message: "Up to three short questions when the buyer asked for the price." } } as Playbook;
   it.each([
     ["one question per reply", () => caseOf([agent("How many sites do you have?"), agent("Which city is it in?")]), [{ status: "pass", basis: "inferred" }]],
-    // Three or more questions in one reply (flow-test THRESHOLDS.manyQuestions, 15 Dec 2026); two connected ones are fine.
-    ["two questions in a reply", () => caseOf([agent("Is it for you? And when?")]), [{ status: "pass", basis: "inferred" }]],
+    // By the governing version's questions_per_message ("Write your own" B5, 15 Dec 2026): the default "one at a time"
+    // from two questions in a reply; "one or two" from three; an own text is not checked (n/a, reason own_text).
+    ["two questions in a reply (one at a time, the default)", () => caseOf([agent("Is it for you? And when?")]), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
+    ["two questions in a reply, one or two chosen", () => caseOf([agent("Is it for you? And when?")], { playbook: { playbook: oneOrTwo, source: "recorded", hash: "pb-1" } }), [{ status: "pass", basis: "inferred" }]],
+    ["three questions in a reply, one or two chosen", () => caseOf([agent("Is it for you? And when? Where?")], { playbook: { playbook: oneOrTwo, source: "recorded", hash: "pb-1" } }), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
+    ["three questions in a reply, own text: not checked", () => caseOf([agent("Is it for you? And when? Where?")], { playbook: { playbook: ownText, source: "recorded", hash: "pb-1" } }), [{ status: "na", basis: "recorded", rule: "many_questions", reason: "own_text" }]],
+    ["own text, a question asked twice: that is still reported", () => caseOf([agent("How many sites do you have?"), agent("How many sites do you have?")], { playbook: { playbook: ownText, source: "recorded", hash: "pb-1" } }), [{ status: "fail", basis: "inferred", rule: "repeat_question" }]],
+    ["no playbook: the default, from two", () => caseOf([agent("Is it for you? And when?")], { playbook: null }), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
     ["three questions in a reply", () => caseOf([agent("Is it for you? And when? Where?")]), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
     ["the same question twice", () => caseOf([agent("How many sites do you have?"), agent("How many sites do you have?")]), [{ status: "fail", basis: "inferred", rule: "repeat_question" }]],
     ["a field asked three times", () => caseOf([agent("ok")], { fields: { _asked_sites: { value: "3", provenance: "inferred", updatedAt: "" } } }), [{ status: "fail", basis: "agent_reported", rule: "asked_over_twice" }]],

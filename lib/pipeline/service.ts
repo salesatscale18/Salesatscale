@@ -30,7 +30,7 @@ import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
   agentVersions, auditLog, catalogVersions, knowledgeFacts, markets, pipelineRuns, playbookSuggestions, sellerAccounts, sourceSections, sources, users,
-  type PipelineRun, type PlayKey, type Playbook, type PlaybookSuggestion,
+  type PipelineRun, type PlayKey, type Playbook, type PlaybookSuggestion, type SourceOrigin,
 } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { answeredQuestionKey, normalizeQuestion, QUESTION_PREFIX } from "@/lib/agent/knowledge";
@@ -42,7 +42,7 @@ import { ensureDraft, entriesOf, listPriceLists, setEntry } from "@/lib/pricing/
 import { applyLimitToPlaybook, effectiveSetting, limitPreview, type LimitContext, type LimitPreview } from "./limits";
 import { itemsOf, setDraftItemTexts } from "@/lib/catalog/service";
 import { estimateCostMicros, modelFor } from "@/lib/ai/models";
-import { AiBudgetError, budgetGuarded, SAME_MEANING_USAGE_ACTION, setupBudget } from "@/lib/ai/usage";
+import { AiBudgetError, budgetGuarded, SAME_MEANING_USAGE_ACTION, setupBudget, SPEAKER_ROLES_USAGE_ACTION } from "@/lib/ai/usage";
 import { isUuid } from "@/lib/security/ids";
 import {
   assembleCorpus, estimateAnalysis, inputHash, LARGE_CORPUS_TOKENS, sourceChunks, tokensOf, trimCorpus,
@@ -60,6 +60,8 @@ import { playbookInstruction, PROMPT_VERSION as PLAYBOOK_VERSION, type EarlierSu
 import { FACTS_TOOL, PLAYBOOK_TOOL, PROMPT_VERSION as SYSTEM_VERSION } from "./prompts/system";
 import { suggestionRisk } from "./risk";
 import { checkSameMeaning, SAME_MEANING_MAX_TOKENS, type SameMeaningStats } from "./same-meaning";
+import { checkSpeakerRoles, speakerRolesExcerpt, speakerRolesMaxTokens, speakerRolesPrompt, SPEAKER_ROLES_VOTES, type SpeakerRolesStats } from "./speaker-roles";
+import { callRoles, needsModel, storedRolesOf, withModelAnswers, withRoleHeadings, type CallRoles, type OriginWithRoles, type SpeakerSide } from "@/lib/sources/speaker-roles";
 import {
   guardCustomerSpecific, limitSetting, noEvidenceCheck, normalizeQuote, normalizeStatement, openerPayloadTopics, parseFactsOutput, parsePlaybookOutput,
   type CleanSuggestion, type CustomerGuardDrop, type EvidenceCheck, type CatalogItemPayload, type OpenerPayload, type CleanFact, type CorpusIndex, type CustomerNote, type FactsResult, type Gap, type LimitPayload, type SourceAbout,
@@ -100,6 +102,11 @@ export type FactsRunResult = {
   dropped: FactsResult["dropped"];
   /** What the quote check did to the evidence (validate.ts verifyQuote). Missing on older runs. */
   evidenceCheck?: EvidenceCheck;
+  /**
+   * The speaker-roles check before this run (speaker-roles.ts): what it asked and decided, and its light model's spend
+   * (also counted in the setup budget through an audit entry, SPEAKER_ROLES_USAGE_ACTION). Missing when no call was asked.
+   */
+  speakerRoles?: SpeakerRolesStats & { model: string; inputTokens: number; outputTokens: number; costMicros: number };
 };
 export type FactsScope = "all" | "changed";
 export type PlaybookRunResult = {
@@ -145,10 +152,20 @@ const noUsage = (): PipelineUsage => ({ inputTokens: 0, outputTokens: 0, cacheRe
 // Stage 0: plan (no AI)
 // ---------------------------------------------------------------------------
 
-/** The ready sources with their sections, sources by id and sections by position. */
-export async function loadCorpusSources(db: Db, accountId: string): Promise<(CorpusSource & { changed: boolean })[]> {
+/**
+ * A call's speakers as the analysis sees them (lib/sources/speaker-roles.ts): each label's role, whether the
+ * speaker-roles check asks about it, and the turns with the labels as stored (`raw`, for the excerpt).
+ */
+export type CallSpeakers = { roles: CallRoles; needsModel: boolean; raw: { label: string; text: string }[] };
+export type PlanSource = CorpusSource & { changed: boolean; speakers?: CallSpeakers };
+
+/**
+ * The ready sources with their sections, sources by id and sections by position. A call's section headings are its
+ * speakers' roles ("Rep", "Buyer", "Rep 2", ...; corpusHeadings), not the labels as stored.
+ */
+export async function loadCorpusSources(db: Db, accountId: string): Promise<PlanSource[]> {
   const rows = await db
-    .select({ id: sources.id, kind: sources.kind, title: sources.title, language: sources.language, textHash: sources.textHash })
+    .select({ id: sources.id, kind: sources.kind, title: sources.title, language: sources.language, textHash: sources.textHash, origin: sources.origin })
     .from(sources)
     .where(and(eq(sources.accountId, accountId), inArray(sources.status, [...CORPUS_STATUSES])))
     .orderBy(asc(sources.id));
@@ -159,11 +176,30 @@ export async function loadCorpusSources(db: Db, accountId: string): Promise<(Cor
     .where(and(eq(sourceSections.accountId, accountId), inArray(sourceSections.sourceId, rows.map((r) => r.id))))
     .orderBy(asc(sourceSections.sourceId), asc(sourceSections.position));
   return rows
-    .map((r) => ({
-      id: r.id, kind: r.kind, title: r.title, language: r.language, changed: r.textHash === null,
-      sections: secs.filter((x) => x.sourceId === r.id).map(({ position, locator, heading, text }) => ({ position, locator, heading, text })),
-    }))
+    .map((r): PlanSource => {
+      const sections = secs.filter((x) => x.sourceId === r.id).map(({ position, locator, heading, text }) => ({ position, locator, heading, text }));
+      const base = { id: r.id, kind: r.kind, title: r.title, language: r.language, changed: r.textHash === null };
+      if (r.kind !== "call") return { ...base, sections };
+      const roles = callRoles({ sections, origin: r.origin });
+      return {
+        ...base, sections: withRoleHeadings(sections, roles),
+        speakers: { roles, needsModel: needsModel(roles, r.origin), raw: sections.map((x) => ({ label: (x.heading ?? "").trim(), text: x.text })) },
+      };
+    })
     .filter((s) => s.sections.length > 0);
+}
+
+/** The excerpt and labels the speaker-roles check sends for a call (labels as the model reads them: CallRoles.askAs). */
+function speakerRolesCall(s: PlanSource, company: string): { id: string; prompt: string; labels: string[] } | null {
+  if (!s.speakers?.needsModel) return null;
+  const askAs = s.speakers.roles.askAs;
+  const ex = speakerRolesExcerpt(s.speakers.raw.map((x) => ({ label: x.label ? askAs[x.label] ?? x.label : "", text: x.text })));
+  return ex.labels.length ? { id: s.id, prompt: speakerRolesPrompt(company, ex.text), labels: ex.labels } : null;
+}
+
+async function companyName(db: Db, accountId: string): Promise<string> {
+  const [a] = await db.select({ name: sellerAccounts.tradeName }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId)).limit(1);
+  return a?.name ?? "";
 }
 
 /**
@@ -366,7 +402,7 @@ async function anyDoneFactsRun(db: Db, accountId: string): Promise<boolean> {
 }
 
 export type AnalysisPlan = {
-  sources: (CorpusSource & { changed: boolean })[];
+  sources: PlanSource[];
   /** Sources new or changed since their last analysis. */
   changed: number;
   /** The whole corpus (stage 2). */
@@ -376,7 +412,7 @@ export type AnalysisPlan = {
   large: boolean;
   /** What stage 1 reads: all sources, or only the new and changed ones. */
   factsScope: FactsScope;
-  factsSources: (CorpusSource & { changed: boolean })[];
+  factsSources: PlanSource[];
   factsCorpus: string;
   /** The facts corpus is large: stage 1 runs per source chunk (same model). */
   factsLarge: boolean;
@@ -466,6 +502,15 @@ export type KnownFact = { id: string; topic: string; statement: string; status: 
 /** The known facts as the model sees them (no row ids), for the estimate. */
 const knownForModel = (known: KnownFact[]) => known.map((f) => ({ topic: f.topic, statement: f.statement }));
 
+/** The stage 1 hash. The scope is part of it: a run over the changed sources never stands in for a full one. */
+function factsHashOf(model: string, factsCorpus: string, factsScope: FactsScope, documents: DocumentRef[]): string {
+  const factsData = {
+    ...(factsScope === "changed" ? { scope: "changed" } : {}),
+    ...(documents.length ? { documents: documents.map((d) => `${d.sourceId}|${d.file.blobPath}|${d.file.size}`) } : {}),
+  };
+  return inputHash({ versions: [SYSTEM_VERSION, FACTS_VERSION], model, corpus: factsCorpus, data: Object.keys(factsData).length ? factsData : undefined });
+}
+
 /**
  * Stage 0: corpus, hashes, reuse and the estimate. Null when there is nothing to analyse.
  *
@@ -497,12 +542,7 @@ export async function planAnalysis(
   // PDFs read as pages (only with a file store): their files are part of the hash.
   const store = opts.store === undefined ? fileStore(env) : opts.store;
   const documents = store ? await documentRefs(db, accountId, factsSources.map((s) => s.id)) : [];
-  // The scope is part of the hash: a run over the changed sources never stands in for a full one.
-  const factsData = {
-    ...(factsScope === "changed" ? { scope: "changed" } : {}),
-    ...(documents.length ? { documents: documents.map((d) => `${d.sourceId}|${d.file.blobPath}|${d.file.size}`) } : {}),
-  };
-  const factsHash = inputHash({ versions: [SYSTEM_VERSION, FACTS_VERSION], model, corpus: factsCorpus, data: Object.keys(factsData).length ? factsData : undefined });
+  const factsHash = factsHashOf(model, factsCorpus, factsScope, documents);
   const calls = list.filter((s) => s.kind === "call").length;
   const noAnalysisYet = !(await anyDoneFactsRun(db, accountId));
   const data = await playbookStageData(db, accountId, calls, { sources: list, firstRun: noAnalysisYet });
@@ -511,6 +551,9 @@ export async function planAnalysis(
   const factsReuse = (factsScope === "changed" && factsSources.length === 0) || !!(await doneRunWithHash(db, accountId, "facts", factsHash));
   const pbReuse = factsReuse && !!(await doneRunWithHash(db, accountId, "playbook", pbHash));
   const known = factsReuse ? [] : await knownFacts(db, accountId);
+  // The speaker-roles check runs only before stage 1, on the calls stage 1 reads: at most every vote of each.
+  const company = factsReuse ? "" : await companyName(db, accountId);
+  const roleCalls = factsReuse ? [] : factsSources.map((s) => speakerRolesCall(s, company)).filter((x) => x !== null);
   const estimate = estimateAnalysis({
     corpusTokens,
     factsCorpusTokens,
@@ -524,6 +567,11 @@ export async function planAnalysis(
     documentTokens: documents.reduce((n, d) => n + d.pages * DOCUMENT_PAGE_TOKENS, 0),
     model,
     lightModel,
+    speakerRoles: roleCalls.length ? {
+      calls: roleCalls.length * SPEAKER_ROLES_VOTES,
+      inputTokens: roleCalls.reduce((n, c) => n + tokensOf(c.prompt), 0) * SPEAKER_ROLES_VOTES,
+      outputTokens: roleCalls.reduce((n, c) => n + speakerRolesMaxTokens(c.labels.length), 0) * SPEAKER_ROLES_VOTES,
+    } : undefined,
   });
   return {
     sources: list, changed: list.filter((s) => s.changed).length, corpus, corpusTokens, large,
@@ -801,9 +849,21 @@ async function storeFacts(
  * model client is wrapped in the platform budget guard.
  */
 export async function executeAnalysis(
-  db: Db, rawLlm: PipelineLlm, accountId: string, plan: AnalysisPlan, runs: StartedRuns, deps: { store?: FileStore | null } = {},
+  db: Db, rawLlm: PipelineLlm, accountId: string, planned: AnalysisPlan, runs: StartedRuns, deps: { store?: FileStore | null } = {},
 ): Promise<AnalysisResult> {
   const llm = budgetGuarded(db, rawLlm);
+  let plan = planned;
+  // Before stage 1: the speaker-roles check on the calls it reads (never fails the run). When an answer changes what
+  // a call's turns are headed, the corpus is built again with the new headings and the facts run keeps the new hash.
+  let speakerRoles: FactsRunResult["speakerRoles"];
+  if (runs.factsRunId) {
+    const roles = await speakerRolesStep(db, llm, accountId, runs.factsRunId, plan);
+    speakerRoles = roles.record;
+    if (roles.updated.size) {
+      plan = planWithSources(plan, roles.updated);
+      await db.update(pipelineRuns).set({ inputHash: plan.facts.hash }).where(runWhere(accountId, runs.factsRunId));
+    }
+  }
   const index = corpusIndex(plan.sources);
   const result: AnalysisResult = { facts: null, playbook: null, failed: null };
   const bothRun = !!runs.factsRunId && !!runs.playbookRunId;
@@ -851,7 +911,7 @@ export async function executeAnalysis(
         parts.push(parseFactsOutput(res.tool!.input, factsIndex));
       }
       const stored = await storeFacts(db, accountId, factsIndex, mergeFactsResults(parts), { scope: plan.factsScope, rules: factsRules(model), known });
-      await finishRun(db, accountId, id, model, usage, calls, stored, null);
+      await finishRun(db, accountId, id, model, usage, calls, { ...stored, ...(speakerRoles ? { speakerRoles } : {}) }, null);
       result.facts = { reused: false, added: stored.factsAdded, contradictions: stored.contradictions.length, gaps: stored.gaps.length };
     } catch (e) {
       const msg = failureText(e);
@@ -928,6 +988,81 @@ export async function executeAnalysis(
 
   await markAnalysed(db, accountId, plan);
   return result;
+}
+
+/**
+ * The speaker-roles check (speaker-roles.ts) on the calls stage 1 reads that need it. Each call's answers are stored
+ * on the source (origin.speakerRoles, with the key of the transcript read), so a later analysis does not ask again
+ * while the transcript is the same; the seller's choices stay. A failed call keeps the roles it had. Its light model's
+ * spend is written as an audit entry (SPEAKER_ROLES_USAGE_ACTION, counted in the setup budget). Never throws.
+ * `updated`: the calls whose headings changed, rebuilt with the new ones.
+ */
+async function speakerRolesStep(
+  db: Db, llm: PipelineLlm, accountId: string, runId: string, plan: AnalysisPlan,
+): Promise<{ updated: Map<string, PlanSource>; record?: FactsRunResult["speakerRoles"] }> {
+  const updated = new Map<string, PlanSource>();
+  try {
+    const company = await companyName(db, accountId);
+    const asks = plan.factsSources.map((s) => speakerRolesCall(s, company)).filter((x) => x !== null);
+    if (!asks.length) return { updated };
+    const model = plan.lightModel ?? modelFor("pipeline_light");
+    let usage = noUsage();
+    const ask = async (prompt: string, maxTokens: number) => {
+      const res = await llm.create({ model, effort: "low", corpus: "", cacheCorpus: false, instruction: prompt, maxTokens, fallbacks: false, plain: true });
+      usage = addUsage(usage, res.usage);
+      return res.text ?? "";
+    };
+    const { results, stats } = await checkSpeakerRoles(asks, ask);
+    const costMicros = estimateCostMicros(model, usage) ?? 0;
+    if (stats.calls > 0) {
+      try {
+        await writeAudit(db, null, {
+          accountId, action: SPEAKER_ROLES_USAGE_ACTION, targetType: "pipeline_run", targetId: runId,
+          details: { model, calls: stats.calls, sources: stats.sources, usage: { ...usage }, costMicros },
+        });
+      } catch (e) {
+        console.error("[pipeline] could not record the speaker-roles check's usage", e instanceof Error ? e.message : String(e));
+      }
+    }
+    const at = new Date().toISOString();
+    for (const s of plan.factsSources) {
+      const answer = results.get(s.id);
+      if (!answer || !s.speakers) continue;
+      const { roles, raw } = s.speakers;
+      // Back from the labels the model read to the labels of the transcript.
+      const sides: Record<string, SpeakerSide> = {};
+      for (const label of roles.labels) if (answer[roles.askAs[label]] !== undefined) sides[label] = answer[roles.askAs[label]];
+      const one = and(eq(sources.accountId, accountId), eq(sources.id, s.id));
+      const [row] = await db.select({ origin: sources.origin, updatedAt: sources.updatedAt }).from(sources).where(one);
+      if (!row) continue;
+      const origin = { ...(row.origin as OriginWithRoles), speakerRoles: withModelAnswers(storedRolesOf(row.origin), roles.key, sides, at) };
+      // Not an edit by the seller: the source's "updated" time stays.
+      await db.update(sources).set({ origin: origin as SourceOrigin, updatedAt: row.updatedAt }).where(one);
+      const rawSections = s.sections.map((x, i) => ({ ...x, heading: raw[i]?.label || null }));
+      const next = callRoles({ sections: rawSections, origin });
+      const sections = withRoleHeadings(rawSections, next);
+      if (sections.some((x, i) => x.heading !== s.sections[i].heading)) updated.set(s.id, { ...s, sections, speakers: { roles: next, needsModel: false, raw } });
+    }
+    return { updated, record: { ...stats, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costMicros } };
+  } catch (e) {
+    console.error("[pipeline] the speaker-roles check failed", e instanceof Error ? e.message : String(e));
+    return { updated };
+  }
+}
+
+/** The plan with some sources replaced (new headings): corpora, sizes and the stage 1 hash again (pure). */
+export function planWithSources(plan: AnalysisPlan, updated: ReadonlyMap<string, PlanSource>): AnalysisPlan {
+  const swap = (l: PlanSource[]) => l.map((s) => updated.get(s.id) ?? s);
+  const list = swap(plan.sources);
+  const factsSources = swap(plan.factsSources);
+  const corpus = assembleCorpus(list);
+  const corpusTokens = tokensOf(corpus);
+  const factsCorpus = plan.factsScope === "changed" ? assembleCorpus(factsSources) : corpus;
+  return {
+    ...plan, sources: list, factsSources, corpus, corpusTokens, large: corpusTokens > LARGE_CORPUS_TOKENS,
+    factsCorpus, factsLarge: tokensOf(factsCorpus) > LARGE_CORPUS_TOKENS,
+    facts: { ...plan.facts, hash: factsHashOf(plan.model, factsCorpus, plan.factsScope, plan.documents) },
+  };
 }
 
 /**

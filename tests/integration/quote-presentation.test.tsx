@@ -32,6 +32,7 @@ const { loadVersionComparison } = await import("@/lib/agent/version-compare");
 const { default: HomePage } = await import("@/app/app/[account]/setup/playbook/page");
 const { default: PartPage } = await import("@/app/app/[account]/setup/playbook/[part]/page");
 const { defaultPlaybook } = await import("@/lib/agent/playbook");
+const { t: tr } = await import("@/lib/i18n");
 
 type Page = (p: { params: Promise<Record<string, string>>; searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
 type Rec = Record<string, unknown>;
@@ -77,7 +78,13 @@ describe("How we present a quote", () => {
     expect(row).toContain("Items first, then totals");
     expect(row).toContain("the default");
     // The helper is behind the (i), not a grey line in the read state.
-    expect(row).toContain("How the agent walks the buyer through a quote on a call.");
+    expect(row).toContain("How the agent presents the price after it makes a quote. In chat the agent follows your text, or ours if you write none. Calls follow the order and note below until they can follow your text too.");
+    // The stale copy is gone (chat has read the presentation since 4 Dec).
+    expect(row).not.toContain("Chat quotes are a card");
+    // How the agent presents the price: the platform default, marked as the default; the calls' order under "On calls".
+    expect(row).toContain('data-quote-guidance="default"');
+    expect(row).toContain("Up to three lines on the quote: each line with its price, then the total.");
+    expect(row).toContain("On calls");
     expect(row).not.toContain("data-quote-note");
     expect(row).not.toContain('name="quotePresentation.order"');
     const home = await render(HomePage, {});
@@ -94,15 +101,23 @@ describe("How we present a quote", () => {
     expect(row).toContain('name="quotePresentation.note"');
     expect(row).toContain('maxLength="200"');
     expect(row).toContain('value="Say setup is paid once."');
-    expect(row).toContain("Note for the agent");
+    // The label names calls; the note keeps its own direction (English on a Hebrew page and back).
+    expect(row).toContain('<label class="sas-label" for="pb-quotePresentation.note">Note for calls</label>');
+    expect(row).not.toContain("Note for the agent");
+    expect(row.match(/<input[^>]*id="pb-quotePresentation.note"[^>]*>/)?.[0]).toContain('dir="auto"');
+    // No text of the company's: the field is empty, the hint says so, and the quiet link offers the standard text.
+    expect(row).toContain("Write it the way you would brief a new salesperson. Amounts always come from the quote. Empty: the standard text.");
+    expect(row).toMatch(/<textarea[^>]*name="quotePresentation.guidance"[^>]*dir="auto"/);
+    expect(row).toContain('<button type="button" class="pb-link" data-quote-guidance-start="">Start from the standard text</button>');
   });
 
   it("set: the read state names the order in words and shows the note; home mentions a non-default order", async () => {
     await saveDraftPlaybook(db, acc.id, { ...defaultPlaybook("Quoty", 500), quotePresentation: { order: "totals_then_items", note: "Round to whole shekels." } } as Playbook);
     const row = quoteRow(await render(PartPage, { part: "close" }));
     expect(row).toContain("Totals first, then items");
-    expect(row).not.toContain("the default");
-    expect(row).toContain("Round to whole shekels.");
+    // The order is not the default (the guidance still is: none written).
+    // One calls line: the order, then the note in its own direction (not under the chat text).
+    expect(row).toContain('<span class="pb-long" data-quote-calls-read=""><span class="pb-muted">On calls: </span>Totals first, then items · <bdi dir="auto" data-quote-note="">Round to whole shekels.</bdi></span>');
     const home = await render(HomePage, {});
     expect(home.match(/data-part="close">[\s\S]*?<\/a>/)?.[0] ?? "").toContain(" · Totals first, then items");
   });
@@ -131,6 +146,58 @@ describe("How we present a quote", () => {
     expect(await draftOf()).toEqual(kept);
     // Account isolation: the other account's draft is untouched.
     expect("quotePresentation" in (await draftOf(other.id))).toBe(false);
+  });
+
+  it("How the agent presents the price: the field first (label, hint, the default as placeholder), the calls' order and note under On calls", async () => {
+    await saveDraftPlaybook(db, acc.id, { ...defaultPlaybook("Quoty", 500), quotePresentation: { order: "monthly_first", note: "Say setup is paid once.", guidance: "Total first, then the monthly fee." } } as Playbook);
+    const row = quoteRow(await render(PartPage, { part: "close" }, { edit: "quotePresentation" }));
+    expect(row).toContain("How the agent presents the price");
+    expect(row).toContain("Write it the way you would brief a new salesperson. Amounts always come from the quote.");
+    expect(row).toContain('name="quotePresentation.guidance"');
+    expect(row).toContain('maxLength="400"');
+    expect(row).toContain('placeholder="Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."');
+    expect(row).toContain(">Total first, then the monthly fee.</textarea>");
+    // A text is written: no "Start from the standard text".
+    expect(row).not.toContain("data-quote-guidance-start");
+    expect(row).toContain("On calls, until calls follow the text above");
+    // The field comes before the calls' block.
+    expect(row.indexOf('name="quotePresentation.guidance"')).toBeLessThan(row.indexOf('name="quotePresentation.order"'));
+    const read = quoteRow(await render(PartPage, { part: "close" }));
+    expect(read).toContain('data-quote-guidance="own"');
+    expect(read).toContain('<span dir="auto" class="pb-long">Total first, then the monthly fee.</span>');
+    expect(read).not.toContain("Up to three lines");
+    expect(read).toContain('<span class="pb-muted">On calls: </span>Monthly price first · <bdi dir="auto" data-quote-note="">Say setup is paid once.</bdi></span>');
+  });
+
+  it("Hebrew: voice calls are \"שיחות קוליות\", the note's label names calls, the empty hint and the link", async () => {
+    const he = (k: Parameters<typeof tr>[0]) => tr(k, undefined, "he");
+    expect(he("playbook.quote_presentation.on_calls")).toBe("בשיחות קוליות, עד שהשיחות יפעלו לפי הטקסט שלמעלה");
+    expect(he("playbook.quote_presentation.calls_short")).toBe("בשיחות קוליות");
+    expect(he("playbook.quote_presentation.note_calls")).toBe("הערה לשיחות");
+    expect(he("playbook.quote_presentation.guidance_hint")).toMatch(/ ריק: הטקסט הרגיל\.$/);
+    expect(he("playbook.quote_presentation.guidance_start")).toBe("להתחיל מהטקסט הרגיל");
+    expect(he("playbook.quote_presentation.info")).toContain("שיחות קוליות");
+    for (const k of ["info", "on_calls", "calls_short", "note_calls", "guidance_hint", "guidance_start"] as const) {
+      expect(he(`playbook.quote_presentation.${k}`)).not.toContain("טלפון");
+    }
+  });
+
+  it("its save: stored with the row, refused with an amount (P5) or over 400 characters, kept by a change that does not send it", async () => {
+    await saveDraftPlaybook(db, acc.id, defaultPlaybook("Quoty", 500));
+    const before = await draftOf();
+    expect(await savePlaybookChange(db, acc.id, readPlaybookChange({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "  Total first,  then each line. " })!)).toEqual({ ok: true });
+    expect((await draftOf()).quotePresentation).toEqual({ order: "items_then_totals", guidance: "Total first, then each line." });
+    const kept = await draftOf();
+    expect(await savePlaybookChange(db, acc.id, { kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "Say the sensor is ₪590." })).toMatchObject({ ok: false, errors: { "quotePresentation.guidance": "Write how to present the price, not the price. Amounts come from the quote." } });
+    expect(await savePlaybookChange(db, acc.id, { kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "Give 10% off if they ask." })).toMatchObject({ ok: false, errors: { "quotePresentation.guidance": "Write how to present the price, not the price. Amounts come from the quote." } });
+    expect(await savePlaybookChange(db, acc.id, { kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "x".repeat(401) })).toMatchObject({ ok: false, errors: { "quotePresentation.guidance": "Use 400 characters or fewer." } });
+    expect(await draftOf()).toEqual(kept);
+    // A writer that does not send the field (the assistant's change without it): the stored text is kept.
+    expect(await savePlaybookChange(db, acc.id, { kind: "quotePresentation", order: "monthly_first", note: "" })).toEqual({ ok: true });
+    expect((await draftOf()).quotePresentation).toEqual({ order: "monthly_first", guidance: "Total first, then each line." });
+    // Sent empty with the default order: the key goes away.
+    expect(await savePlaybookChange(db, acc.id, { kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "" })).toEqual({ ok: true });
+    expect(await draftOf()).toEqual(before);
   });
 
   it("Compare shows the change in words, under How a deal closes", async () => {

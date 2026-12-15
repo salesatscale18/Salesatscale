@@ -432,7 +432,7 @@ h2.sas-group-label { margin: 0; }
 .sas-file-badge--note { background: var(--surface-sunken); color: var(--ink-muted); }
 .sas-file-badge--call { background: var(--agent-soft); color: var(--agent); }
 .sas-transcript { list-style: none; margin: 0; padding: var(--space-2) 0; display: flex; flex-direction: column; }
-.sas-transcript__line { display: grid; grid-template-columns: 56px 64px minmax(0, 1fr); gap: 10px; padding: var(--space-2) 20px; align-items: baseline; }
+.sas-transcript__line { display: grid; grid-template-columns: 56px 112px minmax(0, 1fr); gap: 10px; padding: var(--space-2) 20px; align-items: baseline; }
 .sas-transcript__line:target { background: var(--agent-soft); box-shadow: inset 3px 0 0 var(--agent); }
 .sas-app a.sas-transcript__time { font: 500 12px var(--font-mono); color: var(--primary); text-decoration: none; }
 .sas-transcript__who { font-size: 12px; font-weight: 600; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; }
@@ -1121,6 +1121,16 @@ th[style*="end"] > a.sas-sort { flex-direction: row; }
 .sas-seg__opt + .sas-seg__opt { border-inline-start: 1px solid var(--line-strong); }
 .sas-seg__opt[data-on] { background: var(--primary-soft); color: var(--primary); }
 .sas-seg__opt:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* SegmentedSubmit (segmented-submit.tsx): as wide as its options, each a submit button with role="radio". */
+.sas-seg--inline { display: inline-grid; width: auto; max-width: 100%; }
+button.sas-seg__opt { margin: 0; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; min-height: 28px; padding: 4px 12px; white-space: nowrap; }
+.sas-seg > button.sas-seg__opt + button.sas-seg__opt { border-inline-start: 1px solid var(--line-strong); }
+button.sas-seg__opt:hover:not([aria-checked="true"]) { background: var(--surface-sunken); }
+button.sas-seg__opt[aria-checked="true"] { background: var(--primary-soft); color: var(--primary); }
+button.sas-seg__opt:focus { outline: none; }
+button.sas-seg__opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The decided side after a transcript line's label ("Speaker 2 · Buyer"): muted, never split from its dot. */
+.sas-transcript__side { color: var(--ink-muted); font-weight: 500; white-space: nowrap; }
 /* A section's one "More options" fold (native details/summary: focusable, announces expanded/collapsed). */
 .sas-vs-more { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .sas-vs-more > summary { display: flex; align-items: center; gap: var(--space-2); padding: 10px var(--space-3); background: var(--surface); font-weight: 600; cursor: pointer; list-style: none; }

@@ -53,7 +53,7 @@ export function FlowBadge({ state }: { state: "untested" | "blockers" }) {
   );
 }
 
-export function VersionsList({ slug, versions, lab, day, changesFromLive, unsaved, detail }: {
+export function VersionsList({ slug, versions, lab, day, changesFromLive, unsaved, detail, ownTextNote }: {
   slug: string;
   versions: readonly Row[];
   lab: string;
@@ -64,6 +64,8 @@ export function VersionsList({ slug, versions, lab, day, changesFromLive, unsave
   unsaved: number;
   /** An extra small line per row (model and effort for platform admins). */
   detail?: (v: Row) => ReactNode;
+  /** The Make live reminder of a version that says a setting in the company's own words (none: no reminder). */
+  ownTextNote?: (v: Row) => string | null;
 }) {
   const live = versions.find((v) => v.status === "live") ?? null;
   const draft = versions.find((v) => v.status === "draft") ?? null;
@@ -86,7 +88,7 @@ export function VersionsList({ slug, versions, lab, day, changesFromLive, unsave
         detail={parts.length ? parts.map((p, i) => <span key={i}>{i ? " · " : null}{p}</span>) : null}
         compareHref={isDraft ? null : compareFor(v)}
         rowCompare={isDraft && !same ? compareFor(v) : null}
-        live={live?.version ?? null} draftVersion={draftVersion} unsaved={unsaved}
+        live={live?.version ?? null} draftVersion={draftVersion} unsaved={unsaved} ownTextNote={ownTextNote?.(v) ?? null}
       />
     );
   };

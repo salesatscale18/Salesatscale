@@ -294,12 +294,12 @@ describe("chain, company B (Hebrew sources): what a Hebrew buyer gets", () => {
     expect(report.kinds.objections).toMatchObject({ found: 2, splits: 0, missed: ["b-obj-price-on-phone", "b-obj-long-contract"] });
   });
 
-  it("Hebrew speaker labels stay as written, so the rep's own words in a Hebrew call count as a buyer's (play fact dropped)", async () => {
-    // Not in docs/analysis-plan.md section 2: lib/sources/transcript.ts maps only English labels to "Rep"/"Buyer", and
-    // guardCustomerSpecific treats every turn not headed "Rep" as the buyer's. Pinned; a fix flips both lines.
+  it("Hebrew speaker labels are stored as written and read as Rep / Buyer by code, so the rep's own words in a Hebrew call stay (gap F2)", async () => {
+    // lib/sources/speaker-roles.ts: נציג is the rep, לקוח the buyer, decided by the label itself (no model call); the
+    // stored transcript keeps its labels, the analysis's corpus reads the roles. Before, the play fact was dropped as a buyer's words.
     expect([...new Set(b.sections.filter((x) => x.key === "call-4").map((x) => x.heading))]).toEqual(["נציג", "לקוח"]);
     const [pb] = (await listRuns(db, b.accountId)).filter((x) => x.kind === "playbook");
-    expect((runData(pb)?.result as PlaybookRunResult).customerGuard?.items.map((x) => [x.kind, x.reason, b.keyOf.get(x.sourceId)])).toEqual([["play_content", "buyer_words", "call-4"]]);
+    expect((runData(pb)?.result as PlaybookRunResult).customerGuard?.items.map((x) => [x.kind, x.reason, b.keyOf.get(x.sourceId)])).toEqual([]);
   });
 
   it("the draft keeps the opener's Hebrew but not the objections' (gap B1)", async () => {

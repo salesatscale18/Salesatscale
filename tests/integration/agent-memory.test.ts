@@ -20,6 +20,7 @@ import type { PlaybookWithOffers, StoredOffer } from "@/lib/agent/offer-settings
 import { OFFER_BEYOND_THIS, OFFER_IF_DECLINED, TOOL_DEFS } from "@/lib/agent/tools";
 import { historySources, renderHistoryText, replayedResult, resultContent } from "@/lib/agent/history";
 import { v2ResultForModel } from "@/lib/agent/v2/tools";
+import { pricePresentationOf } from "@/lib/agent/quote-presentation";
 import { conversationFacts, renderConversationFacts, renderConversationFactsChat } from "@/lib/agent/conversation-facts";
 import { createQuote } from "@/lib/quotes/service";
 import { parseQuoteRef, quoteNumberLabel } from "@/lib/quotes/numbers";
@@ -145,7 +146,7 @@ describe("agent memory", () => {
       if (typeof m.content === "string") return [`${m.role === "user" ? "Buyer" : "Agent"}: ${m.content}`];
       return (m.content as Loose[]).filter((b) => b.type === "tool_use").map((b) => {
         const row = outcomeOf.get(b.name! + JSON.stringify(b.input))!;
-        expect(results.get(b.id)).toBe(JSON.stringify(v2ResultForModel(row.name, replayedResult(row))));
+        expect(results.get(b.id)).toBe(JSON.stringify(v2ResultForModel(row.name, replayedResult(row), {}, undefined, pricePresentationOf(null))));
         return `Tool call: ${b.name} ${JSON.stringify(b.input)} -> ${row.outcome}: ${resultContent(row)}`;
       });
     });

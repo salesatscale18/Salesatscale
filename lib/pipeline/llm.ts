@@ -144,9 +144,10 @@ export type PlainAnswerer = (req: PipelineRequest) => string | Error | Promise<s
 /**
  * Test double: returns scripted replies in order, and records each request
  * and the exact body the real client would send. Plain requests (the
- * same-meaning check) never take a step of the script: `answer` replies to
- * them (recorded in `plainRequests`); without one they fail, as a model error
- * would, and the check keeps every suggestion.
+ * same-meaning and speaker-roles checks) never take a step of the script:
+ * `answer` replies to them (recorded in `plainRequests`); without one they
+ * fail, as a model error would: the same-meaning check keeps every suggestion
+ * and the speaker-roles check keeps the roles a call had.
  */
 export class ScriptedPipelineLlm implements PipelineLlm {
   requests: PipelineRequest[] = [];
