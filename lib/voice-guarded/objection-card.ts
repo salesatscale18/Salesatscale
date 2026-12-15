@@ -495,7 +495,7 @@ export type ChatObjectionCard = {
   when?: string;
   buyer_words: string;
   /** Every step of the card, in order: what it does, when it fits (a default card), and whether it was taken already. */
-  steps: { step: number; move: string; when: string | null; done: boolean }[];
+  steps: { step: number; move: string; when: string | null; action?: "check_offer"; done: boolean }[];
   good_move?: string;
   avoid?: string;
   example?: string;
