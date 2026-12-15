@@ -809,5 +809,6 @@
   "sources.speakers.none_note": "בתמליל הזה אין תוויות דוברים, ולכן הניתוח עדיין לא יכול להשתמש בשיחה הזו כטיעונים של החברה שלכם. ערכו את התמליל והתחילו כל שורה ב־נציג: או לקוח:.",
   "sources.speakers.edit_transcript": "עריכת התמליל",
   "sources.speakers.group": "הצד של {label}",
+  "playbook.play.offer_move": "להציע הצעה",
   "lab.own_text_reminder": "בגרסה הזאת יש ניסוח משלכם עבור: {settings}. כדאי לנסות איתה צ'אט במעבדת הבדיקות לפני שמעלים אותה לאוויר."
 }

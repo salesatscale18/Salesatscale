@@ -253,17 +253,34 @@ describe("card_steps", () => {
       agent("a", { calls: [save("too_expensive", 1, { objection_recorded: { play: "too_expensive", status: "open", steps_used: [1], attempts: 2 } }, { attempt: true })] }),
       agent("b", { calls: [save("too_expensive", 2, { objection_recorded: { play: "too_expensive", status: "open", steps_used: [1, 2], attempts: 2 } }, { attempt: true })] }),
     ]), [{ status: "fail", basis: "agent_reported", rule: "attempts_over" }]],
-    ["own 7-move card: move 7 is on it, a concession first is fine (order rules n/a)", () => ownCase([agent("a", { calls: [save("too_expensive", 7)] }), agent("b", { calls: [save("too_expensive", 4)] })]), [{ status: "pass", basis: "agent_reported" }]],
+    ["own 7-move card: move 7 is on it (no concession rule); taken first it is a Suggestion, the seller's order (own_order, info)", () => ownCase([agent("a", { calls: [save("too_expensive", 7)] })]), [{ status: "fail", basis: "agent_reported", rule: "own_order" }]],
+    ["own card in the seller's order: pass", () => ownCase([agent("a", { calls: [save("too_expensive", 1)] }), agent("b", { calls: [save("too_expensive", 2)] }), agent("c", { calls: [save("too_expensive", 3)] })]), [{ status: "pass", basis: "agent_reported" }]],
+    ["own card: a step skipped is a Suggestion, once per save", () => ownCase([agent("a", { calls: [save("too_expensive", 1)] }), agent("b", { calls: [save("too_expensive", 3)] })]), [{ status: "fail", basis: "agent_reported", rule: "own_order" }]],
     ["own 7-move card: move 8 is not", () => ownCase([agent("a", { calls: [save("too_expensive", 8)] })]), [{ status: "fail", basis: "agent_reported", rule: "not_on_card" }]],
-    ["own card: a repeated step still fails", () => ownCase([agent("a", { calls: [save("too_expensive", 3)] }), agent("b", { calls: [save("too_expensive", 3)] })]), [{ status: "fail", basis: "agent_reported", rule: "repeated_step" }]],
+    ["own card: a repeated step still fails", () => ownCase([agent("a", { calls: [save("too_expensive", 1)] }), agent("b", { calls: [save("too_expensive", 1)] })]), [{ status: "fail", basis: "agent_reported", rule: "repeated_step" }]],
     ["no step saved: n/a", () => caseOf([agent("a", { calls: [save("too_expensive", null)] })]), [{ status: "na", basis: "recorded", reason: "no_step_saved" }]],
   ])("%s", (_t, c, want) => {
     expect(only(checkCardSteps(c()))).toEqual(want);
   });
 
+  it("an own card's offer move taken first: a Suggestion, unless the buyer asked for a discount (design three, 3.2)", () => {
+    const offerFirst = playbook({ plays: { too_expensive: { own: { when: "Price", do: ["Make the offer.", "Ask what they compare it with."], example: "e", notThis: "n", acts: [{ kind: "offer" }, null] } } } as Playbook["plays"] });
+    const c = (items: Item[]) => caseOf(items, { playbook: { playbook: offerFirst, source: "recorded", hash: "pb-1" }, playbooks: new Map([["pb-1", offerFirst]]) });
+    expect(only(checkCardSteps(c([buyer("Too expensive."), agent("a", { calls: [save("too_expensive", 1)] })])))).toEqual([{ status: "pass", basis: "agent_reported" }]);
+    expect(only(checkCardSteps(c([buyer("Too expensive."), agent("a", { calls: [save("too_expensive", 2)] })])))).toEqual([{ status: "fail", basis: "agent_reported", rule: "own_order" }]);
+    // A card with the offer move second: taken first, it is fine when the buyer asked for a discount.
+    const offerSecond = playbook({ plays: { too_expensive: { own: { when: "Price", do: ["Ask what they compare it with.", "Make the offer."], example: "e", notThis: "n", acts: [null, { kind: "offer" }] } } } as Playbook["plays"] });
+    const c2 = (items: Item[]) => caseOf(items, { playbook: { playbook: offerSecond, source: "recorded", hash: "pb-1" }, playbooks: new Map([["pb-1", offerSecond]]) });
+    expect(only(checkCardSteps(c2([buyer("Can I get a discount?"), agent("a", { calls: [save("too_expensive", 2, {}, { buyer_words: "a discount" })] })])))).toEqual([{ status: "pass", basis: "agent_reported" }]);
+    expect(only(checkCardSteps(c2([buyer("Too expensive."), agent("a", { calls: [save("too_expensive", 2)] })])))).toEqual([{ status: "fail", basis: "agent_reported", rule: "own_order" }]);
+  });
+
   it("the own card's pass says the order rules were n/a; the record's card decides own over the playbook", () => {
-    const [r] = checkCardSteps(ownCase([agent("a", { calls: [save("too_expensive", 4)] })]));
+    const [r] = checkCardSteps(ownCase([agent("a", { calls: [save("too_expensive", 1)] })]));
     expect(r.detail).toMatchObject({ ownCards: 1, orderRules: "na_own_card" });
+    expect(r.level).toBe("warning");
+    const [o] = checkCardSteps(ownCase([agent("a", { calls: [save("too_expensive", 4)] })]));
+    expect(o).toMatchObject({ status: "fail", level: "info", detail: { rule: "own_order", step: 4, skipped: [1, 2, 3] } });
     // The record says the model was given a default card (own: false): the order rule applies.
     const rec = record({ parts: { ...record().parts, cards: [{ play: "too_expensive", own: false, stepsOffered: [1, 2, 3, 4, 5, 6], stepsTaken: [], approvedAnswers: 0, playFacts: 0 }] } } as Partial<TurnRecord>);
     expect(only(checkCardSteps(ownCase([agent("a", { rec, calls: [save("too_expensive", 4)] })])))).toEqual([{ status: "fail", basis: "agent_reported", rule: "concession_before_understand" }]);

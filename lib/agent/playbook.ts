@@ -6,6 +6,8 @@ import { AGENT_GENDERS, languageName, writtenInScript, type AgentGender } from "
 import { QUESTION_BUDGET } from "./core/stage";
 import { CALL_ROLE_MAX } from "./core/call-role";
 import { MAX_OBJECTION_ATTEMPTS, MIN_OBJECTION_ATTEMPTS } from "./core/objections";
+import { offerMovePlay } from "./core/offer-gate";
+import { OFFER_MOVE_DEFAULT } from "./core/plays";
 import { parseUnpaidRows, unpaidRowsFromForm, type PlaybookWithUnpaid, type UnpaidRowsInput } from "@/lib/orders/unpaid-reminders";
 import { maxDiscountBpFromOffers, parseOfferRows, type OfferRowInput, type PlaybookWithOffers } from "./offer-settings";
 import { parseQuotePresentation, type PlaybookWithQuotePresentation, type QuotePresentationInput } from "./quote-presentation";
@@ -127,7 +129,7 @@ export type OpenerRowsInput = { topics: { en: string; he: string }[]; defaultTop
 export type PlayRowInput = {
   facts?: { text: string; source?: string }[];
   content?: string;
-  own?: { when: string; do: string; example: string; notThis: string } | null;
+  own?: { when: string; do: string; example: string; notThis: string; offerAt?: string } | null;
 };
 
 /** Lengths of the seller inputs added in P11 (editor, validation and the knowledge analysis). */
@@ -145,23 +147,33 @@ export const playMoves = (text: string): string[] => text.split(/\r?\n/).map((l)
 /**
  * Checks one own play card. Errors are keyed by the card's part (`when`, `do`,
  * `example`, `notThis`); the editor prefixes them with `play.<key>.`.
+ * `offerAt` (the card editor of an objection card, design three, 3.3): which move is the action "Make an offer", by
+ * its 1-based line in `do` as sent ("0" or empty: none). Sent: the card gets `acts` (one offer move at most, by
+ * construction); an offer move left empty takes the platform's words (OFFER_MOVE_DEFAULT). Not sent: no `acts`, as
+ * before.
  */
-export function parsePlayCard(raw: { when: string; do: string | string[]; example: string; notThis: string }): { ok: true; value: PlayCard } | { ok: false; errors: Record<string, string> } {
+export function parsePlayCard(raw: { when: string; do: string | string[]; example: string; notThis: string; offerAt?: string }): { ok: true; value: PlayCard } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const when = raw.when.trim();
-  const moves = Array.isArray(raw.do) ? raw.do.map((m) => m.trim()).filter(Boolean) : playMoves(raw.do);
+  const lines = Array.isArray(raw.do) ? raw.do : raw.do.split(/\r?\n/);
+  const at = raw.offerAt === undefined ? null : Number(raw.offerAt.trim() || "0");
+  if (at !== null && (!Number.isInteger(at) || at < 0 || at > lines.length)) errors.do = "Choose one move for the offer.";
+  const marked = lines.map((m, i) => ({ text: i + 1 === at && !m.trim() ? OFFER_MOVE_DEFAULT : m.trim(), offer: i + 1 === at })).filter((m) => m.text);
+  const moves = marked.map((m) => m.text);
   const example = raw.example.trim();
   const notThis = raw.notThis.trim();
   if (!when) errors.when = "Say when this play applies.";
   else if (when.length > PLAY_CARD_MAX.when) errors.when = `Use ${PLAY_CARD_MAX.when} characters or fewer.`;
-  if (moves.length < PLAY_MOVES.min || moves.length > PLAY_MOVES.max) errors.do = `Write ${PLAY_MOVES.min} to ${PLAY_MOVES.max} moves, one per line.`;
-  else if (moves.some((m) => m.length > PLAY_CARD_MAX.move)) errors.do = `Keep each move to ${PLAY_CARD_MAX.move} characters or fewer.`;
+  // A wrong place for the offer is said once (above).
+  if (!errors.do && (moves.length < PLAY_MOVES.min || moves.length > PLAY_MOVES.max)) errors.do = `Write ${PLAY_MOVES.min} to ${PLAY_MOVES.max} moves, one per line.`;
+  else if (!errors.do && moves.some((m) => m.length > PLAY_CARD_MAX.move)) errors.do = `Keep each move to ${PLAY_CARD_MAX.move} characters or fewer.`;
   if (!example) errors.example = "Write an example of a good reply.";
   else if (example.length > PLAY_CARD_MAX.example) errors.example = `Use ${PLAY_CARD_MAX.example} characters or fewer.`;
   if (!notThis) errors.notThis = "Write a reply the agent should avoid.";
   else if (notThis.length > PLAY_CARD_MAX.notThis) errors.notThis = `Use ${PLAY_CARD_MAX.notThis} characters or fewer.`;
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { when, do: moves, example, notThis } };
+  const acts = at === null ? undefined : marked.map((m) => (m.offer ? { kind: "offer" as const } : null));
+  return { ok: true, value: { when, do: moves, example, notThis, ...(acts ? { acts } : {}) } };
 }
 
 export type PlaybookErrors = Record<string, string>;
@@ -214,7 +226,7 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
       plays.set(pf[1], plays.get(pf[1]) ?? {});
       continue;
     }
-    const pl = name.match(/^play\.([a-z_]{1,40})\.(content|own|when|do|example|notThis|factsShown)$/);
+    const pl = name.match(/^play\.([a-z_]{1,40})\.(content|own|when|do|example|notThis|factsShown|offerAt)$/);
     if (pl) { plays.set(pl[1], { ...(plays.get(pl[1]) ?? {}), [pl[2]]: value }); continue; }
     scalar[name] = value;
   }
@@ -251,7 +263,7 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
     ...(plays.size ? {
       plays: Object.fromEntries([...plays].map(([k, r]) => [k, {
         ...(facts.has(k) || r.factsShown ? { facts: facts.has(k) ? ordered(facts.get(k)!) : [] } : { content: r.content ?? "" }),
-        own: r.own === "1" ? { when: r.when ?? "", do: r.do ?? "", example: r.example ?? "", notThis: r.notThis ?? "" } : null,
+        own: r.own === "1" ? { when: r.when ?? "", do: r.do ?? "", example: r.example ?? "", notThis: r.notThis ?? "", ...(r.offerAt !== undefined ? { offerAt: r.offerAt } : {}) } : null,
       } satisfies PlayRowInput])),
     } : {}),
   };
@@ -337,7 +349,9 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
   if (facts.length > PLAY_FACTS_MAX) errors[`${at}.facts`] = `Use ${PLAY_FACTS_MAX} facts or fewer.`;
   let own: PlayCard | undefined;
   if (r.own) {
-    const card = parsePlayCard(r.own);
+    // An offer move only on an objection card that can hold one (offerMovePlay); elsewhere the place is ignored.
+    const { offerAt, ...words } = r.own;
+    const card = parsePlayCard(offerMovePlay(key) && offerAt !== undefined ? { ...words, offerAt } : words);
     if (card.ok) own = card.value;
     else for (const [part, msg] of Object.entries(card.errors)) errors[`${at}.${part}`] = msg;
   }
