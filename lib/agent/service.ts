@@ -9,7 +9,7 @@ import type { Db } from "@/db/types";
 import { atomic } from "@/db/atomic";
 import {
   agentVersions, auditLog, catalogItems, catalogVersions, conversations, dealStates, knowledgeFacts, leadEvents, leads, messages, sellerAccounts, toolCalls,
-  type AgentVersion, type DealFieldValue, type Playbook, type PlaybookField,
+  type AgentVersion, type DealFieldValue, type Playbook,
 } from "@/db/schema";
 import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { modelFor } from "@/lib/ai/models";
@@ -23,10 +23,8 @@ import { defaultTransport, type TwilioTransport } from "@/lib/channels/twilio";
 import { PRACTICE_CHANNEL } from "@/lib/practice/channel";
 import { homePriceListLive } from "@/lib/accounts/home-prices";
 import { cleanVersionName } from "./version-label";
-import { resolveFlow, validateFlow } from "@/lib/sales-core/flow";
+import { validateFlow } from "@/lib/sales-core/flow";
 import { voiceMode, voiceRunsFlows } from "@/lib/voice/settings";
-import type { MovedQuestion } from "@/lib/voice/flow-support";
-import { movedFields } from "./step-content";
 import { flowQuestionFilter } from "@/lib/flow-test/knowledge";
 import { FLOW_SCENARIO_PREFIX } from "@/lib/flow-test/config";
 
@@ -141,7 +139,7 @@ export async function saveVersion(db: Db, actor: Actor, accountId: string, name?
 /**
  * A check that keeps a version from going live: no published catalog with an active product, no live home price list,
  * a stored conversation flow that fails the free flow check (lib/sales-core validateFlow), or (`calls`) a stored flow
- * or a moved question that calls cannot run yet for a company that takes calls (makeLiveCallsProblem).
+ * that calls cannot run yet for a company that takes calls (makeLiveCallsProblem).
  */
 export type MakeLiveProblem = "catalog" | "prices" | "flow" | "calls";
 
@@ -155,53 +153,19 @@ export function takesCalls(account: { voiceBuyerCallsOff: boolean }, env: Record
 }
 
 /**
- * The playbook questions a company moved out of their default step, as Voice's check reads them (lib/voice/flow-support.ts
- * MovedQuestion): `movedFields(fields, resolveFlow(flow))` (lib/agent/step-content.ts), each with the step it now lives
- * in: its id, kind and own stored title (when the flow step has one). `fields` and `flow` as stored (read defensively:
- * anything that is not a playbook field is skipped). Pure and total.
- */
-export function callsMovedQuestions(fields: unknown, flow: unknown): MovedQuestion[] {
-  try {
-    if (!Array.isArray(fields)) return [];
-    const valid = (fields as unknown[]).filter((f): f is PlaybookField => {
-      if (typeof f !== "object" || f === null || Array.isArray(f)) return false;
-      const r = f as Record<string, unknown>;
-      return typeof r.key === "string" && typeof r.label === "string" && typeof r.stage === "string";
-    });
-    if (!valid.length) return [];
-    const resolved = resolveFlow(flow);
-    return movedFields(valid, resolved).map((f) => {
-      const stepId = (f as { step?: unknown }).step as string;
-      const step = resolved.steps.find((s) => s.id === stepId);
-      return {
-        label: f.label.trim(), stepId,
-        ...(step ? { stepKind: step.kind } : {}),
-        ...(step && typeof step.title === "string" && step.title.trim() ? { stepTitle: step.title.trim() } : {}),
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
-/**
  * Why a version cannot go live because of calls (owner, 14 Dec 2026: "a version that uses something calls cannot run
- * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a company
- * that takes calls, and only when a flow other than the standard one is stored (absent, or a stored flow equal to the
- * standard flow, is the standard one) or a playbook question was moved out of its default step (callsMovedQuestions;
- * `fields`: the version's `playbook.fields`). The answer and its reason (one plain sentence) are Voice's own
- * (lib/voice/settings.ts voiceRunsFlows with the flow and the moved questions: the engine, then
- * lib/voice/flow-support.ts callRunsFlow and movedQuestionProblems). A flow that fails the flow check is also the
- * `flow` problem; Voice refuses it too. Pure. The one place Make live asks Voice; the test lab's alert and the
- * Conversation flow screen show the same reason text.
+ * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a stored
+ * flow other than the standard one (absent, or a stored flow equal to the standard flow: null), only for a company
+ * that takes calls; the answer and its reason (one plain sentence) are Voice's own (lib/voice/settings.ts
+ * voiceRunsFlows with the flow: the engine, then lib/voice/flow-support.ts callRunsFlow). A flow that fails the flow
+ * check is also the `flow` problem; Voice refuses it too. Pure. The one place Make live asks Voice; the test lab's
+ * alert shows the same reason text.
  */
-export function makeLiveCallsProblem(o: { flow: unknown; fields?: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
-  if (!o.takesCalls) return null;
-  const movedQuestions = callsMovedQuestions(o.fields, o.flow);
-  const stored = o.flow === undefined || o.flow === null ? null : validateFlow(o.flow);
-  const standard = !stored || (stored.ok && stored.value === undefined);
-  if (standard && !movedQuestions.length) return null;
-  const calls = voiceRunsFlows(o.voiceSettings, { ...(standard ? {} : { flow: o.flow }), movedQuestions });
+export function makeLiveCallsProblem(o: { flow: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
+  if (!o.takesCalls || o.flow === undefined || o.flow === null) return null;
+  const check = validateFlow(o.flow);
+  if (check.ok && check.value === undefined) return null;
+  const calls = voiceRunsFlows(o.voiceSettings, { flow: o.flow });
   return calls.ok ? null : calls.reason;
 }
 
@@ -231,14 +195,14 @@ export async function makeLiveChecks(
     homePriceListLive(db, accountId),
   ]);
   // The version's own flow (when given): the free flow check against its own settings and stage texts.
-  const p = (playbook ?? null) as { flow?: unknown; fields?: unknown; settings?: unknown; stages?: unknown } | null;
+  const p = (playbook ?? null) as { flow?: unknown; settings?: unknown; stages?: unknown } | null;
   const flowOk = !p || validateFlow(p.flow, { settings: p.settings, stages: p.stages }).ok;
-  // Calls: asked only for a stored flow other than the standard one, or a moved question (the account is read only then).
+  // Calls: asked only for a stored flow other than the standard one (the account is read only then).
   let callsReason: string | null = null;
   const stored = p && p.flow !== undefined && p.flow !== null ? validateFlow(p.flow) : null;
-  if (p && ((stored && !(stored.ok && stored.value === undefined)) || callsMovedQuestions(p.fields, p.flow).length)) {
+  if (p && stored && !(stored.ok && stored.value === undefined)) {
     const [account] = await db.select({ voiceBuyerCallsOff: sellerAccounts.voiceBuyerCallsOff }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
-    callsReason = makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
+    callsReason = makeLiveCallsProblem({ flow: p.flow, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
   }
   const problems: MakeLiveProblem[] = [
     ...(Number(items?.n ?? 0) > 0 ? [] : ["catalog" as const]), ...(prices ? [] : ["prices" as const]),

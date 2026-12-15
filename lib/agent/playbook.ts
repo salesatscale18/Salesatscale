@@ -60,11 +60,7 @@ export type PlaybookRowsInput = {
   tone: string;
   outcomes: Playbook["outcomes"];
   /** `key` is set on rows that already existed, so renaming a label keeps the key (and the deal-state values stored under it). */
-  /**
-   * `step`: the question's home step (steps manager WP4), sent only by the step editor's save and by storedRowsInput;
-   * absent: the save keeps the stored home of the row with that key (lib/agent/playbook-save.ts buildRowsDraft).
-   */
-  fields: { key?: string; label: string; stage: string; example?: string; hint?: string; step?: string }[];
+  fields: { key?: string; label: string; stage: string; example?: string; hint?: string }[];
   objections: { objection: string; answer: string; source?: string }[];
   /** The older single limit ("Discount without approval"); used only when the form sent no offers rows. */
   maxDiscount: string;
@@ -384,7 +380,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   else if (goal.length > 1000) errors.goal = "Use 1,000 characters or fewer.";
 
   const fieldRows = input.fields
-    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "", step: typeof r.step === "string" ? r.step.trim().slice(0, 40) : "" }))
+    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "" }))
     .filter((r) => r.label || r.example);
   // Existing keys first, so a new row never takes the key of a row below it.
   const used = new Set<string>();
@@ -413,8 +409,6 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       key, label: r.label, stage: r.stage as PlaybookField["stage"],
       ...(r.hint ? { hint: r.hint.slice(0, 120) } : {}),
       ...(r.example ? { example: r.example } : {}),
-      // A home step (WP4): never on an order-form field (its home is the Order form step).
-      ...(r.step && r.stage !== "before_order_form" ? { step: r.step } : {}),
     });
   }
   if (fields.length > 30) errors.fields = "Use 30 fields or fewer.";

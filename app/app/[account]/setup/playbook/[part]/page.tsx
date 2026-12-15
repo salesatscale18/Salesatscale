@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { Icon } from "@/components/sas/icon";
 import { appDb, requireAccount } from "@/lib/auth/account";
@@ -44,8 +44,6 @@ export default async function PlaybookPartPage({ params, searchParams }: { param
   if (!isPlaybookPart(part) || part === "plays" || part === "flow") notFound();
   const access = await requireAccount(slug);
   const { account, user } = access;
-  // Flow edits on (WP4): each step's questions are edited in Conversation flow; "What it asks" goes there.
-  if (part === "asks" && flowEditEnabled()) redirect(`/app/${account.slug}/setup/playbook/flow`);
   const data = await loadPlaybook(access);
   const p = data.draft.playbook;
   const edit = typeof sp.edit === "string" ? sp.edit : null;

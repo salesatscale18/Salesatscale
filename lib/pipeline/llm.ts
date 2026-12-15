@@ -32,6 +32,8 @@ export type PipelineRequest = {
   maxTokens: number;
   /** Server-side refusal fallback ("default" routing). Not offered on Haiku. */
   fallbacks: boolean;
+  /** A short question on its own (see the file comment): `corpus`, `effort`, `cacheCorpus` and `fallbacks` are not sent. */
+  plain?: true;
 };
 
 /** One source's original PDF. */
@@ -56,6 +58,8 @@ export type PipelineResponse = {
   /** The model that answered (a fallback model after a refusal). */
   model: string;
   usage: PipelineUsage;
+  /** The reply's text (plain requests). */
+  text?: string;
 };
 
 export interface PipelineLlm {
@@ -84,14 +88,42 @@ export function buildPipelineParams(req: PipelineRequest): Anthropic.Beta.Messag
   };
 }
 
-/** Claude via the official SDK, streamed (large max_tokens), final message only. */
+/** The request body of a plain request (pure, for tests): one user message, thinking disabled, not streamed. */
+export function buildPlainParams(req: PipelineRequest): Anthropic.MessageCreateParamsNonStreaming {
+  return {
+    model: req.model,
+    max_tokens: req.maxTokens,
+    thinking: { type: "disabled" },
+    messages: [{ role: "user", content: req.instruction }],
+  };
+}
+
+const usageOf = (u: Anthropic.Usage | Anthropic.Beta.BetaUsage): PipelineUsage => ({
+  inputTokens: u.input_tokens,
+  outputTokens: u.output_tokens,
+  cacheReadTokens: u.cache_read_input_tokens ?? 0,
+  cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+});
+
+/**
+ * Claude via the official SDK, streamed (large max_tokens), final message only. `editParams`: only for the paid
+ * analysis eval (scripts/eval-analysis.ts, the prompt A/B); the product never passes it.
+ */
 export class AnthropicPipelineLlm implements PipelineLlm {
   private client: Anthropic;
-  constructor(client?: Anthropic) {
+  constructor(client?: Anthropic, private editParams?: (p: Anthropic.Beta.MessageCreateParamsStreaming) => Anthropic.Beta.MessageCreateParamsStreaming) {
     this.client = client ?? new Anthropic();
   }
   async create(req: PipelineRequest): Promise<PipelineResponse> {
-    const { stream: _stream, ...params } = buildPipelineParams(req);
+    if (req.plain) {
+      const msg = await this.client.messages.create(buildPlainParams(req));
+      return {
+        tool: null, stopReason: msg.stop_reason, model: msg.model, usage: usageOf(msg.usage),
+        text: msg.content.map((b) => (b.type === "text" ? b.text : "")).join(""),
+      };
+    }
+    const built = buildPipelineParams(req);
+    const { stream: _stream, ...params } = this.editParams ? this.editParams(built) : built;
     void _stream;
     const msg = await this.client.beta.messages.stream(params).finalMessage();
     const tool = msg.content.find((b) => b.type === "tool_use");
@@ -99,27 +131,36 @@ export class AnthropicPipelineLlm implements PipelineLlm {
       tool: tool && tool.type === "tool_use" ? { name: tool.name, input: tool.input } : null,
       stopReason: msg.stop_reason,
       model: msg.model,
-      usage: {
-        inputTokens: msg.usage.input_tokens,
-        outputTokens: msg.usage.output_tokens,
-        cacheReadTokens: msg.usage.cache_read_input_tokens ?? 0,
-        cacheWriteTokens: msg.usage.cache_creation_input_tokens ?? 0,
-      },
+      usage: usageOf(msg.usage),
     };
   }
 }
 
 type ScriptStep = (req: PipelineRequest, params: Anthropic.Beta.MessageCreateParamsStreaming) => Partial<PipelineResponse> & { tool: PipelineResponse["tool"] };
 
+/** A scripted answer to a plain request: the reply text (an Error is thrown, as a failed call). */
+export type PlainAnswerer = (req: PipelineRequest) => string | Error | Promise<string | Error>;
+
 /**
  * Test double: returns scripted replies in order, and records each request
- * and the exact body the real client would send.
+ * and the exact body the real client would send. Plain requests (the
+ * same-meaning check) never take a step of the script: `answer` replies to
+ * them (recorded in `plainRequests`); without one they fail, as a model error
+ * would, and the check keeps every suggestion.
  */
 export class ScriptedPipelineLlm implements PipelineLlm {
   requests: PipelineRequest[] = [];
   bodies: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
-  constructor(private script: ScriptStep[]) {}
+  plainRequests: PipelineRequest[] = [];
+  constructor(private script: ScriptStep[], private answer?: PlainAnswerer) {}
   async create(req: PipelineRequest): Promise<PipelineResponse> {
+    if (req.plain) {
+      this.plainRequests.push(structuredClone(req));
+      if (!this.answer) throw new Error("ScriptedPipelineLlm: no scripted answer for a plain request");
+      const text = await this.answer(req);
+      if (text instanceof Error) throw text;
+      return { tool: null, stopReason: "end_turn", model: req.model, usage: { inputTokens: 100, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, text };
+    }
     const params = buildPipelineParams(req);
     this.requests.push(structuredClone(req));
     this.bodies.push(structuredClone(params));

@@ -8,9 +8,6 @@ import { PLAY_KEYS, type Playbook, type PlayKey, type StoredObjection } from "@/
 import { maskCardNumbers } from "@/lib/agent/safety";
 import { deriveStage, type StageInput, type StageResult } from "@/lib/agent/core/stage";
 import { openObjections } from "@/lib/agent/core/objections";
-import { priceAsked } from "@/lib/agent/core/facts";
-import { questionSteps, stepHomesDiffer, stepOpenQuestions } from "@/lib/agent/step-content";
-import { resolveFlow } from "@/lib/sales-core/flow";
 import { effectivePlay, factsText, playFacts } from "@/lib/agent/core/plays";
 import { readOpener, textIn, type OpenerSource } from "@/lib/agent/core/opener";
 import { salePlayLines } from "@/lib/agent/v2/sale-cards";
@@ -91,16 +88,7 @@ export function playbookText(v: Pick<TraceVersion, "playbook" | "model" | "effor
 
 /** The step at turn start, from the pure stage (lib/agent/core/stage.ts). */
 export function stepOf(stage: StageInput | null | undefined): TurnStep | null {
-  if (!stage) return null;
-  const step = stepFromResult(deriveStage(stage));
-  // A chat turn in a step whose questions were moved (WP4): the step's own open questions, as its stage line listed them.
-  if (stage.stepQuestions && !priceAsked(stage.fields)) {
-    const flow = resolveFlow(stage.playbook.flow);
-    if (questionSteps(flow).some((q) => q.id === step.id) && stepHomesDiffer(stage.playbook.fields, flow, step.id)) {
-      return { ...step, questions: stepOpenQuestions(stage.playbook.fields, flow, step.id, stage.fields) };
-    }
-  }
-  return step;
+  return stage ? stepFromResult(deriveStage(stage)) : null;
 }
 
 /** A stage result (lib/agent/core/stage.ts deriveStage) as the record's step. */

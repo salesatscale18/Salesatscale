@@ -12,7 +12,15 @@
  * its size limit). The review page runs the same function as a preview.
  *
  * A discovery question becomes a "helpful" (optional) field with the question
- * as its example. Limits are never merged here: each one updates its setting
+ * as its example.
+ *
+ * A never-do rule, discovery question or play fact that names the item it
+ * updates (`updates`, playbook-v8) replaces that item IN PLACE when the
+ * playbook has it ("replaces", decided alone like the other replacements): the
+ * rule at its position; the field whose example is that question keeps its key,
+ * label and stage and gets the new example; the play fact keeps its position
+ * and gets the new text and source. When the playbook does not have it (it was
+ * a waiting suggestion), the item is added as without `updates`. Limits are never merged here: each one updates its setting
  * or becomes an approved exception when the seller approves it (limits.ts),
  * and "Never" keeps real prohibitions only.
  */
@@ -126,9 +134,18 @@ export function mergeSuggestionsReport(p: Playbook, items: MergeItem[], defaults
       case "field":
         outcome = addField({ key: x.key, label: x.label.slice(0, 60), stage: x.stage, ...(x.example ? { example: x.example.slice(0, 200) } : {}) });
         break;
-      case "discovery_question":
-        outcome = addField({ key: fieldKey(x.label), label: x.label.slice(0, 60), stage: x.stage === "before_quote" ? "before_quote" : "optional", example: x.question.slice(0, 200) });
+      case "discovery_question": {
+        const question = x.question.slice(0, 200);
+        const at = x.updates ? out.fields.find((f) => f.example && same(f.example, x.updates!)) : undefined;
+        if (at) {
+          if (!question.trim() || out.fields.some((f) => f.example && same(f.example, question))) { outcome = { result: "same" }; break; }
+          outcome = { result: "replaces", before: at.example! };
+          at.example = question;
+          break;
+        }
+        outcome = addField({ key: fieldKey(x.label), label: x.label.slice(0, 60), stage: x.stage === "before_quote" ? "before_quote" : "optional", example: question });
         break;
+      }
       // An objection the playbook already has keeps its wording (other parts key on it); an accepted new answer replaces the answer.
       case "objection": {
         const answer = x.answer.slice(0, 600);
@@ -149,9 +166,18 @@ export function mergeSuggestionsReport(p: Playbook, items: MergeItem[], defaults
         // Applied on approval (lib/pipeline/limits.ts), never merged into neverDo.
         outcome = { result: "elsewhere" };
         break;
-      case "never":
+      case "never": {
+        const at = x.updates ? out.neverDo.findIndex((r) => same(r, x.updates!)) : -1;
+        const rule = x.rule.trim().slice(0, 200);
+        if (at >= 0 && rule) {
+          if (out.neverDo.some((r) => same(r, rule))) { outcome = { result: "same" }; break; }
+          outcome = { result: "replaces", before: out.neverDo[at] };
+          out.neverDo[at] = rule;
+          break;
+        }
         outcome = addNever(x.rule);
         break;
+      }
       // P11: the seller approved these, so they replace what is there (an empty text keeps the current one).
       // The opener is written in the current shape (topics, default topic, question); an older one is read first.
       case "opener": {
@@ -177,6 +203,16 @@ export function mergeSuggestionsReport(p: Playbook, items: MergeItem[], defaults
         if (!text) { outcome = { result: "empty" }; break; }
         const now = playFacts(out.plays?.[x.play]);
         if (now.some((f) => same(f.text, text))) { outcome = { result: "same" }; break; }
+        const at = x.updates ? now.findIndex((f) => same(f.text, x.updates!)) : -1;
+        if (at >= 0) {
+          const next = now.map((f, i) => (i === at ? { text, ...(source ? { source: source.slice(0, PLAY_FACT_SOURCE_MAX) } : {}) } : f));
+          if (playCardProblem(playCardChars(out.plays?.[x.play]?.own, next))) { outcome = { result: "too_big" }; break; }
+          outcome = { result: "replaces", before: now[at].text };
+          const p = play(x.play);
+          delete p.content;
+          p.facts = next;
+          break;
+        }
         if (now.length >= PLAY_FACTS_MAX) { outcome = { result: "full", limit: PLAY_FACTS_MAX }; break; }
         // Never past the size limit at save (lib/agent/play-limits.ts): a fact that would take the play over it is not added.
         if (playCardProblem(playCardChars(out.plays?.[x.play]?.own, [...now, { text }]))) { outcome = { result: "too_big" }; break; }

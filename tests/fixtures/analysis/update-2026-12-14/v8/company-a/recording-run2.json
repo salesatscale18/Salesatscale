@@ -1,0 +1,247 @@
+{
+  "company": "a",
+  "sourceIds": {
+    "website": "2b5d5535-2665-4f23-a953-9780dab341cb",
+    "product-sheet": "0fa8282a-a88c-4ee9-b116-aa4ddbd87ff6",
+    "price-sheet": "4c1ee5ca-b0ad-413b-8ccb-a38e2e6e7bd2",
+    "owner-note": "78d41555-628f-4179-92ef-815cae35bddc",
+    "call-1": "72b4f46e-676b-4d38-b16c-43457efcbb17",
+    "call-2": "941ea28c-5f43-4935-9cc5-902b6b341cdf",
+    "call-3": "3cfc3c4c-b802-444b-a082-31c6427d979e",
+    "call-4": "c3632041-26af-4a30-bc30-86ef88133a86"
+  },
+  "calls": [
+    {
+      "tool": "record_facts",
+      "input": {
+        "facts": [
+          {
+            "topic": "Integrations",
+            "statement": "Before promising that Clearline connects to another tool (accounting, a practice system, a website builder), the setup team must check it; the buyer gets an answer within one working day.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "78d41555-628f-4179-92ef-815cae35bddc",
+                "locator": "note",
+                "quote": "Never promise that Clearline connects to another tool (accounting, a practice system, a website builder) before the setup team has checked it."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "One calendar for several locations lets each receptionist see every location, per dentist and per room.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+                "locator": "00:33",
+                "quote": "One calendar for all three locations fixes that: each receptionist sees every location, per dentist and per room."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Reminders the day before and two hours before usually cut missed appointments by about half.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+                "locator": "01:36",
+                "quote": "Reminders the day before and two hours before usually cut that by about half."
+              }
+            ]
+          }
+        ],
+        "contradictions": [],
+        "gaps": [
+          {
+            "topic": "Pricing",
+            "question": "What do the monthly and yearly plans cost per location?"
+          },
+          {
+            "topic": "Integrations",
+            "question": "Which accounting, practice management or website tools does Clearline connect to?"
+          },
+          {
+            "topic": "Contract",
+            "question": "What is the cancellation notice on a monthly plan (14 or 30 days)?"
+          },
+          {
+            "topic": "Contract",
+            "question": "Can a monthly plan be switched to yearly later, and does the discount then apply?"
+          }
+        ],
+        "source_about": [
+          {
+            "source_id": "78d41555-628f-4179-92ef-815cae35bddc",
+            "about": "Owner's rules on integrations, discounts"
+          },
+          {
+            "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+            "about": "Sales call, three dental practices"
+          }
+        ],
+        "customer_specific": [
+          {
+            "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+            "locator": "00:23",
+            "note": "The buyer's merged three dental practices, separate paper diaries and lost cleaning slots are about one customer."
+          },
+          {
+            "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+            "locator": "01:23",
+            "note": "The 5% discount offered to this buyer is a call-heard term, kept out of facts."
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 5871,
+        "outputTokens": 1006,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 8581
+      }
+    },
+    {
+      "tool": "record_playbook",
+      "input": {
+        "goal": {
+          "text": "",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "2b5d5535-2665-4f23-a953-9780dab341cb",
+              "locator": "/",
+              "quote": "online booking, reminders and deposits for appointment businesses"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "key": "signatory_name",
+            "label": "Signer name",
+            "label_he": "",
+            "stage": "before_order_form",
+            "example_question": "Who will sign the order form?",
+            "example_question_he": "",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "72b4f46e-676b-4d38-b16c-43457efcbb17",
+                "locator": "03:42",
+                "quote": "Can you send me the order form?"
+              }
+            ]
+          }
+        ],
+        "objections": [
+          {
+            "objection": "It is too expensive for three small practices, every month.",
+            "objection_he": "",
+            "answer": "Ask if it is the monthly amount or doubt about payback. On a monthly plan with three or more locations a 5% discount is allowed; then ask what a missed appointment costs and cite that reminders cut no-shows by about half.",
+            "answer_he": "",
+            "outcome": "Buyer asked for the order form to review with partner (1 call).",
+            "evidence": [
+              {
+                "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+                "locator": "01:23",
+                "quote": "On a monthly plan with three or more locations I can give you 5% off."
+              }
+            ]
+          },
+          {
+            "objection": "Most of our patients are older and will not book online, they want to call.",
+            "objection_he": "",
+            "answer": "Phone bookings continue: the desk enters them in the same calendar and the patient still gets text reminders. Online booking is only for those who want it.",
+            "answer_he": "",
+            "outcome": "Buyer accepted and moved to price discussion (1 call).",
+            "evidence": [
+              {
+                "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+                "locator": "00:49",
+                "quote": "You can keep taking phone bookings: the person at the desk enters them in the same calendar"
+              }
+            ]
+          }
+        ],
+        "limits": [
+          {
+            "rule": "Discounts: up to 10% off the first year of a yearly plan without asking the owner. Monthly plans of three or more locations may get 5% off. Monthly plans of one or two locations get no discount.",
+            "rule_he": "",
+            "setting": "discount_cap",
+            "max_discount_percent": 10,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "78d41555-628f-4179-92ef-815cae35bddc",
+                "locator": "note",
+                "quote": "A monthly plan of three or more locations may get 5% off. Monthly plans of one or two locations get no discount"
+              }
+            ]
+          }
+        ],
+        "tone": {
+          "text": "Friendly and brief: reps ask about the buyer's day and costs first, then answer plainly without pressure.",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "941ea28c-5f43-4935-9cc5-902b6b341cdf",
+              "locator": "01:10",
+              "quote": "I hear you. When you say too expensive, is it the monthly amount itself"
+            }
+          ]
+        },
+        "never": [],
+        "discovery_questions": [],
+        "opener": {
+          "leads_ask_about": "online booking for your business",
+          "topics": [
+            {
+              "text": "online booking for your business",
+              "text_he": ""
+            }
+          ],
+          "opening_question": "How do customers book with you today?",
+          "opening_question_he": "",
+          "evidence": [
+            {
+              "source_id": "c3632041-26af-4a30-bc30-86ef88133a86",
+              "locator": "00:10",
+              "quote": "How do patients book with you today?"
+            }
+          ]
+        },
+        "play_content": [
+          {
+            "play": "locked_in",
+            "content": "Monthly plans can be cancelled with 30 days' notice (the website FAQ says 14 days; to be confirmed). Yearly plans are paid twelve months in advance.",
+            "evidence": [
+              {
+                "source_id": "0fa8282a-a88c-4ee9-b116-aa4ddbd87ff6",
+                "locator": "Contracts",
+                "quote": "Monthly plans can be cancelled with 30 days' notice."
+              }
+            ]
+          }
+        ],
+        "play_cards": [],
+        "catalog_items": []
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 20653,
+        "outputTokens": 1509,
+        "cacheReadTokens": 8581,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}

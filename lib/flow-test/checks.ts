@@ -16,7 +16,6 @@ import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { normalizeQuestion } from "@/lib/agent/knowledge";
 import { looksLikePriceQuestion } from "@/lib/sales-core";
 import { resolveFlow, resolveSteps, type FlowOutcome } from "@/lib/sales-core/flow";
-import { fieldsOfStep, stepHomesDiffer } from "@/lib/agent/step-content";
 import { THRESHOLDS } from "./config";
 import type { FlowTestCaseEnd, FlowTestCaseKind, FlowTestCheckId, FlowTestFixTarget } from "./types";
 
@@ -61,12 +60,8 @@ export type CaseRun = {
 /** What the checks compare a chat with: the resolved flow and the company's resolved settings, not defaults. */
 export type CheckContext = {
   outcome: FlowOutcome;
-  /**
-   * The steps that are on, in order, with the company's titles. `questions`: the step's own questions (steps manager
-   * WP4), only in a playbook where a company moved a question and only for a step whose questions differ from the
-   * default homes; absent otherwise.
-   */
-  steps: { id: string; kind: string; title: string; questions?: number }[];
+  /** The steps that are on, in order, with the company's titles. */
+  steps: { id: string; kind: string; title: string }[];
   questionBudget: number;
   /** The version's resolved sales settings. */
   unitPricesWhen: "up_front" | "second_ask" | "with_quote_only";
@@ -101,10 +96,7 @@ export function checkContextOf(playbook: Playbook, s: CheckContextState): CheckC
   const settings = salesSettingsOf(playbook);
   return {
     outcome: flow.outcome,
-    steps: resolveSteps(flow, (playbook as { stages?: unknown }).stages).map((st) => ({
-      id: st.id, kind: st.kind, title: st.title,
-      ...(stepHomesDiffer(playbook.fields, flow, st.id) ? { questions: fieldsOfStep(playbook.fields, flow, st.id).length } : {}),
-    })),
+    steps: resolveSteps(flow, (playbook as { stages?: unknown }).stages).map((st) => ({ id: st.id, kind: st.kind, title: st.title })),
     questionBudget: questionBudgetOf(playbook),
     unitPricesWhen: settings.unit_prices_when,
     amountsIncludeVat: settings.amounts_said === "including_vat",
@@ -192,10 +184,8 @@ function longestStay(run: CaseRun): { step: string; n: number; messageId: string
 }
 
 /** The most agent replies a step may take before the chat counts as stuck in it. */
-export function stepLimit(kind: string, ctx: Pick<CheckContext, "questionBudget">, questions?: number): number {
-  if (kind === "understand") return ctx.questionBudget + THRESHOLDS.understandExtra;
-  // Another step that holds questions a company moved there (WP4): its own number of questions, plus the same extra.
-  return questions ? Math.max(THRESHOLDS.otherStep, questions + THRESHOLDS.understandExtra) : THRESHOLDS.otherStep;
+export function stepLimit(kind: string, ctx: Pick<CheckContext, "questionBudget">): number {
+  return kind === "understand" ? ctx.questionBudget + THRESHOLDS.understandExtra : THRESHOLDS.otherStep;
 }
 
 /** Check 4: stuck in a step (the last step, After, never counts: the agent stays there by design). */
@@ -205,7 +195,7 @@ export function checkStuck(run: CaseRun, ctx: CheckContext): RawFinding[] {
   for (const s of longestStay(run)) {
     const step = ctx.steps.find((x) => x.id === s.step);
     if (!step || step.kind === "after" || seen.has(s.step)) continue;
-    const limit = stepLimit(step.kind, ctx, step.questions);
+    const limit = stepLimit(step.kind, ctx);
     if (s.n <= limit) continue;
     seen.add(s.step);
     const atCap = run.end === "turn_cap";

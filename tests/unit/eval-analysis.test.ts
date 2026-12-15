@@ -48,8 +48,8 @@ describe("spend cap", () => {
 
 describe("arguments", () => {
   it("--estimate, --company, --out", () => {
-    expect(parseEvalArgs(["--estimate"])).toEqual({ estimateOnly: true, companies: ["a", "b"], out: null, gateway: false });
-    expect(parseEvalArgs(["--company", "b", "--out", "/tmp/x"])).toEqual({ estimateOnly: false, companies: ["b"], out: "/tmp/x", gateway: false });
+    expect(parseEvalArgs(["--estimate"])).toEqual({ estimateOnly: true, companies: ["a", "b"], out: null, gateway: false, scenario: "first", replayRun2: null });
+    expect(parseEvalArgs(["--company", "b", "--out", "/tmp/x"])).toEqual({ estimateOnly: false, companies: ["b"], out: "/tmp/x", gateway: false, scenario: "first", replayRun2: null });
     expect(parseEvalArgs(["--company", "all"])).toMatchObject({ companies: ["a", "b"] });
     expect(parseEvalArgs(["--company", "c"])).toEqual({ error: "--company must be a, b or all (got \"c\")" });
     expect(parseEvalArgs(["--out"])).toEqual({ error: "--out needs a path" });

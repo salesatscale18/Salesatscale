@@ -16,8 +16,8 @@ import { normalizeQuote, parseFactsOutput, type CorpusIndex } from "@/lib/pipeli
 describe("stage 1 instruction (facts-v4)", () => {
   it("bumps every prompt version that changed", () => {
     expect(FACTS_V).toBe("facts-v4");
-    expect(SYSTEM_V).toBe("system-v9");
-    expect(PLAYBOOK_V).toBe("playbook-v7");
+    expect(SYSTEM_V).toBe("system-v10");
+    expect(PLAYBOOK_V).toBe("playbook-v8");
   });
 
   it("KQ3: complete lists, the material's own before/after as Value, connections to existing equipment as Integrations", () => {

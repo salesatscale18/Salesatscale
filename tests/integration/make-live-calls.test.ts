@@ -3,9 +3,8 @@
  * something calls cannot run yet cannot be made live for a company that takes calls, with a plain message). The answer
  * and its reason text are Voice's (lib/voice/settings.ts voiceRunsFlows); "takes calls" is the platform voice mode not
  * off and the account's buyer calls not turned off (lib/agent/service.ts takesCalls). Voice is asked with the stored
- * flow and the questions a company moved out of their default step (voiceRunsFlows(voiceSettings, { flow, movedQuestions }),
- * the list from lib/agent/step-content.ts movedFields). No stored flow (every version today) and the standard flow with no
- * moved question: never asked. No model calls.
+ * flow (voiceRunsFlows(voiceSettings, { flow })). No stored flow (every version today) and the standard flow: never
+ * asked. No model calls.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
@@ -13,7 +12,7 @@ import { agentVersions, sellerAccounts, users, type User } from "@/db/schema";
 import { parseCreateAccount } from "@/lib/accounts/rules";
 import { createAccount } from "@/lib/accounts/service";
 import {
-  callsMovedQuestions, ensureDraftVersion, listVersions, makeLive, makeLiveCallsProblem, makeLiveChecks, makeLiveProblems, saveAndMakeLive, saveDraftPlaybook, saveVersion, takesCalls,
+  ensureDraftVersion, listVersions, makeLive, makeLiveCallsProblem, makeLiveChecks, makeLiveProblems, saveAndMakeLive, saveDraftPlaybook, saveVersion, takesCalls,
 } from "@/lib/agent/service";
 import { SALES_STAGE_IDS } from "@/lib/sales-core";
 import { voiceRunsFlows } from "@/lib/voice/settings";
@@ -31,15 +30,6 @@ const CLASSIC_REASON = (voiceRunsFlows(CLASSIC) as { reason: string }).reason;
 /** A stored flow calls cannot run (and the flow check refuses): Voice's reason for it on today's engine. */
 const NO_STEPS = { v: 1, steps: [] };
 const NO_STEPS_REASON = (voiceRunsFlows(null, { flow: NO_STEPS }) as { reason: string }).reason;
-/** The default playbook's questions, with "Number of sites" moved to Recommend (WP4: `step`). */
-const FIELDS = [
-  { key: "business_type", label: "Business type", stage: "before_quote" },
-  { key: "sites", label: "Number of sites", stage: "before_quote", hint: "Whole number" },
-  { key: "decision_maker", label: "Decision maker", stage: "before_order_form" },
-];
-const MOVED = FIELDS.map((f) => (f.key === "sites" ? { ...f, step: "recommend" } : f));
-/** Voice's sentence for it (lib/voice/flow-support.ts movedQuestionProblems). */
-const MOVED_REASON = 'Calls cannot ask "Number of sites" in the step "Recommend" yet.';
 
 describe("takesCalls and makeLiveCallsProblem (pure)", () => {
   it("takes calls: platform voice not off and buyer calls not turned off", () => {
@@ -73,31 +63,6 @@ describe("takesCalls and makeLiveCallsProblem (pure)", () => {
 
   it("a company without calls is never blocked", () => {
     expect(makeLiveCallsProblem({ flow: RECOMMEND_OFF, voiceSettings: CLASSIC, takesCalls: false })).toBeNull();
-  });
-
-  it("the moved questions Voice is given: movedFields, with the step each one now lives in", () => {
-    expect(callsMovedQuestions(FIELDS, undefined)).toEqual([]);
-    expect(callsMovedQuestions(MOVED, undefined)).toEqual([{ label: "Number of sites", stepId: "recommend", stepKind: "recommend" }]);
-    expect(callsMovedQuestions(MOVED, RECOMMEND_OFF)).toEqual([{ label: "Number of sites", stepId: "recommend", stepKind: "recommend" }]);
-    // A stored home that is the default one (Understand), or not a question step: not a move.
-    expect(callsMovedQuestions(FIELDS.map((f) => ({ ...f, step: "understand" })), undefined)).toEqual([]);
-    expect(callsMovedQuestions(FIELDS.map((f) => ({ ...f, step: "quote_close" })), undefined)).toEqual([]);
-    // An order-form field is never a chat question.
-    expect(callsMovedQuestions(FIELDS.map((f) => (f.key === "decision_maker" ? { ...f, step: "recommend" } : f)), undefined)).toEqual([]);
-    for (const junk of [undefined, null, "x", [null, 1, "a", { label: 3 }]]) expect(callsMovedQuestions(junk, undefined)).toEqual([]);
-  });
-
-  it("a moved question: asked of Voice for the standard or no flow too; refused with Voice's sentence for a company that takes calls", () => {
-    for (const flow of [undefined, null, STANDARD_STORED, RECOMMEND_OFF]) {
-      expect(makeLiveCallsProblem({ flow, fields: MOVED, voiceSettings: null, takesCalls: true })).toBe(MOVED_REASON);
-      expect(makeLiveCallsProblem({ flow, fields: MOVED, voiceSettings: null, takesCalls: false })).toBeNull();
-      // No moved question: unchanged.
-      expect(makeLiveCallsProblem({ flow, fields: FIELDS, voiceSettings: null, takesCalls: true })).toBeNull();
-    }
-    // The flow's own problem comes first (Voice's order); an engine that follows only the standard steps: its reason.
-    expect(makeLiveCallsProblem({ flow: NO_STEPS, fields: MOVED, voiceSettings: null, takesCalls: true })).toBe(NO_STEPS_REASON);
-    expect(makeLiveCallsProblem({ flow: undefined, fields: MOVED, voiceSettings: CLASSIC, takesCalls: true })).toBe(CLASSIC_REASON);
-    expect(makeLiveCallsProblem({ flow: undefined, fields: FIELDS, voiceSettings: CLASSIC, takesCalls: true })).toBeNull();
   });
 });
 
@@ -161,25 +126,6 @@ describe("Make live with calls", () => {
     } finally {
       await callsOff(false);
     }
-  });
-
-  it("a moved question on the standard flow: blocked with Voice's sentence for a company that takes calls only", async () => {
-    let d = await setDraft(undefined, null);
-    await saveDraftPlaybook(db, acc, { ...d.playbook, fields: MOVED } as typeof d.playbook);
-    d = await ensureDraftVersion(db, acc);
-    expect(callsMovedQuestions(d.playbook.fields, undefined)).toHaveLength(1); // the save keeps the move
-    expect(await makeLiveChecks(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual({ problems: ["calls"], callsReason: MOVED_REASON });
-    expect(await makeLiveChecks(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: OFF })).toEqual({ problems: [], callsReason: null });
-    await callsOff(true);
-    try {
-      expect(await makeLiveProblems(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual([]);
-    } finally {
-      await callsOff(false);
-    }
-    // Moved back: no problem.
-    await saveDraftPlaybook(db, acc, { ...d.playbook, fields: FIELDS } as typeof d.playbook);
-    d = await ensureDraftVersion(db, acc);
-    expect(await makeLiveProblems(db, acc, d.playbook, { voiceSettings: d.voiceSettings, env: ON })).toEqual([]);
   });
 
   it("Make live and Save and make live refuse it with the reason text and change nothing", async () => {

@@ -120,7 +120,7 @@ function ConfirmForm({ s, cancelHref, reuseAll }: { s: AnalyzeState & { plan: An
       <input type="hidden" name="back" value={s.back} />
       <Icon name="alert-triangle" />
       <span style={{ flex: "1 1 260px" }}>
-        {reuseAll ? t("pipeline.confirm.reuse") : t("pipeline.confirm.spend", { cost: costText(est.costMicros, s.currency), calls: est.stages.reduce((x, st) => x + st.calls, 0) })}
+        {reuseAll ? t("pipeline.confirm.reuse") : t("pipeline.confirm.spend", { cost: costText(est.costMicros, s.currency), calls: est.stages.filter((st) => st.stage !== "same_meaning").reduce((x, st) => x + st.calls, 0) })}
       </span>
       <StartAnalysisButton label={t("pipeline.confirm.start")} />
       <a className={buttonClass("ghost", "sm")} href={cancelHref}>{t("pipeline.confirm.cancel")}</a>

@@ -1,0 +1,510 @@
+{
+  "company": "a",
+  "sourceIds": {
+    "website": "6bd3dd74-9fad-4ea5-a60b-838900c48d72",
+    "product-sheet": "1fdb7484-799b-41a2-9ec4-5a5e3e347fc4",
+    "price-sheet": "25e523c8-ddf5-45fd-a0e1-d16b71ff5840",
+    "owner-note": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+    "call-1": "9d99494c-367f-4575-b58e-adad519dc6e6",
+    "call-2": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+    "call-3": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+    "call-4": "e45682a8-839b-4964-a2b8-7ee58a924d62"
+  },
+  "calls": [
+    {
+      "tool": "record_facts",
+      "input": {
+        "facts": [
+          {
+            "topic": "Integrations",
+            "statement": "Clearline does not promise a connection to another tool (accounting, practice system, website builder) until the setup team has checked it; the seller replies within one working day.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "If a buyer asks, say we will check and come back within one working day."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "One calendar for all locations lets each receptionist see every location, per dentist and per room.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+                "locator": "00:33",
+                "quote": "One calendar for all three locations fixes that: each receptionist sees every location, per dentist and per room."
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "Clearline suits multi-location practices, such as merged dental practices, where each site has its own separate diary.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+                "locator": "00:33",
+                "quote": "One calendar for all three locations fixes that"
+              }
+            ]
+          }
+        ],
+        "contradictions": [],
+        "gaps": [
+          {
+            "topic": "Integrations",
+            "question": "Which accounting tools, practice systems and website builders does Clearline connect to?"
+          },
+          {
+            "topic": "Pricing",
+            "question": "What are the monthly and yearly prices per location?"
+          },
+          {
+            "topic": "Contract",
+            "question": "Is there a minimum commitment on the monthly plan?"
+          },
+          {
+            "topic": "Compliance",
+            "question": "Is Clearline suitable for healthcare patient data (e.g. dental records)?"
+          }
+        ],
+        "source_about": [
+          {
+            "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+            "about": "Sales call, three dental practices"
+          },
+          {
+            "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+            "about": "Owner rules: integrations and discounts"
+          }
+        ],
+        "customer_specific": [
+          {
+            "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+            "locator": "00:23",
+            "note": "Buyer's own merged three dental practices, paper diaries and phone-only booking kept back as one customer's situation."
+          },
+          {
+            "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+            "locator": "01:23",
+            "note": "5% discount offered to this buyer is a call-heard term, reported only as a limit, not a fact."
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 5917,
+        "outputTokens": 1003,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 8398
+      }
+    },
+    {
+      "tool": "record_playbook",
+      "input": {
+        "goal": {
+          "text": "Sell Clearline to appointment businesses with several chairs, rooms or bays across one to ten locations. A win is a signed order form, or a meeting or trial set-up with the Clearline team.",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "6bd3dd74-9fad-4ea5-a60b-838900c48d72",
+              "locator": "/",
+              "quote": "Clearline works best for businesses with two to twenty people taking appointments, in one to ten locations."
+            }
+          ]
+        },
+        "fields": [
+          {
+            "key": "decision_maker",
+            "label": "Who else decides",
+            "label_he": "",
+            "stage": "helpful",
+            "example_question": "Who else would be involved in deciding?",
+            "example_question_he": "",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+                "locator": "01:57",
+                "quote": "Who else would be involved in deciding?"
+              }
+            ]
+          },
+          {
+            "key": "plan_type",
+            "label": "Monthly or yearly plan",
+            "label_he": "",
+            "stage": "before_quote",
+            "example_question": "Would you prefer a monthly or a yearly plan?",
+            "example_question_he": "",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "Monthly plans of one or two locations get no discount"
+              }
+            ]
+          },
+          {
+            "key": "team_size",
+            "label": "Chairs, bays or practitioners",
+            "label_he": "",
+            "stage": "helpful",
+            "example_question": "How many chairs, bays or practitioners do you have?",
+            "example_question_he": "",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+                "locator": "00:17",
+                "quote": "How many chairs do you have, and how do people book with you today?"
+              },
+              {
+                "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+                "locator": "00:27",
+                "quote": "How many bays?"
+              }
+            ]
+          }
+        ],
+        "objections": [
+          {
+            "objection": "It's too expensive for a business my size, and I get a free app now.",
+            "objection_he": "",
+            "answer": "Ask whether it is the monthly amount or doubt about payback. Compare it to a lost no-show: if deposits stop one a month it pays for itself, and deposits can be limited to long appointments and new clients.",
+            "answer_he": "",
+            "outcome": "Salon agreed to a trial set-up; dental buyer took the order form to review with a partner.",
+            "evidence": [
+              {
+                "source_id": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+                "locator": "01:54",
+                "quote": "If deposits stop one colour no-show a month, it has paid for itself."
+              }
+            ]
+          },
+          {
+            "objection": "Most of our customers are older and will not book online.",
+            "objection_he": "",
+            "answer": "Phone bookings continue: the desk enters them in the same calendar and the customer still gets text reminders. Online booking is only for those who want it.",
+            "answer_he": "",
+            "outcome": "Buyer accepted and asked for the order form.",
+            "evidence": [
+              {
+                "source_id": "e45682a8-839b-4964-a2b8-7ee58a924d62",
+                "locator": "00:49",
+                "quote": "You can keep taking phone bookings: the person at the desk enters them in the same calendar"
+              }
+            ]
+          },
+          {
+            "objection": "I don't want to be locked into a year contract.",
+            "objection_he": "",
+            "answer": "A monthly plan can be cancelled with 30 days' notice, and all data can be exported as a spreadsheet.",
+            "answer_he": "",
+            "outcome": "Buyer agreed to receive a video and a follow-up meeting.",
+            "evidence": [
+              {
+                "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+                "locator": "02:21",
+                "quote": "The monthly plan can be cancelled with thirty days' notice."
+              }
+            ]
+          }
+        ],
+        "limits": [
+          {
+            "rule": "Up to 10% off the first year of a yearly plan without asking the owner.",
+            "rule_he": "",
+            "setting": "discount_cap",
+            "max_discount_percent": 10,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "You may give up to 10% off the first year of a yearly plan without asking me."
+              }
+            ]
+          },
+          {
+            "rule": "A monthly plan of three or more locations may get 5% off; monthly plans of one or two locations get no discount.",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "A monthly plan of three or more locations may get 5% off."
+              }
+            ]
+          },
+          {
+            "rule": "Setup is no charge for a trial customer who continues (heard in a call).",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+                "locator": "02:38",
+                "quote": "The trial costs nothing, and if you continue, we don't charge setup for the salon."
+              }
+            ]
+          },
+          {
+            "rule": "20% off the setup fee if the order form is signed before the end of the month (heard in a call; needs approval).",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "9d99494c-367f-4575-b58e-adad519dc6e6",
+                "locator": "03:45",
+                "quote": "I can take 20% off the setup fee for both clinics."
+              }
+            ]
+          },
+          {
+            "rule": "Heard quote: yearly plan for two clinics about $170 a month together, setup $250 per clinic. Needs approval.",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "9d99494c-367f-4575-b58e-adad519dc6e6",
+                "locator": "03:30",
+                "quote": "Setup is two hundred and fifty per clinic."
+              }
+            ]
+          },
+          {
+            "rule": "Offer a follow-up meeting when the buyer says timing is wrong or another person decides; include that person.",
+            "rule_he": "",
+            "setting": "offer_meeting",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "The buyer postpones or another decision maker is involved.",
+            "evidence": [
+              {
+                "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+                "locator": "02:41",
+                "quote": "With your brother, if he can join."
+              }
+            ]
+          },
+          {
+            "rule": "Questions about connecting to other tools: say the setup team will check and reply within one working day.",
+            "rule_he": "",
+            "setting": "hand_off",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "The buyer asks about an integration with another tool.",
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "say we will check and come back within one working day."
+              }
+            ]
+          }
+        ],
+        "tone": {
+          "text": "Friendly, plain and unpushy: ask open questions about the buyer's day, work out what a problem costs them, then answer concretely.",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+              "locator": "01:10",
+              "quote": "I hear you. When you say too expensive, is it the monthly amount itself, or that you are not sure you would get it back?"
+            }
+          ]
+        },
+        "never": [
+          {
+            "rule": "Never promise a connection to another tool before the setup team has checked it.",
+            "rule_he": "",
+            "evidence": [
+              {
+                "source_id": "f8426b24-f116-4a01-a07f-8186ee95e99b",
+                "locator": "note",
+                "quote": "Never promise that Clearline connects to another tool"
+              }
+            ]
+          },
+          {
+            "rule": "Never call a buyer during a period they asked not to be contacted.",
+            "rule_he": "",
+            "evidence": [
+              {
+                "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+                "locator": "02:30",
+                "quote": "But don't call me during tyre season."
+              }
+            ]
+          }
+        ],
+        "discovery_questions": [
+          {
+            "label": "Why now",
+            "question": "What made you look now?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 3,
+            "evidence": [
+              {
+                "source_id": "9d99494c-367f-4575-b58e-adad519dc6e6",
+                "locator": "00:47",
+                "quote": "What made you look now?"
+              }
+            ]
+          },
+          {
+            "label": "Cost of a no-show",
+            "question": "What does a missed appointment cost you?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 3,
+            "evidence": [
+              {
+                "source_id": "9d99494c-367f-4575-b58e-adad519dc6e6",
+                "locator": "01:08",
+                "quote": "What does a no-show cost you?"
+              }
+            ]
+          },
+          {
+            "label": "Worry about switching",
+            "question": "What worries you most about the move?",
+            "question_he": "",
+            "role": "helpful",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "9d99494c-367f-4575-b58e-adad519dc6e6",
+                "locator": "01:58",
+                "quote": "What worries you most about the move?"
+              }
+            ]
+          }
+        ],
+        "opener": {
+          "leads_ask_about": "online booking for your business",
+          "topics": [
+            {
+              "text": "online booking for your business",
+              "text_he": ""
+            },
+            {
+              "text": "reminders and fewer no-shows",
+              "text_he": ""
+            },
+            {
+              "text": "one calendar for several locations",
+              "text_he": ""
+            }
+          ],
+          "opening_question": "How do customers book with you today?",
+          "opening_question_he": "",
+          "evidence": [
+            {
+              "source_id": "ffcdfc51-081f-4650-8d75-21be54af2e61",
+              "locator": "00:06",
+              "quote": "You asked us to call you about online booking for the workshop."
+            }
+          ]
+        },
+        "play_content": [
+          {
+            "play": "locked_in",
+            "content": "Monthly plans can be cancelled with 30 days' notice. Yearly plans are paid twelve months in advance. Locations can be added or removed at any time. All bookings and customers can be exported as a spreadsheet.",
+            "evidence": [
+              {
+                "source_id": "1fdb7484-799b-41a2-9ec4-5a5e3e347fc4",
+                "locator": "Contracts",
+                "quote": "Monthly plans can be cancelled with 30 days' notice."
+              }
+            ]
+          },
+          {
+            "play": "tried_failed",
+            "content": "Clearline only does bookings, not invoicing or job entry. Staff just see the day's jobs on a phone or screen, and customers enter their own details. Ridgeway Motors uses it to stop Monday overbooking.",
+            "evidence": [
+              {
+                "source_id": "6bd3dd74-9fad-4ea5-a60b-838900c48d72",
+                "locator": "/customers",
+                "quote": "Ridgeway Motors, a repair workshop with two bays and a tyre service"
+              }
+            ]
+          },
+          {
+            "play": "existing_solution",
+            "content": "A free booking app does not offer deposits or an automatic waiting list; Clearline does. Studio Lumen moved from a free app for deposits on colour and the waiting list.",
+            "evidence": [
+              {
+                "source_id": "6bd3dd74-9fad-4ea5-a60b-838900c48d72",
+                "locator": "/customers",
+                "quote": "They moved to Clearline for deposits on colour appointments and for the waiting list."
+              }
+            ]
+          }
+        ],
+        "play_cards": [
+          {
+            "play": "too_expensive",
+            "when": "The buyer says the price is too high for their size.",
+            "moves": [
+              "Ask if it is the monthly amount or doubt about payback.",
+              "Name the cost of one no-show in their own numbers.",
+              "Limit deposits to long appointments and new clients.",
+              "Offer to switch it on in the trial and watch two busy days."
+            ],
+            "example": "Two colour no-shows were $300. If deposits stop one a month, it has paid for itself. We can ask deposits only for colour and new clients.",
+            "not_this": "Offering a discount straight away.",
+            "evidence": [
+              {
+                "source_id": "2af0070e-de5d-45bc-aee1-6e62e9a22c38",
+                "locator": "01:39",
+                "quote": "Many salons only ask for a deposit on long colour appointments and on new clients."
+              }
+            ]
+          }
+        ],
+        "catalog_items": []
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 19060,
+        "outputTokens": 4205,
+        "cacheReadTokens": 8398,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}

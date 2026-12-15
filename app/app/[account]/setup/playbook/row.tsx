@@ -5,7 +5,7 @@ import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { InfoTip } from "@/components/sas/info-tip";
 import { t } from "@/lib/i18n";
-import type { PlaybookChange, StepQuestionChange } from "@/lib/agent/playbook-save";
+import type { PlaybookChange } from "@/lib/agent/playbook-save";
 import { partOfKey, type PlaybookPart } from "@/lib/agent/playbook-parts";
 import { savePlaybookRowAction } from "./actions";
 import { PART_LABEL } from "./summaries";
@@ -20,22 +20,16 @@ import "./playbook.css";
 type RowsCtx = {
   slug: string; part: PlaybookPart; hrefs: Record<PlaybookPart, string>; open: string | null; setOpen: (id: string | null) => void;
   focusWant: FocusRequest | null; focusTo: (id: string | null) => void;
-  /** The rows' save (default: the part's row action); a step's questions save through their own action (WP4). */
-  save?: RowSave;
 };
-
-/** One change a row sends: a part's change, or (a step's questions, WP4) a question change. */
-export type RowChange = PlaybookChange | StepQuestionChange;
-export type RowSave = (slug: string, change: RowChange) => Promise<{ ok: true } | { ok: false; errors: Record<string, string> }>;
 const Ctx = createContext<RowsCtx | null>(null);
 
 /** `edit`: the row to open first (a link such as `limits?edit=handOffWhen`). */
-export function PartRows({ slug, part, hrefs, edit, children, save }: { slug: string; part: PlaybookPart; hrefs: Record<PlaybookPart, string>; edit?: string | null; children: ReactNode; save?: RowSave }) {
+export function PartRows({ slug, part, hrefs, edit, children }: { slug: string; part: PlaybookPart; hrefs: Record<PlaybookPart, string>; edit?: string | null; children: ReactNode }) {
   const [open, setOpenState] = useState<string | null>(edit ?? null);
   const [focusWant, setFocusWant] = useState<FocusRequest | null>(null);
   const setOpen = (id: string | null) => { if (id !== null) setFocusWant(null); setOpenState(id); };
   const focusTo = (id: string | null) => setFocusWant(id ? { id, at: Date.now() } : null);
-  return <Ctx.Provider value={{ slug, part, hrefs, open, setOpen, focusWant, focusTo, save }}><div className="pb-rows">{children}</div></Ctx.Provider>;
+  return <Ctx.Provider value={{ slug, part, hrefs, open, setOpen, focusWant, focusTo }}><div className="pb-rows">{children}</div></Ctx.Provider>;
 }
 
 export function useRows(): RowsCtx {
@@ -97,11 +91,11 @@ export function useRowSave(onDone: () => void, onFail?: () => void) {
   const c = useRows();
   const [pending, start] = useTransition();
   const [errors, setErrors] = useState<Record<string, string> | null>(null);
-  const run = (change: RowChange | null) => {
+  const run = (change: PlaybookChange | null) => {
     if (!change) return;
     start(async () => {
       try {
-        const r = c.save ? await c.save(c.slug, change) : await savePlaybookRowAction(c.slug, change as PlaybookChange);
+        const r = await savePlaybookRowAction(c.slug, change);
         if (r.ok) { setErrors(null); onDone(); } else { setErrors(r.errors); onFail?.(); }
       } catch {
         setErrors({ form: t("playbook.row.failed") });
@@ -131,7 +125,7 @@ export function EditRow({ id, label, read, editor, toChange, own, hint, readHint
   /** The fields; `e(key)` gives the row's own error for an input (also for aria-invalid). */
   editor?: (e: ErrorOf) => ReactNode;
   /** The change to save from the row's form; null keeps it open (nothing to save); a refusal shows its message at the row. */
-  toChange?: (form: FormData) => RowChange | null | RowRefusal;
+  toChange?: (form: FormData) => PlaybookChange | null | RowRefusal;
   /** Where focus goes after a successful save (default: this row's edit control; an Add row: the new row's). */
   focusAfter?: string;
   /** Error keys this row owns (shown inline); others name their part. */
@@ -258,7 +252,7 @@ export function RowCommand({ change, label, ariaLabel, confirmText, focusAfter }
 
 /** "Add …": a button that opens an empty editor at the end of a list. */
 export function AddRow({ id, label, editor, toChange, own, disabled, note, newId }: {
-  id: string; label: string; editor: (e: ErrorOf) => ReactNode; toChange: (form: FormData) => RowChange | null | RowRefusal; own: readonly string[];
+  id: string; label: string; editor: (e: ErrorOf) => ReactNode; toChange: (form: FormData) => PlaybookChange | null | RowRefusal; own: readonly string[];
   /** The id of the row an add creates: focus goes to its edit control after the save. */
   newId?: string;
   /** The list is full: the button is off and `note` says why. */

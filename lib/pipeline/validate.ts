@@ -12,7 +12,7 @@ import type { PlayKey, SuggestionEvidence } from "@/db/schema";
 import { fieldKey, isPlayKey, OPENER_MAX, PLAY_CONTENT_MAX, parsePlayCard } from "@/lib/agent/playbook";
 import { MAX_OPENER_TOPICS, writtenIn } from "@/lib/agent/core/opener";
 import { PLAIN_NAME_MAX, VALUE_LINE_INPUT_MAX } from "@/lib/catalog/rules";
-import { QUOTE_MAX } from "./prompts/system";
+import { NO_LONGER_TRUE_KINDS, QUOTE_MAX } from "./prompts/system";
 
 /** unverified: the quote is not in the source's text but may be on its PDF page (sent as a document). */
 export type Evidence = SuggestionEvidence & { unverified?: true };
@@ -33,9 +33,25 @@ const s = (v: unknown, max = 2000) => (typeof v === "string" ? v.replace(/\s+/g,
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-/** Same statement, whatever the case, spacing, quotes or end punctuation. */
+/**
+ * Same statement, whatever the case, spacing, quotes or punctuation (anywhere in the text: "25 years, with the owner."
+ * is "25 years with the owner"). What punctuation means in a number stays: a decimal point or comma between digits
+ * ("2.5"), a percent sign, a minus before a number; a thousands separator is dropped ("1,000" is "1000"). Keys are
+ * computed from payloads when read (identity.ts), never stored, so old and new rows compare the same way.
+ */
 export function normalizeStatement(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim().replace(/[\s.!?؟;:,]+$/u, "");
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/["'“”‘’`׳״]/gu, "")
+    .replace(/(\d),(?=\d{3}(?!\d))/gu, "$1")
+    .replace(/\p{P}/gu, (ch: string, at: number, all: string) => {
+      if (ch === "%") return ch;
+      const before = all[at - 1] ?? "";
+      const after = all[at + 1] ?? "";
+      if ((ch === "." || ch === ",") && /\d/u.test(before) && /\d/u.test(after)) return ch;
+      if (ch === "-" && /\d/u.test(after) && !/[\p{L}\p{N}]/u.test(before)) return ch;
+      return " ";
+    })
+    .replace(/\s+/g, " ").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -246,16 +262,22 @@ export type SuggestionKind =
   | "opener" | "play_content" | "play_card" | "catalog_item";
 export type FieldStage = "before_quote" | "before_order_form" | "optional";
 
+/**
+ * `updates` (playbook-v8, on never, discovery_question and play_content): the text of the item this suggestion is a
+ * newer version of, an item of the working playbook or a suggestion still waiting for review. Set only when the
+ * model named one that exists (parsePlaybookOutput); the merge then replaces that item in place (merge.ts).
+ */
 export type SuggestionPayload =
   | { kind: "goal" | "tone"; text: string; textHe: string }
   | { kind: "field"; key: string; label: string; labelHe: string; stage: FieldStage; example: string; exampleHe: string; askedInCalls: number }
   /** `stage`: the question's role the analysis suggested (decision 1); missing on older runs = helps the pitch. */
-  | { kind: "discovery_question"; label: string; question: string; questionHe: string; askedInCalls: number; stage?: FieldStage }
-  | { kind: "objection"; objection: string; objectionHe: string; answer: string; answerHe: string; outcome: string }
+  | { kind: "discovery_question"; label: string; question: string; questionHe: string; askedInCalls: number; stage?: FieldStage; updates?: string }
+  /** `sameAs`: see LimitPayload. */
+  | { kind: "objection"; objection: string; objectionHe: string; answer: string; answerHe: string; outcome: string; sameAs?: string }
   | LimitPayload
-  | { kind: "never"; rule: string; ruleHe: string }
+  | { kind: "never"; rule: string; ruleHe: string; updates?: string }
   | OpenerPayload
-  | { kind: "play_content"; play: PlayKey; content: string }
+  | { kind: "play_content"; play: PlayKey; content: string; updates?: string }
   | { kind: "play_card"; play: PlayKey; when: string; do: string[]; example: string; notThis: string }
   | CatalogItemPayload;
 
@@ -292,6 +314,12 @@ export type LimitPayload = {
   sku?: string;
   qty?: number;
   when?: string;
+  /**
+   * The target (identity.ts targetKey) of the waiting suggestion this one says the same as, set by the same-meaning
+   * check (same-meaning.ts) on objections and limits, which have no `updates`: the newer replaces the older on the
+   * review page. Never shown and never merged.
+   */
+  sameAs?: string;
 };
 
 const SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
@@ -349,11 +377,28 @@ const within = (v: unknown, max: number) => {
  * catalog suggestions), and no play facts that are prices heard only in calls.
  */
 export function parsePlaybookOutput(
-  input: unknown, index: CorpusIndex, known: { skus?: ReadonlySet<string> } = {},
-): { suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck } {
+  input: unknown, index: CorpusIndex,
+  known: { skus?: ReadonlySet<string>; updatable?: readonly UpdateTarget[]; current?: readonly PlaybookItemTarget[]; changedSources?: ReadonlySet<string> | null } = {},
+): {
+  suggestions: CleanSuggestion[]; dropped: number; evidenceCheck: EvidenceCheck; updatesUnmatched: number;
+  /** Null when the output has no no_longer_true list (an older tool shape). */
+  noLongerTrue: NoLongerTrue[] | null;
+  noLongerTrueDropped: NoLongerTrueDropped;
+} {
   const r = rec(input);
   const out: CleanSuggestion[] = [];
   let dropped = 0;
+  let updatesUnmatched = 0;
+  /** The `updates` to keep: the target text of the item it names, or nothing (an unmatched one is counted). */
+  const updatesOf = (raw: unknown, kind: UpdateTarget["kind"], own: string, play?: PlayKey): { updates?: string } => {
+    // A never-do rule is stored without its leading "Never" (ruleText): so is the text it names.
+    const v = kind === "never" ? ruleText(raw) : s(raw, 1000);
+    if (!v) return {};
+    const target = matchUpdateTarget(known.updatable ?? [], kind, v, play);
+    if (target === null) { updatesUnmatched++; return {}; }
+    // Naming itself is no update (the merge would find the same text).
+    return normalizeStatement(target) === normalizeStatement(own) ? {} : { updates: target };
+  };
   const check = noEvidenceCheck();
   const seen = new Set<string>();
   const push = (dedupe: string, payload: SuggestionPayload, rawEvidence: unknown) => {
@@ -388,6 +433,7 @@ export function parsePlaybookOutput(
       kind: "discovery_question", label: s(x.label, 60) || question.slice(0, 60), question, questionHe: s(x.question_he, 200), askedInCalls: count(x.asked_in_calls),
       // A discovery question is asked in chat: needed for the quote or helps the pitch, never an order-form field.
       stage: s(x.role, 30) === "before_quote" ? "before_quote" : "optional",
+      ...updatesOf(x.updates, "discovery_question", question),
     }, x.evidence);
   }
   for (const o of list(r.objections)) {
@@ -412,7 +458,7 @@ export function parsePlaybookOutput(
   for (const n of list(r.never)) {
     const x = rec(n);
     const rule = ruleText(x.rule);
-    if (rule) push(normalizeStatement(rule), { kind: "never", rule, ruleHe: s(x.rule_he, 200) }, x.evidence);
+    if (rule) push(normalizeStatement(rule), { kind: "never", rule, ruleHe: s(x.rule_he, 200), ...updatesOf(x.updates, "never", rule) }, x.evidence);
   }
 
   // P11: opener inputs, play facts and own cards, catalog item texts.
@@ -449,7 +495,7 @@ export function parsePlaybookOutput(
     const content = within(x.content, PLAY_CONTENT_MAX);
     if (!isPlayKey(play) || !content) { dropped++; continue; }
     if (isPricingHeardInCalls(content, cleanEvidence(x.evidence, index), index)) { dropped++; continue; }
-    push(play, { kind: "play_content", play, content }, x.evidence);
+    push(play, { kind: "play_content", play, content, ...updatesOf(x.updates, "play_content", content, play) }, x.evidence);
   }
   for (const c of list(r.play_cards)) {
     const x = rec(c);
@@ -466,7 +512,114 @@ export function parsePlaybookOutput(
     if (!known.skus?.has(sku) || (!plainName && !valueLine)) { dropped++; continue; }
     push(sku, { kind: "catalog_item", sku, plainName, valueLine }, x.evidence);
   }
-  return { suggestions: out, dropped, evidenceCheck: check };
+  const nlt = parseNoLongerTrue(r.no_longer_true, index, known.current ?? [], known.changedSources ?? null, check);
+  return { suggestions: out, dropped, evidenceCheck: check, updatesUnmatched, noLongerTrue: nlt.items, noLongerTrueDropped: nlt.dropped };
+}
+
+// ---------------------------------------------------------------------------
+// Items of the current playbook a new or changed source contradicts (playbook-v8 no_longer_true)
+// ---------------------------------------------------------------------------
+
+export type NoLongerTrueKind = (typeof NO_LONGER_TRUE_KINDS)[number];
+
+/**
+ * Where an item lives in the working playbook. Fields carry their key, plays their play key and approved exceptions
+ * their id (all stable). The other list items (never-do rules, objections, play facts) have no id in the playbook: their
+ * position in the list when the analysis ran, with the item's exact text (NoLongerTrue.text) to find it again.
+ * A discovery question is a field's example question: the field's key.
+ */
+export type PlaybookItemRef =
+  | { kind: "goal" | "tone" }
+  | { kind: "field" | "discovery_question"; key: string }
+  | { kind: "objection" | "never"; index: number }
+  | { kind: "limit"; setting: "offer_meeting" | "hand_off" }
+  | { kind: "limit"; setting: "exception"; id: string }
+  | { kind: "play_content"; play: PlayKey; index: number }
+  | { kind: "play_card"; play: PlayKey };
+
+/**
+ * An item of the working playbook a no_longer_true entry (or, for its kinds, an `updates`) may name: `texts`, the
+ * wordings it is matched by (normalizeStatement); `text`, its main text as stored.
+ */
+export type PlaybookItemTarget = { ref: PlaybookItemRef; texts: string[]; text: string };
+
+/**
+ * A playbook item a new or changed source contradicts, as stage 2 returns it after validation: shaped for one row of
+ * a flags table (kind, the item's reference and its current text, what the source says now, the evidence).
+ */
+export type NoLongerTrue = {
+  kind: NoLongerTrueKind;
+  ref: PlaybookItemRef;
+  /** The item's text in the working playbook (as stored, not the model's copy). */
+  text: string;
+  why: string;
+  /** Quotes found in a new or changed source (at least one). */
+  evidence: { sourceId: string; locator: string; quote: string }[];
+};
+
+/**
+ * Why entries were dropped: incomplete (no valid kind, text or why), firstAnalysis (no earlier playbook to
+ * contradict: no new_or_changed_sources), unknownItem (kind and text name no item of the working playbook),
+ * notFromChangedSource (no quote verified in a new or changed source), duplicate (the same item again).
+ */
+export type NoLongerTrueDropped = { incomplete: number; firstAnalysis: number; unknownItem: number; notFromChangedSource: number; duplicate: number };
+
+const isNoLongerTrueKind = (v: string): v is NoLongerTrueKind => (NO_LONGER_TRUE_KINDS as readonly string[]).includes(v);
+
+/** The target an entry names: the same kind and the same text (case, spacing and punctuation ignored), or null. */
+export function matchPlaybookItem(list: readonly PlaybookItemTarget[], kind: NoLongerTrueKind, text: string): PlaybookItemTarget | null {
+  const want = normalizeStatement(kind === "never" ? ruleText(text) : text);
+  if (!want) return null;
+  return list.find((t) => t.ref.kind === kind && t.texts.some((x) => normalizeStatement(x) === want)) ?? null;
+}
+
+/**
+ * Reads no_longer_true (pure). `changed`: the ids of the sources new or changed since the last analysis (every source
+ * when all are), or null on a first analysis (then none is kept). Null items when the output has no such list.
+ */
+export function parseNoLongerTrue(
+  raw: unknown, index: CorpusIndex, current: readonly PlaybookItemTarget[], changed: ReadonlySet<string> | null, check?: EvidenceCheck,
+): { items: NoLongerTrue[] | null; dropped: NoLongerTrueDropped } {
+  const dropped: NoLongerTrueDropped = { incomplete: 0, firstAnalysis: 0, unknownItem: 0, notFromChangedSource: 0, duplicate: 0 };
+  if (!Array.isArray(raw)) return { items: null, dropped };
+  const items: NoLongerTrue[] = [];
+  const seen = new Set<string>();
+  for (const e of raw) {
+    const x = rec(e);
+    const kind = s(x.kind, 40);
+    const text = s(x.text, 2000);
+    const why = s(x.why, 300);
+    if (!isNoLongerTrueKind(kind) || !text || !why) { dropped.incomplete++; continue; }
+    if (!changed) { dropped.firstAnalysis++; continue; }
+    const target = matchPlaybookItem(current, kind, text);
+    if (!target) { dropped.unknownItem++; continue; }
+    const evidence = cleanEvidence(x.evidence, index, check)
+      .filter((ev) => !ev.unverified && changed.has(ev.sourceId))
+      .map(({ sourceId, locator, quote }) => ({ sourceId, locator, quote }));
+    if (evidence.length === 0) { dropped.notFromChangedSource++; continue; }
+    const key = JSON.stringify(target.ref);
+    if (seen.has(key)) { dropped.duplicate++; continue; }
+    seen.add(key);
+    items.push({ kind, ref: target.ref, text: target.text, why, evidence });
+  }
+  return { items, dropped };
+}
+
+/**
+ * An item a suggestion may name in `updates` (playbook-v8): an item of the working playbook (a never-do rule, a
+ * field's example question, a play fact) or a suggestion still waiting for review. `texts`: the wordings the model was
+ * shown (the full text, and the cut one of earlier_suggestions); `target`: what the suggestion's `updates` keeps (the
+ * playbook item's text; for a waiting suggestion that itself updates an item, that item's text, so both have one
+ * target: identity.ts).
+ */
+export type UpdateTarget = { kind: "never" | "discovery_question" | "play_content"; play?: PlayKey; texts: string[]; target: string };
+
+/** The target text an `updates` names (same kind, same play for play facts; case, spacing and end punctuation ignored), or null. */
+export function matchUpdateTarget(list: readonly UpdateTarget[], kind: UpdateTarget["kind"], updates: string, play?: PlayKey): string | null {
+  const want = normalizeStatement(updates);
+  if (!want) return null;
+  const hit = list.find((t) => t.kind === kind && (kind !== "play_content" || t.play === play) && t.texts.some((x) => normalizeStatement(x) === want));
+  return hit ? hit.target : null;
 }
 
 // ---------------------------------------------------------------------------

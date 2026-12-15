@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { estimateCostMicros, type ModelPrice, type TokenUsage } from "@/lib/ai/models";
 import { PIPELINE_TOOLS, SYSTEM_PROMPT } from "./prompts/system";
+import { SAME_MEANING_INPUT_TOKENS, SAME_MEANING_MAX_PAIRS, SAME_MEANING_OUTPUT_TOKENS, SAME_MEANING_VOTES } from "./same-meaning";
 
 export type CorpusSection = { position: number; locator: string; heading: string | null; text: string };
 export type CorpusSource = {
@@ -116,10 +117,15 @@ export const INSTRUCTION_TOKENS = 1_150;
 export const factsOutputTokens = (corpusTokens: number, max = 32_000) => Math.min(max, THINKING_TOKENS + 1_000 + Math.ceil(corpusTokens * 0.08));
 /** P11 added the opener, play facts and own cards, and catalog item texts to stage 2 (about 2,500 more output tokens). */
 export const PLAYBOOK_OUTPUT_TOKENS = THINKING_TOKENS + 6_500;
-/** Stage 2's instruction with the play list (P11; 19 plays since O1; KQ3 playbook-v7 about 2,320): larger than the facts instruction. */
-export const PLAYBOOK_INSTRUCTION_TOKENS = 2_350;
+/**
+ * Stage 2's instruction with the play list (P11; 19 plays since O1; playbook-v8 about 2,780 with no_longer_true, v7
+ * was 2,320): larger than the facts instruction. The earlier suggestions and changed sources of an update are counted
+ * with the data.
+ */
+export const PLAYBOOK_INSTRUCTION_TOKENS = 2_850;
 
-export type StageEstimate = { stage: "facts" | "playbook"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };
+/** "same_meaning": the check after stage 2 on the light model (same-meaning.ts), at its most pairs. */
+export type StageEstimate = { stage: "facts" | "playbook" | "same_meaning"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };
 export type AnalysisEstimate = { stages: StageEstimate[]; tokens: number; costMicros: number };
 
 const zero = (): Required<TokenUsage> => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 });
@@ -155,6 +161,8 @@ export function estimateAnalysis(p: {
   /** PDFs stage 1 also reads as pages (uncached input, sent once). */
   documentTokens?: number;
   model: string;
+  /** The light model of the same-meaning check after stage 2; left out: the check is not estimated. */
+  lightModel?: string;
   prices?: Record<string, ModelPrice>;
 }): AnalysisEstimate {
   const factsTokens = p.factsCorpusTokens ?? p.corpusTokens;
@@ -197,6 +205,12 @@ export function estimateAnalysis(p: {
     }
     u.outputTokens = PLAYBOOK_OUTPUT_TOKENS;
     stages.push({ stage: "playbook", model: p.model, calls: 1, usage: u, costMicros: estimateCostMicros(p.model, u, p.prices) ?? 0 });
+    if (p.lightModel) {
+      // The worst case: every pair asked, every vote with full items.
+      const calls = SAME_MEANING_MAX_PAIRS * SAME_MEANING_VOTES;
+      const c = { ...zero(), inputTokens: calls * SAME_MEANING_INPUT_TOKENS, outputTokens: calls * SAME_MEANING_OUTPUT_TOKENS };
+      stages.push({ stage: "same_meaning", model: p.lightModel, calls, usage: c, costMicros: estimateCostMicros(p.lightModel, c, p.prices) ?? 0 });
+    }
   }
   return { stages, tokens: stages.reduce((s, x) => s + total(x.usage), 0), costMicros: stages.reduce((s, x) => s + x.costMicros, 0) };
 }

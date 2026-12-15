@@ -116,8 +116,7 @@ export type StageInputs = {
 
 /** The view for one lead from its facts (pure). */
 export function stageView(i: StageInputs): LeadStageView {
-  // The step as the chat counts it (a step's own questions when a company moved one; lib/agent/step-content.ts).
-  const r = deriveStage({ ...i.facts, playbook: i.playbook, fields: i.deal?.fields, objections: i.deal?.objections, agentMessages: i.agentMessages, stepQuestions: true });
+  const r = deriveStage({ ...i.facts, playbook: i.playbook, fields: i.deal?.fields, objections: i.deal?.objections, agentMessages: i.agentMessages });
   const steps = leadSteps(i.playbook);
   const agentStep = steps.find((s) => s.id === r.step.id) ?? steps[0]!;
   // The agent stops selling once the form is out ("after"), but for the seller the deal stays on Order form until it
