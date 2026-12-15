@@ -45,3 +45,9 @@ export function playsWithStoredActs<P extends Pick<Playbook, "plays">>(next: P, 
   }));
   return changed ? { ...next, plays } : next;
 }
+
+/**
+ * Whether a card's offer reading differs from the reading calls use until Voice mirrors offer moves (lib/agent/core/offer-gate.ts offerOpen
+ * without cardMoves): an offer move on a card other than "Too expensive", or a "Too expensive" card with none (pure).
+ */
+export const offerDiffersOnCalls = (play: string, hasOfferMove: boolean): boolean => hasOfferMove !== (play === "too_expensive");

@@ -29,9 +29,10 @@ const O7_HELP = "The agent offers what your Offers list allows, in that list's o
 const O7_NONE = "This card has no offer step, so the agent makes no price offer here.";
 const O8 = "Offers are made where your cards have an offer step. What may be offered, and up to how much, is set here.";
 const OFFER = { defaultActs: DEFAULT_PLAY_ACTS.too_expensive!, words: OFFER_MOVE_DEFAULT, offersHref: "/app/polar/setup/playbook/offers" };
-const render = (own: PlayCard | null, play: "too_expensive" | "value" = "too_expensive") => renderToStaticMarkup(
+const render = (own: PlayCard | null, play: "too_expensive" | "value" | "competitor" = "too_expensive", takesCalls = false) => renderToStaticMarkup(
   <PlayForm slug="polar" playKey={play} title={DEFAULT_PLAYS[play].title} defaultCard={DEFAULT_PLAYS[play]} initialFacts={[]} initialOwn={own}
-    elsewhere={[]} labHref="/lab" suggestionNote={null} offer={play === "too_expensive" ? OFFER : undefined} />,
+    elsewhere={[]} labHref="/lab" suggestionNote={null} takesCalls={takesCalls}
+    offer={play === "value" ? undefined : { ...OFFER, defaultActs: DEFAULT_PLAY_ACTS[play] ?? DEFAULT_PLAYS[play].do.map(() => null) }} />,
 );
 const hidden = (html: string, name: string) => html.match(new RegExp(`<input type="hidden" name="${name.replace(/\./g, "\\.")}" value="([^"]*)"/>`))?.[1] ?? null;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
@@ -120,6 +121,26 @@ describe("an own card: the moves as rows", () => {
       ok: true, value: { when: "w", do: ["Ask.", "Thank.", OFFER_MOVE_DEFAULT], example: "e", notThis: "n", acts: [null, null, { kind: "offer" }] },
     });
     expect(movesText([{ id: 1, text: "two\nlines", offer: false }])).toBe("two lines");
+  });
+});
+
+describe("the calls note (Voice, 15 Dec 2026): only when the company takes calls and the card reads differently on calls", () => {
+  const NOTE = "On calls the agent offers only on a price objection for now.";
+  it("the approved text, EN and HE", () => {
+    expect(t("playbook.play.offer_calls")).toBe(NOTE);
+    expect(t("playbook.play.offer_calls", undefined, "he")).toContain("שיחות קוליות");
+  });
+  it.each([
+    ["\"Too expensive\" with no offer move, takes calls", () => render(card(["a", "b"], [null, null]), "too_expensive", true), true],
+    ["\"Too expensive\" with no offer move, no calls", () => render(card(["a", "b"], [null, null]), "too_expensive", false), false],
+    ["\"Too expensive\" with its offer move first, takes calls", () => render(card(["a", "b"], [{ kind: "offer" }, null]), "too_expensive", true), false],
+    ["another objection's card with an offer move, takes calls", () => render(card(["a", "b"], [null, { kind: "offer" }]), "competitor", true), true],
+    ["another objection's card without one, takes calls", () => render(card(["a", "b"], [null, null]), "competitor", true), false],
+    ["the default card, takes calls", () => render(null, "too_expensive", true), false],
+  ] as const)("%s", (_t, html, shown) => {
+    const h = html();
+    expect(h.includes('data-calls-note="offer-move"')).toBe(shown);
+    if (shown) expect(h).toMatch(/class="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note="offer-move"><svg[^>]*>.*?<\/svg><span dir="auto">On calls the agent offers only on a price objection for now\.<\/span>/);
   });
 });
 
