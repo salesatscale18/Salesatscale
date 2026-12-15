@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { messages, t, type MessageKey } from "@/lib/i18n";
@@ -18,21 +18,34 @@ function words(key: string, part: string, fallback: string, vars?: Record<string
 
 /**
  * One section of sales settings (design "Write your own", 15 Dec 2026, A7), the same for every group: each setting
- * with its title, a small tag "The app enforces this" or "Said to the agent" (its `kind`), its options as radios with
- * their one-line description, the default marked. A setting with `ownText` has "Write your own" as its last option;
- * chosen, it opens one text box (dir auto, a counter, "Start from the standard text" while empty) with the fixed lines
- * under it. A setting calls do not read yet (`callsRead: false`) says so ("Chat only for now"). Settings that touch money
- * ask once before Save writes the draft; the server checks everything again (`save`).
+ * with its title, a small tag "The app enforces this" (lock icon) or "Said to the agent" (speech icon) by its `kind`,
+ * its options as radios with their one-line description, the default marked. Settings that touch money ask once before
+ * Save writes the draft; the server checks everything again (`save`).
+ *
+ * "Write your own": a setting with `ownText` has it as its last option; chosen, it opens one text box (two rows, dir
+ * auto, "Start from the standard text" while empty) with the same layout for every setting (UX review, 15 Dec 2026),
+ * no bullets: the hint and the counter; what it is and what wins in one line, with a quiet "What always applies" that
+ * opens the platform's fixed part of the rule (the only per-setting content: `playbook.settings.<key>.always`) and the
+ * limits of an own text; then "Try it in the test lab". Empty texts:
+ * - when "Write your own" is one of several options (a radio), choosing it means writing something: an empty text is
+ *   refused at save ("Write your sentence, or choose one of the ready options."), never read as the standard text;
+ * - when a field is free text only (no options, like the price presentation), empty means the standard text.
+ *
+ * Calls: a said setting calls do not read yet (`callsRead: false`) shows the amber "Chat only for now" note only when
+ * the chosen option is not the default and the company takes calls (`takesCalls`, the rule Make live uses:
+ * lib/agent/service.ts takesCalls); with the default chosen, calls and chat already agree, so there is no note.
  * `values`: the draft's resolved settings (with the own texts); `texts`: the draft's own texts; `standard`: the
  * platform's sentence of each setting with own text (what "Start from the standard text" copies).
  */
-export function SettingsSection({ slug, keys, values, texts, standard = {}, labHref, save: saveAction, head, mark }: {
+export function SettingsSection({ slug, keys, values, texts, standard = {}, labHref, takesCalls = false, save: saveAction, head, mark }: {
   slug: string;
   keys: readonly string[];
   values: Record<string, string>;
   texts: Record<string, string>;
   standard?: Record<string, string>;
   labHref: string;
+  /** The company takes calls (lib/agent/service.ts takesCalls, worked out on the server). */
+  takesCalls?: boolean;
   save: (slug: string, settings: Record<string, string>, texts: Record<string, string>) => Promise<SettingsSaveResult>;
   head: { id: string; title: string; sub: string };
   /** Test hooks: the section's data attribute and the prefix of its status, confirm and error hooks. */
@@ -90,6 +103,7 @@ export function SettingsSection({ slug, keys, values, texts, standard = {}, labH
               <legend className="pb-prices__legend">
                 {words(key, "title", def.title)}{" "}
                 <span className="sas-pill pb-prices__kind" data-kind={def.kind} title={t(def.kind === "said" ? "playbook.settings.kind.said_help" : "playbook.settings.kind.enforced_help")}>
+                  <Icon name={def.kind === "said" ? "message-circle" : "lock"} />
                   {t(def.kind === "said" ? "playbook.settings.kind.said" : "playbook.settings.kind.enforced")}
                 </span>
               </legend>
@@ -116,7 +130,11 @@ export function SettingsSection({ slug, keys, values, texts, standard = {}, labH
                   onChange={(v) => { setOwn({ ...own, [key]: v }); touched(); }}
                 />
               ) : null}
-              {!def.callsRead && def.kind === "said" ? <span className="sas-small pb-muted" data-calls-note="">{words(key, "calls", "")}</span> : null}
+              {!def.callsRead && def.kind === "said" && takesCalls && chosen[key] !== def.default ? (
+                <div className="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note="">
+                  <Icon name="alert-triangle" /><span dir="auto">{words(key, "calls", "")}</span>
+                </div>
+              ) : null}
               {err ? <span className="sas-error" id={`pb-set-${key}-error`}>{err}</span> : null}
             </fieldset>
           );
@@ -150,13 +168,16 @@ export function SettingsSection({ slug, keys, values, texts, standard = {}, labH
 }
 
 /**
- * "Write your own": the company's sentence (one line once saved; at most `ownText.max` characters), the counter, the
- * quiet "Start from the standard text" while it is empty, and the fixed lines that say what stays above it.
+ * "Write your own": the company's sentence (one line once saved; at most `ownText.max` characters), the hint and the
+ * counter, the quiet "Start from the standard text" while it is empty, then the standard layout for every setting: one
+ * line (what it is, what wins) with the quiet disclosure "What always applies", and the test lab line.
  */
 function OwnText({ def, value, standard, invalid, disabled, labHref, onChange }: {
   def: SalesSettingDef; value: string; standard: string; invalid: boolean; disabled: boolean; labHref: string; onChange: (v: string) => void;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const [always, setAlways] = useState(false);
+  const alwaysId = `${useId()}-always`;
   const max = def.ownText!.max;
   const id = `pb-set-${def.key}-own`;
   const startFromStandard = () => {
@@ -178,13 +199,22 @@ function OwnText({ def, value, standard, invalid, disabled, labHref, onChange }:
       {!value.trim() && standard ? (
         <span><button type="button" className="pb-link" onClick={startFromStandard} data-own-start="">{t("playbook.settings.own_start")}</button></span>
       ) : null}
-      <ul className="sas-small pb-prices__own-lines" data-own-lines="">
-        <li>{t("playbook.settings.own_reads", { about: words(def.key, "about", def.ownText!.about) })}</li>
-        <li>{t("playbook.settings.own_always", { always: words(def.key, "always", "") })}</li>
-        <li>{t("playbook.settings.own_limits")}</li>
-        <li>{t("playbook.settings.own_not_checked")}</li>
-        <li>{t("playbook.settings.own_try")} <a className="pb-link" href={labHref}>{t("playbook.settings.open_lab")}</a></li>
-      </ul>
+      <div className="sas-small pb-prices__own-lines" data-own-lines="">
+        <p data-own-reads="">
+          {t("playbook.settings.own_reads")}{" "}
+          <button
+            type="button" className="pb-link pb-link--muted pb-prices__own-toggle" aria-expanded={always} aria-controls={alwaysId}
+            onClick={() => setAlways(!always)} data-own-always-toggle=""
+          >
+            {t("playbook.settings.own_always_toggle")}<Icon name={always ? "chevron-up" : "chevron-down"} />
+          </button>
+        </p>
+        <div className="pb-prices__own-always" id={alwaysId} hidden={!always} data-own-always="">
+          <p>{t("playbook.settings.own_always", { always: words(def.key, "always", "") })}</p>
+          <p>{t("playbook.settings.own_limits")}</p>
+        </div>
+        <p data-own-try="">{t("playbook.settings.own_try")} <a className="pb-link" href={labHref}>{t("playbook.settings.open_lab")}</a></p>
+      </div>
     </div>
   );
 }

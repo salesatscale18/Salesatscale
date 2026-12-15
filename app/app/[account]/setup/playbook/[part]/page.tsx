@@ -28,6 +28,7 @@ import { AGENT_SETTINGS, PRICES_QUOTE_SETTINGS, salesSettingsOf, salesSettingsWi
 import { settingTextOf } from "@/lib/sales-core";
 import { CHAT_QUESTIONS_PACKING } from "@/lib/agent/v2/said-settings";
 import { AgentSettingsSection } from "../agent-settings";
+import { takesCalls } from "@/lib/agent/service";
 
 /** The notice cookie, or nothing outside a request (render tests). */
 async function noticeCookie(): Promise<string | undefined> {
@@ -81,7 +82,7 @@ export default async function PlaybookPartPage({ params, searchParams }: { param
             {...base} p={p} voice={voice}
             names={{ rows, source: p.agentName, notice: asWritten.length ? t("names.as_written_notice", { languages: asWritten.join(", ") }) : null, marketsHref: `${data.base}/markets` }}
           />
-          <AgentSettingsSection slug={account.slug} values={settingValues} texts={ownTexts} standard={{ questions_per_message: CHAT_QUESTIONS_PACKING.one }} labHref={data.lab} />
+          <AgentSettingsSection slug={account.slug} values={settingValues} texts={ownTexts} standard={{ questions_per_message: CHAT_QUESTIONS_PACKING.one }} labHref={data.lab} takesCalls={takesCalls(account)} />
         </>
       );
       preview = <AgentPreview p={opener} account={names} langs={langs} />;
