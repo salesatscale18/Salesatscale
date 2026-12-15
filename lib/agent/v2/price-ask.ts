@@ -78,12 +78,12 @@ export function chatPriceAsks(buyerLines: readonly { body: string; at: Date }[],
   return { counter, line, thisLine: line >= 0 && lines.has(line), volume: volumeAskOf(buyerLines.map((l) => l.body)) };
 }
 
-/** A field still needed for the quote, with how often it was asked. */
-export type MissingField = { label: string; asked: number };
+/** A field still needed for the quote, with how often it was asked; `mustHave`: marked "Must have" (design 2C). */
+export type MissingField = { label: string; asked: number; mustHave?: true };
 
 /** The fields still needed for the quote, each with how often it was asked (lib/agent/core/stage.ts missingForQuote). */
 export const missingFieldsOf = (playbook: Pick<Playbook, "fields">, fields: Record<string, DealFieldValue> | null | undefined): MissingField[] =>
-  missingForQuote(playbook, fields).map((f) => ({ label: f.label, asked: askedCount(fields, f.key) }));
+  missingForQuote(playbook, fields).map((f) => ({ label: f.label, asked: askedCount(fields, f.key), ...(f.ifNoAnswer === "must_have" ? { mustHave: true as const } : {}) }));
 
 /**
  * What a price question opens on a chat: priceAskStep (lib/sales-core) with the setting `unit_prices_when` (`when`;
@@ -94,13 +94,26 @@ export type ChatPriceStep =
   | { kind: "quote" }
   | { kind: "ask_missing"; missing: string[] }
   | { kind: "unit_prices"; missing: string[] }
-  | { kind: "assume"; missing: string[] };
+  | { kind: "assume"; missing: string[] }
+  /** Every missing field was asked twice and one is marked "Must have" (design 2C): no quote without it. `missing`: those. */
+  | { kind: "must_have"; missing: string[] };
 
 export function chatPriceStep(asks: number, missing: readonly MissingField[], when?: UnitPricesWhen): ChatPriceStep {
   const step = priceAskStep(asks, missing.map((m) => m.label), when);
-  if (step.kind !== "quote" && missing.length && missing.every((m) => m.asked >= 2)) return { kind: "assume", missing: step.missing };
+  if (step.kind !== "quote" && missing.length && missing.every((m) => m.asked >= 2)) {
+    // "assume" only when every missing field allows it (2C); a "Must have" field asked twice ends in no quote.
+    const must = missing.filter((m) => m.mustHave).map((m) => m.label);
+    return must.length ? { kind: "must_have", missing: must } : { kind: "assume", missing: step.missing };
+  }
   return step;
 }
+
+/**
+ * M3 and M4 (owner-approved wording, 15 Dec 2026): a "Must have" field still unknown after two asks: no quote, a call
+ * with the seller's call role (request_callback) or a hand-over. `callWith`: lib/agent/core/call-role.ts callRoleOf.
+ */
+export const mustHaveNext = (labels: readonly string[], callWith: string) =>
+  `no quote without it: say plainly that you cannot give an exact price without it, and offer a call with ${callWith} (request_callback), or hand over if this seller's rules say so (must have, asked twice: ${labels.join(", ")})`;
 
 /**
  * One price gate for a V2 chat (owner, 14 Dec 2026, P1 of the paid check): a recorded price question alone (no quote,
@@ -184,7 +197,8 @@ export function unitPricesVatWords(s?: VatSettings): string {
 
 /** The one action a price step leaves open, as a result's `next` and the per-turn "Price question" line say it. */
 export const CHAT_PRICE_NEXT = {
-  quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)",
+  // Q5 (owner-approved wording, 15 Dec 2026): a quantity the buyer has not given is asked, never invented.
+  quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead",
   ask: (missing: readonly string[]) => `ask for what the quote still needs, in your own words, saying it is so you can give the price ${stillMissing(missing)}`,
   unitPrices: (missing: readonly string[], s?: VatSettings) =>
     `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for what the quote still needs ${stillMissing(missing)}`,
@@ -198,8 +212,11 @@ export const CHAT_PRICE_NEXT = {
     `say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it ${stillMissing(missing)}${again ? "; if they would rather not say now, offer a call back from the team or carry on with what they want to know" : ""}`,
 } as const;
 
-/** The settings a chat price step reads: the VAT settings and `unit_prices_when` (absent: the defaults). */
-export type ChatPriceSettings = VatSettings & { readonly unit_prices_when?: UnitPricesWhen };
+/**
+ * The settings a chat price step reads: the VAT settings and `unit_prices_when` (absent: the defaults), and `callWith`
+ * (the seller's call role, for a "Must have" step; absent: the default role).
+ */
+export type ChatPriceSettings = VatSettings & { readonly unit_prices_when?: UnitPricesWhen; readonly callWith?: string };
 
 /**
  * The `next` of a step. `unitPrices`: whether price_question carries them (none in the price list: ask instead).
@@ -216,6 +233,8 @@ export function chatPriceNext(step: ChatPriceStep, unitPrices = true, s?: ChatPr
       return unitPrices ? CHAT_PRICE_NEXT.unitPrices(step.missing, s) : CHAT_PRICE_NEXT.ask(step.missing);
     case "assume":
       return CHAT_PRICE_NEXT.assume(step.missing);
+    case "must_have":
+      return mustHaveNext(step.missing, s?.callWith ?? callRoleOf(null));
   }
 }
 

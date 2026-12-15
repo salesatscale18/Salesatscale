@@ -345,9 +345,16 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
   // editor's: the one-page form, a part, a row change, the assistant), so no other writer moves a question back.
   const storedStep = new Map((current.fields ?? []).filter((f) => f.step).map((f) => [f.key, f.step!] as const));
   const sentStep = new Set(input.fields.filter((r) => r.step !== undefined && r.key).map((r) => r.key!.trim()));
-  const rest = storedStep.size
+  const withSteps = storedStep.size
     ? { ...parsedRest, fields: parsedRest.fields.map((f) => (f.stage !== "before_order_form" && !f.step && !sentStep.has(f.key) && storedStep.has(f.key) ? { ...f, step: storedStep.get(f.key)! } : f)) }
     : parsedRest;
+  // "If the buyer does not answer" (design 2C): likewise, a row sent without it keeps the stored value of its key (only
+  // while it is still needed for the quote).
+  const storedNoAnswer = new Set((current.fields ?? []).filter((f) => f.ifNoAnswer === "must_have").map((f) => f.key));
+  const sentNoAnswer = new Set(input.fields.filter((r) => r.ifNoAnswer !== undefined && r.key).map((r) => r.key!.trim()));
+  const rest = storedNoAnswer.size
+    ? { ...withSteps, fields: withSteps.fields.map((f) => (f.stage === "before_quote" && !f.ifNoAnswer && !sentNoAnswer.has(f.key) && storedNoAnswer.has(f.key) ? { ...f, ifNoAnswer: "must_have" as const } : f)) }
+    : withSteps;
   const keepOpener = input.opener === undefined ? current.opener : opener;
   const keepPlays = input.plays === undefined ? current.plays : plays;
   // The seller's own name versions (C2): the languages sent replace the stored ones ("" = Reset); the others are kept.
@@ -557,7 +564,10 @@ export function storedRowsInput(p: Playbook): PlaybookRowsInput {
     goal: p.goal,
     tone: p.tone,
     outcomes: { orderForm: !!p.outcomes?.orderForm, bankTransfer: !!p.outcomes?.bankTransfer, meeting: !!p.outcomes?.meeting },
-    fields: p.fields.map((f) => ({ key: f.key || undefined, label: f.label, stage: f.stage, example: f.example ?? "", hint: f.hint || undefined, ...(f.step ? { step: f.step } : {}) })),
+    fields: p.fields.map((f) => ({
+      key: f.key || undefined, label: f.label, stage: f.stage, example: f.example ?? "", hint: f.hint || undefined, ...(f.step ? { step: f.step } : {}),
+      ...(f.ifNoAnswer === "must_have" ? { ifNoAnswer: f.ifNoAnswer } : {}),
+    })),
     objections: p.objections.map((x) => ({ objection: x.objection, answer: x.answer, source: x.source ?? "" })),
     maxDiscount: String(p.maxDiscountBp / 100),
     offerMeetingWhen: p.offerMeetingWhen,
@@ -735,7 +745,8 @@ export function readPlaybookChange(raw: unknown): PlaybookChange | null {
     if (l === "fields") {
       const label = str(o.label);
       const stage = str(o.stage);
-      return label === null || stage === null ? null : { key: str(o.key) || undefined, label, stage, example: str(o.example) ?? "", hint: str(o.hint) || undefined };
+      const ifNoAnswer = str(o.ifNoAnswer);
+      return label === null || stage === null ? null : { key: str(o.key) || undefined, label, stage, example: str(o.example) ?? "", hint: str(o.hint) || undefined, ...(ifNoAnswer !== null ? { ifNoAnswer } : {}) };
     }
     const en = str(o.en);
     return en === null ? null : { en, he: str(o.he) ?? "" };
@@ -811,7 +822,7 @@ export type QuestionNeed = "quote" | "pitch" | "extra" | "form";
 /** A question of a step: a playbook field by its key, or one of the step's extra questions by its place. */
 export type QuestionRef = { field: string } | { extra: number };
 /** A question as the editor sends it (the fields "What it asks" has: name, what it is for, example question, hint). */
-export type QuestionItem = { label: string; need: QuestionNeed; example?: string; hint?: string };
+export type QuestionItem = { label: string; need: QuestionNeed; example?: string; hint?: string; /** "If the buyer does not answer" (2C; needed for the quote only); absent: kept as stored. */ ifNoAnswer?: "assume" | "must_have" };
 
 /**
  * ONE change to a step's questions. `step`: the step it is in. `add` puts a new question at the end of the step;
@@ -889,6 +900,7 @@ export function buildDraftQuestions(current: StepsDraft, change: StepQuestionCha
   const fieldRow = (item: QuestionItem, key?: string, step = change.step) => ({
     ...(key ? { key } : {}), label: item.label, stage: ROLE_OF[item.need as Exclude<QuestionNeed, "extra">], example: item.example ?? "",
     ...(item.hint !== undefined ? { hint: item.hint || undefined } : {}), step: item.need === "form" ? "" : stored(step),
+    ...(item.ifNoAnswer !== undefined ? { ifNoAnswer: item.ifNoAnswer } : {}),
   });
   const pushExtra = (id: string, text: string) => {
     const qs = extrasOf(id);
@@ -917,7 +929,10 @@ export function buildDraftQuestions(current: StepsDraft, change: StepQuestionCha
       if (i < 0 && x < 0) return bad(change.ref);
       if (i >= 0 && change.item.need !== "extra") {
         const old = rows[i];
-        rows[i] = { ...fieldRow(change.item, old.key), hint: change.item.hint !== undefined ? change.item.hint || undefined : old.hint, step: old.step };
+        rows[i] = {
+          ...fieldRow(change.item, old.key), hint: change.item.hint !== undefined ? change.item.hint || undefined : old.hint, step: old.step,
+          ...(change.item.ifNoAnswer === undefined && old.ifNoAnswer !== undefined ? { ifNoAnswer: old.ifNoAnswer } : {}),
+        };
       } else if (i >= 0) {
         rows.splice(i, 1);
         pushExtra(change.step, change.item.label);
@@ -1035,6 +1050,7 @@ export function readStepQuestionChange(raw: unknown): StepQuestionChange | null 
       label: v.label.slice(0, 1000), need: v.need as QuestionNeed,
       ...(typeof v.example === "string" ? { example: v.example.slice(0, 1000) } : {}),
       ...(typeof v.hint === "string" ? { hint: v.hint.slice(0, 1000) } : {}),
+      ...(v.ifNoAnswer === "assume" || v.ifNoAnswer === "must_have" ? { ifNoAnswer: v.ifNoAnswer } : {}),
     };
   };
   switch (raw.op) {

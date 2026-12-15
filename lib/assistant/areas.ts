@@ -1023,7 +1023,7 @@ function newItem(account: SellerAccount, op: Op) {
 const NEW_ITEM_ROWS = ["name", "kind", "unit", "description", "plainName", "valueLine", "active", "availabilityNote"] as const;
 
 const itemShown = (i: CatalogItem) => `${i.name}${i.active ? "" : " (inactive)"}`;
-const itemFull = (i: CatalogItem) => JSON.stringify([i.name, i.description, i.plainName, i.valueLine, i.unit, i.unitCustom, i.kind, i.active, i.availabilityNote, i.customPricingFromQty]);
+const itemFull = (i: CatalogItem) => JSON.stringify([i.name, i.description, i.plainName, i.valueLine, i.unit, i.unitCustom, i.kind, i.active, i.availabilityNote, i.customPricingFromQty, i.quoteQty]);
 const pct = (bp: number) => `${bp / 100}%`;
 
 /** The catalog's publish card: each added, removed or changed item, the rules and the tax, published against draft. */

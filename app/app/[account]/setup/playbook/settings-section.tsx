@@ -5,6 +5,7 @@ import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { messages, t, type MessageKey } from "@/lib/i18n";
 import { OWN_TEXT_VALUE, salesSettingDef, type SalesSettingDef } from "@/lib/sales-core";
+import { OptionCard, SettingKindTag } from "./setting-cards";
 import "./playbook.css";
 
 /** What a section's save returns: done (with the draft's version number and the texts as stored), or errors keyed `settings.<key>`. */
@@ -19,7 +20,8 @@ function words(key: string, part: string, fallback: string, vars?: Record<string
 /**
  * One section of sales settings (design "Write your own", 15 Dec 2026, A7), the same for every group: each setting
  * with its title, a small tag "The app enforces this" (lock icon) or "Said to the agent" (speech icon) by its `kind`,
- * its options as radios with their one-line description, the default marked. Settings that touch money ask once before
+ * its options as radios with their one-line description, the default marked (the tag and the option cards are shared:
+ * setting-cards.tsx). Settings that touch money ask once before
  * Save writes the draft; the server checks everything again (`save`).
  *
  * "Write your own": a setting with `ownText` has it as its last option; chosen, it opens one text box (two rows, dir
@@ -102,26 +104,17 @@ export function SettingsSection({ slug, keys, values, texts, standard = {}, labH
             <fieldset key={key} className="pb-prices__setting" data-setting={key} aria-describedby={err ? `pb-set-${key}-error` : undefined}>
               <legend className="pb-prices__legend">
                 {words(key, "title", def.title)}{" "}
-                <span className="sas-pill pb-prices__kind" data-kind={def.kind} title={t(def.kind === "said" ? "playbook.settings.kind.said_help" : "playbook.settings.kind.enforced_help")}>
-                  <Icon name={def.kind === "said" ? "message-circle" : "lock"} />
-                  {t(def.kind === "said" ? "playbook.settings.kind.said" : "playbook.settings.kind.enforced")}
-                </span>
+                <SettingKindTag kind={def.kind} />
               </legend>
               <div className="pb-prices__options">
                 {def.options.map((o) => (
-                  <label key={o.value} className="pb-prices__option" data-option={o.value} data-on={chosen[key] === o.value ? "" : undefined}>
-                    <input
-                      type="radio" name={`settings.${key}`} value={o.value} checked={chosen[key] === o.value} disabled={pending}
-                      onChange={() => { setChosen({ ...chosen, [key]: o.value }); touched(); }}
-                    />
-                    <span className="pb-prices__text">
-                      <span className="pb-prices__label">
-                        {words(key, `${o.value}.label`, o.label)}
-                        {o.value === def.default ? <span className="pb-muted" data-default=""> {t(mark.prefix === "prices" ? "playbook.prices.default" : "playbook.settings.default")}</span> : null}
-                      </span>
-                      <span className="sas-small">{words(key, `${o.value}.description`, o.description)}</span>
-                    </span>
-                  </label>
+                  <OptionCard
+                    key={o.value} name={`settings.${key}`} value={o.value} checked={chosen[key] === o.value} disabled={pending}
+                    onChange={() => { setChosen({ ...chosen, [key]: o.value }); touched(); }}
+                    label={words(key, `${o.value}.label`, o.label)}
+                    defaultMark={o.value === def.default ? t(mark.prefix === "prices" ? "playbook.prices.default" : "playbook.settings.default") : undefined}
+                    description={words(key, `${o.value}.description`, o.description)}
+                  />
                 ))}
               </div>
               {def.ownText && chosen[key] === OWN_TEXT_VALUE ? (

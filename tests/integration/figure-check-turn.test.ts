@@ -113,7 +113,7 @@ describe("reply figure check (text chat)", () => {
       say("The total for your setup today is ₪1,392.40. Shall I send the order form?"),
       say("I've asked the team to approve it, and I'll let you know here. Anything else I can help with?"),
     ]);
-    const r = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Sounds right, send it." });
+    const r = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Sounds right, 2 sensors, send it." });
     expect(r).toMatchObject({ status: "replied", text: "I've asked the team to approve it, and I'll let you know here. Anything else I can help with?" });
     expect(lastUserText(llm.requests[4])).toMatch(/Your reply states 1,392\.40, but the quote waits for the team's approval: no total or price for it may be given yet\./);
     const [held] = await db.select().from(toolCalls).where(and(eq(toolCalls.conversationId, c.conversationId), eq(toolCalls.name, "create_quote")));
@@ -134,7 +134,7 @@ describe("reply figure check (text chat)", () => {
       say("The sensors come to ₪1,180.00 before VAT. Shall I send the order form?"),
       say("I've asked the team to approve it, and I'll let you know here."),
     ]);
-    await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Sounds right, send it." });
+    await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Sounds right, 2 sensors, send it." });
     const [held] = await db.select().from(toolCalls).where(and(eq(toolCalls.conversationId, c.conversationId), eq(toolCalls.name, "create_quote")));
     expect(held.result).toMatchObject({ status: "awaiting_seller_approval", lines: [{ sku: "SNS-200", name: "Wireless fridge sensor", qty: 2, charge: "one-time", total_before_vat: "₪1,180.00" }] });
     expect(lastUserText(llm.requests[3])).toMatch(/Your reply states 1,180\.00, but the quote waits for the team's approval/);

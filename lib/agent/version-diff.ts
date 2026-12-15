@@ -310,8 +310,16 @@ function diffQuestions(r: Rows, a: Playbook, b: Playbook) {
       r.text(`${name} · ${L("compare.item.hint")}`, s.a.hint, s.b.hint);
       // The step it belongs to (steps manager WP4; lib/agent/step-content.ts fieldStepOf): a row only when it moved.
       r.text(`${name} · ${L("compare.item.field_step")}`, fieldStepName(a, s.a), fieldStepName(b, s.b));
+      // "If the buyer does not answer" (design 2C): a row only when one side is "Must have" and they differ.
+      if (s.a.ifNoAnswer === "must_have" || s.b.ifNoAnswer === "must_have") r.text(`${name} · ${L("playbook.field.if_no_answer")}`, ifNoAnswerText(s.a), ifNoAnswerText(s.b));
     }
   }
+}
+
+/** A question's "If the buyer does not answer" as the screen names it; "" for a question not needed for the quote. */
+function ifNoAnswerText(f: PlaybookField): string {
+  if (f.stage !== "before_quote") return "";
+  return L(f.ifNoAnswer === "must_have" ? "playbook.field.if_no_answer.must_have" : "playbook.field.if_no_answer.assume");
 }
 
 /** The name of the step a question belongs to in a version (the screen's step name; "" for an unknown step). */
