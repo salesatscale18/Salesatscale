@@ -1,7 +1,7 @@
 /**
- * PROBE (investigation, 15 Dec 2026): on a lean voice call, what the model receives when the buyer asks the price ONCE
- * before any quote exists, by the sales setting `unit_prices_when` (lib/sales-core/settings.ts: up_front,
- * second_ask (default), with_quote_only). Documents today's behaviour; asserts what is true now, it changes nothing.
+ * On a lean voice call, what the model receives when the buyer asks the price ONCE before any quote exists, by the
+ * sales setting `unit_prices_when` (lib/sales-core/settings.ts: up_front, second_ask (default), with_quote_only).
+ * Started as a probe (15 Dec 2026); the Open step's prices line is the before-quote one since (owner-approved).
  *
  * Findings it pins:
  * - search_catalog / check_fit: lib/agent/tools.ts pricesOpen opens prices as soon as `_price_asked` is recorded
@@ -10,6 +10,8 @@
  *   model sees it, on every ask and every setting.
  * - update_deal_state's price_question carries unit prices only from the ask the setting opens them on.
  * - check_offer: refused, no quote yet.
+ * - A price question before any agent line (1 Open): the stage block's prices line is the before-quote one for the
+ *   setting (lib/voice-guarded/quote-flow.ts beforeQuotePrices), not the core's "Prices: allowed".
  * Polar demo seed, the guarded engine, PGlite and a scripted realtime model (ParityModel): no paid call.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +20,7 @@ import { agentVersions, users, type User } from "@/db/schema";
 import { runTool, type ToolContext } from "@/lib/agent/tools";
 import { SEARCH_PRICES_FOR_CALL, FIT_PRICES_FOR_CALL } from "@/lib/voice/engine";
 import { PRICE_NEXT, PRICE_NOTE_HEAD } from "@/lib/voice-guarded/price-question";
+import { PRICES_ALLOWED_LINE } from "@/lib/voice-guarded/quote-flow";
 import type { UnitPricesWhen } from "@/lib/sales-core";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { liveVersion, parityCall, parityConversation } from "../helpers/voice-parity";
@@ -27,6 +30,12 @@ const GPT = "openai/gpt-realtime-2.1";
 /** Any money figure as the tools or the spoken unit prices write it. */
 const MONEY = /₪|shekel|\bILS\b/;
 const MISSING = ["Number of sites", "Number of fridges and freezers"];
+/** The before-quote prices line a lean call's stage block has, by `unit_prices_when` (Understand's, and Open's since 15 Dec 2026). */
+const OPEN_PRICES_LINE: Record<UnitPricesWhen, string> = {
+  second_ask: "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives after a second price question.",
+  up_front: "Prices: totals only from create_quote; before it, only the unit prices update_deal_state gives for a price question.",
+  with_quote_only: "Prices: only from create_quote. State no price and no total before the quote is made.",
+};
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: TestDb;
@@ -152,14 +161,15 @@ describe("unit_prices_when second_ask (the default): the buyer asks the price ON
     await c.end();
   });
 
-  it("edge: a price question recorded before any agent line (stage 1 Open) reads the core's \"Prices: allowed\" line", async () => {
+  it("edge: a price question recorded before any agent line (stage 1 Open) reads the before-quote prices line", async () => {
     const { c } = await callWith("second_ask");
     await c.buyerSays("Hi. How much do your fridge sensors cost?");
     const r = (await c.tool("update_deal_state", save))!;
     const stage = String((r.facts as Record<string, unknown>).stage).split("\n");
     expect(stage[0]).toBe("## Stage now: 1 Open");
-    // Open is not a before-quote kind for beforeQuotePrices (lib/voice-guarded/quote-flow.ts): the line is not swapped.
-    expect(stage).toContain("Prices: allowed. Take every number from the tools.");
+    // Open takes the before-quote prices line too (lib/voice-guarded/quote-flow.ts beforeQuotePrices), as Understand does.
+    expect(stage).toContain(OPEN_PRICES_LINE.second_ask);
+    expect(stage).not.toContain(PRICES_ALLOWED_LINE);
     expect((r.facts as Record<string, unknown>).price_question).toEqual({ asks: 1, missing: MISSING });
     expect(JSON.stringify(r)).not.toMatch(MONEY);
     await c.end();
@@ -167,6 +177,20 @@ describe("unit_prices_when second_ask (the default): the buyer asks the price ON
 });
 
 describe("the other values of unit_prices_when, first ask", () => {
+  for (const when of ["up_front", "with_quote_only"] as const) {
+    it(`${when}: a price question before any agent line (1 Open) reads that setting's before-quote prices line`, async () => {
+      const { c } = await callWith(when);
+      await c.buyerSays("Hi. How much do your fridge sensors cost?");
+      const r = (await c.tool("update_deal_state", save))!;
+      const stage = String((r.facts as Record<string, unknown>).stage).split("\n");
+      expect(stage[0]).toBe("## Stage now: 1 Open");
+      expect(stage).toContain(OPEN_PRICES_LINE[when]);
+      expect(stage).not.toContain(PRICES_ALLOWED_LINE);
+      expect(JSON.stringify(r.next)).not.toMatch(MONEY);
+      await c.end();
+    });
+  }
+
   it("up_front: update_deal_state gives the unit prices on the first ask; search_catalog / check_fit still none", async () => {
     const { c, facts, got } = await firstAsk("up_front");
     expect(facts("update_deal_state").price_question).toMatchObject({ asks: 1, missing: MISSING, unit_prices: { items: expect.arrayContaining([{ item: "wireless fridge sensor", per: "device", price: "five hundred and ninety shekels" }]) } });
