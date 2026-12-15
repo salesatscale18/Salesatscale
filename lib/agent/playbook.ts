@@ -151,8 +151,11 @@ export const playMoves = (text: string): string[] => text.split(/\r?\n/).map((l)
  * its 1-based line in `do` as sent ("0" or empty: none). Sent: the card gets `acts` (one offer move at most, by
  * construction); an offer move left empty takes the platform's words (OFFER_MOVE_DEFAULT). Not sent: no `acts`, as
  * before.
+ * `untouched` (the play page's save, UX 15 Dec 2026): the moves of the card the editor opened (the stored own card and
+ * the platform default it may be a copy of). A move equal to one of them was not touched and is not held to the
+ * 300-character limit (the default "Too expensive" card has longer moves); a changed or added move is.
  */
-export function parsePlayCard(raw: { when: string; do: string | string[]; example: string; notThis: string; offerAt?: string }): { ok: true; value: PlayCard } | { ok: false; errors: Record<string, string> } {
+export function parsePlayCard(raw: { when: string; do: string | string[]; example: string; notThis: string; offerAt?: string }, opts: { untouched?: readonly string[] } = {}): { ok: true; value: PlayCard } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const when = raw.when.trim();
   const lines = Array.isArray(raw.do) ? raw.do : raw.do.split(/\r?\n/);
@@ -166,7 +169,7 @@ export function parsePlayCard(raw: { when: string; do: string | string[]; exampl
   else if (when.length > PLAY_CARD_MAX.when) errors.when = `Use ${PLAY_CARD_MAX.when} characters or fewer.`;
   // A wrong place for the offer is said once (above).
   if (!errors.do && (moves.length < PLAY_MOVES.min || moves.length > PLAY_MOVES.max)) errors.do = `Write ${PLAY_MOVES.min} to ${PLAY_MOVES.max} moves, one per line.`;
-  else if (!errors.do && moves.some((m) => m.length > PLAY_CARD_MAX.move)) errors.do = `Keep each move to ${PLAY_CARD_MAX.move} characters or fewer.`;
+  else if (!errors.do && moves.some((m) => m.length > PLAY_CARD_MAX.move && !opts.untouched?.some((u) => u.trim() === m))) errors.do = `Keep each move to ${PLAY_CARD_MAX.move} characters or fewer.`;
   if (!example) errors.example = "Write an example of a good reply.";
   else if (example.length > PLAY_CARD_MAX.example) errors.example = `Use ${PLAY_CARD_MAX.example} characters or fewer.`;
   if (!notThis) errors.notThis = "Write a reply the agent should avoid.";
@@ -332,7 +335,7 @@ export function parseOpenerRows(input: OpenerRowsInput, errors: PlaybookErrors):
  * `play.<key>.card` for a play over PLAY_CARD_MAX_CHARS as sent (playCardChars:
  * refused, never cut; lib/agent/play-limits.ts, owner 11 Dec 2026).
  */
-export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErrors): NonNullable<Playbook["plays"]>[PlayKey] {
+export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErrors, opts: { untouched?: readonly string[] } = {}): NonNullable<Playbook["plays"]>[PlayKey] {
   const at = `play.${key}`;
   const rows = r.facts ?? (r.content !== undefined ? [{ text: r.content }] : []);
   const facts: PlayFact[] = [];
@@ -351,7 +354,7 @@ export function parsePlayRow(key: PlayKey, r: PlayRowInput, errors: PlaybookErro
   if (r.own) {
     // An offer move only on an objection card that can hold one (offerMovePlay); elsewhere the place is ignored.
     const { offerAt, ...words } = r.own;
-    const card = parsePlayCard(offerMovePlay(key) && offerAt !== undefined ? { ...words, offerAt } : words);
+    const card = parsePlayCard(offerMovePlay(key) && offerAt !== undefined ? { ...words, offerAt } : words, opts);
     if (card.ok) own = card.value;
     else for (const [part, msg] of Object.entries(card.errors)) errors[`${at}.${part}`] = msg;
   }

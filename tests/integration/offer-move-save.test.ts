@@ -10,6 +10,7 @@ import { users, type PlayCard } from "@/db/schema";
 import { ensureDraftVersion, saveDraftPlaybook } from "@/lib/agent/service";
 import { savePlayForm } from "@/lib/agent/playbook-save";
 import { mergeSuggestionsReport } from "@/lib/pipeline/merge";
+import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { seedLeanAccount } from "../helpers/agent-lean";
 
@@ -79,5 +80,38 @@ describe("the card editor (savePlayForm with offerAt)", () => {
     const acc = await account(card({ acts: [null, OFFER, null] }));
     expect(await savePlayForm(db, acc, "too_expensive", form(MOVES))).toEqual({ ok: true });
     expect((await stored(acc))?.acts).toEqual([null, OFFER, null]);
+  });
+});
+
+describe("the 300-character limit applies to moves the company changed or added (UX, 15 Dec 2026)", () => {
+  const def = DEFAULT_PLAYS.too_expensive;
+  const entries = (moves: readonly string[], offerAt = "4"): [string, string][] => [
+    ["play.too_expensive.factsShown", "1"], ["play.too_expensive.own", "1"], ["play.too_expensive.when", def.when],
+    ["play.too_expensive.do", moves.join("\n")], ["play.too_expensive.example", def.example], ["play.too_expensive.notThis", def.notThis],
+    ["play.too_expensive.offerAt", offerAt],
+  ];
+  const fresh = async () => {
+    const acc = await seedLeanAccount(db, admin, `Oms${String.fromCharCode(97 + n++)}`);
+    await ensureDraftVersion(db, acc);
+    return acc;
+  };
+  it("the platform's default card has moves over 300 characters (unchanged text)", () => {
+    expect(def.do.filter((m) => m.length > 300).length).toBeGreaterThan(0);
+  });
+  it("a copy of the default card saves without edits, and again once it is the company's own", async () => {
+    const acc = await fresh();
+    expect(await savePlayForm(db, acc, "too_expensive", entries(def.do))).toEqual({ ok: true });
+    expect((await stored(acc))?.do).toEqual(def.do);
+    // Reordered (still untouched moves): saves.
+    expect(await savePlayForm(db, acc, "too_expensive", entries([def.do[1], def.do[0], ...def.do.slice(2)], "4"))).toEqual({ ok: true });
+  });
+  it("a long move edited to another text over 300, or a new move over 300, is refused", async () => {
+    const acc = await fresh();
+    const long = def.do.findIndex((m) => m.length > 300);
+    const edited = def.do.map((m, i) => (i === long ? `${m} And one more sentence.` : m));
+    const r = await savePlayForm(db, acc, "too_expensive", entries(edited));
+    expect(r).toMatchObject({ ok: false, errors: { "play.too_expensive.do": "Keep each move to 300 characters or fewer." } });
+    const added = await savePlayForm(db, acc, "too_expensive", entries([...def.do.slice(0, 6), "x".repeat(301)]));
+    expect(added).toMatchObject({ ok: false, errors: { "play.too_expensive.do": "Keep each move to 300 characters or fewer." } });
   });
 });
