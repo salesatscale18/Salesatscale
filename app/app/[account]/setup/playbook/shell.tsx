@@ -92,12 +92,17 @@ function PartPicker({ data, part }: { data: PlaybookData; part: PlaybookPart }) 
  * column on the right (S3: Agent, Opening, After the order); parts without
  * one keep the single ~760px column.
  */
-export function PartShell({ data, part, notice, preview, children, label, after }: {
+export function PartShell({ data, part, notice, preview, children, label, after, wide }: {
   data: PlaybookData; part: PlaybookPart; notice?: ReactNode; preview?: ReactNode; children: ReactNode;
   /** A page under the part with its own breadcrumb and title (a flow step): no part card header; the panel's name. */
   label?: string;
   /** Cards of their own under the part's card, above Previous / Next (a flow step's "What to find out"). */
   after?: ReactNode;
+  /**
+   * The full width (setup map, UX ruling 13): the part menu folds away and "All of the playbook" stays as the back
+   * link above the part. No preview column.
+   */
+  wide?: boolean;
 }) {
   const { previous, next } = partNeighbours(part, data.questionsInSteps);
   return (
@@ -105,10 +110,11 @@ export function PartShell({ data, part, notice, preview, children, label, after 
       <PlaybookHeader data={data} />
       {notice}
       <PreviewProvider>
-        <div className="pb-part-layout" data-part-view={part} data-with-preview={preview ? "" : undefined}>
-          <PartMenu data={data} part={part} />
-          <PartPicker data={data} part={part} />
+        <div className="pb-part-layout" data-part-view={part} data-with-preview={preview && !wide ? "" : undefined} data-wide={wide ? "" : undefined}>
+          {wide ? null : <PartMenu data={data} part={part} />}
+          {wide ? null : <PartPicker data={data} part={part} />}
           <div className="pb-part-main sas-stack-4">
+            {wide ? <a className="pb-menu__home pb-part-back" href={data.home} data-testid="part-back"><Icon name="chevron-left" />{t("playbook.menu.home")}</a> : null}
             <section className="sas-panel pb-part" {...(label ? { "aria-label": label } : { "aria-labelledby": "pb-part-h" })}>
               {label ? null : (
                 <div className="pb-part__head">
@@ -124,7 +130,7 @@ export function PartShell({ data, part, notice, preview, children, label, after 
               {next ? <a className={buttonClass("secondary", "sm")} href={data.hrefs[next]} rel="next">{t(PART_LABEL[next])}<Icon name="chevron-right" /></a> : <span />}
             </nav>
           </div>
-          {preview}
+          {wide ? null : preview}
         </div>
       </PreviewProvider>
     </main>
