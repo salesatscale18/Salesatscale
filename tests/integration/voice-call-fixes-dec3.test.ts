@@ -130,7 +130,7 @@ describe("1. check_offer's smaller first step: the items and the parts to say, n
     // Lean test call (4 Dec 2026): the price logic before VAT, no VAT words (the VAT figures stay in facts.offer.totals);
     // since 15 Dec 2026 as labelled groups presented by the text (present_price), not in the seller's order.
     expect(o.say).toEqual({
-      order: "the offer's terms, then its price as present_price.how says",
+      order: "the offer's terms, then only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
       lines: ["three wireless fridge sensors: one thousand seven hundred and seventy shekels", "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month", "installation: two hundred and fifty shekels"],
       unit_prices: ["each wireless fridge sensor: five hundred and ninety shekels", "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"],
       totals: ["the one-time total: two thousand six hundred and eighty shekels", "the monthly total: ninety shekels a month"],

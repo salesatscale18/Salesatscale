@@ -33,8 +33,11 @@ export const PRESENT_PRICE_SAY_SWAP: Swap = {
   to: "comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts",
 };
 
-/** The call's addition to the fixed line: the company's text is style only (owner decision, 15 Dec 2026, point 4). */
-export const PRESENT_PRICE_STYLE_ONLY = "how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise";
+/**
+ * The call's addition to the fixed line: the company's text is style only (owner decision, 15 Dec 2026, point 4); only
+ * what it calls for is said; the total is always said, whatever the text (the after-reply checks require it).
+ */
+export const PRESENT_PRICE_STYLE_ONLY = "say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise";
 
 /** The fixed line of a call's present_price, for the figures in `source`. */
 export function presentPriceAlways(source: PriceSource): string {
@@ -50,8 +53,8 @@ export function callPresentPrice(price: PricePresentation, source: PriceSource):
 /** The labelled groups as a call gives them (chat's key names). */
 export const callPriceLogic = (p: QuotePriceParts): CallPriceLogic => ({ lines: [...p.lines], unit_prices: [...p.unitPrices], totals: [...p.totals] });
 
-/** say.order of a quote presented by the text (the old order label's place). */
-export const PRESENT_PRICE_ORDER = "as present_price.how says";
+/** say.order of a quote presented by the text (the old order label's place): only what the text calls for. */
+export const PRESENT_PRICE_ORDER = "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks";
 
 /** The same for check_offer's offer said item by item: its terms first. */
-export const OFFER_PRESENT_PRICE_ORDER = "the offer's terms, then its price as present_price.how says";
+export const OFFER_PRESENT_PRICE_ORDER = "the offer's terms, then only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks";

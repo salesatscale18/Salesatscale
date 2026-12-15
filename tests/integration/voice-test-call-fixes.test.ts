@@ -328,7 +328,7 @@ describe("5. the create_quote payload Gemini receives (test call, contract pilot
     const wire = JSON.parse(ev.item.output) as { facts: Record<string, unknown>; say: Say; present_price: Record<string, string>; next: string[] };
     expect(Object.keys(wire)).toEqual(["facts", "say", "present_price", "next"]);
     // Lean test call (4 Dec 2026): the price logic, before VAT; since 15 Dec 2026 as groups presented by the text.
-    expect(wire.say.order).toBe("as present_price.how says");
+    expect(wire.say.order).toBe("only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks");
     expect(wire.say.lines).toEqual([
       "six wireless fridge sensors: three thousand five hundred and forty shekels",
       "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",

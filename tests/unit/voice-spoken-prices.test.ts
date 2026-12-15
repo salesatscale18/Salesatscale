@@ -46,7 +46,8 @@ describe("the short spoken quote (lean test calls): the price logic", () => {
     );
     expect(s.totals).toEqual(["two thousand six hundred and eighty shekels", "ninety shekels"]);
     expect(s.totalValues).toEqual([2680, 90]);
-    expect(s.itemValues).toEqual([590, 660, 90]);
+    // W4: the unit prices, and each line's price that is not a total (15 Dec 2026: a line price covers its item).
+    expect(s.itemValues).toEqual([590, 660, 90, 1770, 250]);
     expect(s.orderLabel).toBe("the price logic: each main product's unit price, then the quantities, then each total");
   });
 

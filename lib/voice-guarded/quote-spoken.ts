@@ -34,7 +34,7 @@ import { resolveMarket } from "@/lib/markets/service";
 import { deliveryByPhrase } from "@/lib/agent/quote-message";
 import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
-import { includingVat, isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
+import { amountSaid, includingVat, isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
 import { DEFAULT_QUOTE_ORDER, pricePresentationOf, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
 import type { PricePresentation } from "@/lib/agent/v2/tools";
 import type { QuotePriceParts } from "@/lib/sales-core";
@@ -203,6 +203,7 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
   const sayThis = [w.sentence, ...tail].filter(Boolean).join(" ");
   const allowed = [...new Set([...full.allowed, ...values.keys()])];
   return {
+    // Known mismatch (pinned in tests/unit/voice-present-price.test.ts): a list that includes VAT, said before VAT, keeps the list's VAT-inclusive prices here.
     sayThis, linesSpoken: full.linesSpoken,
     linesBasis: q.taxRateBp > 0
       ? amountsIncludeVat(q.sales)
@@ -212,10 +213,20 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
     sayExactly: [...new Set(w.parts.flatMap((e) => [...values.keys()].filter((p) => e.includes(p))))], totals: w.totals, totalsSay: w.totalsSay, allowed,
     allowedValues: [...new Set([...full.allowedValues, ...values.values()])],
     totalValues: w.totals.map((p) => values.get(p)).filter((v): v is number => v !== undefined),
-    // W4: the main products' unit prices are said (by value, major units).
-    itemValues: [...new Set(w.unitMinors.map((m) => m / scale))],
+    // W4: the main products' unit prices are said (by value, major units); a line's price for its quantity covers its
+    // item too (the default text: up to three lines, each with its price; 15 Dec 2026), on the basis amounts_said gives,
+    // unless it equals a total (saying the total alone is not an item said).
+    itemValues: [...new Set([...w.unitMinors, ...lineMinors(q).filter((m) => !w.totals.some((p) => w.amounts.get(p) === m))].map((m) => m / scale))],
     sayInOrder: w.parts, orderLabel: w.orderLabel, deliveryBy: q.deliveryBy, vat: w.vat, priceParts: w.priceParts,
   };
+}
+
+/** Each priced item's price for its quantity, as the short quote says it (quoteWords priceParts lines; minor units). */
+function lineMinors(q: SpokenInput): number[] {
+  const list = { pricesIncludeTax: q.pricesIncludeTax, taxRateBp: q.taxRateBp };
+  const sales = q.taxRateBp > 0 ? q.sales : undefined;
+  return items(q.lines).filter((i) => !isFree(i)).flatMap((i) => [i.oneTotal, i.recTotal])
+    .filter((m): m is number => m !== null && m > 0).map((m) => amountSaid(m, list, sales));
 }
 
 /** The spoken quote of a test call (pure); `short`: the short quote of a lean test call (shortQuoteSpoken). */

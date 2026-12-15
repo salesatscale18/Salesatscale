@@ -17,6 +17,8 @@ import {
 } from "@/lib/voice-guarded/present-price";
 import { PRICES_AFTER_QUOTE_LINE_CONTRACT } from "@/lib/voice-guarded/quote-flow";
 import type { VatSettings } from "@/lib/sales-core";
+import { checkQuoteAmounts } from "@/lib/voice-guarded/quote-framing";
+import { LEAN_VOICE_LINES } from "@/lib/voice-guarded/lean";
 
 const L = (sku: string, name: string, qty: number, unit: number, o: { rec?: boolean; service?: boolean } = {}): SpokenLine => ({
   sku, name, qty, recurring: !!o.rec, unitMinor: unit, totalMinor: unit * qty, ...(o.service ? { service: true } : {}),
@@ -76,7 +78,10 @@ describe("present_price on a call: chat's fixed line, in the call's field names"
   it("the swap applies to chat's PRESENT_PRICE_ALWAYS as chat has it (one definition, no copy)", () => {
     expect(PRESENT_PRICE_ALWAYS).toContain(PRESENT_PRICE_SAY_SWAP.from);
     expect(presentPriceAlways("say")).toBe(`${PRESENT_PRICE_ALWAYS.replace(PRESENT_PRICE_SAY_SWAP.from, PRESENT_PRICE_SAY_SWAP.to)}; ${PRESENT_PRICE_STYLE_ONLY}`);
-    expect(presentPriceAlways("say")).toBe("every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise");
+    expect(presentPriceAlways("say")).toBe("every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise");
+    // A company's text cannot switch the total off (the after-reply checks require it too).
+    expect(presentPriceAlways("say")).toContain("the total is always said, whatever how says");
+    expect(PRESENT_PRICE_ORDER).toContain("the rest unsaid unless the buyer asks");
     expect(presentPriceAlways("price_logic")).toBe(`${PRESENT_PRICE_ALWAYS}; ${PRESENT_PRICE_STYLE_ONLY}`);
   });
 
@@ -206,3 +211,48 @@ describe("check_offer's offer said item by item, presented by the text", () => {
     expect(old.present_price).toBeUndefined();
   });
 });
+
+describe("the lean call's lines: say only what present_price calls for", () => {
+  it("the results line and the spoken line", () => {
+    expect(LEAN_VOICE_LINES.results).toContain("with present_price, only the parts of say its how calls for, in its order, nothing else; without it, all of say in its order");
+    expect(LEAN_VOICE_LINES.results).not.toContain("in that order:");
+    expect(LEAN_VOICE_LINES.spoken).toContain("a quote or an offer: as its result's present_price says, in your own words, the total always");
+    expect(LEAN_VOICE_LINES.spoken).not.toContain("never line by line");
+  });
+});
+
+describe("the after-reply checks agree with the text (audio output, by value)", () => {
+  it("the default text followed with line prices: no item missing; the total is still required", () => {
+    const s = quoteSpokenText(input(TWO));
+    const o = { allowed: s.allowedValues, required: s.totalValues, items: s.itemValues };
+    // Up to three lines: each line with its price, then the total (no unit price said).
+    const lines = "Six wireless fridge sensors come to three thousand five hundred and forty shekels and two kitchen hubs to one thousand three hundred and twenty shekels, so four thousand eight hundred and sixty shekels in total.";
+    expect(checkQuoteAmounts(lines, o)).toEqual({ ok: true });
+    // A unit price still counts, as before.
+    expect(checkQuoteAmounts("Each sensor is five hundred and ninety shekels; four thousand eight hundred and sixty shekels in total.", o)).toEqual({ ok: true });
+    // The total left out (whatever a company's text says): still a miss.
+    expect(checkQuoteAmounts("Six wireless fridge sensors come to three thousand five hundred and forty shekels.", o)).toEqual({ ok: false, reason: "total missing" });
+    // Before 15 Dec 2026 only the unit prices counted: the same reply was "items missing".
+    expect(checkQuoteAmounts(lines, { ...o, items: [590, 660] })).toEqual({ ok: false, reason: "items missing" });
+    expect(s.itemValues).toEqual(expect.arrayContaining([590, 660, 3540, 1320]));
+  });
+
+  it("line values on the basis amounts_said gives, including VAT", () => {
+    const s = quoteSpokenText(input(TWO, { sales: { amounts_said: "including_vat", mention_vat: "only_if_asked" } }));
+    expect(s.itemValues).toEqual(expect.arrayContaining([4177.2, 1557.6]));
+    expect(s.itemValues).not.toContain(3540);
+  });
+});
+
+describe("known mismatch (pinned, not changed): a price list that includes VAT, amounts said before VAT", () => {
+  it("facts.lines keeps the list's VAT-inclusive prices while say.lines and say.unit_prices are before VAT", () => {
+    const incl = [L("SNS-200", "wireless fridge sensor", 3, 69_620)];
+    const i: SpokenInput = { ...input(incl), pricesIncludeTax: true, oneTimeTotalMinor: 208_860, oneTimeTaxMinor: 31_860, recurringTotalMinor: 0, recurringTaxMinor: 0 };
+    const r = results(i);
+    expect(r.after.facts.lines).toEqual([{ item: "wireless fridge sensor", qty: 3, unit_price_say: "six hundred and ninety-six shekels each, one time", total_say: "two thousand and eighty-nine shekels, one time" }]);
+    expect((r.after.say as Record<string, string[]>).lines).toEqual(["three wireless fridge sensors: one thousand seven hundred and seventy shekels"]);
+    expect((r.after.say as Record<string, string[]>).unit_prices).toEqual(["each wireless fridge sensor: five hundred and ninety shekels"]);
+    expect((r.after.say as Record<string, string[]>).totals).toEqual(["the total: one thousand seven hundred and seventy shekels"]);
+  });
+});
+
