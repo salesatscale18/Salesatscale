@@ -9,7 +9,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -22,9 +22,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "e7045c32b63e14d8",
-            "1ebe253eb33f04ec"
+            "321013db80a3e91a",
+            "1b6092c2f9b2160d",
+            "0b2ee141d79037aa"
           ],
           "calls": [
             "update_deal_state",
@@ -108,10 +108,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "92d6c83ab386cd0f",
-            "02cfab061198d105",
-            "29d12fbd8aa4c128"
+            "a4b856847657b560",
+            "8a77367a35d9577c",
+            "312e782eb9e8eaad",
+            "4da676e299fa9bb9"
           ],
           "calls": [
             "update_deal_state",
@@ -131,7 +131,7 @@
                   "recommendation_confirmed"
                 ],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
               }
             },
             {
@@ -289,8 +289,8 @@
           },
           "price_block": null,
           "requests": [
-            "9c17b5f0a5f12d74",
-            "64afa911e9b4092c"
+            "a1f10ee98f60c98e",
+            "9e5cf9dbc66d5542"
           ],
           "calls": [
             "send_order_form"
@@ -318,7 +318,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -331,8 +331,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "4e24e96557b35b16",
-            "b4394e2ab1890f64"
+            "3bee8764550cd99f",
+            "deddcb77de12b14a"
           ],
           "calls": [
             "update_deal_state"
@@ -379,8 +379,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "f7bf063eacc0e32b",
-            "adca9a0a7fc537a1"
+            "9181c6b568f85370",
+            "d51814231e44e00d"
           ],
           "calls": [
             "update_deal_state"
@@ -448,9 +448,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "dcb3ca28b081ef61",
-            "196595439be5c6e9",
-            "701d1e0bba82ee52"
+            "85adb8c5ef25329d",
+            "4cb79f64576de871",
+            "23f6f813ab9318e7"
           ],
           "calls": [
             "update_deal_state",
@@ -468,8 +468,8 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead"
               }
             },
             {
@@ -538,7 +538,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -551,9 +551,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "d8f44953a3ae2ad4",
-            "74f3fb2abe5cd429"
+            "321013db80a3e91a",
+            "8407a6052b813e17",
+            "7d41c7d494c8f533"
           ],
           "calls": [
             "update_deal_state",
@@ -637,10 +637,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "22b31523b8d452d7",
-            "c657da609dd800a4",
-            "45ca1907ac0bc04d"
+            "a4b856847657b560",
+            "2413ca2d088039ff",
+            "d768476b867adef1",
+            "750dae880a7b17e6"
           ],
           "calls": [
             "update_deal_state",
@@ -660,7 +660,7 @@
                   "recommendation_confirmed"
                 ],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
               }
             },
             {
@@ -818,8 +818,8 @@
           },
           "price_block": null,
           "requests": [
-            "a97149b364702576",
-            "c6fe11b9c8283db0"
+            "b9d019fd3a8308b2",
+            "a8c76414e2e1c893"
           ],
           "calls": [
             "update_deal_state"
@@ -901,9 +901,9 @@
           },
           "price_block": null,
           "requests": [
-            "8eff4666f4d38a5d",
-            "bd6c8edace690447",
-            "3dc6de881ac29629"
+            "c61f68fb7ae2d70a",
+            "78af7a010e1c72ae",
+            "bf9a34a168d363cb"
           ],
           "calls": [
             "update_deal_state",
@@ -1057,7 +1057,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -1070,9 +1070,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "b0c7ae978228b9df",
-            "0a00a23f91655a1e"
+            "321013db80a3e91a",
+            "bb2de67e63c6ef39",
+            "d38f5ac7b1736a55"
           ],
           "calls": [
             "update_deal_state",
@@ -1156,10 +1156,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "d1c5aca85f476ffb",
-            "470276f14db3ac90",
-            "bca5fda774fe743e"
+            "a4b856847657b560",
+            "46110e20fa4e8f8a",
+            "c4f6a96d5e6e1f57",
+            "54341c94e532e317"
           ],
           "calls": [
             "update_deal_state",
@@ -1179,7 +1179,7 @@
                   "recommendation_confirmed"
                 ],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
               }
             },
             {
@@ -1337,8 +1337,8 @@
           },
           "price_block": null,
           "requests": [
-            "a324825e18ab475c",
-            "90ff614e1c0cb369"
+            "876ffdfc30217d9a",
+            "be539e06cb4ed02a"
           ],
           "calls": [
             "search_catalog"
@@ -1425,7 +1425,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -1438,8 +1438,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d025018563b4f599",
-            "af81d83ae255915d"
+            "99c6308f4a1c9ff2",
+            "e9bbde94902e9f65"
           ],
           "calls": [
             "update_deal_state"
@@ -1486,8 +1486,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "83ed234d0d120b23",
-            "209003811c68c27e"
+            "732fedaf7af52bd8",
+            "606eb89a17dda99c"
           ],
           "calls": [
             "update_deal_state"
@@ -1558,7 +1558,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -1571,9 +1571,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "e1e4fadb124ce4fd",
-            "ec8ded74dcc02025"
+            "321013db80a3e91a",
+            "5a82ae6eac9396fc",
+            "a8ce379b844218fd"
           ],
           "calls": [
             "update_deal_state",
@@ -1657,10 +1657,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "984ea9accaa55610",
-            "a1b36eb2639ff6b3",
-            "9511d57537f8fbf6"
+            "a4b856847657b560",
+            "5babf3857890a777",
+            "38e54eb5117a1880",
+            "bf764ba9f45e4532"
           ],
           "calls": [
             "update_deal_state",
@@ -1680,7 +1680,7 @@
                   "recommendation_confirmed"
                 ],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer confirmed the recommendation. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: yes\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no"
               }
             },
             {
@@ -1838,8 +1838,8 @@
           },
           "price_block": null,
           "requests": [
-            "31dad09437083986",
-            "7bfc8421e1c5c6a6"
+            "19ea896ef9b540a7",
+            "5e91a31c69420f98"
           ],
           "calls": [
             "update_deal_state"
@@ -1921,8 +1921,8 @@
           },
           "price_block": null,
           "requests": [
-            "63da703f1787b26a",
-            "c198b73c47f50b56"
+            "231d1a318c885816",
+            "2921f410d24ecfa5"
           ],
           "calls": [
             "update_deal_state"
@@ -2004,8 +2004,8 @@
           },
           "price_block": null,
           "requests": [
-            "c2e36917c4d67f6c",
-            "ae86bca2393a7221"
+            "8ba187746e3e6cfa",
+            "385632ac806be5c0"
           ],
           "calls": [
             "request_callback"
@@ -2031,7 +2031,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -2044,8 +2044,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "a7b5587bd04c8966",
-            "527a8741742a7524"
+            "1a8c010bd9c62028",
+            "98ab921288418cac"
           ],
           "calls": [
             "update_deal_state"
@@ -2092,8 +2092,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "bbec20c85373fbb3",
-            "4eaaf233458d9309"
+            "3835b00e2d06c239",
+            "2c3c287c611f4e92"
           ],
           "calls": [
             "update_deal_state",
@@ -2202,7 +2202,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -2215,8 +2215,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "fa914ad000a53a8b",
-            "cce35887bda6f4f0"
+            "a0e007c742d853cb",
+            "f5f1f778f520fc5f"
           ],
           "calls": [
             "update_deal_state"
@@ -2263,8 +2263,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "0d61053927e7ff28",
-            "f45baa6bb2b6d65b"
+            "0e505dc0cd145d38",
+            "a2d02f651fab1b56"
           ],
           "calls": [
             "update_deal_state"
@@ -2346,9 +2346,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "db10369f617cd624",
-            "95b45f5def8f41b6",
-            "330096af50c83e33"
+            "20e02c3e4662c179",
+            "8c65a1f95ceb4c3a",
+            "5026aa1823be3fa0"
           ],
           "calls": [
             "update_deal_state",
@@ -2366,8 +2366,8 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead"
               }
             },
             {
@@ -2436,7 +2436,7 @@
           },
           "price_block": null,
           "requests": [
-            "a60d02d182b26ef2"
+            "3e60a94be8ed8af5"
           ],
           "calls": [],
           "results": []
@@ -2451,7 +2451,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -2464,8 +2464,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "8d051fbddec669de",
-            "23a8384831a90363"
+            "eb7cf1c186ddee93",
+            "77767b1cfb7a19f3"
           ],
           "calls": [
             "update_deal_state"
@@ -2512,8 +2512,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "50638e435907c660",
-            "64448d29842dd969"
+            "6728fb689060a9d6",
+            "030e1d50846ce92e"
           ],
           "calls": [
             "update_deal_state"
@@ -2582,9 +2582,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "0e66e31d147d06d7",
-            "64adc5e73f60ce3e",
-            "54db4725afc7417a"
+            "1d284948c92ab440",
+            "4ca123a92839322c",
+            "7ae2b7180129dfb5"
           ],
           "calls": [
             "update_deal_state",
@@ -2602,8 +2602,8 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead"
               }
             },
             {
@@ -2673,7 +2673,7 @@
           },
           "price_block": null,
           "requests": [
-            "13b56245e9176fc0"
+            "bbc5580cb9043f30"
           ],
           "calls": [],
           "results": []
@@ -2688,7 +2688,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -2701,8 +2701,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "ba2bdae2eb71232d",
-            "9d3b5f1bab1dbc08"
+            "79d16d8feee3ed38",
+            "3c40932f6172e641"
           ],
           "calls": [
             "update_deal_state"
@@ -2774,9 +2774,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "301d9825242137f9",
-            "f1a5ef3090f78bde",
-            "ff40e5cae935d293"
+            "cb3b3202df4d6a8e",
+            "4e6a20cbd8dc5938",
+            "797f43a18ee80d9a"
           ],
           "calls": [
             "update_deal_state",
@@ -2794,8 +2794,8 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead"
               }
             },
             {
@@ -2864,7 +2864,7 @@
       },
       "tools": {
         "count": 13,
-        "sha256": "902b905bd1edc702"
+        "sha256": "197d868841f69d5c"
       },
       "turns": [
         {
@@ -2877,8 +2877,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "5974dcc421c1dc95",
-            "33007999d76728ce"
+            "5a4344a769006a02",
+            "4a010061e9bb668a"
           ],
           "calls": [
             "update_deal_state",
@@ -2965,8 +2965,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "b9fb241af3f5ac75",
-            "5b3ffa8f1f485adc"
+            "184e7bce90d92aca",
+            "39384161e7a34222"
           ],
           "calls": [
             "update_deal_state"
@@ -3009,9 +3009,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d7036d540c582530",
-            "b130c1310ad2993c",
-            "b98117bf75f38c81"
+            "c4d9ef8221c9dda6",
+            "513fea471cbe77d5",
+            "49298285eb26dbd6"
           ],
           "calls": [
             "update_deal_state",
@@ -3030,8 +3030,8 @@
                 "ignored_unknown": [],
                 "kept_verified": [],
                 "still_needed_before_quote": [],
-                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: only with the quote (lookups show none before it is made).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)"
+                "stage": "## Stage now: 4 Quote and close\nThe buyer asked the price and nothing is missing for a quote. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.\nMoves on when: the quote is in the chat.\nMissing for the quote: nothing.\nPrices: only with the quote (lookups show none before it is made).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote); a quantity the buyer has not given: ask for it instead"
               }
             },
             {

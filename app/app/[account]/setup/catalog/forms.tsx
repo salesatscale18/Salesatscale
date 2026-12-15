@@ -4,7 +4,8 @@ import { ITEM_TABS, type ItemTab } from "./tabs";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
+import { SettingKindTag } from "../playbook/setting-cards";
 import { itemRef } from "@/lib/pricing/auto-add";
 import { CUSTOM_UNIT, UNIT_OPTIONS, qtyWithUnit } from "@/lib/pricing/units";
 import { addRuleAction, saveItemAction, type ItemFormState, type RuleFormState } from "./actions";
@@ -25,7 +26,15 @@ export type ItemDefaults = {
   plainName: string;
   /** What the buyer gets, in one sentence (P11). */
   valueLine: string;
+  /** "Quantity on a quote" as stored ("" = the default for the item). */
+  quoteQty: QuoteQty | "";
+  /** The default for the item by kind (lib/catalog/quote-qty.ts defaultQuoteQty, worked out on the server with the catalog's rules). */
+  quoteQtyDefault: Record<"product" | "service", QuoteQty>;
 };
+
+/** "Quantity on a quote" (Q8, owner-approved 15 Dec 2026): a closed list. */
+type QuoteQty = "buyer" | "one_per_order" | "one_per_site";
+const QUOTE_QTY: QuoteQty[] = ["buyer", "one_per_order", "one_per_site"];
 
 const LANG_NAMES: Record<string, string> = { en: "English", he: "Hebrew", ar: "Arabic", ru: "Russian", fr: "French", de: "German", es: "Spanish", it: "Italian", nl: "Dutch" };
 
@@ -165,6 +174,7 @@ export function ItemForm({ slug, d, unitLanguages, suggestion, tab: initialTab =
   const [tab, setTab] = useState<ItemTab>(initialTab);
   const [kind, setKind] = useState(d.kind);
   const [unit, setUnit] = useState(d.unit);
+  const [qty, setQty] = useState<QuoteQty | "">(d.quoteQty);
   const firstLang = unitLanguages.includes("en") ? "en" : unitLanguages[0];
   const [customOther, setCustomOther] = useState(d.unitCustom[firstLang ?? "en"]?.other ?? "");
   const ref = useRef<HTMLFormElement>(null);
@@ -260,7 +270,7 @@ export function ItemForm({ slug, d, unitLanguages, suggestion, tab: initialTab =
           {err("unit")}
         </fieldset>
         {unit === CUSTOM_UNIT ? (
-          <fieldset className="sas-stack-2 r43-fs" style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset className="sas-stack-2 r43-fs" style={{ border: 0, padding: 0, margin: 0 }} data-custom-unit="">
             <legend className="sas-input-label">{t("catalog.unit.custom_title")}</legend>
             {unitLanguages.map((l) => (
               <div key={l} className="sas-grid-2" style={{ gap: 12 }}>
@@ -280,6 +290,7 @@ export function ItemForm({ slug, d, unitLanguages, suggestion, tab: initialTab =
             {err("unitCustom")}
           </fieldset>
         ) : null}
+        <QuoteQtyField chosen={qty} onChange={setQty} stored={d.quoteQty} fallback={d.quoteQtyDefault[kind]} error={err("quoteQty")} invalid={invalid("quoteQty")} />
         <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 24px", alignItems: "flex-end" }}>
           <div className="sas-input-group" style={{ flex: "1 1 260px" }}>
             <label className="sas-input-label" htmlFor="ci-av">{t("catalog.edit.availability")}</label>
@@ -299,6 +310,37 @@ export function ItemForm({ slug, d, unitLanguages, suggestion, tab: initialTab =
 
       <div hidden={tab !== "prices"} data-tab-pane="prices"><div className="sas-stack-6">{pricesTab}</div></div>
     </form>
+  );
+}
+
+/**
+ * "Quantity on a quote" (design 2B, Q8): who decides how many of the item go on a quote, as a closed list. With nothing
+ * stored it shows the item's default (by kind, or from the catalog's rules) and stores nothing unless another option is
+ * picked; picking the default again stores nothing either (the item then follows its default).
+ */
+function QuoteQtyField({ chosen, onChange, stored, fallback, error, invalid }: {
+  chosen: QuoteQty | ""; onChange: (v: QuoteQty | "") => void; stored: QuoteQty | ""; fallback: QuoteQty; error: ReactNode; invalid: object;
+}) {
+  const shown = chosen || fallback;
+  // Sent: the stored value kept as it is, else "" for the default, else the pick.
+  const sent = chosen === stored ? stored : shown === fallback ? "" : shown;
+  // One language per form: this form is not translated yet, so the field stays English on a Hebrew page like the rest
+  // of the form (he.json keeps its Hebrew strings for when the form is translated).
+  const en = (key: MessageKey) => t(key, undefined, "en");
+  return (
+    <div className="sas-input-group" data-quote-qty="">
+      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <label className="sas-input-label" htmlFor="ci-qq">{en("catalog.edit.quote_qty")}</label>
+        <SettingKindTag kind="enforced" locale="en" />
+      </span>
+      <select className="sas-select" id="ci-qq" value={shown} onChange={(ev) => onChange(ev.target.value as QuoteQty)} aria-describedby="ci-qq-hint" {...invalid} style={{ maxWidth: 360 }}>
+        {/* The option the item follows when nothing is stored is marked "(default)". */}
+        {QUOTE_QTY.map((v) => <option key={v} value={v} data-default={v === fallback ? "" : undefined}>{`${en(`catalog.edit.quote_qty.${v}`)}${v === fallback ? ` ${en("playbook.settings.default")}` : ""}`}</option>)}
+      </select>
+      <input type="hidden" name="quoteQty" value={sent} />
+      <span className="sas-hint" id="ci-qq-hint">{en("catalog.edit.quote_qty_hint")}</span>
+      {error}
+    </div>
   );
 }
 

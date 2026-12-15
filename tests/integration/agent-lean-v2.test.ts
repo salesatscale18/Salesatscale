@@ -160,6 +160,13 @@ describe("V2 on the five scenarios: the request at each step", () => {
     expect(refused).toMatchObject({ rule: "Before-quote fields missing", not_asked_yet: ["Number of sites"] });
     const ctx4 = req("quantity-missing", 4, 1).system[1];
     expect(ctx4).toContain("asked twice (quote with assumed, and say the assumption): Number of sites");
+    // Quantity on a quote (design 2B): the buyer never said how many sensors, so the V2 chat's quote of 3 is refused
+    // (the shared scenario's lines are kept: calls and the old chat path pin its bytes).
+    const [qty] = lastResults(req("quantity-missing", 4, 2)).filter((r) => r.refused);
+    expect(qty).toEqual({
+      ok: false, refused: true, rule: "Quantity not given", items: ["fridge sensor"],
+      next: "ask how many, in your own words, saying it is so you can give the exact price (the buyer has not said how many: fridge sensor)",
+    });
   });
 
   it("booking a call, then the order form: the booking card shows as done; the form result is data", () => {

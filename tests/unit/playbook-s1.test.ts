@@ -73,6 +73,12 @@ describe("summaries from the saved draft", () => {
     expect(l.offers.summary).toBe("A smaller first step · General discount 5%");
     expect(l.never.summary).toBe("No extra rules yet");
   });
+  it("How we present a quote: named on home only with the company's own text (an order or note alone says nothing)", () => {
+    const own = pb({ quotePresentation: { order: "monthly_first", note: "Say setup is paid once.", guidance: "Total first,\n  then each line." } });
+    expect(partLines(own, { plays }).close.summary).toBe("Order form with card or bank transfer · or a booked call · How we present a quote: “Total first, then each line.”");
+    const callsOnly = pb({ quotePresentation: { order: "monthly_first", note: "Say setup is paid once." } });
+    expect(partLines(callsOnly, { plays }).close.summary).toBe("Order form with card or bank transfer · or a booked call");
+  });
   it("the ways a deal closes and the reminders, each combination", () => {
     expect(closeLine({ orderForm: true, bankTransfer: false, meeting: false })).toBe("Order form with card payment");
     expect(closeLine({ orderForm: false, bankTransfer: true, meeting: true })).toBe("Order form with bank transfer · or a booked call");

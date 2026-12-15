@@ -8,7 +8,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 import { AGENT_GENDERS, type NameRow } from "@/lib/agent/core/names";
 import { CALL_ROLE_MAX, DEFAULT_CALL_ROLE } from "@/lib/agent/core/call-role";
 import type { PlaybookPart } from "@/lib/agent/playbook-parts";
-import { DEFAULT_PRICE_PRESENTATION, DEFAULT_QUOTE_ORDER, QUOTE_GUIDANCE_MAX, QUOTE_NOTE_MAX, QUOTE_ORDERS, pricePresentationOf, quotePresentationOf, type PlaybookWithQuotePresentation } from "@/lib/agent/quote-presentation";
+import { DEFAULT_PRICE_PRESENTATION, QUOTE_GUIDANCE_MAX, pricePresentationOf, type PlaybookWithQuotePresentation } from "@/lib/agent/quote-presentation";
 import { LocalNames } from "../local-names";
 import { dismissHandoffNoticeAction } from "./actions";
 import { InfoTip } from "@/components/sas/info-tip";
@@ -154,12 +154,12 @@ export function AgentRows({ slug, hrefs, edit, p, names, voice }: Base & {
 const OUTCOMES = [["orderForm", "playbook.outcome.order_form"], ["bankTransfer", "playbook.outcome.bank_transfer"], ["meeting", "playbook.outcome.meeting"]] as const;
 
 /**
- * "How we present a quote": how the agent presents the price (owner, 15 Dec 2026, design 2A: the company's text, the
- * platform default as its placeholder), then, under "On calls", the three orders as a radio group and the optional
- * note (calls read those until they follow the text). While the field is empty, "Start from the standard text" copies
- * the platform default into it (in the browser only; nothing is saved until the row is).
+ * "How we present a quote": how the agent presents the price, in chat and on calls (owner, 15 Dec 2026, design 2A:
+ * the company's text, the platform default as its placeholder). The older calls-only order and note are no longer
+ * shown; the save keeps them as stored (lib/agent/playbook-save.ts). While the field is empty, "Start from the
+ * standard text" copies the platform default into it (in the browser only; nothing is saved until the row is).
  */
-function QuoteEditor({ order, note, guidance, e }: { order: string; note: string; guidance: string; e: ErrorOf }) {
+function QuoteEditor({ guidance, e }: { guidance: string; e: ErrorOf }) {
   const [empty, setEmpty] = useState(!guidance.trim());
   const box = useRef<HTMLTextAreaElement | null>(null);
   const grow = growProps();
@@ -186,22 +186,6 @@ function QuoteEditor({ order, note, guidance, e }: { order: string; note: string
         <span><button type="button" className="pb-link" onClick={startFromDefault} data-quote-guidance-start="">{t("playbook.quote_presentation.guidance_start")}</button></span>
       ) : null}
       <Err id="pb-quotePresentation.guidance" msg={e("quotePresentation.guidance")} />
-      <fieldset className="sas-stack-2" style={{ border: 0, margin: "8px 0 0", padding: 0, minWidth: 0 }} data-quote-calls="">
-        <legend className="sas-label">{t("playbook.quote_presentation.on_calls")}</legend>
-        <span className="pb-checks" data-quote-orders="">
-          {QUOTE_ORDERS.map((o) => (
-            <label key={o} className="sas-check" data-quote-order={o}>
-              <input type="radio" name="quotePresentation.order" value={o} defaultChecked={order === o} />
-              {t(`playbook.quote_presentation.order.${o}`)}
-            </label>
-          ))}
-        </span>
-        <Err id="pb-quotePresentation.order" msg={e("quotePresentation.order")} />
-        <label className="sas-label" htmlFor="pb-quotePresentation.note">{t("playbook.quote_presentation.note_calls")}</label>
-        <input className="sas-input pb-fit-line" id="pb-quotePresentation.note" name="quotePresentation.note" maxLength={QUOTE_NOTE_MAX} defaultValue={note} dir="auto" {...aria("pb-quotePresentation.note", e("quotePresentation.note"))} />
-        <span className="sas-hint">{t("playbook.quote_presentation.note_hint")}</span>
-        <Err id="pb-quotePresentation.note" msg={e("quotePresentation.note")} />
-      </fieldset>
     </>
   );
 }
@@ -209,9 +193,7 @@ function QuoteEditor({ order, note, guidance, e }: { order: string; note: string
 /** How a deal closes (board PlaybookClose): the sales goal, the ways a sale can end, and how a quote is presented on a call. */
 export function CloseRows({ slug, hrefs, edit, p }: Base & { p: Pick<PlaybookWithQuotePresentation, "goal" | "outcomes" | "quotePresentation"> }) {
   const on = OUTCOMES.filter(([k]) => p.outcomes[k]);
-  // How the agent presents the price (chat): the company's text, or the platform default. On calls: the order
-  // (absent = items first, then totals) and the note, until calls follow the text.
-  const quote = quotePresentationOf(p);
+  // How the agent presents the price (chat and calls): the company's text, or the platform default.
   const price = pricePresentationOf(p);
   return (
     <PartRows slug={slug} part="close" hrefs={hrefs} edit={edit}>
@@ -240,25 +222,16 @@ export function CloseRows({ slug, hrefs, edit, p }: Base & { p: Pick<PlaybookWit
         toChange={(form) => ({ kind: "set", values: {}, outcomes: { orderForm: form.get("orderForm") === "on", bankTransfer: form.get("bankTransfer") === "on", meeting: form.get("meeting") === "on" } })}
       />
       <EditRow
-        id="quotePresentation" label={t("playbook.quote_presentation")} own={["quotePresentation.guidance", "quotePresentation.order", "quotePresentation.note"]}
+        id="quotePresentation" label={t("playbook.quote_presentation")} own={["quotePresentation.guidance"]}
         info={t("playbook.quote_presentation.info")}
         read={(
-          <span className="sas-stack-2" style={{ gap: 6 }} data-quote-read={quote.order}>
-            <span data-quote-guidance={price.own ? "own" : "default"}>
-              <span dir="auto" className="pb-long">{price.how}</span>
-              {price.own ? null : <span className="pb-muted"> · {t("playbook.default_value")}</span>}
-            </span>
-            {/* The calls' line: the order, then the note on the same line (it wraps under it on a phone). */}
-            <span className="pb-long" data-quote-calls-read="">
-              <span className="pb-muted">{t("playbook.quote_presentation.calls_short")}: </span>
-              {t(`playbook.quote_presentation.order.${quote.order}`)}
-              {!p.quotePresentation?.order && quote.order === DEFAULT_QUOTE_ORDER ? <span className="pb-muted"> · {t("playbook.default_value")}</span> : null}
-              {quote.note ? <> · <bdi dir="auto" data-quote-note="">{quote.note}</bdi></> : null}
-            </span>
+          <span data-quote-read="" data-quote-guidance={price.own ? "own" : "default"}>
+            <span dir="auto" className="pb-long">{price.how}</span>
+            {price.own ? null : <span className="pb-muted"> · {t("playbook.quote_presentation.standard")}</span>}
           </span>
         )}
-        editor={(e) => <QuoteEditor order={quote.order} note={quote.note ?? ""} guidance={price.own ? price.how : ""} e={e} />}
-        toChange={(form) => ({ kind: "quotePresentation", order: val(form, "quotePresentation.order"), note: val(form, "quotePresentation.note"), guidance: val(form, "quotePresentation.guidance") })}
+        editor={(e) => <QuoteEditor guidance={price.own ? price.how : ""} e={e} />}
+        toChange={(form) => ({ kind: "quotePresentation", guidance: val(form, "quotePresentation.guidance") })}
       />
     </PartRows>
   );

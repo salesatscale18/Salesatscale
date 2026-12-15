@@ -40,6 +40,8 @@ export function fieldKey(label: string): string {
 
 export const STAGES = ["before_quote", "before_order_form", "optional"] as const;
 const KEY_RE = /^[a-z0-9_]{1,40}$/;
+/** "How we present a quote": the form inputs read, each only when sent (`quotePresentation.<key>`). */
+const QUOTE_FORM_KEYS = ["order", "note", "guidance"] as const;
 
 /** What the structured playbook editor submits (tests build it directly). */
 export type PlaybookRowsInput = {
@@ -64,7 +66,8 @@ export type PlaybookRowsInput = {
    * `step`: the question's home step (steps manager WP4), sent only by the step editor's save and by storedRowsInput;
    * absent: the save keeps the stored home of the row with that key (lib/agent/playbook-save.ts buildRowsDraft).
    */
-  fields: { key?: string; label: string; stage: string; example?: string; hint?: string; step?: string }[];
+  /** `ifNoAnswer`: "If the buyer does not answer" (design 2C); absent: the save keeps the stored value of the row with that key. */
+  fields: { key?: string; label: string; stage: string; example?: string; hint?: string; step?: string; ifNoAnswer?: string }[];
   objections: { objection: string; answer: string; source?: string }[];
   /** The older single limit ("Discount without approval"); used only when the form sent no offers rows. */
   maxDiscount: string;
@@ -92,8 +95,8 @@ export type PlaybookRowsInput = {
   /** "Signed, not paid yet" (After the order). Undefined when the form did not show the card (the stored settings are kept). */
   unpaidReminders?: UnpaidRowsInput;
   /**
-   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note|guidance`
-   * (`guidance` only when the form showed it: absent, the stored text is kept).
+   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note|guidance`, each only when
+   * the form sent it (absent: the stored value is kept; the Playbook row sends only `guidance` since 15 Dec 2026).
    * Undefined when the form did not show it (the stored one is kept).
    */
   quotePresentation?: QuotePresentationInput;
@@ -242,7 +245,9 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
     neverDo: ordered(never),
     ...(opener ? { opener } : {}),
     ...(unpaidRowsFromForm(scalar) ? { unpaidReminders: unpaidRowsFromForm(scalar) } : {}),
-    ...("quotePresentation.order" in scalar ? { quotePresentation: { order: scalar["quotePresentation.order"], note: scalar["quotePresentation.note"] ?? "", ...("quotePresentation.guidance" in scalar ? { guidance: scalar["quotePresentation.guidance"] } : {}) } } : {}),
+    ...(QUOTE_FORM_KEYS.some((k) => `quotePresentation.${k}` in scalar) ? {
+      quotePresentation: Object.fromEntries(QUOTE_FORM_KEYS.filter((k) => `quotePresentation.${k}` in scalar).map((k) => [k, scalar[`quotePresentation.${k}`]])) as QuotePresentationInput,
+    } : {}),
     ...(plays.size ? {
       plays: Object.fromEntries([...plays].map(([k, r]) => [k, {
         ...(facts.has(k) || r.factsShown ? { facts: facts.has(k) ? ordered(facts.get(k)!) : [] } : { content: r.content ?? "" }),
@@ -385,7 +390,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   else if (goal.length > 1000) errors.goal = "Use 1,000 characters or fewer.";
 
   const fieldRows = input.fields
-    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "", step: typeof r.step === "string" ? r.step.trim().slice(0, 40) : "" }))
+    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "", step: typeof r.step === "string" ? r.step.trim().slice(0, 40) : "", ifNoAnswer: typeof r.ifNoAnswer === "string" ? r.ifNoAnswer.trim() : "" }))
     .filter((r) => r.label || r.example);
   // Existing keys first, so a new row never takes the key of a row below it.
   const used = new Set<string>();
@@ -403,6 +408,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
     labels.add(sameText(r.label));
     if (!(STAGES as readonly string[]).includes(r.stage)) { errors[`${at}.stage`] = "Choose when this is needed."; continue; }
     if (r.example.length > 200) { errors[`${at}.example`] = "Use 200 characters or fewer."; continue; }
+    if (r.ifNoAnswer && r.ifNoAnswer !== "assume" && r.ifNoAnswer !== "must_have") { errors[`${at}.ifNoAnswer`] = "Choose what happens from the list."; continue; }
     let key = r.key;
     if (!key) {
       const base = fieldKey(r.label).slice(0, 36);
@@ -416,6 +422,8 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       ...(r.example ? { example: r.example } : {}),
       // A home step (WP4): never on an order-form field (its home is the Order form step).
       ...(r.step && r.stage !== "before_order_form" ? { step: r.step } : {}),
+      // "If the buyer does not answer" (2C): only on a field needed for the quote; the default ("assume") is not stored.
+      ...(r.ifNoAnswer === "must_have" && r.stage === "before_quote" ? { ifNoAnswer: "must_have" as const } : {}),
     });
   }
   if (fields.length > 30) errors.fields = "Use 30 fields or fewer.";

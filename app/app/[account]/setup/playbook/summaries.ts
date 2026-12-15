@@ -12,7 +12,7 @@ import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { unpaidRemindersOf, type PlaybookWithUnpaid } from "@/lib/orders/unpaid-reminders";
 import type { PlaybookPart } from "@/lib/agent/playbook-parts";
 import { activeOffers, offersOf, type StoredOffer } from "@/lib/agent/offer-settings";
-import { DEFAULT_QUOTE_ORDER, quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { quoteGuidanceOf } from "@/lib/agent/quote-presentation";
 import { flowLine } from "@/lib/agent/flow-view";
 import type { PlaysSummary } from "./plays/overview";
 
@@ -78,9 +78,9 @@ export function partLines(p: Playbook, ctx: { plays: PlaysSummary }): Record<Pla
   const objections = p.objections.length;
   const ways = [p.outcomes.orderForm, p.outcomes.bankTransfer, p.outcomes.meeting].filter(Boolean).length;
   const handOff = oneLine(p.handOffWhen);
-  // "How we present a quote" is named on home only when its order is not the default.
-  const quote = quotePresentationOf(p);
-  const quoteNote = quote.order === DEFAULT_QUOTE_ORDER ? "" : ` · ${t(`playbook.quote_presentation.order.${quote.order}`)}`;
+  // "How we present a quote" is named on home only when the company wrote its own text (on one line; the line clips it).
+  const guidance = quoteGuidanceOf(p);
+  const quoteNote = guidance ? ` · ${t("playbook.quote_presentation")}: ${t("playbook.sum.quote", { text: oneLine(guidance) })}` : "";
   return {
     agent: { summary: [p.agentName, t(`playbook.sum.speaks.${gender}` as MessageKey), tone].filter(Boolean).join(" · "), short: p.agentName },
     opening: { summary: opener, short: count(o.topics.length, "playbook.sum.topics_one", "playbook.sum.topics", "playbook.sum.topics_none") },
