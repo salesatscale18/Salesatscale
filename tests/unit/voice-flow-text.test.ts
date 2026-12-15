@@ -9,11 +9,12 @@ import he from "@/lib/i18n/messages/he.json";
 import { translator, type MessageKey } from "@/lib/i18n";
 import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { STEP_DEFAULTS } from "@/lib/sales-core/flow";
-import { callFlowProblemText, callFlowProblemsText, callRunsFlow, movedQuestionProblems, type CallFlowProblem, type CallFlowProblemCode, type CallFlowText } from "@/lib/voice/flow-support";
+import { callFlowProblemText, callFlowProblemsText, callRunsFlow, movedQuestionProblems, mustHaveProblems, type CallFlowProblem, type CallFlowProblemCode, type CallFlowText } from "@/lib/voice/flow-support";
 
 const CODES: CallFlowProblemCode[] = [
   "flow_unreadable", "flow_invalid", "ending_not_on_calls", "kind_not_on_calls", "custom_step", "step_field_not_on_calls",
   "step_param_not_on_calls", "step_needed_on_calls", "order_not_on_calls", "question_home_not_on_calls",
+  "must_have_not_on_calls",
 ];
 
 type Step = Record<string, unknown>;
@@ -48,6 +49,8 @@ const ALL: CallFlowProblem[] = [
     { label: "Budget", stepId: "recommend", stepKind: "recommend" }, { label: "Site size", stepId: "c1", stepKind: "custom", stepTitle: "Site visit" },
     { label: "Team", stepId: "qualify", stepKind: "qualify" }, { label: "Budget" },
   ]),
+  // Playbook questions marked "Must have": by label, and with no label.
+  ...mustHaveProblems(["Number of sites", ""]),
 ];
 
 const EN = translator("en");
