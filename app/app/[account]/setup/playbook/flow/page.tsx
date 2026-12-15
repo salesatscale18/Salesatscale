@@ -109,9 +109,10 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
     switchable: readable && (s.state === "on" || s.state === "off"),
     notes: notesAt.filter((n) => n.step === s.id),
   } : null);
-  // A company that takes calls, with a draft flow calls cannot run: Voice's reason, as Make live would refuse it
-  // (lib/agent/service.ts makeLiveCallsProblem; null for the standard flow or a company that takes no calls).
-  const callsReason = makeLiveCallsProblem({ flow: p.flow, voiceSettings: data.draft.voiceSettings, takesCalls: takesCalls(access.account) });
+  // A company that takes calls, with a draft flow or a moved question calls cannot run: Voice's reason, as Make live would refuse it
+  // (lib/agent/service.ts makeLiveCallsProblem; null for the standard flow with no moved question, or a company that
+  // takes no calls).
+  const callsReason = makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: data.draft.voiceSettings, takesCalls: takesCalls(access.account) });
   const aside = (
     <aside className="pb-flow-aside" data-testid="flow-aside">
       <section className="sas-panel pb-aside" aria-labelledby="pb-flow-test-h">

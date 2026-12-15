@@ -460,6 +460,26 @@ describe("Playbook › Conversation flow: edits (WP2)", () => {
       expect(await render(FlowPage, {})).not.toContain('data-testid="flow-calls"');
     });
 
+    it("the side panel with a question moved out of Understand on the standard flow: Voice's sentence, as Make live refuses it", async () => {
+      const fields = (await draft()).fields;
+      await setDraft({ fields: fields.map((f) => (f.key === "sites" ? { ...f, step: "recommend" } : f)) });
+      expect(((await draft()).fields.find((f) => f.key === "sites") as { step?: string } | undefined)?.step).toBe("recommend");
+      const moved = (voiceRunsFlows(null, { movedQuestions: [{ label: "Number of sites", stepId: "recommend", stepKind: "recommend" }] }) as { reason: string }).reason;
+      if (!HE) expect(moved).toBe('Calls cannot ask "Number of sites" in the step "Recommend" yet.');
+      try {
+        vi.stubEnv("VOICE_REALTIME", "scripted");
+        const aside = (await render(FlowPage, {})).split('data-testid="flow-aside"')[1] ?? "";
+        expect(aside).toContain('data-testid="flow-calls"');
+        expect(text(aside)).toContain(tr("flow.aside.calls", { reason: moved }));
+        vi.stubEnv("VOICE_REALTIME", "");
+        expect(await render(FlowPage, {})).not.toContain('data-testid="flow-calls"');
+      } finally {
+        vi.stubEnv("VOICE_REALTIME", "scripted");
+        await setDraft({ fields: fields.map(({ step: _s, ...f }: { step?: string } & Record<string, unknown>) => { void _s; return f; }) });
+      }
+      expect(await render(FlowPage, {})).not.toContain('data-testid="flow-calls"');
+    });
+
     it("the test lab's Make live alert: the lead-in before Voice's reason and a link to Conversation flow", () => {
       const html = renderToStaticMarkup(LiveError({ base: "/app/polar", version: 3, problems: ["flow", "calls"], callsReason: reason }));
       expect(html).toContain('href="/app/polar/setup/playbook/flow"');
