@@ -6,7 +6,8 @@
  * flow (lib/voice/settings.ts; the problems from lib/voice/flow-support.ts callRunsFlow).
  *
  * Also a playbook question moved out of its usual step (movedQuestionsOf: Make live's definition, failing closed):
- * chat would ask it there, calls would not.
+ * chat would ask it there, calls would not. And a playbook question marked "Must have" (mustHaveQuestionsOf: Make
+ * live's definition, failing closed): chat never quotes without its answer, a call's stage text would still assume.
  *
  * Only a problem WITH THE FLOW refuses here: no stored flow, or a flow calls can run, is never a problem, and an engine
  * that follows only the standard steps (voiceRunsFlows' engine reason, no `problems`) keeps its existing path (it runs
@@ -95,6 +96,50 @@ export function movedQuestionsOf(fields: unknown, flow: unknown): MovedQuestion[
   }
 }
 
+/**
+ * The labels of the playbook questions (`playbook.fields`, as stored) marked "Must have", for Voice's gates: the same
+ * definition as Make live (lib/agent/service.ts mustHaveQuestions / usesMustHave): a field (an object) whose `stage`
+ * is "before_quote" and `ifNoAnswer` is "must_have", by its trimmed label, else its key (a string), else "" (the
+ * problem then reads "a question"); in the playbook's order. tests/unit/voice-flow-must-have.test.ts pins that both
+ * give the same list on a table of fields.
+ *
+ * The same predicate, not an import: lib/agent/service.ts reaches lib/voice/buyer.ts at load (service.ts →
+ * team-questions/service.ts → channels/whatsapp.ts → agent/turn.ts → callbacks/service.ts → agent/conversation.ts →
+ * simulator/service.ts → voice/buyer.ts), which imports this file, so importing service.ts here would be a load
+ * cycle; the definition lives only in service.ts (lib/agent/**, not edited here).
+ *
+ * Every such field carries `ifNoAnswer`, so the buyer gate's read of only the fields that carry a `step` or are marked
+ * "Must have" (versionFlowFacts) gives the same answer as all of them.
+ *
+ * FAILS CLOSED where Make live fails open: `fields` that is not a list but is marked "Must have" (any stage) is
+ * refused by its label; a field whose read throws is refused with no label, and a throwing read of the list keeps
+ * what was found so far plus one unlabelled question. Never throws.
+ */
+export function mustHaveQuestionsOf(fields: unknown): string[] {
+  const out: string[] = [];
+  try {
+    if (!Array.isArray(fields)) {
+      if (typeof fields !== "object" || fields === null) return [];
+      const one = fields as Record<string, unknown>;
+      return one.ifNoAnswer === "must_have" ? [unreadableQuestion(one).label] : [];
+    }
+    for (const f of fields as unknown[]) {
+      try {
+        if (!f || typeof f !== "object") continue;
+        const r = f as { key?: unknown; label?: unknown; stage?: unknown; ifNoAnswer?: unknown };
+        if (r.stage !== "before_quote" || r.ifNoAnswer !== "must_have") continue;
+        const label = typeof r.label === "string" ? r.label.trim() : "";
+        out.push(label || (typeof r.key === "string" ? r.key : ""));
+      } catch {
+        out.push(""); // this field could not be read: refuse for it
+      }
+    }
+    return out;
+  } catch {
+    return [...out, ""];
+  }
+}
+
 /** A playbook's stored flow and fields, read defensively (the playbook type may not declare them). */
 export function playbookFlowFacts(playbook: unknown): { flow: unknown; fields: unknown } {
   try {
@@ -107,24 +152,27 @@ export function playbookFlowFacts(playbook: unknown): { flow: unknown; fields: u
 
 /**
  * The flow problems that keep calls off a version, or null. `flow`: the version's `playbook.flow` as stored; `fields`:
- * its `playbook.fields` (or only those carrying a `step`, as versionFlowFacts reads them), for the moved questions
- * (movedQuestionsOf: Make live's definition, failing closed on what it cannot read); `engine`: the engine the call runs on (default: what voiceRunsFlows reads from the version, as
+ * its `playbook.fields` (or only those carrying a `step` or marked "Must have", as versionFlowFacts reads them), for the
+ * moved questions (movedQuestionsOf) and the "Must have" questions (mustHaveQuestionsOf), both Make live's definitions,
+ * failing closed on what they cannot read; `engine`: the engine the call runs on (default: what voiceRunsFlows reads from the version, as
  * Make live asks).
  */
 export function callFlowProblems(version: { voiceSettings: unknown; flow: unknown; fields?: unknown }, engine?: string): CallFlowProblem[] | null {
   const movedQuestions = movedQuestionsOf(version.fields, version.flow);
+  const mustHaveQuestions = mustHaveQuestionsOf(version.fields);
   const flow = version.flow === null ? undefined : version.flow;
-  if (flow === undefined && !movedQuestions.length) return null;
-  const r = voiceRunsFlows(version.voiceSettings, { flow, movedQuestions, ...(engine ? { engine } : {}) });
+  if (flow === undefined && !movedQuestions.length && !mustHaveQuestions.length) return null;
+  const r = voiceRunsFlows(version.voiceSettings, { flow, movedQuestions, mustHaveQuestions, ...(engine ? { engine } : {}) });
   return !r.ok && r.problems?.length ? r.problems : null;
 }
 
 /**
- * A version's voice settings, stored flow and moved questions only (not the whole playbook: the buyer gate runs on
- * every chat poll): by id, or the account's live version (`"live"`). `fields` holds only the playbook fields that carry
- * a `step` key (a JSON path filter in the database; [] when none; `fields` that is not a list comes back as stored),
- * which is all callFlowProblems reads from them: movedFields decides each field on its own, so the subset gives the
- * same moved questions as the full list (movedQuestionsOf).
+ * A version's voice settings, stored flow, moved and "Must have" questions only (not the whole playbook: the buyer
+ * gate runs on every chat poll): by id, or the account's live version (`"live"`). `fields` holds only the playbook
+ * fields that carry a `step` key or whose `ifNoAnswer` is "must_have" (a JSON path filter in the database; [] when
+ * none, as for most playbooks; `fields` that is not a list comes back as stored), which is all callFlowProblems reads
+ * from them: movedFields decides each field on its own, so the subset gives the same moved questions as the full list
+ * (movedQuestionsOf), and every field mustHaveQuestionsOf counts is in it, in the playbook's order.
  * Null when there is none.
  */
 export async function versionFlowFacts(db: Db, accountId: string, version: { id: string } | "live"): Promise<{ id: string; voiceSettings: unknown; flow: unknown; fields: unknown } | null> {
@@ -132,8 +180,9 @@ export async function versionFlowFacts(db: Db, accountId: string, version: { id:
     id: agentVersions.id,
     voiceSettings: agentVersions.voiceSettings,
     flow: sql<unknown>`${agentVersions.playbook}->'flow'`,
-    // A list: only its fields that carry a `step`; anything else as stored (movedQuestionsOf reads it as the full read does).
-    fields: sql<unknown>`case when jsonb_typeof(${agentVersions.playbook}->'fields') = 'array' then jsonb_path_query_array(${agentVersions.playbook}, '$.fields[*] ? (exists(@.step))') else ${agentVersions.playbook}->'fields' end`,
+    // A list: only its fields that carry a `step` or are marked "Must have"; anything else as stored (movedQuestionsOf
+    // and mustHaveQuestionsOf read it as the full read does).
+    fields: sql<unknown>`case when jsonb_typeof(${agentVersions.playbook}->'fields') = 'array' then jsonb_path_query_array(${agentVersions.playbook}, '$.fields[*] ? (exists(@.step) || @.ifNoAnswer == "must_have")') else ${agentVersions.playbook}->'fields' end`,
   })
     .from(agentVersions)
     .where(and(eq(agentVersions.accountId, accountId), version === "live" ? eq(agentVersions.status, "live") : eq(agentVersions.id, version.id)))

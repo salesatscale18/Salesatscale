@@ -162,7 +162,11 @@ describe("movedQuestionsOf (Make live's definition: movedFields; fails closed wh
     // A throwing read: refused (never throws).
     const hostile = [new Proxy({}, { get() { throw new Error("boom"); } })];
     expect(() => movedQuestionsOf(hostile, null)).not.toThrow();
-    expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: hostile })?.map((p) => p.message)).toEqual(['Calls cannot ask "question" outside its usual step yet.']);
+    expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: hostile })?.map((p) => p.message)).toEqual([
+      'Calls cannot ask "question" outside its usual step yet.',
+      // The "Must have" read fails closed on it too (lib/voice/flow-gate.ts mustHaveQuestionsOf).
+      "Calls cannot treat a question as must-have yet.",
+    ]);
   });
 
   it("no field with a step, or junk with none: [] (callFlowProblems as before)", () => {

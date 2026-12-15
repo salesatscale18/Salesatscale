@@ -12,6 +12,10 @@
  *     and the test lab's Start call, with the same sentence Make live gives; a `step` that is the default home or an id
  *     the flow does not have is not a move (allowed, as at Make live); a field with a `step` the gates cannot read is
  *     refused (fails closed, where Make live fails open); a playbook without one starts as today.
+ *  D. A playbook question marked "Must have" (lib/voice/flow-gate.ts mustHaveQuestionsOf: Make live's definition,
+ *     lib/agent/service.ts mustHaveQuestions): refused at the calls switch (no write, no audit), the Settings › Voice
+ *     alert, the buyer gate (live and pinned version; the chat page as for any flow refusal) and the test lab's Start
+ *     call (draft and chosen version), with Voice's sentence; the gates refuse exactly when Make live does.
  * Every version in these tests stores its flow by writing the version's playbook directly (no UI writes one yet).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -52,6 +56,7 @@ const { ensureDraftVersion, makeLiveCallsProblem, publishDraftVersion } = await 
 const { createSimulatedBuyer, startSimulatorConversation, resolveChatLink } = await import("@/lib/simulator/service");
 const { buyerVoiceGate, buyerVoiceState, setVoiceBuyerCalls, startBuyerVoiceCall, SHOWN_BLOCKS } = await import("@/lib/voice/buyer");
 const { callRunsFlow } = await import("@/lib/voice/flow-support");
+const { versionFlowFacts } = await import("@/lib/voice/flow-gate");
 const { resolveRecordingSettings } = await import("@/lib/voice/recording-settings");
 const { saveVoiceBuyerCallsAction } = await import("@/app/app/[account]/settings/voice-actions");
 const { VoiceSection } = await import("@/app/app/[account]/settings/voice");
@@ -105,6 +110,16 @@ async function setMovedQuestion(versionId: string, step: string | undefined, ext
 const MOVED_SENTENCE = 'Calls cannot ask "Budget" in the step "Recommend" yet.';
 const OPEN_SENTENCE = 'Calls cannot ask "Budget" in the step "Open" yet.';
 const UNREADABLE_SENTENCE = 'Calls cannot ask "Budget" outside its usual step yet.';
+/** Marks an added before-quote question "Must have" (raw JSON; `extra` overrides its keys), or removes it again (false). */
+async function setMustHave(versionId: string, on: boolean, extra: Record<string, unknown> = {}) {
+  const [v] = await db.select().from(agentVersions).where(eq(agentVersions.id, versionId));
+  const playbook = { ...(v.playbook as Record<string, unknown>) };
+  const fields = (Array.isArray(playbook.fields) ? playbook.fields : []) as Record<string, unknown>[];
+  const kept = fields.filter((f) => f.key !== "mh_sites");
+  playbook.fields = on ? [...kept, { key: "mh_sites", label: "Number of sites", stage: "before_quote", ifNoAnswer: "must_have", ...extra }] : kept;
+  await db.update(agentVersions).set({ playbook: playbook as never }).where(eq(agentVersions.id, versionId));
+}
+const MUST_HAVE_SENTENCE = 'Calls cannot treat "Number of sites" as a must-have question yet.';
 const callsOff = async () => (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0].voiceBuyerCallsOff;
 const audits = async () => (await db.select().from(auditLog).where(and(eq(auditLog.accountId, account.id), eq(auditLog.action, "voice.buyer_calls_changed")))).length;
 const actor = () => ({ userId: owner.id, actingAs: false });
@@ -461,40 +476,40 @@ describe("C. a playbook question moved out of its usual step", () => {
   });
 });
 
-describe("C2. the gates agree with Make live on which questions are moved (and fail closed where it fails open)", () => {
-  const asAdmin = () => { holder.access = { account, user: admin, actingAs: true, role: "platform_admin" }; };
-  const asOwner = () => { holder.access = { account, user: owner, actingAs: false, role: "seller_admin" }; };
-  /** Make live's reason for the live version's stored playbook (a company that takes calls). */
-  const makeLiveSays = async () => {
-    const live = await liveVersion();
-    const p = live.playbook as { flow?: unknown; fields?: unknown };
-    return makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: live.voiceSettings, takesCalls: true });
-  };
-  /** The three gates on the live version: the calls switch, the buyer gate (a chat not started yet), the test lab's Start call. */
-  async function gates(): Promise<{ calls: { ok: boolean; sentence?: string }; buyer: boolean; lab: { ok: boolean; detail?: string } }> {
-    vi.stubEnv("VOICE_REALTIME", "scripted");
-    const live = await liveVersion();
-    await setAccount({ voiceBuyerCallsOff: true });
-    const sw = await setVoiceBuyerCalls(db, actor(), account.id, true);
-    await setAccount({ voiceBuyerCallsOff: false });
-    const made = await createSimulatedBuyer(db, actor(), { ...account, allowSimulatedBuyers: true }, { fullName: `Gate ${Math.random()}`, company: "Shop", language: "en", country: "IL" });
-    if (!made.ok) throw new Error("buyer");
-    const link = await resolveChatLink(db, made.token, NOW);
-    const gate = await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW });
-    asAdmin();
-    try {
-      const r = await startVoiceCallAction({ slug: account.slug, versionId: live.id });
-      if (r.ok) await endMyVoiceCallAction({ slug: account.slug });
-      return {
-        calls: sw.ok ? { ok: true } : { ok: false, sentence: "problems" in sw ? sw.problems[0]?.message : undefined },
-        buyer: gate.ok,
-        lab: r.ok ? { ok: true } : { ok: false, detail: "detail" in r ? r.detail : undefined },
-      };
-    } finally {
-      asOwner();
-    }
+const asLabAdmin = () => { holder.access = { account, user: admin, actingAs: true, role: "platform_admin" }; };
+const asOwner = () => { holder.access = { account, user: owner, actingAs: false, role: "seller_admin" }; };
+/** Make live's reason for the live version's stored playbook (a company that takes calls). */
+const makeLiveSays = async () => {
+  const live = await liveVersion();
+  const p = live.playbook as { flow?: unknown; fields?: unknown };
+  return makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: live.voiceSettings, takesCalls: true });
+};
+/** The three gates on the live version: the calls switch, the buyer gate (a chat not started yet), the test lab's Start call. */
+async function gates(): Promise<{ calls: { ok: boolean; sentence?: string }; buyer: boolean; lab: { ok: boolean; detail?: string } }> {
+  vi.stubEnv("VOICE_REALTIME", "scripted");
+  const live = await liveVersion();
+  await setAccount({ voiceBuyerCallsOff: true });
+  const sw = await setVoiceBuyerCalls(db, actor(), account.id, true);
+  await setAccount({ voiceBuyerCallsOff: false });
+  const made = await createSimulatedBuyer(db, actor(), { ...account, allowSimulatedBuyers: true }, { fullName: `Gate ${Math.random()}`, company: "Shop", language: "en", country: "IL" });
+  if (!made.ok) throw new Error("buyer");
+  const link = await resolveChatLink(db, made.token, NOW);
+  const gate = await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW });
+  asLabAdmin();
+  try {
+    const r = await startVoiceCallAction({ slug: account.slug, versionId: live.id });
+    if (r.ok) await endMyVoiceCallAction({ slug: account.slug });
+    return {
+      calls: sw.ok ? { ok: true } : { ok: false, sentence: "problems" in sw ? sw.problems[0]?.message : undefined },
+      buyer: gate.ok,
+      lab: r.ok ? { ok: true } : { ok: false, detail: "detail" in r ? r.detail : undefined },
+    };
+  } finally {
+    asOwner();
   }
+}
 
+describe("C2. the gates agree with Make live on which questions are moved (and fail closed where it fails open)", () => {
   it("a `step` that is the question's default home (Understand): not moved; allowed at all three gates and at Make live", async () => {
     const live = await liveVersion();
     await setMovedQuestion(live.id, "understand");
@@ -551,6 +566,178 @@ describe("C2. the gates agree with Make live on which questions are moved (and f
       const [acc] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id));
       const html = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
       expect(html).toContain("Calls cannot ask &quot;Budget&quot; outside its usual step yet.");
+    } finally {
+      await db.update(agentVersions).set({ playbook: before as never }).where(eq(agentVersions.id, live.id));
+    }
+  });
+});
+
+describe("D. a playbook question marked \"Must have\"", () => {
+  it("the calls switch refuses while the live version has one (typed, the sentence; nothing written, no audit), the Settings › Voice alert says it; without it as before", async () => {
+    vi.stubEnv("VOICE_REALTIME", "scripted");
+    const live = await liveVersion();
+    await setAccount({ voiceBuyerCallsOff: true });
+    await setMustHave(live.id, true);
+    try {
+      const before = await audits();
+      const r = await setVoiceBuyerCalls(db, actor(), account.id, true);
+      expect(r).toMatchObject({ ok: false, reason: "flow_not_on_calls" });
+      if (!r.ok) expect(r.problems.map((p) => [p.code, p.message])).toEqual([["must_have_not_on_calls", MUST_HAVE_SENTENCE]]);
+      expect(await callsOff()).toBe(true);
+      expect(await audits()).toBe(before);
+      const [acc] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id));
+      const html = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
+      expect(html).toContain('data-voice-calls-refused="flow_not_on_calls"');
+      expect(html).toContain('role="alert"');
+      expect(html).toContain(`${t("settings.voice.calls_flow_refused").replace(/'/g, "&#x27;")} Calls cannot treat &quot;Number of sites&quot; as a must-have question yet. <a href="/app/${account.slug}/setup/playbook/flow">`);
+      // With a flow calls cannot run and a moved question as well: flow, moved, must-have; the alert says " (and 2 more)".
+      await setFlow(live.id, BAD);
+      await setMovedQuestion(live.id, "recommend");
+      const all = await setVoiceBuyerCalls(db, actor(), account.id, true);
+      if (all.ok) throw new Error("expected a refusal");
+      expect(all.problems.map((p) => p.code)).toEqual(["kind_not_on_calls", "question_home_not_on_calls", "must_have_not_on_calls"]);
+      expect(renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }))).toContain(`${BAD_SENTENCE.replace(/"/g, "&quot;")} (and 2 more)`);
+      expect(await audits()).toBe(before);
+      await setFlow(live.id, undefined);
+      await setMovedQuestion(live.id, undefined);
+      // "Quote on a stated assumption after two asks" (the default): allowed as before.
+      await setMustHave(live.id, true, { ifNoAnswer: undefined });
+      expect(await setVoiceBuyerCalls(db, actor(), account.id, true)).toEqual({ ok: true });
+      expect(await callsOff()).toBe(false);
+      expect(await audits()).toBe(before + 1);
+    } finally {
+      await setFlow(live.id, undefined);
+      await setMovedQuestion(live.id, undefined);
+      await setMustHave(live.id, false);
+      await setAccount({ voiceBuyerCallsOff: false });
+    }
+  });
+
+  it("the buyer gate's cheap read returns the marked field (and [] for a playbook with none)", async () => {
+    const live = await liveVersion();
+    expect((await versionFlowFacts(db, account.id, "live"))?.fields).toEqual([]);
+    await setMustHave(live.id, true);
+    try {
+      expect((await versionFlowFacts(db, account.id, "live"))?.fields).toEqual([{ key: "mh_sites", label: "Number of sites", stage: "before_quote", ifNoAnswer: "must_have" }]);
+      await setMovedQuestion(live.id, "recommend");
+      expect(((await versionFlowFacts(db, account.id, { id: live.id }))?.fields as { key: string }[]).map((f) => f.key)).toEqual(["mh_sites", "moved_budget"]);
+      await setMustHave(live.id, true, { ifNoAnswer: "assume" });
+      expect(((await versionFlowFacts(db, account.id, "live"))?.fields as { key: string }[]).map((f) => f.key)).toEqual(["moved_budget"]);
+    } finally {
+      await setMovedQuestion(live.id, undefined);
+      await setMustHave(live.id, false);
+    }
+  });
+
+  it("the buyer gate refuses on the live version for a chat not started yet and on the conversation's own version", async () => {
+    const made = await createSimulatedBuyer(db, actor(), { ...account, allowSimulatedBuyers: true }, { fullName: "Must Buyer", company: "Shop", language: "en", country: "IL" });
+    if (!made.ok) throw new Error("buyer");
+    const live = await liveVersion();
+    let link = await resolveChatLink(db, made.token, NOW);
+    expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toMatchObject({ ok: true, conversation: null });
+    await setMustHave(live.id, true);
+    try {
+      expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "flow_not_on_calls" });
+      expect(await startBuyerVoiceCall(db, link!.ctx, made.token, { deadlineSec: 270, env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "unavailable", gate: "flow_not_on_calls" });
+      expect(await db.select().from(conversations).where(eq(conversations.leadId, made.lead.id))).toHaveLength(0);
+      await setMustHave(live.id, false);
+      const started = await startSimulatorConversation(db, actor(), account.id, made.lead.id);
+      if (!started.ok) throw new Error(`start ${started.reason}`);
+      link = await resolveChatLink(db, made.token, NOW);
+      const [conv] = await db.select().from(conversations).where(eq(conversations.id, started.conversationId));
+      expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toMatchObject({ ok: true });
+      // Pinned: the conversation's own version.
+      await setMustHave(conv.agentVersionId, true);
+      expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "flow_not_on_calls" });
+      expect(await startBuyerVoiceCall(db, link!.ctx, made.token, { deadlineSec: 270, env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "unavailable", gate: "flow_not_on_calls" });
+      expect(await db.select().from(voiceSessions).where(eq(voiceSessions.conversationId, conv.id))).toHaveLength(0);
+      await setMustHave(conv.agentVersionId, false);
+      expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toMatchObject({ ok: true });
+    } finally {
+      await setMustHave(live.id, false);
+    }
+  });
+
+  it("the chat page on a real buyer's chat: no button and no reason for the buyer; the existing generic line for the seller's staff", async () => {
+    vi.stubEnv("VOICE_REALTIME", "scripted");
+    const made = await createSimulatedBuyer(db, actor(), { ...account, allowSimulatedBuyers: true }, { fullName: "Real Must Buyer", company: "Shop", language: "en", country: "IL" });
+    if (!made.ok) throw new Error("buyer");
+    const started = await startSimulatorConversation(db, actor(), account.id, made.lead.id);
+    if (!started.ok) throw new Error(`start ${started.reason}`);
+    await db.update(leads).set({ buyerRef: null, phone: "+972501234569" }).where(eq(leads.id, made.lead.id));
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, started.conversationId));
+    await setMustHave(conv.agentVersionId, true);
+    const get = async () => (await (await messagesRoute.GET(new Request(`https://app.example.com/chat/${made.token}/messages`), { params: Promise.resolve({ token: made.token }) })).json() as { voice: unknown }).voice;
+    const { default: ChatPage } = await import("@/app/chat/[token]/page");
+    const page = async () => renderToStaticMarkup(await ChatPage({ params: Promise.resolve({ token: made.token }) }));
+    try {
+      holder.clerkId = null;
+      expect(await get()).toEqual({ available: false });
+      const buyerHtml = await page();
+      expect(buyerHtml).not.toContain("data-voice-why");
+      expect(buyerHtml).not.toContain("must-have");
+      holder.clerkId = "o";
+      expect(await get()).toEqual({ available: false, reason: "flow_not_on_calls" });
+      const html = await page();
+      expect(html).toContain('data-voice-why="flow_not_on_calls"');
+      expect(html).toContain(t("buyer.voice.why.flow_not_on_calls").replace(/'/g, "&#x27;"));
+      expect(html).not.toContain("must-have");
+    } finally {
+      holder.clerkId = null;
+      await setMustHave(conv.agentVersionId, false);
+    }
+  });
+
+  it("the test lab's Start call refuses on a draft or a chosen version with one, with the sentence, before creating anything; the bar shows it; without it starts as today", async () => {
+    vi.stubEnv("VOICE_REALTIME", "scripted");
+    asLabAdmin();
+    const draft = await ensureDraftVersion(db, account.id);
+    const live = await liveVersion();
+    const testConvs = async () => (await db.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.accountId, account.id), eq(conversations.isTest, true)))).length;
+    await setMustHave(draft.id, true);
+    await setMustHave(live.id, true);
+    try {
+      const before = await testConvs();
+      const refused = { ok: false, reason: "flow_not_on_calls", detail: MUST_HAVE_SENTENCE };
+      expect(await startVoiceCallAction({ slug: account.slug })).toEqual(refused);
+      expect(await startVoiceCallAction({ slug: account.slug, versionId: draft.id })).toEqual(refused);
+      expect(await startVoiceCallAction({ slug: account.slug, versionId: live.id })).toEqual(refused);
+      expect(await testConvs()).toBe(before);
+      const bar = barView(voiceReducer(INITIAL_SNAPSHOT, { type: "unavailable", reason: "flow_not_on_calls", detail: MUST_HAVE_SENTENCE }), Date.now(), { usageHref: "/u", flowHref: "/app/acme/setup/playbook/flow" });
+      expect(bar).toMatchObject({ state: "unavailable", title: t("voice.unavailable.title.flow"), sub: MUST_HAVE_SENTENCE });
+      await setMustHave(draft.id, false);
+      const r = await startVoiceCallAction({ slug: account.slug });
+      expect(r).toMatchObject({ ok: true, mode: "scripted" });
+      await endMyVoiceCallAction({ slug: account.slug });
+    } finally {
+      await setMustHave(draft.id, false);
+      await setMustHave(live.id, false);
+      asOwner();
+    }
+  });
+
+  it("the gates refuse exactly when Make live does, on a table of field sets (the texts are each their own)", async () => {
+    const live = await liveVersion();
+    const before = live.playbook;
+    const fieldsNow = ((before as { fields?: unknown }).fields ?? []) as Record<string, unknown>[];
+    const q = (extra: Record<string, unknown>) => ({ key: "mh_sites", label: "Number of sites", stage: "before_quote", ...extra });
+    const TABLE: { name: string; fields: unknown; sentence: string | null; lab?: string }[] = [
+      { name: "none marked", fields: fieldsNow, sentence: null },
+      { name: "the default (assume)", fields: [...fieldsNow, q({ ifNoAnswer: "assume" })], sentence: null },
+      { name: "must have", fields: [...fieldsNow, q({ ifNoAnswer: "must_have" })], sentence: MUST_HAVE_SENTENCE },
+      { name: "two marked", fields: [...fieldsNow, q({ ifNoAnswer: "must_have" }), q({ key: "mh_2", label: "Seats", ifNoAnswer: "must_have" })], sentence: MUST_HAVE_SENTENCE, lab: `${MUST_HAVE_SENTENCE} (and 1 more)` },
+      { name: "marked but not needed for the quote", fields: [...fieldsNow, q({ stage: "optional", ifNoAnswer: "must_have" })], sentence: null },
+      { name: "marked, blank label", fields: [...fieldsNow, q({ label: " ", ifNoAnswer: "must_have" })], sentence: 'Calls cannot treat "mh_sites" as a must-have question yet.' },
+    ];
+    try {
+      for (const row of TABLE) {
+        await db.update(agentVersions).set({ playbook: { ...(before as Record<string, unknown>), fields: row.fields } as never }).where(eq(agentVersions.id, live.id));
+        const said = await makeLiveSays();
+        expect(said !== null, row.name).toBe(row.sentence !== null);
+        expect(await gates(), row.name).toEqual(row.sentence === null
+          ? { calls: { ok: true }, buyer: true, lab: { ok: true } }
+          : { calls: { ok: false, sentence: row.sentence }, buyer: false, lab: { ok: false, detail: row.lab ?? row.sentence } });
+      }
     } finally {
       await db.update(agentVersions).set({ playbook: before as never }).where(eq(agentVersions.id, live.id));
     }

@@ -70,6 +70,12 @@
  *    step (`playbook.fields[].step`) would be asked there by chat only. Refused (owner rule): movedQuestionProblems,
  *    passed by voiceRunsFlows' `movedQuestions` (lib/voice/flow-gate.ts movedQuestionsOf reads them).
  *
+ * 10. "Must have" questions (`playbook.fields[].ifNoAnswer: "must_have"`, design 2C). Chat refuses a quote without
+ *    the answer (the shared create_quote gate); a call's stage text still says to quote on an assumption after two
+ *    asks, so the call would get a data-only refusal it has no wording for. Refused: mustHaveProblems, passed by
+ *    voiceRunsFlows' `mustHaveQuestions` (lib/voice/flow-gate.ts mustHaveQuestionsOf reads them, with Make live's
+ *    definition, lib/agent/service.ts mustHaveQuestions).
+ *
  * In short: a flow is ok on calls when it is absent, or it is the six built-in steps (ids equal to their kinds), Open,
  * Quote and close, Order form and After on, Understand and/or Recommend possibly off, the steps that are on in the
  * default order, the ending "paid on the call", only the params above, and it passes the flow check (validateFlow).
@@ -96,7 +102,8 @@ export type CallFlowProblemCode =
   | "step_param_not_on_calls" // a param calls do not use (or a non-default value of one)
   | "step_needed_on_calls" // Open, Quote and close, Order form or After is off or missing
   | "order_not_on_calls" // the steps that are on are not in the standard order
-  | "question_home_not_on_calls"; // a playbook question moved out of its usual step (chat asks it there, calls would not)
+  | "question_home_not_on_calls" // a playbook question moved out of its usual step (chat asks it there, calls would not)
+  | "must_have_not_on_calls"; // a playbook question marked "Must have" (chat never quotes without it, calls would assume)
 
 export type CallFlowProblem = {
   code: CallFlowProblemCode;
@@ -346,6 +353,30 @@ export function movedQuestionProblems(moved: readonly MovedQuestion[] | null | u
         ...(name
           ? { message: `Calls cannot ask "${label}" in the step "${name.text}" yet.`, key: "voice.flow.question_home_not_on_calls" as MessageKey, params: { question: label, step: name.param } }
           : { message: `Calls cannot ask "${label}" outside its usual step yet.`, key: "voice.flow.question_home_not_on_calls_other" as MessageKey, params: { question: label } }),
+      });
+    }
+  } catch {
+    // Malformed input: what was read so far.
+  }
+  return out;
+}
+
+/**
+ * One `must_have_not_on_calls` problem per question marked "Must have" (`questions`: their labels, in the order given):
+ * calls have no wording for a quote refused for a missing must-have answer yet, so a version that marks one is refused
+ * for a company that takes calls. The label clipped as elsewhere in this file; an empty or unreadable label (the gate
+ * could not read the question): "a question". Pure, never throws.
+ */
+export function mustHaveProblems(questions: readonly string[] | null | undefined): CallFlowProblem[] {
+  const out: CallFlowProblem[] = [];
+  try {
+    for (const q of questions ?? []) {
+      const label = typeof q === "string" && q.trim() ? clip(q.trim()) : null;
+      out.push({
+        code: "must_have_not_on_calls", field: "questions",
+        ...(label
+          ? { message: `Calls cannot treat "${label}" as a must-have question yet.`, key: "voice.flow.must_have_not_on_calls" as MessageKey, params: { question: label } }
+          : { message: "Calls cannot treat a question as must-have yet.", key: "voice.flow.must_have_not_on_calls_other" as MessageKey, params: {} }),
       });
     }
   } catch {
