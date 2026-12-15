@@ -447,6 +447,8 @@
 .pb-prices__form { display: flex; flex-direction: column; gap: 14px; }
 .pb-prices__setting { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .pb-prices__legend { padding: 0; margin-bottom: 6px; color: var(--ink-muted); font-size: 14px; line-height: 22px; }
+/* "If the buyer does not answer" in a question row: the row's label style (sas-input-label), not the settings legend. */
+.pb-if-no-answer__legend { padding: 0; margin-bottom: 6px; }
 .pb-prices__options { display: flex; flex-direction: column; gap: 6px; }
 .pb-prices__option { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); cursor: pointer; }
 .pb-prices__option[data-on] { border-color: var(--primary); background: var(--primary-soft); }

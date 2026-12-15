@@ -31,7 +31,8 @@ export function IfNoAnswerField({ at, value, onChange, takesCalls, error }: {
   const id = `pb-${at}.ifNoAnswer`;
   return (
     <fieldset className="pb-prices__setting" id={id} data-if-no-answer="" aria-describedby={error ? `${id}-error` : undefined}>
-      <legend className="pb-prices__legend">
+      {/* The row editor's label style (sas-input-label), as "Question" and "What it is for" above it (UX, 15 Dec 2026). */}
+      <legend className="sas-input-label pb-if-no-answer__legend">
         {t("playbook.field.if_no_answer")}{" "}
         <SettingKindTag kind="enforced" />
       </legend>
