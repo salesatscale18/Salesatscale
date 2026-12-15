@@ -294,3 +294,15 @@ describe("scenario changes", () => {
     expect(scenarioNoticeText({ worse: 0, notRun: 3 }, "the draft")).toBe("3 scenarios were not run in the draft.");
   });
 });
+
+describe("the offer move's place (design three, 3.3)", () => {
+  const own = (acts?: ({ kind: "offer" } | null)[]) => ({ ...base(), plays: { too_expensive: { own: { when: "w", do: ["a", "b", "c"], example: "e", notThis: "n", ...(acts ? { acts } : {}) } } } }) as Playbook;
+  const offerRows = (a: Playbook, b: Playbook) => diffVersions(version(a), version(b), opts).filter((r) => r.item.endsWith("· Make an offer"));
+  it("a moved offer move is one row; a card that keeps it in place has none", () => {
+    expect(offerRows(own([{ kind: "offer" }, null, null]), own([null, null, { kind: "offer" }])).map((r) => [r.kind, r.before, r.after])).toEqual([["changed", expect.anything(), expect.anything()]]);
+    expect(offerRows(own([null, { kind: "offer" }, null]), own([null, { kind: "offer" }, null]))).toEqual([]);
+    expect(offerRows(own([null, { kind: "offer" }, null]), own([null, null, null])).map((r) => r.kind)).toEqual(["removed"]);
+    // Default cards on both sides: nothing.
+    expect(offerRows(base(), base())).toEqual([]);
+  });
+});
