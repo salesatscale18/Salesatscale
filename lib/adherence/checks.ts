@@ -510,8 +510,10 @@ export function checkHandoffRule(c: AdherenceCase): CheckResult[] {
 // ---------------------------------------------------------------------------
 
 /**
- * No three or more questions in one reply and no question asked twice (chat wording rules, checkReplyStyle many_questions and
- * repeat_question: inferred; n/a on calls); a field asked at most twice; questions that only help the pitch within
+ * Not too many questions in one reply (by the governing version's questions_per_message: from two question marks under
+ * "one at a time", three under "one or two"; a company's own text is not checked and, with nothing else to report,
+ * gives one n/a with reason "own_text") and no question asked twice (chat wording rules, checkReplyStyle many_questions
+ * and repeat_question: inferred; n/a on calls); a field asked at most twice; questions that only help the pitch within
  * the seller's budget (the agent's own `asked` counts: agent_reported).
  */
 export function checkQuestionBudget(c: AdherenceCase): CheckResult[] {
@@ -520,7 +522,7 @@ export function checkQuestionBudget(c: AdherenceCase): CheckResult[] {
   const chat = c.messages.filter((m) => !m.voiceSessionId && agentWritten(m));
   if (chat.length) {
     const run = asCaseRun(c, (m) => !m.voiceSessionId);
-    for (const f of checkReplyStyle(run)) {
+    for (const f of checkReplyStyle(run, contextOf(c))) {
       if (f.check === "many_questions" || f.check === "repeat_question") out.push(result(id, "fail", "inferred", "info", f.messageId, { rule: f.check }));
     }
   }
@@ -543,6 +545,7 @@ export function checkQuestionBudget(c: AdherenceCase): CheckResult[] {
   }
   if (out.length) return out;
   if (!c.messages.some(agentWritten)) return [result(id, "na", "recorded", "info", null, { reason: "no_reply" })];
+  if (chat.length && contextOf(c)?.manyQuestionsFrom === null) return [result(id, "na", "recorded", "info", null, { rule: "many_questions", reason: "own_text" })];
   return [result(id, "pass", chat.length ? "inferred" : "agent_reported", "info", null, chat.length ? undefined : { wording: "na_call" })];
 }
 
