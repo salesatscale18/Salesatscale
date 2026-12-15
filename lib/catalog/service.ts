@@ -112,7 +112,7 @@ export type CatalogState = {
 };
 
 const itemKey = (i: CatalogItem) =>
-  JSON.stringify([i.name, i.description, i.chargeType, i.period, i.unit, i.priceMinor, i.volumeTiers, i.customPricingFromQty, i.active, i.availabilityNote, i.kind, i.unitCustom, i.plainName, i.valueLine]);
+  JSON.stringify([i.name, i.description, i.chargeType, i.period, i.unit, i.priceMinor, i.volumeTiers, i.customPricingFromQty, i.active, i.availabilityNote, i.kind, i.unitCustom, i.plainName, i.valueLine, i.quoteQty]);
 
 export async function catalogState(db: Db, accountId: string): Promise<CatalogState> {
   const [published, draft] = await Promise.all([versionByStatus(db, accountId, "published"), versionByStatus(db, accountId, "draft")]);
