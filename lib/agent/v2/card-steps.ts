@@ -85,11 +85,16 @@ export const CARD_STEP_WHEN: Partial<Record<PlayKey, readonly string[]>> = {
 
 /**
  * The objection method, condensed (the old prompt's "### Objections" section, core/design.ts objectionMethod): it now
- * comes with the card, first, so it is read when an objection is handled and not before.
+ * comes with the card, first, so it is read when an objection is handled and not before. Two texts (design three, O2,
+ * owner-approved 15 Dec 2026), chosen by whose card it is: the platform's card (OBJECTION_METHOD), and a seller's own
+ * card (OWN_CARD_METHOD), whose order is the seller's and sets no method order of its own. Both end on answers_left
+ * (the seller's attempts per objection), not "no twice".
  */
-export const OBJECTION_METHOD = "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.";
+export const OBJECTION_METHOD = "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. When answers_left is 0, or the buyer sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.";
+export const OWN_CARD_METHOD = "These are this seller's steps, in this seller's order: take the first one not yet taken, unless what the buyer just said clearly calls for a later one. A step already done is not repeated, nor an argument already used. A step marked action is done with that tool, never from memory. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. When answers_left is 0, or the buyer sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.";
 
-type CardStep = { step: number; move: string; when: string | null; done: boolean };
+/** A step of the chat card; `action` on an action move (the offer move: "check_offer"). */
+type CardStep = { step: number; move: string; when: string | null; action?: string; done: boolean };
 
 /**
  * The order a default card follows, from lib/sales-core: "Too expensive" (too_expensive_value_first), whose card comes
@@ -101,18 +106,22 @@ export function cardOrder(play: PlayKey | null | undefined, playbook: Playbook):
 }
 
 /**
- * The chat card with the method first, then the card's order when it has one (cardOrder), (lib/voice-guarded/
- * objection-card.ts chatObjectionCard builds the card). The
- * steps already taken leave `steps` for `taken` (number and move only, no "when"): on 29 Nov a taken step still listed
- * with a "when" that fitted was taken again (the same question twice). `steps` holds the steps still open.
+ * The chat card with the method first (OBJECTION_METHOD, or OWN_CARD_METHOD for a seller's own card: `own`), then the
+ * card's order when it has one (cardOrder), (lib/voice-guarded/objection-card.ts chatObjectionCard builds the card).
+ * The steps already taken leave `steps` for `taken` (number and move only, no "when"): on 29 Nov a taken step still
+ * listed with a "when" that fitted was taken again (the same question twice). `steps` holds the steps still open, each
+ * `{ step, move, when, action? }` (an action move: the tool that does it).
  */
-export function withMethod<T extends { steps: CardStep[] }>(card: T, order: string | null = null) {
-  const open = card.steps.filter((s) => !s.done).map(({ step, move, when }) => ({ step, move, when }));
+export function withMethod<T extends { steps: CardStep[] }>(card: T, order: string | null = null, own = false) {
+  const open = card.steps.filter((s) => !s.done).map(({ step, move, when, action }) => ({ step, move, when, ...(action ? { action } : {}) }));
   const taken = card.steps.filter((s) => s.done).map(({ step, move }) => ({ step, move }));
   // Same key order as the card, with `taken` right after `steps`.
   const entries = Object.entries(card).flatMap(([k, v]) => (k === "steps" ? [["steps", open], ["taken", taken]] : [[k, v]]));
-  return { method: OBJECTION_METHOD, ...(order ? { order } : {}), ...(Object.fromEntries(entries) as Omit<T, "steps">), steps: open, taken };
+  return { method: own ? OWN_CARD_METHOD : OBJECTION_METHOD, ...(order ? { order } : {}), ...(Object.fromEntries(entries) as Omit<T, "steps">), steps: open, taken };
 }
+
+/** Whether the chat card of `play` is the seller's own (the method text withMethod picks). */
+export const isOwnCard = (play: PlayKey | null | undefined, playbook: Playbook): boolean => !!play && effectivePlay(playbook, play).own;
 
 /** When step `n` (1-based) of a default card fits; null for a seller's own card or a step with no entry. */
 export function stepWhen(play: PlayKey, n: number, own: boolean): string | null {
