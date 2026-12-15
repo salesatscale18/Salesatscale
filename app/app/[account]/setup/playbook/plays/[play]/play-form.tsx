@@ -44,14 +44,15 @@ const offerIndex = (acts: readonly (CardAct | null)[] | undefined): number | nul
  * The rows of an own card in the editor. A "Too expensive" card saved before offer steps existed (no `acts`) opens an
  * offer as before; the editor places its offer step for the company to check (design three, 3.3): on the first move
  * that names check_offer or a discount, else a new move at the end with the platform's words (the last move when the
- * card already has the most moves). `legacy`: the editor says so.
+ * card already has the most moves). `legacy`: what the editor says about it (the move it marked, or the move it added).
  */
-export function ownMoves(card: PlayCard, playKey: string, offerWords: string, max: number): { moves: MoveItem[]; legacy: boolean } {
-  if (card.acts || playKey !== "too_expensive") return { moves: movesOf(card.do, offerIndex(card.acts)), legacy: false };
+export type LegacyPlace = { kind: "marked"; n: number } | { kind: "added" } | null;
+export function ownMoves(card: PlayCard, playKey: string, offerWords: string, max: number): { moves: MoveItem[]; legacy: LegacyPlace } {
+  if (card.acts || playKey !== "too_expensive") return { moves: movesOf(card.do, offerIndex(card.acts)), legacy: null };
   const named = legacyOfferAt(card);
-  if (named !== null) return { moves: movesOf(card.do, named), legacy: true };
-  if (card.do.length < max) return { moves: movesOf([...card.do, offerWords], card.do.length), legacy: true };
-  return { moves: movesOf(card.do, card.do.length - 1), legacy: true };
+  if (named !== null) return { moves: movesOf(card.do, named), legacy: { kind: "marked", n: named + 1 } };
+  if (card.do.length < max) return { moves: movesOf([...card.do, offerWords], card.do.length), legacy: { kind: "added" } };
+  return { moves: movesOf(card.do, card.do.length - 1), legacy: { kind: "marked", n: card.do.length } };
 }
 
 /** A fact that lives in another setting (shown read-only, with a link there). */
@@ -141,7 +142,7 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
   // The own card's moves as rows (MovesList); a stored card without `acts` is placed by ownMoves.
   const initialMoves = initialOwn ? ownMoves(initialOwn, offer ? playKey : "", offer?.words ?? "", PLAY_MOVES.max) : null;
   const [moves, setMoves] = useState<MoveItem[]>(() => initialMoves?.moves ?? []);
-  const legacy = !!initialMoves?.legacy;
+  const legacy = initialMoves?.legacy ?? null;
   const useOwn = () => { setOwn(cardText(defaultCard)); setMoves(movesOf(defaultCard.do, offer ? offerIndex(offer.defaultActs) : null)); };
   // The card as the save counts it and the amount hint reads it: the moves from the rows.
   const ownNow: OwnText | null = own ? { ...own, do: movesText(moves) } : null;
@@ -202,7 +203,7 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
             <input type="hidden" name={`${at}.own`} value="1" />
             {ownField("when", "playbook.play.when", 2)}
             <div style={SEC}>
-              {legacy ? <div className="sas-alert sas-alert--warning sas-small" role="status" data-offer-legacy=""><Icon name="info" /><span>{t("playbook.play.offer_legacy")}</span></div> : null}
+              {legacy ? <div className="sas-alert sas-alert--warning sas-small" role="status" data-offer-legacy=""><Icon name="info" /><span>{legacy.kind === "marked" ? t("playbook.play.offer_legacy_marked", { n: legacy.n }) : t("playbook.play.offer_legacy_added")}</span></div> : null}
               <MovesList
                 idPrefix={`pc-${at}`} name={at} label={t("playbook.play.do")} hint={t("playbook.play.moves_hint")}
                 moves={moves} onChange={setMoves} min={PLAY_MOVES.min} max={PLAY_MOVES.max} maxChars={PLAY_CARD_FIELD_MAX.move}

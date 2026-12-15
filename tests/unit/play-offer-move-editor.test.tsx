@@ -44,7 +44,7 @@ describe("owner-approved wording, character for character (O7, O8)", () => {
     expect(t("playbook.play.offer_move_help")).toBe(O7_HELP);
     expect(t("playbook.play.no_offer_move")).toBe(O7_NONE);
     expect(t("playbook.offers.where")).toBe(O8);
-    for (const k of ["playbook.play.offer_move", "playbook.play.offer_move_help", "playbook.play.no_offer_move", "playbook.offers.where", "moves.add", "moves.type.words"] as const) {
+    for (const k of ["playbook.play.offer_move", "playbook.play.offer_move_help", "playbook.play.no_offer_move", "playbook.offers.where", "moves.add", "playbook.play.offer_legacy_marked", "playbook.play.offer_legacy_added"] as const) {
       expect(t(k, undefined, "he")).not.toBe(t(k));
     }
   });
@@ -73,7 +73,13 @@ describe("an own card: the moves as rows", () => {
     const html = render(own);
     expect(html.match(/data-offer-move=""/g)).toHaveLength(1);
     expect(html).toMatch(/<li class="sas-moves__row" data-move="1" data-offer-move="">/);
-    expect(html).toMatch(/<select[^>]*id="pc-play\.too_expensive\.move\.0\.type"[^>]*><option value="words">Say or ask<\/option><option value="offer" selected="">Make an offer<\/option>/);
+    // No type select: the offer row is labelled "Make an offer"; an ordinary row shows no type.
+    expect(html).not.toContain("<select");
+    expect(html.match(/data-offer-label=""/g)).toHaveLength(1);
+    expect(html.split("<li").find((x) => x.includes('data-move="1"'))).toContain("data-offer-label");
+    // The card has its offer move: "Make an offer" under the list is aria-disabled; "Add a move" is not.
+    expect(html).toMatch(/aria-disabled="true" data-add-offer=""><svg[^>]*>.*?<\/svg>Make an offer<\/button>/);
+    expect(html).not.toMatch(/aria-disabled="true"><svg[^>]*>.*?<\/svg>Add a move/);
     expect(text(html)).toContain(`${O7_HELP} The app enforces this Edit in Offers`);
     expect(hidden(html, "play.too_expensive.offerAt")).toBe("1");
     expect(hidden(html, "play.too_expensive.do")).toBe(own.do.join("\n"));
@@ -91,27 +97,36 @@ describe("an own card: the moves as rows", () => {
     expect(text(html)).toContain(O7_NONE);
     expect(hidden(html, "play.too_expensive.offerAt")).toBe("0");
     expect(html).not.toContain("data-offer-legacy");
+    // No offer move yet: "Make an offer" under the list is enabled.
+    expect(html).toMatch(/<button type="button" class="[^"]*" data-add-offer=""><svg[^>]*>.*?<\/svg>Make an offer<\/button>/);
   });
   it("saved before offer steps (no acts): placed on the move that names check_offer or a discount, else last; the notice", () => {
-    expect(ownMoves(card(["Ask.", "Give a discount as a trade.", "Thank."]), "too_expensive", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: true, moves: [{ offer: false }, { offer: true }, { offer: false }] });
-    expect(ownMoves(card(["Ask.", "Thank."]), "too_expensive", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: true, moves: [{ text: "Ask." }, { text: "Thank." }, { text: OFFER_MOVE_DEFAULT, offer: true }] });
+    expect(ownMoves(card(["Ask.", "Give a discount as a trade.", "Thank."]), "too_expensive", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: { kind: "marked", n: 2 }, moves: [{ offer: false }, { offer: true }, { offer: false }] });
+    expect(ownMoves(card(["Ask.", "Thank."]), "too_expensive", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: { kind: "added" }, moves: [{ text: "Ask." }, { text: "Thank." }, { text: OFFER_MOVE_DEFAULT, offer: true }] });
+    expect(ownMoves(card(["1", "2", "3", "4", "5", "6", "7"]), "too_expensive", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: { kind: "marked", n: 7 } });
     expect(ownMoves(card(["1", "2", "3", "4", "5", "6", "7"]), "too_expensive", OFFER_MOVE_DEFAULT, 7).moves.map((m) => m.offer)).toEqual([false, false, false, false, false, false, true]);
     // Another play's card without acts is not placed (it never opened an offer).
-    expect(ownMoves(card(["Ask.", "Discount."]), "competitor", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: false, moves: [{ offer: false }, { offer: false }] });
+    expect(ownMoves(card(["Ask.", "Discount."]), "competitor", OFFER_MOVE_DEFAULT, 7)).toMatchObject({ legacy: null, moves: [{ offer: false }, { offer: false }] });
     const html = render(card(["Ask what they compare it with.", "Offer what check_offer returns."]));
     expect(html).toContain("data-offer-legacy");
+    expect(text(html)).toContain("This card was saved before offer steps existed. We marked move 2 as the offer step. Check it, then save.");
     expect(hidden(html, "play.too_expensive.offerAt")).toBe("2");
+    const added = render(card(["Ask what they compare it with.", "Thank them."]));
+    expect(text(added)).toContain("This card was saved before offer steps existed. We added the offer step as the last move. Check it, then save.");
+    expect(hidden(added, "play.too_expensive.offerAt")).toBe("3");
   });
   it("7 moves: Add a move is aria-disabled; 2 moves: Remove is aria-disabled", () => {
     const seven = render(card(["1", "2", "3", "4", "5", "6", "7"], [null, null, null, null, null, null, null]));
     expect(seven).toMatch(/aria-disabled="true"><svg[^>]*>.*?<\/svg>Add a move/);
+    expect(seven).toMatch(/aria-disabled="true" data-add-offer=""/);
     const two = render(card(["1", "2"], [null, null]));
     expect(two).toContain('aria-disabled="true" aria-label="Remove move 1"');
     expect(two).not.toMatch(/aria-disabled="true"><svg[^>]*>.*?<\/svg>Add a move/);
   });
   it("a sale play's own card: rows with no move type and no offerAt", () => {
     const html = render(card(["One benefit.", "As an outcome."]), "value");
-    expect(html).not.toContain("data-move-type");
+    expect(html).not.toContain("data-add-offer");
+    expect(html).not.toContain("data-offer-label");
     expect(hidden(html, "play.value.offerAt")).toBeNull();
     expect(hidden(html, "play.value.do")).toBe("One benefit.\nAs an outcome.");
   });
@@ -141,6 +156,19 @@ describe("the calls note (Voice, 15 Dec 2026): only when the company takes calls
     const h = html();
     expect(h.includes('data-calls-note="offer-move"')).toBe(shown);
     if (shown) expect(h).toMatch(/class="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note="offer-move"><svg[^>]*>.*?<\/svg><span dir="auto">On calls the agent offers only on a price objection for now\.<\/span>/);
+  });
+});
+
+describe("Hebrew: the company in the plural, a move in a card is צעד", () => {
+  it("every Hebrew string of the editor and Offers", () => {
+    const keys = ["playbook.play.offer_move", "playbook.play.offer_move_help", "playbook.play.no_offer_move", "playbook.play.offer_legacy_marked", "playbook.play.offer_legacy_added", "playbook.play.offer_calls", "playbook.play.moves_hint", "playbook.offers.where", "moves.add", "moves.move_n", "moves.up", "moves.down", "moves.remove", "moves.removed", "moves.moved", "moves.offer_added"] as const;
+    for (const k of keys) {
+      const he = t(k, undefined, "he");
+      expect(he, k).not.toBe(t(k));
+      expect(he, k).not.toMatch(/שלך|אותך|שלב/);
+    }
+    expect(t("playbook.play.offer_move_help", undefined, "he")).toContain("שלכם");
+    expect(t("playbook.offers.where", undefined, "he")).toContain("צעד הצעה");
   });
 });
 
