@@ -81,7 +81,7 @@ import { cutLine } from "@/lib/voice/cut-line";
 import { withoutInternalIds } from "./result-ids";
 import { offerNextLine } from "@/lib/voice-guarded/offer-next";
 import { dealFieldNextLine, unknownDealKeys } from "@/lib/voice-guarded/deal-field-next";
-import { quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
+import { presentPriceForCall, quotePresentationForCall, type QuoteSpoken } from "@/lib/voice-guarded/quote-spoken";
 import type { QuotePresentation } from "@/lib/agent/quote-presentation";
 import { CALL_CARD_REPLY, lineHasNotice, mentionsRecording, noticeAfterPrompt, pickUpPrompt, welcomePrompt } from "@/lib/voice-guarded/welcome";
 import { audioCorrectionNote, checkQuoteAmounts, checkQuoteFraming, fallbackLine, framedQuoteForModel, QUOTE_ITEMS_REMINDER } from "@/lib/voice-guarded/quote-framing";
@@ -3304,7 +3304,10 @@ export class VoiceEngine {
       this.afterQResult(!plainSave("ok", first.result));
       return;
     }
-    const { say_this: _say, say_exactly: _exact, say_in_order: _order, say: _contractSay, message: _msg, scheduling: _sch, ...data } = first.result ?? { ok: true };
+    // A quote presented by the text: its figures to say and its presentation text are left out too (15 Dec 2026).
+    const { say_this: _say, say_exactly: _exact, say_in_order: _order, say: _contractSay, message: _msg, scheduling: _sch, present_price: _how, price_logic: _logic, ...data } = first.result ?? { ok: true };
+    void _how;
+    void _logic;
     void _contractSay;
     void _exact;
     void _order;
@@ -4414,7 +4417,11 @@ export class VoiceEngine {
       }) : null;
       const c = contractBlock
         ? notAvailableContract(contractBlock.why, contractBlock.next)
-        : toContract(name, forModel, { ok: r.outcome === "ok", held: heldNow, replyNeeded: !(plain && this.lastSaid.trim()), offerSpoken });
+        : toContract(name, forModel, {
+          ok: r.outcome === "ok", held: heldNow, replyNeeded: !(plain && this.lastSaid.trim()), offerSpoken,
+          // A lean call's offer said item by item is presented by the text (lib/voice-guarded/present-price.ts).
+          ...(offerSpoken?.priceParts ? { price: presentPriceForCall(this.loaded!.version.playbook) } : {}),
+        });
       if (c) {
         const silent = name === "update_deal_state" && !contractBlock && plain && c.facts.reply_needed === false && this.geminiSilentSaves();
         const sched = typeof forModel.scheduling === "string" ? forModel.scheduling : silent ? "SILENT" : null;
@@ -4472,12 +4479,16 @@ export class VoiceEngine {
     return withSpokenTier(forModel, spoken);
   }
 
-  /** check_offer's offer, item by item in the seller's order and the call's language (null: not said from here). */
+  /**
+   * check_offer's offer, item by item in the call's language (null: not said from here): a lean call's short offer is
+   * presented by the text (its priceParts; no seller's order, owner 15 Dec 2026); otherwise in the seller's order.
+   */
   private async offerSpoken(record: NonNullable<ReturnType<typeof offerRecordOf>>) {
     const { account, conv, version, sales } = this.loaded!;
     const language = this.spokenLanguage === "he" ? "he" : "en";
     return loadOfferSpoken(this.db, {
-      accountId: account.id, leadId: conv.leadId, record, language, order: quotePresentationForCall(version.playbook).order, ...(this.shortSpokenPrices() ? { short: true } : {}), sales,
+      accountId: account.id, leadId: conv.leadId, record, language,
+      ...(this.shortSpokenPrices() ? { short: true } : { order: quotePresentationForCall(version.playbook).order }), sales,
     });
   }
 
@@ -4778,10 +4789,13 @@ export class VoiceEngine {
           : [];
         const language = this.spokenLanguage === "he" ? "he" : "en";
         // Call wiring v2 (test calls): item by item with unit prices, the totals last (lib/voice-guarded/quote-spoken.ts).
-        // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below).
+        // Q: in the order the seller set ("how we present a quote"; its note goes into the guidance below). A lean call's
+        // short quote instead: presented by the text, the company's or the platform default (owner, 15 Dec 2026; chat's
+        // present_price, lib/voice-guarded/present-price.ts); the seller's order and note do not steer it.
+        const short = this.shortSpokenPrices();
         const presentation = quotePresentationForCall(this.loaded.version.playbook);
         const spoken = this.wiringV2() && profile.quoteSpoken
-          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, order: presentation.order, ...(this.shortSpokenPrices() ? { short: true } : {}), sales: this.loaded.sales })
+          ? await profile.quoteSpoken(this.db, { account: this.loaded.account, quoteId: r.result.quote_id, version: r.result.quote_version, language, ...(short ? { short: true } : { order: presentation.order }), sales: this.loaded.sales })
             .catch(() => null)
           : null;
         const summary = spoken
@@ -4801,7 +4815,9 @@ export class VoiceEngine {
           // Results as data (owner, 1 Dec 2026): one ordered list of what to say in the seller's order (say_in_order),
           // short labels, no sentence to repeat and no up-front totals competing with that order.
           const audio = !this.speaker;
-          forModel = framedQuoteForModel(forModel, spoken, { note: presentation.note ?? null });
+          forModel = framedQuoteForModel(forModel, spoken, short && spoken.priceParts
+            ? { price: presentPriceForCall(this.loaded.version.playbook) }
+            : { note: presentation.note ?? null });
           this.quoteFraming = audio ? null : { sayThis: spoken.sayThis, allowed: spoken.allowed, required: spoken.totals };
           this.audioFraming = audio
             ? {

@@ -17,6 +17,9 @@ sessions, owned jointly). Changes to a rule's wording are agent-facing and need 
   VAT (`beforeVat`: a price list that includes VAT has the VAT taken out) and no VAT word in what is said; the VAT
   stays as facts (`vat`) for a buyer who asks. English or Hebrew labels; amounts and quantities come from formatters
   the channel passes (`money`, `count`): voice passes words, chat can pass figures ("₪590").
+  `priceParts` gives the same figures as labelled groups with no order between them (each item with its price for the
+  quantity, the unit prices, the quantities, the totals), for a channel that presents the price by a text (the
+  company's, or the platform default) instead of the seller's order.
 - Tests: `tests/unit/sales-core.test.ts` (texts, channel-neutral wording, this README),
   `tests/unit/sales-core-quote-words.test.ts` (the quote's price logic, with figures and with words) and
   `tests/integration/voice-lean.test.ts` (the voice lean prompt and the price questions on a call).

@@ -6,7 +6,7 @@ export { PriceAskCounter, priceAskStep, UNIT_PRICES_FROM_ASK, unitPricesFromAsk,
 export { looksLikePriceQuestion, PRICE_FIGURE_HELD, withoutPriceFigures } from "./price-words";
 export {
   amountSaid, beforeVat, includingVat, isFreeItem, mainProducts, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, setWords,
-  type QuoteItem, type QuoteWords, type QuoteWordsInput, type QuoteWordsLanguage, type QuoteWordsLine,
+  type QuoteItem, type QuotePriceParts, type QuoteWords, type QuoteWordsInput, type QuoteWordsLanguage, type QuoteWordsLine,
 } from "./quote-words";
 /** Whether a volume price is relevant now, what the buyer said about quantity and volume, and the next cheaper tier after a quote (volume.ts; volume_prices). */
 export {

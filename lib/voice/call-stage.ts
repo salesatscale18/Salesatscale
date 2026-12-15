@@ -109,8 +109,10 @@ export function callStageResult(o: { forModel: Record<string, unknown>; block: s
   if (o.own) return { forModel: o.ownShort && key === o.last ? { ...o.forModel, stage: unchangedStage(title) } : o.forModel, key, trimmed: false };
   if (key === o.last) return { forModel: { ...o.forModel, stage: unchangedStage(title) }, key, trimmed: false };
   // A ready quote framed by the model (say_in_order, no say_this: W1 audio output, W3 text output; results as data, 1 Dec
-  // 2026) and a line to say as data (say_exactly: a held quote, test calls) give the words just the same.
-  const saying = typeof o.forModel.say_this === "string" || typeof o.forModel.say_exactly === "string" || Array.isArray(o.forModel.say_exactly) || Array.isArray(o.forModel.say_in_order);
+  // 2026) and a line to say as data (say_exactly: a held quote, test calls) give the words just the same; so does a
+  // lean call's quote presented by the text (price_logic, 15 Dec 2026: lib/voice-guarded/present-price.ts).
+  const presented = !!o.forModel.price_logic && typeof o.forModel.price_logic === "object";
+  const saying = typeof o.forModel.say_this === "string" || typeof o.forModel.say_exactly === "string" || Array.isArray(o.forModel.say_exactly) || Array.isArray(o.forModel.say_in_order) || presented;
   const trimmed = saying && conflictsWithSayThis(o.block);
   return { forModel: { ...o.forModel, stage: trimmed ? trimmedStage(o.block) : o.block }, key, trimmed };
 }

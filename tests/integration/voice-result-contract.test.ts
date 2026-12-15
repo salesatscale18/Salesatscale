@@ -17,6 +17,8 @@ import { CLOSED_REASON } from "@/lib/voice-guarded/result-contract";
 import { LEAN_VOICE_LINES } from "@/lib/voice-guarded/lean";
 import { PRICES_AFTER_QUOTE_LINE_CONTRACT } from "@/lib/voice-guarded/quote-flow";
 import { createTestDb, type TestDb } from "../helpers/db";
+import { PRESENT_PRICE_ORDER, presentPriceAlways } from "@/lib/voice-guarded/present-price";
+import { DEFAULT_PRICE_PRESENTATION } from "@/lib/agent/quote-presentation";
 
 const pilot = vi.hoisted(() => ({ on: null as boolean | null, silent: null as boolean | null }));
 // Buyer-call assertions in this file pin the ROLLBACK (the 4 Dec 2026 buyer switches off, tests/helpers/buyer-switches.ts):
@@ -152,25 +154,57 @@ describe("pilot on (test calls)", () => {
     expect(c.logs.some((l) => /contract: request_callback next=\d+ closed=-/.test(l))).toBe(true);
   });
 
-  it("create_quote ready: facts, say (order, parts, then), next; logged once", async () => {
+  it("create_quote ready: facts, say (order, lines, unit_prices, totals, then), present_price, next; logged once", async () => {
     const c = await call();
     await c.agentSays("Hi, this is Maya from Polar Demo. How do you check your fridges today?");
     await c.buyerSays("Paper. We have two sites and twelve fridges. How much?");
     await c.tool("update_deal_state", quoteFacts);
     const q = await c.tool("create_quote", quoteArgs);
-    expect(Object.keys(q).filter((k) => k !== "scheduling")).toEqual(["facts", "say", "next"]);
-    const say = q.say as { order: string; parts: string[]; then: string };
-    expect(Object.keys(say)).toEqual(["order", "parts", "then"]);
+    expect(Object.keys(q).filter((k) => k !== "scheduling")).toEqual(["facts", "say", "present_price", "next"]);
+    const say = q.say as { order: string; lines: string[]; unit_prices: string[]; totals: string[]; then: string };
+    // Presented by the text (15 Dec 2026): the figures as labelled groups, the order is present_price's text.
+    expect(Object.keys(say)).toEqual(["order", "lines", "unit_prices", "totals", "then"]);
+    expect(say.order).toBe(PRESENT_PRICE_ORDER);
     expect(say.then).toBe("one closing question");
-    expect(say.parts.length).toBeGreaterThan(2);
-    // The seller's default order: the items first, the totals last.
-    expect(say.parts.at(-1)).toMatch(/month|total/i);
+    expect(say.lines.length).toBeGreaterThan(1);
+    expect(say.unit_prices.length).toBeGreaterThan(0);
+    expect(say.totals.every((p) => /total/i.test(p))).toBe(true);
+    expect(q.present_price).toEqual({ how: DEFAULT_PRICE_PRESENTATION, from: "platform default", always: presentPriceAlways("say") });
     expect((q.facts as Record<string, unknown>).lines).toBeDefined();
     expect((q.facts as Record<string, unknown>).say_in_order).toBeUndefined();
     expect(q.next).toEqual(["send_order_form when the buyer agrees", "answer a price question from facts.lines", "update_deal_state for an objection"]);
     expect(c.logs.filter((l) => l.includes("contract: create_quote next=3 closed=-"))).toHaveLength(1);
     // Its stage (5 Order form) names the contract's fields for an item price.
     expect(String((q.facts as Record<string, unknown>).stage)).toContain(PRICES_AFTER_QUOTE_LINE_CONTRACT);
+  });
+
+  it("create_quote ready with the company's own text (and an order and note stored): present_price from this seller; the order and note do not steer the call; the instructions do not change", async () => {
+    const plain = await call();
+    const sizeBefore = plain.conn().cfg.instructions.length;
+    await plain.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+    await plain.tool("update_deal_state", quoteFacts);
+    const def = await plain.tool("create_quote", quoteArgs);
+    const vs = await db.select().from(agentVersions).where(eq(agentVersions.accountId, acc));
+    const own = "Lead with the monthly fee, then the one-time total. One short sentence on what is included.";
+    try {
+      for (const v of vs) {
+        await db.update(agentVersions).set({ playbook: { ...(v.playbook as object), quotePresentation: { order: "totals_then_items", note: "Setup is paid once.", guidance: own } } as never }).where(eq(agentVersions.id, v.id));
+      }
+      const c = await call();
+      expect(c.conn().cfg.instructions.length).toBe(sizeBefore);
+      expect(c.conn().cfg.instructions).not.toContain(own);
+      await c.buyerSays("Paper. We have two sites and twelve fridges. How much?");
+      await c.tool("update_deal_state", quoteFacts);
+      const q = await c.tool("create_quote", quoteArgs);
+      expect(q.present_price).toEqual({ how: own, from: "this seller", always: presentPriceAlways("say") });
+      // The same figures as with no text; no seller's order (totals first would put a total first) and no note.
+      expect(q.say).toEqual(def.say);
+      expect((q.say as { order: string }).order).toBe(PRESENT_PRICE_ORDER);
+      expect(JSON.stringify(q)).not.toContain("Setup is paid once.");
+      expect((q.facts as Record<string, unknown>).seller_note).toBeUndefined();
+    } finally {
+      for (const v of vs) await db.update(agentVersions).set({ playbook: v.playbook as never }).where(eq(agentVersions.id, v.id));
+    }
   });
 
   it("the same tool-side check on GPT-Realtime", async () => {

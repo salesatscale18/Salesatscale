@@ -317,24 +317,26 @@ describe("4. the latest quote's lines on the stage block", () => {
 });
 
 describe("5. the create_quote payload Gemini receives (test call, contract pilot)", () => {
-  it("through the Gateway's function-call-output: facts, say, next; say.parts the price logic, totals last; the stage short, never after say", async () => {
+  it("through the Gateway's function-call-output: facts, say, present_price, next; say the price logic as groups; the stage short, never after say", async () => {
     const c = await call();
     const q = await quoted(c);
     // The exact client event the Gateway connection sends for this result (lib/voice/gateway-realtime.ts sendToolResult).
     const ev = clientEvents.toolResult("c2", "create_quote", q) as { type: string; item: { type: string; callId: string; name: string; output: string } };
     expect(ev).toMatchObject({ type: "conversation-item-create", item: { type: "function-call-output", callId: "c2", name: "create_quote" } });
     expect(Object.keys(ev.item).sort()).toEqual(["callId", "name", "output", "type"]);
-    const wire = JSON.parse(ev.item.output) as { facts: Record<string, unknown>; say: { order: string; parts: string[]; then: string }; next: string[] };
-    expect(Object.keys(wire)).toEqual(["facts", "say", "next"]);
-    // Lean test call (4 Dec 2026): the price logic (main products' unit prices, the quantities, each total), before VAT.
-    expect(wire.say.order).toBe("the price logic: each main product's unit price, then the quantities, then each total");
-    const parts = wire.say.parts;
-    expect(parts[0]).toBe("each wireless fridge sensor: five hundred and ninety shekels");
-    expect(parts[1]).toBe("each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month");
-    expect(parts[2]).toBe("for six wireless fridge sensors, two kitchen hubs and two installations");
-    const firstTotal = parts.findIndex((p) => /total/i.test(p));
-    expect(firstTotal).toBe(3);
-    expect(parts.slice(firstTotal).every((p) => /total/i.test(p))).toBe(true);
+    type Say = { order: string; lines: string[]; unit_prices: string[]; totals: string[]; then: string };
+    const wire = JSON.parse(ev.item.output) as { facts: Record<string, unknown>; say: Say; present_price: Record<string, string>; next: string[] };
+    expect(Object.keys(wire)).toEqual(["facts", "say", "present_price", "next"]);
+    // Lean test call (4 Dec 2026): the price logic, before VAT; since 15 Dec 2026 as groups presented by the text.
+    expect(wire.say.order).toBe("only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks");
+    expect(wire.say.lines).toEqual([
+      "six wireless fridge sensors: three thousand five hundred and forty shekels",
+      "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+      "two installations: five hundred shekels",
+    ]);
+    expect(wire.say.unit_prices).toEqual(["each wireless fridge sensor: five hundred and ninety shekels", "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"]);
+    expect(wire.say.totals).toEqual(["the one-time total: five thousand three hundred and sixty shekels", "the monthly total: one hundred and eighty shekels a month"]);
+    expect(wire.present_price.from).toBe("platform default");
     expect(JSON.stringify(wire.say)).not.toMatch(/VAT/);
     expect(wire.facts.vat).toMatchObject({ amounts_said: "before VAT", rate: "18%" });
     expect(wire.say.then).toBe("one closing question");
@@ -343,7 +345,8 @@ describe("5. the create_quote payload Gemini receives (test call, contract pilot
     expect(stage).toMatch(/^## Stage now: 5 Order form/);
     expect(stage).not.toMatch(/^Do:/m);
     expect(stage).toContain("Prices: state a price only from the quote result");
-    expect(ev.item.output.indexOf('"say"')).toBeLessThan(ev.item.output.indexOf('"next"'));
+    expect(ev.item.output.indexOf('"say"')).toBeLessThan(ev.item.output.indexOf('"present_price"'));
+    expect(ev.item.output.indexOf('"present_price"')).toBeLessThan(ev.item.output.indexOf('"next"'));
     expect(ev.item.output).not.toContain("scheduling");
   });
 

@@ -176,7 +176,7 @@ describe("quoteWords with the VAT settings", () => {
     ]);
     expect(s.linesBasis).toBe("item prices and totals include VAT");
     expect(s.linesSpoken[0]).toMatchObject({ item: "wireless fridge sensor", unit_price_say: "six hundred and ninety-six shekels each, one time" });
-    expect(s.itemValues).toEqual([696.2, 778.8, 106.2]);
+    expect(s.itemValues).toEqual([696.2, 778.8, 106.2, 2088.6, 295]);
     expect(s.totalValues).toEqual([3162.4, 106.2]);
     expect(quoteSpokenText({ ...spoken, language: "he", sales: INCL_ASKED }).linesBasis).toBe("כל הסכומים כוללים מע״מ");
   });

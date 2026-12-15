@@ -51,8 +51,12 @@ export type VoiceBenchRecord = {
   answers: BenchAnswer[];
   /** The call's stage: the instructions' first, then after each tool, consecutive repeats once ("1 Open" → "2 Understand" → …). */
   stages: string[];
-  /** What a result asked to be said: its parts in order (`say.parts`) or its exact words (`say.exact`). */
-  say: { tool: string; parts?: unknown[]; exact?: unknown }[];
+  /**
+   * What a result asked to be said: its parts in order (`say.parts`) or its exact words (`say.exact`); a quote or offer
+   * presented by the text (15 Dec 2026): its figures (`say.lines`, `say.unit_prices`, `say.totals`) and the text it
+   * follows (`present_price.how`).
+   */
+  say: { tool: string; parts?: unknown[]; exact?: unknown; lines?: unknown[]; unit_prices?: unknown[]; totals?: unknown[]; how?: unknown }[];
   /** The engine's own lines on the instructions and the language (lean, language lock, languages). */
   switches: string[];
   /** How the call stood when the script ended, before the test hangs up: its status and end reason. */
@@ -111,7 +115,12 @@ export async function runVoiceBenchmark(db: TestDb, acc: string, by: User, versi
   const say = raw.flatMap((r) => {
     const v = r.answer?.say as Record<string, unknown> | undefined;
     if (!v || typeof v !== "object") return [];
-    return [{ tool: r.tool, ...(Array.isArray(v.parts) ? { parts: maskValue(v.parts) } : {}), ...(v.exact !== undefined ? { exact: maskValue(v.exact) } : {}) }];
+    const how = (r.answer?.present_price as { how?: unknown } | undefined)?.how;
+    const groups = Object.fromEntries((["lines", "unit_prices", "totals"] as const).filter((k) => Array.isArray(v[k])).map((k) => [k, maskValue(v[k])]));
+    return [{
+      tool: r.tool, ...(Array.isArray(v.parts) ? { parts: maskValue(v.parts) } : {}), ...(v.exact !== undefined ? { exact: maskValue(v.exact) } : {}),
+      ...groups, ...(how !== undefined ? { how } : {}),
+    }];
   });
   const logs = c.logs.map(bareLog);
   const [row] = await db.select({ status: voiceSessions.status, reason: voiceSessions.endReason }).from(voiceSessions).where(eq(voiceSessions.id, conv.sessionId));

@@ -49,8 +49,11 @@ export const PRICES_FROM_QUOTE_LINE = "Prices: only from create_quote. State no 
  * sensor?", the agent said it could not break down per unit costs, since search_catalog gives no prices on a call).
  */
 export const PRICES_AFTER_QUOTE_LINE = "Prices: state a price only from the quote result: each item's price as lines_spoken gives it, the totals as say_in_order gives them, or an offer from check_offer. Never work a price out yourself.";
-/** The same line with the result contract pilot on (the quote's fields are facts.lines and say.parts there). */
-export const PRICES_AFTER_QUOTE_LINE_CONTRACT = "Prices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.";
+/**
+ * The same line with the result contract pilot on (the quote's fields are facts.lines and say.totals there; say.totals
+ * since 15 Dec 2026, when a lean call's quote is presented by the text: lib/voice-guarded/present-price.ts).
+ */
+export const PRICES_AFTER_QUOTE_LINE_CONTRACT = "Prices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.";
 /** The prices line once a quote exists, by the result contract pilot (RESULT_CONTRACT_PILOT; test calls only reach here). */
 export const pricesAfterQuoteLine = (pilot: boolean = RESULT_CONTRACT_PILOT) => (pilot ? PRICES_AFTER_QUOTE_LINE_CONTRACT : PRICES_AFTER_QUOTE_LINE);
 

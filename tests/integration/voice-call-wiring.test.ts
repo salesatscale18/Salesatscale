@@ -166,9 +166,10 @@ describe("A1: no internal id reaches the model (every call on the guarded engine
         expect(q.quote_id).toBeUndefined();
         expect(q.quote_message_id).toBeUndefined();
         expect(String(q.quote)).toMatch(/^T-\d+ v1$/); // both calls run on test leads: T-n (lib/quotes/numbers.ts)
-        // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script.
+        // A buyer call: the fixed say_this; a test call on an audio-out model (W1): the amount phrases, no script (a lean
+        // call's short quote, 15 Dec 2026: presented by the text, price_logic and present_price).
         if (buyer) expect(typeof q.say_this).toBe("string");
-        else expect(Array.isArray(q.say_in_order) && q.say_this === undefined && q.say_exactly === undefined).toBe(true);
+        else expect(typeof q.price_logic === "object" && typeof q.present_price === "object" && q.say_this === undefined && q.say_exactly === undefined).toBe(true);
         await c.said("That is the quote. Shall I send the order form?");
         await c.buyer("That's a bit much, can you do anything on the price?");
         await c.tool("o0", "update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "a bit much", step: 4, attempt: true, status: "open" } });
@@ -236,13 +237,16 @@ describe("A2: the current step on every tool result (test calls; CALL_WIRING_V2_
       // The quote is made: the model is told it is at 5 Order form, with its Do line; its message first (W1, an audio-out
       // model: the framing message, no say_this).
       const q = await c.tool("q1", "create_quote", quoteArgs([{ sku: "SENSOR", qty: 6 }]));
-      expect(q).toMatchObject({ ok: true, status: "ready", quote_in_chat: true, order: "the price logic: each main product's unit price, then the quantities, then each total", amounts: "say as written" });
+      // A lean call's short quote (15 Dec 2026): presented by the text (price_logic, then present_price), no seller's order.
+      expect(q).toMatchObject({ ok: true, status: "ready", quote_in_chat: true, present_price: { from: "platform default" }, amounts: "say as written" });
+      expect(q.order).toBeUndefined();
       expect(q.message).toBeUndefined();
       expect(String(q.stage)).toMatch(/^## Stage now: 5 Order form\n/);
       expect(String(q.stage)).toContain("\nDo: if the buyer agrees");
       const keys = Object.keys(q);
-      expect(keys.indexOf("say_in_order")).toBeLessThan(keys.indexOf("stage"));
-      expect(keys.indexOf("say_in_order")).toBeGreaterThan(-1);
+      expect(keys.indexOf("price_logic")).toBeLessThan(keys.indexOf("stage"));
+      expect(keys.indexOf("price_logic")).toBeGreaterThan(-1);
+      expect(keys.indexOf("present_price")).toBe(keys.indexOf("price_logic") + 1);
       expect(keys.at(-1)).toBe("stage");
       await c.said("That is the quote. Shall I send the order form?");
       await c.buyer("That's a bit much, can you do anything on the price?");

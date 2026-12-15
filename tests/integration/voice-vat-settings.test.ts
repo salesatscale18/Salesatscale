@@ -13,6 +13,7 @@ import { agentVersions, users, type User } from "@/db/schema";
 import { vatLine, type VatSettings } from "@/lib/sales-core";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { bareLog, liveVersion, parityCall, parityConversation } from "../helpers/voice-parity";
+import { sayPriceParts } from "../helpers/quote-say";
 
 const GEMINI = "google/gemini-3.8-live";
 
@@ -66,7 +67,8 @@ async function run() {
   const quote = await c.tool("create_quote", {
     lines: [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }], discount_percent: 0, offer: null, sites: 1, remove_auto_added: null, exception: null, headline: "Monitoring", assumed: null,
   });
-  const parts = (field(quote, "say", "parts") as string[] | undefined) ?? [];
+  // A quote presented by the text (15 Dec 2026): its unit prices and totals (say.unit_prices, say.totals).
+  const parts = sayPriceParts(quote as Record<string, unknown>);
   await c.agentSays(`${parts.join("; ")}. Shall I send the order form?`);
   await c.run(3_000);
   const out = { instructions: String(c.model.conns[0].cfg.instructions), ask2, quote, parts, logs: c.logs.map(bareLog) };
