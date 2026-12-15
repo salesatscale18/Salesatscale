@@ -222,6 +222,8 @@ function OfferList({ offers, quoteValidDays }: { offers: StoredOffer[]; quoteVal
         <span id="pb-offers-h">{t("playbook.offers.title")}</span>
         <InfoTip label={t("playbook.offers.title")} wide><span data-offers-hint="">{t("playbook.offers.hint")}</span></InfoTip>
       </div>
+      {/* Design three, O8 (owner, 15 Dec 2026): where offers are made (the cards' offer steps) and what is set here. */}
+      <p className="sas-small" style={{ margin: 0 }} data-offers-where="">{t("playbook.offers.where")}</p>
       <SortHelp id="pb-sort-help-offers" announce={sort.announce} />
       <div className="pb-sortable" ref={sort.listRef} role="list" aria-labelledby="pb-offers-h" data-dragging={sort.dragging !== null ? "" : undefined}>
         {active.map((o, pos) => (

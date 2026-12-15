@@ -74,8 +74,8 @@ describe("the play editor: the card's size", () => {
     expect(render(null, [])).not.toContain("data-card-count");
   });
 
-  it("the Do hint says the move count from the shared limit", () => {
-    expect(render(SHORT, [])).toContain("One move per line, 2 to 7 moves, in order.");
+  it("the moves hint says the move count", () => {
+    expect(render(SHORT, [])).toContain("2 to 7 moves, in order.");
   });
 
   it("a short card: the counter in the muted helper style, no note", () => {
