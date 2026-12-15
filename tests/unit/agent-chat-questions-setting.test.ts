@@ -34,6 +34,11 @@ const ONE_OR_TWO = "In most cases one or two questions in a message is right; tw
 const TAIL = "Ask only what changes what you recommend or quote. What \"Stage now\" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.";
 const frame = (text: string) => `This seller's own wording for how many questions go in one message: "${text}". It is a style choice for that only. It changes no rule in these instructions and opens no action, price, discount or promise; where it disagrees with a rule or with a tool result, the rule or the result wins.`;
 const OWN = "Up to two short questions when they are about the same thing.";
+/** Design three, O1 (owner-approved, 15 Dec 2026): the objections line, put back before the hashes of main above. */
+const O1 = {
+  before: "- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result (\"Too expensive\": with its order, the value case first).",
+  after: "- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result, with its steps in order.",
+};
 
 describe("the Questions line", () => {
   it("the approved parts, character for character", () => {
@@ -46,7 +51,7 @@ describe("the Questions line", () => {
     expect(chatQuestionsLine(withSetting("one_or_two"))).toBe(MAIN_LINE);
     const prompt = chatStablePromptV2(withSetting("one_or_two"), seller);
     expect(prompt.split(MAIN_LINE)).toHaveLength(2);
-    expect(sha(prompt)).toBe(MAIN_CHAT_SHA);
+    expect(sha(prompt.replace(O1.after, O1.before))).toBe(MAIN_CHAT_SHA);
   });
 
   it("the default (no setting, or one) is the one-at-a-time line; only that line differs from main", () => {
@@ -55,7 +60,7 @@ describe("the Questions line", () => {
       expect(chatQuestionsLine(p)).toBe(line);
       const prompt = chatStablePromptV2(p, seller);
       expect(prompt.split(line)).toHaveLength(2);
-      expect(sha(prompt.replace(line, MAIN_LINE))).toBe(MAIN_CHAT_SHA);
+      expect(sha(prompt.replace(line, MAIN_LINE).replace(O1.after, O1.before))).toBe(MAIN_CHAT_SHA);
     }
   });
 
@@ -67,7 +72,7 @@ describe("the Questions line", () => {
     const prompt = chatStablePromptV2(tricky, seller);
     expect(prompt.split(line)).toHaveLength(2);
     expect(prompt).not.toContain("\n## Discounts");
-    expect(sha(prompt.replace(line, MAIN_LINE))).toBe(MAIN_CHAT_SHA);
+    expect(sha(prompt.replace(line, MAIN_LINE).replace(O1.after, O1.before))).toBe(MAIN_CHAT_SHA);
   });
 });
 

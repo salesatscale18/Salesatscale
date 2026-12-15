@@ -6,6 +6,7 @@ import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { MovesList, movesOf, movesText, type MoveItem } from "@/components/sas/moves-list";
 import { SettingKindTag } from "../../setting-cards";
+import { legacyOfferAt } from "@/lib/agent/core/offer-place";
 import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
@@ -47,8 +48,8 @@ const offerIndex = (acts: readonly (CardAct | null)[] | undefined): number | nul
  */
 export function ownMoves(card: PlayCard, playKey: string, offerWords: string, max: number): { moves: MoveItem[]; legacy: boolean } {
   if (card.acts || playKey !== "too_expensive") return { moves: movesOf(card.do, offerIndex(card.acts)), legacy: false };
-  const named = card.do.findIndex((m) => /check_offer|discount/i.test(m));
-  if (named >= 0) return { moves: movesOf(card.do, named), legacy: true };
+  const named = legacyOfferAt(card);
+  if (named !== null) return { moves: movesOf(card.do, named), legacy: true };
   if (card.do.length < max) return { moves: movesOf([...card.do, offerWords], card.do.length), legacy: true };
   return { moves: movesOf(card.do, card.do.length - 1), legacy: true };
 }
