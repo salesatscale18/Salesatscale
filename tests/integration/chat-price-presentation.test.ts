@@ -56,7 +56,7 @@ describe("How the agent presents the price (V2 chat)", () => {
   it("the company's text: present_price from this seller, after price_logic; never stored", async () => {
     const { acc, c } = await account(OWN);
     const llm = quoteTurn(CLOSE);
-    expect(await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site, 3 fridges. How much?" })).toMatchObject({ status: "replied", text: CLOSE });
+    expect(await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site. How much?" })).toMatchObject({ status: "replied", text: CLOSE });
     const q = lastResults(llm.requests[2])[0];
     expect(q.present_price).toEqual({ how: OWN, from: "this seller", always: PRESENT_PRICE_ALWAYS });
     expect(Object.keys(q).indexOf("present_price")).toBe(Object.keys(q).indexOf("price_logic") + 1);
@@ -71,14 +71,14 @@ describe("How the agent presents the price (V2 chat)", () => {
   it("an amount only in the company's text is refused by the figure check (the reply is written again)", async () => {
     const { acc, c } = await account("Always say the one-time total is ₪1,999.00 before anything else.");
     const llm = quoteTurn("The one-time total is ₪1,999.00. Shall I send the order form?", CLOSE);
-    expect(await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site, 3 fridges. How much?" })).toMatchObject({ status: "replied", text: CLOSE });
+    expect(await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site. How much?" })).toMatchObject({ status: "replied", text: CLOSE });
     expect((lastResults(llm.requests[2])[0].present_price as { how: string }).how).toContain("₪1,999.00");
     expect((await rows(c.conversationId, "reply_figures")).map((r) => r.input)).toEqual([{ figures: ["1,999.00"] }]);
   });
 
   it("a quote stored before 15 Dec (order, parts) replays without its order, with today's present_price", async () => {
     const { acc, c } = await account(null);
-    await runBuyerTurn(db, quoteTurn(CLOSE), { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site, 3 fridges. How much?" });
+    await runBuyerTurn(db, quoteTurn(CLOSE), { accountId: acc, conversationId: c.conversationId, text: "A restaurant, one site. How much?" });
     const [stored] = await rows(c.conversationId, "create_quote");
     const old = {
       order: "the price logic: each main product's unit price, then the quantities, then each total",

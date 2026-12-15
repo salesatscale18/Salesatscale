@@ -38,7 +38,7 @@ describe("the facts block after a quote (V2 chat, P3)", () => {
       () => ({ content: [use("q2", "create_quote", quoteArgs)] }),
       () => ({ content: [say("If this looks right, I can send the order form.")] }),
     ]);
-    await runBuyerTurn(db, quote, { accountId: acc, conversationId: c.conversationId, text: "It's a restaurant, one site, one fridge. How much?" });
+    await runBuyerTurn(db, quote, { accountId: acc, conversationId: c.conversationId, text: "It's a restaurant, one site. How much?" });
     const logic = lastResults(quote.requests[2])[0].price_logic as { totals: string[] };
     const next = new ScriptedLlm([() => ({ content: [say("One-time it is ₪1,059.32, and ₪76.27 a month.")] })]);
     const r = await runBuyerTurn(db, next, { accountId: acc, conversationId: c.conversationId, text: "How much is it then?" });

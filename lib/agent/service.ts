@@ -185,14 +185,6 @@ export function callsMovedQuestions(fields: unknown, flow: unknown): MovedQuesti
   }
 }
 
-/** The Make live reason for a version with a "Must have" question while the company takes calls (proposed wording, 15 Dec 2026). */
-export const MUST_HAVE_CALLS_REASON = "A question is set to \"Must have: no quote without it\", which works in chat only for now. Set it back to \"Quote on a stated assumption after two asks\", or turn off buyer calls in Settings › Voice, to make this version live.";
-
-/** Whether a version's fields (as stored, read defensively) mark a question "Must have" (design 2C). */
-export function usesMustHave(fields: unknown): boolean {
-  return Array.isArray(fields) && fields.some((f) => !!f && typeof f === "object" && (f as { stage?: unknown; ifNoAnswer?: unknown }).stage === "before_quote" && (f as { ifNoAnswer?: unknown }).ifNoAnswer === "must_have");
-}
-
 /**
  * Why a version cannot go live because of calls (owner, 14 Dec 2026: "a version that uses something calls cannot run
  * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a company
@@ -206,9 +198,6 @@ export function usesMustHave(fields: unknown): boolean {
  */
 export function makeLiveCallsProblem(o: { flow: unknown; fields?: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
   if (!o.takesCalls) return null;
-  // "If the buyer does not answer" (design 2C): "Must have" reaches the shared create_quote gate, and calls have no
-  // wording for it yet (Voice words the call side), so a version that uses it is not made live while calls are taken.
-  if (usesMustHave(o.fields)) return MUST_HAVE_CALLS_REASON;
   const movedQuestions = callsMovedQuestions(o.fields, o.flow);
   const stored = o.flow === undefined || o.flow === null ? null : validateFlow(o.flow);
   const standard = !stored || (stored.ok && stored.value === undefined);
@@ -248,7 +237,7 @@ export async function makeLiveChecks(
   // Calls: asked only for a stored flow other than the standard one, or a moved question (the account is read only then).
   let callsReason: string | null = null;
   const stored = p && p.flow !== undefined && p.flow !== null ? validateFlow(p.flow) : null;
-  if (p && ((stored && !(stored.ok && stored.value === undefined)) || callsMovedQuestions(p.fields, p.flow).length || usesMustHave(p.fields))) {
+  if (p && ((stored && !(stored.ok && stored.value === undefined)) || callsMovedQuestions(p.fields, p.flow).length)) {
     const [account] = await db.select({ voiceBuyerCallsOff: sellerAccounts.voiceBuyerCallsOff }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
     callsReason = makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
   }
@@ -428,11 +417,6 @@ export async function applyAgentUpdates(
     asked?: string[];
     /** V2 chat (lib/agent/v2/stage.ts DONE_KEYS): what the agent did, as "yes" or "no" under these reserved `_done_` keys. */
     done?: Record<string, boolean>;
-    /**
-     * V2 chat's quantity guard (lib/agent/v2/quote-quantities.ts): values under the reserved `_qty_` keys (the app's count
-     * of asks per item, a quantity quoted on a stated assumption), stored with provenance "inferred". Other keys are ignored.
-     */
-    qty?: Record<string, string>;
   } = {}, now = new Date(),
 ) {
   const state = await ensureDealState(db, accountId, leadId);
@@ -456,9 +440,6 @@ export async function applyAgentUpdates(
   }
   for (const [k, v] of Object.entries(extra.done ?? {})) {
     if (k.startsWith("_done_") && typeof v === "boolean") fields[k] = { value: v ? "yes" : "no", provenance: "inferred", updatedAt: now.toISOString() };
-  }
-  for (const [k, v] of Object.entries(extra.qty ?? {})) {
-    if (k.startsWith("_qty_") && typeof v === "string") fields[k] = { value: v.slice(0, 40), provenance: "inferred", updatedAt: now.toISOString() };
   }
   const asked: string[] = [];
   for (const k of new Set(extra.asked ?? [])) {

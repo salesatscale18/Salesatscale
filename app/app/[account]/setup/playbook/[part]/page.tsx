@@ -116,7 +116,7 @@ export default async function PlaybookPartPage({ params, searchParams }: { param
       break;
     }
     case "asks":
-      body = <AsksRows {...base} p={p} orderFormHref={`${data.base}/setup/order-form`} budgetHref={flowEditEnabled() ? `${data.hrefs.flow}/understand` : null} takesCalls={takesCalls(account)} />;
+      body = <AsksRows {...base} p={p} orderFormHref={`${data.base}/setup/order-form`} budgetHref={flowEditEnabled() ? `${data.hrefs.flow}/understand` : null} />;
       break;
     case "offers":
       body = <OffersRows {...base} offers={offersOf(p)} quoteValidDays={QUOTE_VALID_DAYS} />;

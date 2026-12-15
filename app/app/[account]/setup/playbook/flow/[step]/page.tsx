@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { requireAccount } from "@/lib/auth/account";
 import { flowEditEnabled } from "@/lib/agent/flow-edit";
 import { flowStepEditor } from "@/lib/agent/flow-view";
-import { takesCalls } from "@/lib/agent/service";
 import { SALES_STAGE_IDS, type SalesStageId } from "@/lib/sales-core/stages";
 import { t, type MessageKey } from "@/lib/i18n";
 import { loadPlaybook } from "../../data";
@@ -37,7 +36,7 @@ export default async function FlowStepPage({ params }: { params: Promise<{ accou
         <span className="sas-small" data-testid="step-find-sub">{t("flow.edit.find_out_sub")}</span>
       </div>
       <FlowNotes notes={v.questionNotes} className="pb-step-find__notes" testId="step-question-notes" />
-      <StepQuestions slug={access.account.slug} step={step as SalesStageId} hrefs={data.hrefs} board={v.board} takesCalls={takesCalls(access.account)} />
+      <StepQuestions slug={access.account.slug} step={step as SalesStageId} hrefs={data.hrefs} board={v.board} />
     </section>
   ) : null;
   const findOut = board ? null : v.step.fields.length || v.step.questions.length || v.step.orderFields.length ? (

@@ -79,16 +79,10 @@ type Detail = StageInput & { missing: string[]; asked: boolean; questionsAsked: 
 function missingLine(d: Detail): string {
   const of = (pick: (n: number) => boolean) => d.playbook.fields
     .filter((f) => d.missing.includes(f.label) && pick(askedCount(d.fields, f.key))).map((f) => f.label);
-  // "If the buyer does not answer" (design 2C): a "Must have" field asked twice is its own group (M2).
-  const must = new Set(d.playbook.fields.filter((f) => f.ifNoAnswer === "must_have").map((f) => f.label));
-  const twice = of((n) => n >= 2);
-  const assume = twice.filter((l) => !must.has(l));
-  const mustHave = twice.filter((l) => must.has(l));
   const parts = [
     of((n) => n === 0).length ? `not asked yet: ${of((n) => n === 0).join(", ")}` : "",
     of((n) => n === 1).length ? `asked once (one more ask, in other words): ${of((n) => n === 1).join(", ")}` : "",
-    assume.length ? `asked twice (quote with assumed, and say the assumption): ${assume.join(", ")}` : "",
-    mustHave.length ? `asked twice, must have (no quote without it: say so plainly, then offer a call or hand over as this seller's rules say): ${mustHave.join(", ")}` : "",
+    of((n) => n >= 2).length ? `asked twice (quote with assumed, and say the assumption): ${of((n) => n >= 2).join(", ")}` : "",
   ].filter(Boolean);
   return `Missing for the quote: ${parts.join("; ")}.`;
 }
@@ -168,8 +162,7 @@ function stepLines(d: Detail, kind: StepKind): string[] {
       return [
         d.missing.length
           ? `${quoteReason(d)}. Make the quote as soon as nothing is left to ask.`
-          // Q6 (owner-approved wording, 15 Dec 2026).
-          : `${quoteReason(d)}. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.`,
+          : `${quoteReason(d)}. Make the quote now (check_fit, then create_quote), in this turn.`,
         "Moves on when: the quote is in the chat.",
       ];
     case "order_form":

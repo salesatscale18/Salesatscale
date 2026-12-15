@@ -73,7 +73,7 @@ describe("Recommend off, saved through saveDraftFlow: Open → Understand → Qu
           ],
         },
         {
-          buyer: "Two restaurant kitchens with six fridges, a plan for each kitchen.",
+          buyer: "Two restaurant kitchens with six fridges.",
           rounds: [
             () => ({ content: [use("nr-2a", "update_deal_state", deal(true, DETAILS))] }),
             () => ({ content: [use("nr-2b", "search_catalog", { query: "sensor" })] }),
@@ -112,7 +112,7 @@ describe("Recommend off, saved through saveDraftFlow: Open → Understand → Qu
   it("the questions done: Quote and close as step 3 (W3), prices open in the lookups, the quote made", () => {
     const stage = stageOf(r, 1);
     expect(header(stage)).toBe("## Stage now: 3 Quote and close");
-    expect(stage.split("\n")[1]).toBe("The questions are done. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.");
+    expect(stage.split("\n")[1]).toBe("The questions are done. Make the quote now (check_fit, then create_quote), in this turn.");
     expect(stage).toContain("Prices: allowed (from the tools).");
     // search_catalog after the save: prices shown (no confirmation, no price question).
     expect(pricesShown(resultIn(r.requests[1]![2]!))).toBe(true);

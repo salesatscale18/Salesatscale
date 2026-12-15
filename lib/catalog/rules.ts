@@ -1,6 +1,5 @@
 /** Validation for catalog edits (pure; unit-tested). */
-import type { ItemKind, QuoteQtySource, UnitCustom, VolumeTier } from "@/db/schema";
-import { isQuoteQtySource } from "./quote-qty";
+import type { ItemKind, UnitCustom, VolumeTier } from "@/db/schema";
 import { parseMajorToMinor } from "@/lib/accounts/rules";
 import { CUSTOM_UNIT, isUnitKey, parseUnitCustom } from "@/lib/pricing/units";
 import { tierRowErrors } from "./tiers";
@@ -24,8 +23,6 @@ export type CatalogItemInput = {
   plainName?: string | null;
   /** One sentence on what the buyer gets (P11); null = the description. */
   valueLine?: string | null;
-  /** "Quantity on a quote" (lib/catalog/quote-qty.ts); null = the default for the item. Absent: the stored value is kept. */
-  quoteQty?: QuoteQtySource | null;
   /** Legacy price columns, no longer edited. */
   chargeType?: "one_time" | "recurring";
   period?: string | null;
@@ -40,11 +37,9 @@ export type CatalogItemEdit = Required<Pick<CatalogItemInput, "sku" | "name" | "
   unitCustom: UnitCustom | null;
   plainName: string | null;
   valueLine: string | null;
-  /** Only when the form sent the field ("" = the default for the item, stored as null); absent: the stored value is kept. */
-  quoteQty?: QuoteQtySource | null;
 };
 
-export type ItemEditErrors = Partial<Record<"sku" | "name" | "kind" | "unit" | "unitCustom" | "plainName" | "valueLine" | "quoteQty", string>>;
+export type ItemEditErrors = Partial<Record<"sku" | "name" | "kind" | "unit" | "unitCustom" | "plainName" | "valueLine", string>>;
 
 /** Lengths of the two agent-facing texts of an item (P11). */
 export const PLAIN_NAME_MAX = 60;
@@ -176,9 +171,6 @@ export function parseItemEdit(
   const unchanged = !!previous?.valueLine && valueLine === previous.valueLine.replace(/\s+/g, " ").trim();
   const max = unchanged ? VALUE_LINE_MAX : VALUE_LINE_INPUT_MAX;
   if (valueLine.length > max) errors.valueLine = `Use ${max} characters or fewer.`;
-  // "Quantity on a quote": a closed list; empty = the default for the item (null). Not sent: not touched.
-  const qtyRaw = raw.quoteQty === undefined ? undefined : s(raw.quoteQty);
-  if (qtyRaw && !isQuoteQtySource(qtyRaw)) errors.quoteQty = "Choose who decides the quantity from the list.";
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -193,7 +185,6 @@ export function parseItemEdit(
       valueLine: valueLine || null,
       active: raw.active === undefined ? true : raw.active === true || raw.active === "on" || raw.active === "yes",
       availabilityNote: s(raw.availabilityNote).slice(0, 120) || null,
-      ...(qtyRaw === undefined ? {} : { quoteQty: isQuoteQtySource(qtyRaw) ? qtyRaw : null }),
     },
   };
 }

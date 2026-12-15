@@ -80,6 +80,12 @@ describe("How the agent presents the price (guidance; owner, 15 Dec 2026, design
     expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: "x".repeat(401) }, e)).toBeUndefined();
     expect(e).toEqual({ "quotePresentation.guidance": "Use 400 characters or fewer." });
   });
+  it("parsed with no order or note sent: they read as the default here (the save keeps the stored ones)", () => {
+    const e = errs();
+    expect(parseQuotePresentation({ guidance: "Total first." }, e)).toEqual({ order: "items_then_totals", guidance: "Total first." });
+    expect(parseQuotePresentation({ guidance: "" }, e)).toBeUndefined();
+    expect(e).toEqual({});
+  });
   it("a text with an amount or a percentage is refused (P5); a plain count is not an amount", () => {
     expect(QUOTE_GUIDANCE_AMOUNT_ERROR).toBe("Write how to present the price, not the price. Amounts come from the quote.");
     for (const g of ["Say the sensor is 590 ILS.", "Mention ₪500 per sensor.", "Offer 10% off when they hesitate.", "The total is about 1,200."]) {
@@ -101,6 +107,11 @@ describe("How the agent presents the price (guidance; owner, 15 Dec 2026, design
     expect(playbookRowsFromForm([["quotePresentation.order", "items_then_totals"], ["quotePresentation.note", ""], ["quotePresentation.guidance", "g"]]).quotePresentation)
       .toEqual({ order: "items_then_totals", note: "", guidance: "g" });
     expect(playbookRowsFromForm([["quotePresentation.order", "items_then_totals"], ["quotePresentation.note", ""]]).quotePresentation).toEqual({ order: "items_then_totals", note: "" });
+    // The row as it is since 15 Dec 2026: only the text (order and note absent: the save keeps the stored ones).
+    expect(playbookRowsFromForm([["quotePresentation.guidance", "g"]]).quotePresentation).toEqual({ guidance: "g" });
+    expect(readPlaybookChange({ kind: "quotePresentation", guidance: "g" })).toEqual({ kind: "quotePresentation", guidance: "g" });
+    expect(readPlaybookChange({ kind: "quotePresentation", note: "n" })).toEqual({ kind: "quotePresentation", note: "n" });
+    expect(readPlaybookChange({ kind: "quotePresentation" })).toBeNull();
     expect(readPlaybookChange({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "g" })).toEqual({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "g" });
     expect(readPlaybookChange({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: 3 })).toEqual({ kind: "quotePresentation", order: "items_then_totals", note: "" });
     expect(partOfKey("quotePresentation.guidance")).toBe("close");
@@ -116,14 +127,9 @@ describe("Compare versions (in words)", () => {
   it("absent and the default compare equal", () => {
     expect(rows(base(), withQuote({ order: "items_then_totals" }))).toEqual([]);
   });
-  it("an order change and a note, in words under How a deal closes", () => {
-    expect(rows(base(), withQuote({ order: "totals_then_items", note: "Say it twice." }))).toEqual([
-      ["close", "How we present a quote", "changed", "Items first, then totals", "Totals first, then items"],
-      ["close", "How we present a quote · Note for the agent", "added", "", "Say it twice."],
-    ]);
-    expect(rows(withQuote({ order: "monthly_first" }), base())).toEqual([
-      ["close", "How we present a quote", "changed", "Monthly price first", "Items first, then totals"],
-    ]);
+  it("the text in words under How a deal closes; the older calls-only order and note are not compared (15 Dec 2026)", () => {
+    expect(rows(base(), withQuote({ order: "totals_then_items", note: "Say it twice." }))).toEqual([]);
+    expect(rows(withQuote({ order: "monthly_first" }), base())).toEqual([]);
     expect(rows(base(), withQuote({ order: "items_then_totals", guidance: "Total first." }))).toEqual([
       ["close", "How we present a quote · How the agent presents the price", "added", "", "Total first."],
     ]);

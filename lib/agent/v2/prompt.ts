@@ -290,7 +290,7 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
   const role = callRoleOf(p);
   // The price step: only while there is no quote (a quote answers every price question).
   const asks = extra.priceAsks && (extra.stage ?? NO_STAGE_FACTS).quote === "none"
-    ? priceQuestionBlock(extra.priceAsks.counter.count, extra.priceAsks.thisLine, missingFieldsOf(p, fields), { ...salesSettingsOf(p), callWith: callRoleOf(p) })
+    ? priceQuestionBlock(extra.priceAsks.counter.count, extra.priceAsks.thisLine, missingFieldsOf(p, fields), salesSettingsOf(p))
     : "";
   return [
     block,

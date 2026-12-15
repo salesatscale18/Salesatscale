@@ -8,7 +8,6 @@ import { catalogState, type CatalogState } from "@/lib/catalog/service";
 import { pendingCatalogSuggestion } from "@/lib/pipeline/service";
 import { describeFitRule, type FitRule } from "@/lib/catalog/fit";
 import { unitLanguages } from "@/lib/catalog/rules";
-import { defaultQuoteQty } from "@/lib/catalog/quote-qty";
 import {
   CATALOG_SORTS, CATALOG_STATUSES, catalogRows, ruleIcon, catalogSortAccessors, filterCatalogRows, rulesMentioning, type CatalogRow,
 } from "@/lib/catalog/view";
@@ -30,15 +29,7 @@ import { ITEM_TABS, type ItemTab } from "./tabs";
 /** Params a list link never carries over: the open sheet or panel, a confirm step, one-off notices. */
 const DROP = ["panel", "tab", "confirm", "page", "item", "rule", "saved", "published", "publish"] as const;
 
-/** The item's default "Quantity on a quote" for each kind (the form follows the kind as it is picked). */
-function quoteQtyDefaults(sku: string, recurring: boolean, rules: readonly (FitRule | AutoAddRule)[]): ItemDefaults["quoteQtyDefault"] {
-  return {
-    product: defaultQuoteQty({ sku, kind: "product", recurring }, rules).source,
-    service: defaultQuoteQty({ sku, kind: "service", recurring }, rules).source,
-  };
-}
-
-function itemDefaults(i: CatalogItem, quoteQtyDefault: ItemDefaults["quoteQtyDefault"]): ItemDefaults {
+function itemDefaults(i: CatalogItem): ItemDefaults {
   const known = isUnitKey(i.unit) || i.unit === CUSTOM_UNIT;
   return {
     itemId: i.id, sku: i.sku, name: i.name, description: i.description ?? "", kind: i.kind ?? "product",
@@ -46,14 +37,10 @@ function itemDefaults(i: CatalogItem, quoteQtyDefault: ItemDefaults["quoteQtyDef
     unit: known ? i.unit : CUSTOM_UNIT,
     unitCustom: known ? (i.unitCustom ?? {}) : { en: { one: i.unit, other: i.unit } },
     availabilityNote: i.availabilityNote ?? "", active: i.active, plainName: i.plainName ?? "", valueLine: i.valueLine ?? "",
-    quoteQty: i.quoteQty ?? "", quoteQtyDefault,
   };
 }
 
-const NEW_ITEM: ItemDefaults = {
-  itemId: "", sku: "", name: "", description: "", kind: "product", unit: "item", unitCustom: {}, availabilityNote: "", active: true, plainName: "", valueLine: "",
-  quoteQty: "", quoteQtyDefault: quoteQtyDefaults("", false, []),
-};
+const NEW_ITEM: ItemDefaults = { itemId: "", sku: "", name: "", description: "", kind: "product", unit: "item", unitCustom: {}, availabilityNote: "", active: true, plainName: "", valueLine: "" };
 
 function ruleDefaults(id: string, r: FitRule | AutoAddRule): RuleDefaults {
   const base: RuleDefaults = { ruleId: id, kind: "advice", sku: "", whenAnyOf: [], qty: "sites", removable: false, oneOf: "", perSite: false, max: "", perOneOf: "", text: "" };
@@ -461,7 +448,7 @@ export default async function CatalogPage({ params, searchParams }: { params: Pr
           {sp.saved ? <div className="sas-alert sas-alert--success" role="status"><Icon name="check-circle" /><span>{t("catalog.edit.saved")}</span></div> : null}
           <ItemForm
             slug={account.slug}
-            d={selected ? itemDefaults(selected, quoteQtyDefaults(selected.sku, prices.some((p) => p.entry?.recurringCharged) || selected.chargeType === "recurring", [...state.rules.map((r) => r.rule), ...state.autoAdd.map((r) => r.rule)])) : NEW_ITEM}
+            d={selected ? itemDefaults(selected) : NEW_ITEM}
             tab={tab}
             unitLanguages={unitLanguages(account.languages)}
             suggestion={suggested ? { id: suggested.id, plainName: suggested.payload.plainName, valueLine: suggested.payload.valueLine } : null}

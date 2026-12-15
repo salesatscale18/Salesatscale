@@ -269,7 +269,7 @@ describe("agent turns (scripted model)", () => {
       },
       step(say("Here is your order form.")),
     ]);
-    const r = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Send me the form for 2 sensors" });
+    const r = await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "Send me the form" });
     const calls = await db.select().from(toolCalls).where(eq(toolCalls.conversationId, c.conversationId));
     expect((await getDealState(db, acc, c.leadId))?.fields.decision_maker).toBeUndefined();
     // The model left the link out: it is added on its own line (lib/agent/links.ts).
