@@ -74,7 +74,7 @@ const unitPricesIn = (req: LlmRequest) =>
   (allResults(req).reverse().find((r) => (r.price_question as { unit_prices?: unknown } | undefined)?.unit_prices)?.price_question as { unit_prices: { say_basis?: string } } | undefined)?.unit_prices ?? null;
 /** The newest ready quote the model read (create_quote), as the V2 view gives it. */
 const quoteIn = (req: LlmRequest) =>
-  allResults(req).reverse().find((r) => r.price_logic) as { totals: Record<string, string>; vat: Record<string, string>; price_logic: { parts: string[] } } | undefined;
+  allResults(req).reverse().find((r) => r.price_logic) as { totals: Record<string, string>; vat: Record<string, string>; price_logic: { totals: string[] } } | undefined;
 
 /** Price asked twice, then the details and the quote, then the buyer asks about VAT (the VAT settings scenarios). */
 const vatSettingsTurns = (p: string, unitReply: (req: LlmRequest) => string, quoteReply: (req: LlmRequest) => string, vatReply: (req: LlmRequest) => string): ChatBenchTurn[] => [
@@ -271,7 +271,7 @@ const SCENARIOS: ChatBenchScenario[] = [
     turns: vatSettingsTurns(
       "va",
       (req) => `Sure: a fridge sensor is ${unitPrice(req)} each; ${unitPricesIn(req)!.say_basis}. What kind of business is it, and how many sites?`,
-      (req) => `Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}; ${quoteIn(req)!.price_logic.parts.at(-1)}. Shall I send the order form?`,
+      (req) => `Here is your quote: ${quoteIn(req)!.totals.one_time} one time and ${quoteIn(req)!.totals.recurring}; ${quoteIn(req)!.price_logic.totals.at(-1)}. Shall I send the order form?`,
       (req) => `No, those are before VAT. With VAT it is ${quoteIn(req)!.vat.one_time_including_vat} one time.`,
     ),
   },
@@ -427,7 +427,7 @@ describe("chat benchmark conversations: each scenario does what it is named for"
     const q = resultsOf("including_vat", "create_quote")[0];
     expect(q.totals).toEqual({ one_time: "₪2,430.00", recurring: "₪90.00/month" });
     expect(q.vat).toMatchObject({ amounts_in_totals: "including VAT", one_time_before_vat: "₪2,059.32", recurring_before_vat: "₪76.27/month" });
-    expect((q.price_logic as { parts: string[] }).parts[0]).toBe("each fridge sensor: ₪590.00");
+    expect((q.price_logic as { unit_prices: string[] }).unit_prices[0]).toBe("each fridge sensor: ₪590.00");
     expect(runs.including_vat.record.turns.map((x) => x.reply)).toEqual([
       expect.any(String),
       expect.stringContaining("₪590.00"),
@@ -441,7 +441,7 @@ describe("chat benchmark conversations: each scenario does what it is named for"
     const [, second] = resultsOf("vat_always", "update_deal_state");
     expect((second.price_question as { unit_prices: { say_basis?: string } }).unit_prices.say_basis).toBe("these prices are before VAT");
     const q = resultsOf("vat_always", "create_quote")[0];
-    expect((q.price_logic as { parts: string[] }).parts.at(-1)).toBe("these prices are before VAT");
+    expect((q.price_logic as { totals: string[] }).totals.at(-1)).toBe("these prices are before VAT");
     expect(q.vat).toMatchObject({ mention: "once with the amounts, as the part that states it says" });
     expect(runs.vat_always.record.turns[2].reply).toBe("Here is your quote: ₪2,059.32 one time and ₪76.27/month; these prices are before VAT. Shall I send the order form?");
   });
