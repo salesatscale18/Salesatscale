@@ -48,7 +48,7 @@ describe("a question's row: If the buyer does not answer (M1)", () => {
     renderToStaticMarkup(<StepQuestions slug="s" step="understand" hrefs={hrefs} board={flowStepEditor(p as never, "understand").board!} takesCalls={takesCalls} {...(open ? { initial: { open } } : {})} />);
   it("the editor of a question needed for the quote: the two option cards, the default first and marked, the enforced tag", () => {
     const html = render(pb, false, "q.field.sites");
-    expect(html).toMatch(/<legend class="pb-prices__legend">If the buyer does not answer <span class="sas-pill pb-prices__kind" data-kind="enforced"[^>]*>.*?The app enforces this<\/span><\/legend>/);
+    expect(html).toMatch(/<legend class="sas-input-label pb-if-no-answer__legend">If the buyer does not answer <span class="sas-pill pb-prices__kind" data-kind="enforced"[^>]*>.*?The app enforces this<\/span><\/legend>/);
     expect(html).toContain('<label class="pb-prices__option" data-option="assume" data-on=""><input type="radio" name="ifNoAnswer" checked="" value="assume"/><span class="pb-prices__text"><span class="pb-prices__label">Quote on a stated assumption after two asks<span class="pb-muted" data-default=""> (default)</span></span></span></label>');
     expect(html).toContain('<label class="pb-prices__option" data-option="must_have"><input type="radio" name="ifNoAnswer" value="must_have"/><span class="pb-prices__text"><span class="pb-prices__label">Must have</span><span class="sas-small">No quote without it; the agent offers a call or hands over.</span></span></label>');
     expect(html.indexOf('data-option="assume"')).toBeLessThan(html.indexOf('data-option="must_have"'));
