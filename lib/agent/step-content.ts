@@ -24,9 +24,10 @@ import { stepCardPlays } from "@/lib/sales-core/step-cards";
 import { resolveStages } from "@/lib/sales-core/stages";
 import { isOrderFormField } from "./playbook-parts";
 import { askedCount, isReservedFieldKey } from "./core/facts";
+import { pricePresentationOf } from "./quote-presentation";
 
 /** What the resolver reads of a playbook. */
-export type StepContentSource = Partial<Pick<Playbook, "fields" | "plays">> & { stages?: unknown };
+export type StepContentSource = Partial<Pick<Playbook, "fields" | "plays">> & { stages?: unknown; quotePresentation?: unknown };
 
 /** A card the agent gets at a step: the play, and whether the company wrote its own card for it. */
 export type StepCard = { key: PlayKey; own: boolean };
@@ -57,6 +58,11 @@ export type StepContent = {
   };
   /** The cards of this step, in print order (the platform table; whether the step is on is the reader's matter). */
   cards: StepCard[];
+  /**
+   * The Quote step only: how the agent presents the price (owner, 15 Dec 2026, design 2A), the company's text
+   * (`own`) or the platform default. Stored as `quotePresentation.guidance` (lib/agent/quote-presentation.ts).
+   */
+  presentation?: { text: string; own: boolean };
 };
 
 /** The cards of a step: today by its kind, from the platform table. `plays`: only to tell whether a card is the company's. */
@@ -208,5 +214,11 @@ export function stepContent(p: StepContentSource, flow: Flow, stepId: StepId): S
     goal: text?.goal ?? "", ownGoal: !!text?.overridden.goal,
     questions: { extra: [...(text?.questions ?? [])], ...stepFieldsOf(p.fields ?? [], flow, step) },
     cards: stepCards(p, step),
+    ...(step.kind === "quote_close" ? { presentation: presentationOf(p) } : {}),
   };
+}
+
+function presentationOf(p: StepContentSource): { text: string; own: boolean } {
+  const { how, own } = pricePresentationOf(p);
+  return { text: how, own };
 }

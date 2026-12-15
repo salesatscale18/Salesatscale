@@ -14,7 +14,7 @@ import { readOpener } from "./core/opener";
 import { QUESTION_BUDGET, questionBudgetOf } from "./core/stage";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
-import type { PlaybookWithQuotePresentation } from "./quote-presentation";
+import { DEFAULT_QUOTE_ORDER, quoteGuidanceOf, type PlaybookWithQuotePresentation, type StoredQuotePresentation } from "./quote-presentation";
 import { parsePlaybookSettings, withPlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
 import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
 import { parsePlaybookFlow, storedFlowSteps, withPlaybookFlow } from "./flow-definitions";
@@ -308,6 +308,13 @@ async function saveRowsInput(db: Db, accountId: string, input: PlaybookRowsInput
   return { ok: true };
 }
 
+/** The parsed quote presentation with the stored `guidance` kept (a save that did not send the field). */
+function withStoredGuidance(parsed: StoredQuotePresentation | undefined, current: object): StoredQuotePresentation | undefined {
+  const guidance = quoteGuidanceOf(current);
+  if (!guidance) return parsed;
+  return { ...(parsed ?? { order: DEFAULT_QUOTE_ORDER }), guidance };
+}
+
 /**
  * The playbook the editor's save writes for `input` over the stored draft
  * `current` (pure): every value as parsed, with what the form did not show
@@ -344,7 +351,9 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
   // "Signed, not paid yet" (After the order): likewise; a playbook that never had them reads the defaults.
   const keepUnpaid = input.unpaidReminders === undefined ? current.unpaidReminders : unpaidReminders;
   // "How we present a quote" (How a deal closes): likewise; the default is not stored (absent = the default).
-  const keepQuote = input.quotePresentation === undefined ? current.quotePresentation : quotePresentation;
+  // Its `guidance` ("How the agent presents the price"): a writer that did not send it keeps the stored text.
+  const keepQuote = input.quotePresentation === undefined ? current.quotePresentation
+    : input.quotePresentation.guidance === undefined ? withStoredGuidance(quotePresentation, current) : quotePresentation;
   // Sales settings (lib/sales-core/settings.ts): likewise; only the keys set explicitly are stored (absent = the default).
   const keepSettings = input.settings === undefined ? current.settings : settings;
   // Stage definitions (lib/sales-core/stages.ts): likewise; only what is overridden is stored (absent = the default).
@@ -498,7 +507,8 @@ export type EntryPart = (typeof ENTRY_PARTS)[number];
  * `offer` / `offerSwitch` / `offerMove`: one row of Offers (its numbers, its
  * switch, its place among the active offers; lib/agent/offer-settings.ts);
  * `quotePresentation`: "How we present a quote" (How a deal closes), the
- * order and the optional note (lib/agent/quote-presentation.ts).
+ * order and the optional note (calls), and "How the agent presents the price"
+ * (`guidance`; absent: the stored text is kept) (lib/agent/quote-presentation.ts).
  */
 export type PlaybookChange =
   | OfferChange
@@ -510,7 +520,7 @@ export type PlaybookChange =
   | { kind: "setDefault"; index: number }
   | { kind: "removeException"; id: string }
   | { kind: "part"; part: EntryPart; entries: [string, string][] }
-  | { kind: "quotePresentation"; order: string; note: string };
+  | { kind: "quotePresentation"; order: string; note: string; guidance?: string };
 
 /**
  * What the one-page editor sent for a stored playbook, unchanged: every value
@@ -621,7 +631,7 @@ export function applyPlaybookChange(input: PlaybookRowsInput, change: PlaybookCh
     case "removeException":
       return { ok: true, input };
     case "quotePresentation":
-      return { ok: true, input: { ...input, quotePresentation: { order: change.order, note: change.note } } };
+      return { ok: true, input: { ...input, quotePresentation: { order: change.order, note: change.note, ...(change.guidance !== undefined ? { guidance: change.guidance } : {}) } } };
     case "part": {
       const sent = playbookRowsFromForm(change.entries);
       const has = (k: string) => change.entries.some(([name]) => name === k);
@@ -749,9 +759,10 @@ export function readPlaybookChange(raw: unknown): PlaybookChange | null {
     case "offerSwitch":
       return isOfferType(r.type) && typeof r.on === "boolean" ? { kind: "offerSwitch", type: r.type, on: r.on } : null;
     case "quotePresentation": {
-      // The parser checks the values (one of the three orders; the note's length).
+      // The parser checks the values (one of the three orders; the note's and the guidance's length; no amount in the guidance).
       const order = str(r.order, 40);
-      return order === null ? null : { kind: "quotePresentation", order, note: str(r.note, 2000) ?? "" };
+      const guidance = str(r.guidance, 4000);
+      return order === null ? null : { kind: "quotePresentation", order, note: str(r.note, 2000) ?? "", ...(guidance !== null ? { guidance } : {}) };
     }
     case "offerMove":
       return isOfferType(r.type) && typeof r.to === "number" && Number.isInteger(r.to) ? { kind: "offerMove", type: r.type, to: r.to } : null;

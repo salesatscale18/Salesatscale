@@ -4962,6 +4962,7 @@
   "admin.accounts.hide_closed": "Hide closed",
   "playbook.quote_presentation": "How we present a quote",
   "playbook.quote_presentation.info": "How the agent walks the buyer through a quote on a call. Chat quotes are a card and do not change.",
+  "playbook.quote_presentation.guidance": "How the agent presents the price",
   "playbook.quote_presentation.order.items_then_totals": "Items first, then totals",
   "playbook.quote_presentation.order.totals_then_items": "Totals first, then items",
   "playbook.quote_presentation.order.monthly_first": "Monthly price first",

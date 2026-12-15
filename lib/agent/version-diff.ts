@@ -17,7 +17,7 @@ import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
 import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/agent/offer-settings";
-import { quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { quoteGuidanceOf, quotePresentationOf } from "@/lib/agent/quote-presentation";
 import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { stagesOf } from "@/lib/agent/stage-definitions";
 import { storedFlowSteps } from "@/lib/agent/flow-definitions";
@@ -374,7 +374,7 @@ function diffLimits(r: Rows, a: Playbook, b: Playbook) {
   }
 }
 
-/** How a deal closes: the sales goal, the ways a sale can end, and how a quote is presented (missing = the default order). */
+/** How a deal closes: the sales goal, the ways a sale can end, how the agent presents the price (missing = the platform default) and how a quote is presented on a call (missing = the default order). */
 function diffClose(r: Rows, a: Playbook, b: Playbook) {
   r.in("close");
   r.text(L("playbook.goal"), a.goal, b.goal);
@@ -384,6 +384,7 @@ function diffClose(r: Rows, a: Playbook, b: Playbook) {
   for (const [k, label] of outcomes) {
     if (!!a.outcomes?.[k] !== !!b.outcomes?.[k]) r.text(`${L("playbook.outcomes")} · ${L(label)}`, yesNo(a.outcomes?.[k]), yesNo(b.outcomes?.[k]));
   }
+  r.text(`${L("playbook.quote_presentation")} · ${L("playbook.quote_presentation.guidance")}`, quoteGuidanceOf(a), quoteGuidanceOf(b));
   const qa = quotePresentationOf(a);
   const qb = quotePresentationOf(b);
   r.text(L("playbook.quote_presentation"), L(`playbook.quote_presentation.order.${qa.order}` as MessageKey), L(`playbook.quote_presentation.order.${qb.order}` as MessageKey));
