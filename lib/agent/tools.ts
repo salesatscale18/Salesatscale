@@ -537,6 +537,9 @@ function factsOf(ctx: ToolContext) {
 
 export type ToolResult = { outcome: "ok" | "refused" | "failed"; rule?: string; result: Record<string, unknown> };
 
+/** create_quote's refusal for a "Must have" field still unknown after two asks (design 2C). */
+export const MUST_HAVE_MISSING = "Must-have field missing";
+
 const refuse = (rule: string, extra: Record<string, unknown> = {}): ToolResult => ({
   outcome: "refused",
   rule,
@@ -1204,6 +1207,10 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
             : "Ask once more, in different words, in one short question, and record it with update_deal_state asked. If the buyer still does not say, quote on an assumption.",
         });
       }
+      // "If the buyer does not answer" (design 2C): a field the company marked "Must have" is never quoted on an
+      // assumption. Data only (no sentence: the call's wording is Voice's); a playbook with no field marked never gets here.
+      const mustHave = missing.filter((f) => f.ifNoAnswer === "must_have");
+      if (mustHave.length) return refuse(MUST_HAVE_MISSING, { missing: mustHave.map((f) => f.label) });
       const given = new Map<string, string>();
       if (Array.isArray(args.assumed)) {
         for (const a of args.assumed) {

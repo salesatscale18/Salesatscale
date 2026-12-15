@@ -667,6 +667,12 @@ export type PlaybookField = {
    * through lib/agent/step-content.ts fieldStepOf. `stage` stays the field's role (what the answer is needed for).
    */
   step?: string;
+  /**
+   * "If the buyer does not answer" (design 2C), only on a field needed for the quote: "assume" (the default, also when
+   * absent: after two asks the quote goes out on a stated assumption) or "must_have" (no quote without it: the agent
+   * offers a call or hands over). Stored only as "must_have" (absent = "assume"). A type change only (jsonb).
+   */
+  ifNoAnswer?: "assume" | "must_have";
 };
 
 /**
