@@ -15,6 +15,7 @@ import { writeAudit, type Actor } from "@/lib/accounts/audit";
 import { modelFor } from "@/lib/ai/models";
 import { defaultPlaybook } from "./playbook";
 import { maxDiscountBpOf, syncPlaybookOffers, type PlaybookWithOffers } from "./offer-settings";
+import { playsWithStoredActs } from "./core/offer-place";
 import { askedCount, askedKey, isReservedFieldKey, PRICE_ASKED_KEY, RECOMMENDATION_CONFIRMED_KEY } from "./core/facts";
 import { applyObjection, objectionAttemptsOf, type ObjectionInput } from "./core/objections";
 import { answeredQuestionKey, normalizeQuestion, QUESTION_PREFIX, questionSourceLabel, type FactStatus } from "./knowledge";
@@ -86,7 +87,8 @@ export async function ensureDraftVersion(db: Db, accountId: string): Promise<Age
 export async function saveDraftPlaybook(db: Db, accountId: string, playbook: PlaybookWithOffers, changeNote?: string) {
   const draft = await ensureDraftVersion(db, accountId);
   // A stored offers list stays in step with the discount limit (a write that only set maxDiscountBp moves the General row).
-  await db.update(agentVersions).set({ playbook: syncPlaybookOffers(playbook), changeNote: changeNote ?? draft.changeNote }).where(and(eq(agentVersions.id, draft.id), eq(agentVersions.status, "draft")));
+  // A card's offer move is kept for a writer that sends the card without it (lib/agent/core/offer-place.ts).
+  await db.update(agentVersions).set({ playbook: syncPlaybookOffers(playsWithStoredActs(playbook, draft.playbook)), changeNote: changeNote ?? draft.changeNote }).where(and(eq(agentVersions.id, draft.id), eq(agentVersions.status, "draft")));
 }
 
 export async function listVersions(db: Db, accountId: string) {

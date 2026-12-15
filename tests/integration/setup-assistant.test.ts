@@ -179,6 +179,26 @@ describe("setup assistant", () => {
       expect(draft.playbook.plays?.too_expensive?.facts).toEqual([{ text: "We have a 12 month payment plan." }]);
     });
 
+    it("plays: a card change keeps the card's offer move (design three; the assistant sends no acts)", async () => {
+      const { saveDraftPlaybook, ensureDraftVersion } = await import("@/lib/agent/service");
+      const d = await ensureDraftVersion(db, acc);
+      const moves = ["Make the offer check_offer returns.", "Ask what they compare it with.", "Set the price against a spoiled cold room."];
+      await saveDraftPlaybook(db, acc, { ...d.playbook, plays: { ...d.playbook.plays, too_expensive: { ...d.playbook.plays?.too_expensive, own: { when: "Price.", do: moves, example: "e", notThis: "n", acts: [null, { kind: "offer" }, null] } } } });
+      const stored = async () => (await db.select().from(agentVersions).where(and(eq(agentVersions.accountId, acc), eq(agentVersions.status, "draft"))))[0].playbook.plays?.too_expensive?.own;
+      const change = async (own: { when: string; do: string[]; example: string; notThis: string }) => {
+        const r = await proposeChange(db, acc, await talk("change the too expensive card"), { area: "plays", change: { play: "too_expensive", own } });
+        if (!r.ok) throw new Error(r.error);
+        expect((await confirmChange(db, owns(), acc, r.change.id)).ok).toBe(true);
+        return stored();
+      };
+      // The moves unchanged (a new When): the stored acts stay.
+      expect(await change({ when: "The price is too high.", do: moves, example: "e", notThis: "n" })).toMatchObject({ when: "The price is too high.", acts: [null, { kind: "offer" }, null] });
+      // The moves reordered: the offer move follows its exact text.
+      expect((await change({ when: "Price.", do: [moves[1], moves[2], moves[0]], example: "e", notThis: "n" }))?.acts).toEqual([{ kind: "offer" }, null, null]);
+      // The offer move's text gone: an explicit "no offer move", never the always-open reading.
+      expect((await change({ when: "Price.", do: [moves[2], "Thank them."], example: "e", notThis: "n" }))?.acts).toEqual([null, null]);
+    });
+
     it("catalog: item texts into the catalog draft; the published item is unchanged", async () => {
       const conv = await talk("call the hub the home hub in chat");
       const r = await proposeChange(db, acc, conv, { area: "catalog", change: { sku: "hub", texts: { plainName: "home hub" } } });
