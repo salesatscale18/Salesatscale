@@ -122,7 +122,6 @@ export function MovesList({ idPrefix, name, label, hint, moves, onChange, min, m
                 </div>
                 {m.offer ? (
                   <div className="sas-moves__offer" data-offer-help="">
-                    <span className="sas-pill sas-pill--info"><Icon name="tags" />{t("playbook.play.offer_move")}</span>
                     <span className="sas-small">
                       {t("playbook.play.offer_move_help")}{enforcedTag ? <> {enforcedTag}</> : null}
                       {offersHref ? <> <a href={offersHref}>{offersLinkLabel}</a></> : null}
