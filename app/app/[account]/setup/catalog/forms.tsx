@@ -4,7 +4,8 @@ import { ITEM_TABS, type ItemTab } from "./tabs";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
+import { SettingKindTag } from "../playbook/setting-cards";
 import { itemRef } from "@/lib/pricing/auto-add";
 import { CUSTOM_UNIT, UNIT_OPTIONS, qtyWithUnit } from "@/lib/pricing/units";
 import { addRuleAction, saveItemAction, type ItemFormState, type RuleFormState } from "./actions";
@@ -323,14 +324,21 @@ function QuoteQtyField({ chosen, onChange, stored, fallback, error, invalid }: {
   const shown = chosen || fallback;
   // Sent: the stored value kept as it is, else "" for the default, else the pick.
   const sent = chosen === stored ? stored : shown === fallback ? "" : shown;
+  // One language per form: this form is not translated yet, so the field stays English on a Hebrew page like the rest
+  // of the form (he.json keeps its Hebrew strings for when the form is translated).
+  const en = (key: MessageKey) => t(key, undefined, "en");
   return (
     <div className="sas-input-group" data-quote-qty="">
-      <label className="sas-input-label" htmlFor="ci-qq">{t("catalog.edit.quote_qty")}</label>
+      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <label className="sas-input-label" htmlFor="ci-qq">{en("catalog.edit.quote_qty")}</label>
+        <SettingKindTag kind="enforced" locale="en" />
+      </span>
       <select className="sas-select" id="ci-qq" value={shown} onChange={(ev) => onChange(ev.target.value as QuoteQty)} aria-describedby="ci-qq-hint" {...invalid} style={{ maxWidth: 360 }}>
-        {QUOTE_QTY.map((v) => <option key={v} value={v}>{t(`catalog.edit.quote_qty.${v}`)}</option>)}
+        {/* The option the item follows when nothing is stored is marked "(default)". */}
+        {QUOTE_QTY.map((v) => <option key={v} value={v} data-default={v === fallback ? "" : undefined}>{`${en(`catalog.edit.quote_qty.${v}`)}${v === fallback ? ` ${en("playbook.settings.default")}` : ""}`}</option>)}
       </select>
       <input type="hidden" name="quoteQty" value={sent} />
-      <span className="sas-hint" id="ci-qq-hint">{t("catalog.edit.quote_qty_hint")}</span>
+      <span className="sas-hint" id="ci-qq-hint">{en("catalog.edit.quote_qty_hint")}</span>
       {error}
     </div>
   );

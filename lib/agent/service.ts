@@ -185,12 +185,32 @@ export function callsMovedQuestions(fields: unknown, flow: unknown): MovedQuesti
   }
 }
 
-/** The Make live reason for a version with a "Must have" question while the company takes calls (proposed wording, 15 Dec 2026). */
-export const MUST_HAVE_CALLS_REASON = "A question is set to \"Must have: no quote without it\", which works in chat only for now. Set it back to \"Quote on a stated assumption after two asks\", or turn off buyer calls in Settings › Voice, to make this version live.";
+/**
+ * The Make live reason for a version with a "Must have" question while the company takes calls (UX review, 15 Dec
+ * 2026): one plain sentence naming the first such question (`questions`, in the playbook's order), with " (and {n}
+ * more)" when there are several.
+ */
+export function mustHaveCallsReason(questions: readonly string[]): string {
+  const [first = "", ...rest] = questions;
+  const more = rest.length ? ` (and ${rest.length} more)` : "";
+  return `The question "${first}"${more} is set to "Must have", which works in chat only for now. Change it to "Quote on a stated assumption after two asks", or turn off buyer calls in Settings > Voice, to make this version live.`;
+}
+
+/** The questions (their labels, in order) a version's fields (as stored, read defensively) mark "Must have" (design 2C). */
+export function mustHaveQuestions(fields: unknown): string[] {
+  if (!Array.isArray(fields)) return [];
+  return fields.flatMap((f) => {
+    if (!f || typeof f !== "object") return [];
+    const r = f as { key?: unknown; label?: unknown; stage?: unknown; ifNoAnswer?: unknown };
+    if (r.stage !== "before_quote" || r.ifNoAnswer !== "must_have") return [];
+    const label = typeof r.label === "string" ? r.label.trim() : "";
+    return [label || (typeof r.key === "string" ? r.key : "")];
+  });
+}
 
 /** Whether a version's fields (as stored, read defensively) mark a question "Must have" (design 2C). */
 export function usesMustHave(fields: unknown): boolean {
-  return Array.isArray(fields) && fields.some((f) => !!f && typeof f === "object" && (f as { stage?: unknown; ifNoAnswer?: unknown }).stage === "before_quote" && (f as { ifNoAnswer?: unknown }).ifNoAnswer === "must_have");
+  return mustHaveQuestions(fields).length > 0;
 }
 
 /**
@@ -208,7 +228,8 @@ export function makeLiveCallsProblem(o: { flow: unknown; fields?: unknown; voice
   if (!o.takesCalls) return null;
   // "If the buyer does not answer" (design 2C): "Must have" reaches the shared create_quote gate, and calls have no
   // wording for it yet (Voice words the call side), so a version that uses it is not made live while calls are taken.
-  if (usesMustHave(o.fields)) return MUST_HAVE_CALLS_REASON;
+  const mustHave = mustHaveQuestions(o.fields);
+  if (mustHave.length) return mustHaveCallsReason(mustHave);
   const movedQuestions = callsMovedQuestions(o.fields, o.flow);
   const stored = o.flow === undefined || o.flow === null ? null : validateFlow(o.flow);
   const standard = !stored || (stored.ok && stored.value === undefined);

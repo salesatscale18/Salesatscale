@@ -14,7 +14,7 @@ import { NO_DONE, stageBlockV2 } from "@/lib/agent/v2/stage";
 import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { PRICE_ASKED_KEY } from "@/lib/agent/core/facts";
 import { diffVersions } from "@/lib/agent/version-diff";
-import { makeLiveCallsProblem, MUST_HAVE_CALLS_REASON, usesMustHave } from "@/lib/agent/service";
+import { makeLiveCallsProblem, mustHaveCallsReason, mustHaveQuestions, usesMustHave } from "@/lib/agent/service";
 import { flowStepEditor } from "@/lib/agent/flow-view";
 import type { DealFieldValue } from "@/db/schema";
 
@@ -112,8 +112,20 @@ describe("Compare and Make live", () => {
   it("Make live: a version that uses Must have is refused for a company that takes calls, with a plain sentence", () => {
     expect(usesMustHave(base.fields)).toBe(false);
     expect(usesMustHave(marked(["sites"]).fields)).toBe(true);
-    expect(makeLiveCallsProblem({ flow: undefined, fields: marked(["sites"]).fields, voiceSettings: null, takesCalls: true })).toBe(MUST_HAVE_CALLS_REASON);
+    expect(makeLiveCallsProblem({ flow: undefined, fields: marked(["sites"]).fields, voiceSettings: null, takesCalls: true })).toBe(
+      "The question \"Number of sites\" is set to \"Must have\", which works in chat only for now. Change it to \"Quote on a stated assumption after two asks\", or turn off buyer calls in Settings > Voice, to make this version live.",
+    );
     expect(makeLiveCallsProblem({ flow: undefined, fields: marked(["sites"]).fields, voiceSettings: null, takesCalls: false })).toBeNull();
     expect(makeLiveCallsProblem({ flow: undefined, fields: base.fields, voiceSettings: null, takesCalls: true })).toBeNull();
+  });
+  it("Make live names the first Must have question, with \" (and {n} more)\" when there are several", () => {
+    const both = marked(["business_type", "sites"]).fields;
+    expect(mustHaveQuestions(both)).toEqual(["Business type", "Number of sites"]);
+    expect(makeLiveCallsProblem({ flow: undefined, fields: both, voiceSettings: null, takesCalls: true })).toBe(
+      "The question \"Business type\" (and 1 more) is set to \"Must have\", which works in chat only for now. Change it to \"Quote on a stated assumption after two asks\", or turn off buyer calls in Settings > Voice, to make this version live.",
+    );
+    expect(mustHaveCallsReason(["A", "B", "C"])).toMatch(/^The question "A" \(and 2 more\) is set to "Must have"/);
+    // Read defensively: a field that is not before the quote, or not an object, is not counted.
+    expect(mustHaveQuestions([{ label: "X", stage: "optional", ifNoAnswer: "must_have" }, null, "x"])).toEqual([]);
   });
 });
