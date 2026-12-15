@@ -330,6 +330,12 @@ export type ToolContext = {
    * byte (calls keep their own guard, lib/voice/quote-quantities.ts).
    */
   chatQuantities?: boolean;
+  /**
+   * V2 chat turns only (lib/agent/turn.ts; never a call turn, never the old chat path): check_offer and create_quote's
+   * Rule C read the objection card's offer move (lib/agent/core/offer-gate.ts offerOpen; design three). Absent: only a
+   * "too_expensive" objection opens offers, byte for byte as before, whatever the company saved (Voice, 15 Dec 2026).
+   */
+  chatOfferMoves?: boolean;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */
@@ -978,9 +984,9 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     if (q.status === "awaiting_approval") return refuse("Quote waits for the seller's approval", { message: "Tell the buyer the team is checking that price. Do not offer anything else on it now." });
     if (q.status === "cancelled" || q.status === "replaced") return refuse("Quote is no longer current", { message: "Use the buyer's current quote." });
     const deal = await readDealState(ctx.db, ctx.accountId, ctx.leadId);
-    // The open objection's card has an offer move (design three, 3.3): with default cards and cards with no `acts`,
-    // exactly the old test (an open "too_expensive" objection).
-    if (!offerOpen(ctx.playbook, readObjections(deal?.objections), "open")) {
+    // V2 chat: the open objection's card has an offer move (design three, 3.3); with default cards and cards with no
+    // `acts`, exactly the old test. Every other path: the old test (an open "too_expensive" objection).
+    if (!offerOpen(ctx.playbook, readObjections(deal?.objections), "open", !!ctx.chatOfferMoves)) {
       return refuse("No price objection recorded", { message: "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer again. Otherwise offer nothing." });
     }
     const reason = typeof args.reason === "string" && args.reason !== "next" ? args.reason : "next";
@@ -1291,7 +1297,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
         const [earlier] = await ctx.db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.accountId, ctx.accountId), eq(quotes.leadId, ctx.leadId))).limit(1);
         if (!earlier) return refuse("No discount on the first quote", { message: "Quote first without a discount (discount_percent 0, offer null). Price offers come only after the buyer raises the price, from check_offer." });
         // Rule C: a request above the offers needs a price objection on record and the offers tried first.
-        if (!offerOpen(ctx.playbook, readObjections(deal?.objections), "any")) {
+        if (!offerOpen(ctx.playbook, readObjections(deal?.objections), "any", !!ctx.chatOfferMoves)) {
           return refuse("No price objection recorded", { message: "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer. Otherwise quote without a discount." });
         }
         if (!calls.some((c) => c.name === "check_offer")) return refuse("Offer first", { message: "Call check_offer first and offer what it returns; if the buyer needs more, create the quote with the discount they need." });

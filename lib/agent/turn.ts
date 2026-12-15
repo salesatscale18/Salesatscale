@@ -287,6 +287,8 @@ export async function runBuyerTurn(
     ...(priceAsks ? { chatPriceAsks: priceAsks } : {}),
     // V2 chat only: create_quote checks that every quantity has a source (lib/agent/v2/quote-quantities.ts; design 2B).
     ...(v2 ? { chatQuantities: true } : {}),
+    // V2 chat only: check_offer and create_quote read the objection card's offer move (design three; never a call).
+    ...(v2 ? { chatOfferMoves: true } : {}),
   });
   // roundText: the text the model wrote in the round this call opens (chat turns, lib/agent/round-text.ts).
   // v2View: V2 turns, what the model read for this call (its result's V2 view; lib/agent/v2/trace.ts).
