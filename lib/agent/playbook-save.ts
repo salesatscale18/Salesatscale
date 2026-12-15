@@ -15,7 +15,9 @@ import { QUESTION_BUDGET, questionBudgetOf } from "./core/stage";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
 import { DEFAULT_QUOTE_ORDER, quoteGuidanceOf, type PlaybookWithQuotePresentation, type StoredQuotePresentation } from "./quote-presentation";
-import { parsePlaybookSettings, withPlaybookSettings, type PlaybookWithSalesSettings } from "./sales-settings";
+import {
+  keptSettingTexts, parsePlaybookSettings, parsePlaybookSettingTexts, settingTextsOf, withPlaybookSettings, withPlaybookSettingTexts, type PlaybookWithSalesSettings,
+} from "./sales-settings";
 import { parsePlaybookStages, type PlaybookWithStages } from "./stage-definitions";
 import { parsePlaybookFlow, storedFlowSteps, withPlaybookFlow } from "./flow-definitions";
 import { DEFAULT_FLOW, FLOW_CHECK_MESSAGES, quoteOnlyProblem, resolveFlow, validateFlow } from "@/lib/sales-core/flow";
@@ -61,15 +63,20 @@ export type SalesSettingsSave = { ok: true } | { ok: false; errors: PlaybookErro
  * with validateSalesSettings first (errors keyed `settings.<key>`); the rest of the playbook is left as stored.
  * "Only with a quote" (`unit_prices_when: with_quote_only`) is refused when the stored conversation flow has no Quote
  * step (flow check, rule 12; lib/sales-core/flow.ts quoteOnlyProblem).
+ * `texts` ("Write your own"): the own texts to store with them (`settingTexts`); undefined: the stored ones. Only the
+ * texts of keys set to "custom" are kept, each checked (parsePlaybookSettingTexts); so a ready option chosen again
+ * drops its text.
  */
-export async function saveDraftSalesSettings(db: Db, accountId: string, input: unknown): Promise<SalesSettingsSave> {
+export async function saveDraftSalesSettings(db: Db, accountId: string, input: unknown, texts?: unknown): Promise<SalesSettingsSave> {
   const errors: PlaybookErrors = {};
   const value = parsePlaybookSettings(input, errors);
   if (Object.keys(errors).length) return { ok: false, errors };
   const current = (await ensureDraftVersion(db, accountId)).playbook;
+  const ownTexts = parsePlaybookSettingTexts(value, texts === undefined ? settingTextsOf(current) : texts, errors);
+  if (Object.keys(errors).length) return { ok: false, errors };
   const priceProblem = quoteOnlyProblem((current as { flow?: unknown }).flow, value);
   if (priceProblem) return { ok: false, errors: { "settings.unit_prices_when": priceProblem } };
-  await saveDraftPlaybook(db, accountId, withPlaybookSettings(current, value));
+  await saveDraftPlaybook(db, accountId, withPlaybookSettingTexts(withPlaybookSettings(current, value), ownTexts));
   return { ok: true };
 }
 
@@ -356,6 +363,8 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
     : input.quotePresentation.guidance === undefined ? withStoredGuidance(quotePresentation, current) : quotePresentation;
   // Sales settings (lib/sales-core/settings.ts): likewise; only the keys set explicitly are stored (absent = the default).
   const keepSettings = input.settings === undefined ? current.settings : settings;
+  // Their own texts ("Write your own"): kept as stored while their key is still set to "custom" (no writer here sends them).
+  const keepTexts = keptSettingTexts(keepSettings, current.settingTexts);
   // Stage definitions (lib/sales-core/stages.ts): likewise; only what is overridden is stored (absent = the default).
   const keepStages = input.stages === undefined ? current.stages : stages;
   // The conversation flow (lib/sales-core/flow.ts): the form never sends it, so it is kept as stored (saveDraftFlow writes it).
@@ -381,6 +390,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
       ...(keepUnpaid ? { unpaidReminders: keepUnpaid } : {}),
       ...(keepQuote ? { quotePresentation: keepQuote } : {}),
       ...(keepSettings ? { settings: keepSettings } : {}),
+      ...(keepTexts ? { settingTexts: keepTexts } : {}),
       ...(keepStages ? { stages: keepStages } : {}),
       ...(keepFlow ? { flow: keepFlow } : {}),
     },
@@ -391,7 +401,7 @@ function buildRowsDraft(current: PlaybookWithUnpaid & PlaybookWithOffers & Playb
 const EDITOR_KEYS = new Set<string>([
   "agentName", "agentNameLocal", "agentNameAuto", "agentGender", "questionBudget", "objectionAttempts", "goal", "tone", "outcomes", "fields",
   "objections", "maxDiscountBp", "offers", "offerMeetingWhen", "handOffWhen", "callRole", "neverDo", "exceptions", "opener", "plays", "unpaidReminders",
-  "quotePresentation", "settings", "stages", "flow",
+  "quotePresentation", "settings", "settingTexts", "stages", "flow",
 ]);
 
 /** Structural equality of stored JSON values; a property set to undefined counts as missing. */

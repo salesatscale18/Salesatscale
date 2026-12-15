@@ -8,7 +8,7 @@ import { buildSuite, buyerQuestions, caseLanguages, confirmCase } from "@/lib/fl
 import { buyerMessages, buyerPrompt, cleanBuyerText, buyerLine } from "@/lib/flow-test/buyer";
 import {
   checkAlwaysApproval, checkAmountNoSource, checkCase, checkFieldNotAsked, checkHandedOver, checkOutcome, checkPriceEarly, checkQuoteCatalog,
-  checkRefused, checkReplyStyle, checkStepsNeverEntered, checkStuck, checkTurnCap, checkUnanswered, outcomeReached,
+  checkContextOf, checkRefused, checkReplyStyle, checkStepsNeverEntered, checkStuck, checkTurnCap, checkUnanswered, outcomeReached,
   type CaseRun, type CheckCall, type CheckContext, type CheckMessage,
 } from "@/lib/flow-test/checks";
 import { buildReport, casesToConfirm } from "@/lib/flow-test/report";
@@ -16,6 +16,8 @@ import { CHECKS_VERSION, estimateMicros, ESTIMATE_PER_CHAT_MICROS, flowScenario,
 import { fixHref, momentHref } from "@/lib/flow-test/view";
 import { nextQuoteNumber, quoteNumberLabel } from "@/lib/quotes/numbers";
 import { ScriptedLlm } from "@/lib/agent/llm";
+import { defaultPlaybook } from "@/lib/agent/playbook";
+import type { Playbook } from "@/db/schema";
 
 const ctx: CheckContext = {
   outcome: "quote_given",
@@ -34,6 +36,7 @@ const ctx: CheckContext = {
   activeItemIds: ["item-1"],
   livePriceListIds: ["pl-1"],
   factTexts: ["Sensors have a 24-month warranty."],
+  manyQuestionsFrom: 2,
 };
 
 let n = 0;
@@ -243,19 +246,26 @@ describe("the checks (D2)", () => {
         agent("Is it for you? And when? Where?"), agent("**Great** choice"), agent("See https://example.com/x"),
       ],
     });
-    const f = checkReplyStyle(r);
+    const f = checkReplyStyle(r, { manyQuestionsFrom: 3 });
     expect(f.map((x) => x.check).sort()).toEqual(["formatting", "link", "long_reply", "many_questions", "repeat_question"]);
     expect(f.every((x) => x.level === "suggestion" && x.chatOnly)).toBe(true);
-    expect(f.find((x) => x.check === "many_questions")).toMatchObject({ level: "suggestion", params: { questions: 3 } });
-    // Three or more questions (THRESHOLDS.manyQuestions, 15 Dec 2026): one or two in a reply give no finding.
-    expect(THRESHOLDS.manyQuestions).toBe(3);
-    expect(CHECKS_VERSION).toBe("t1.2");
-    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when?")] }))).toEqual([]);
-    expect(checkReplyStyle(run({ messages: [agent("How many sites?")] }))).toEqual([]);
-    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when? Where? Why?")] }))).toMatchObject([{ check: "many_questions", params: { questions: 4 } }]);
+    expect(f.find((x) => x.check === "many_questions")).toMatchObject({ level: "suggestion", params: { questions: 3, limit: 3 }, fix: "agent" });
+    // By the company's questions_per_message (15 Dec 2026, "Write your own" B5): "one" from two question marks,
+    // "one_or_two" from three, an own text not checked. No constant left in THRESHOLDS.
+    expect("manyQuestions" in THRESHOLDS).toBe(false);
+    expect(CHECKS_VERSION).toBe("t1.3");
+    const two = run({ messages: [agent("Is it for you? And when?")] });
+    expect(checkReplyStyle(two, { manyQuestionsFrom: 3 })).toEqual([]);
+    expect(checkReplyStyle(two, { manyQuestionsFrom: 2 })).toMatchObject([{ check: "many_questions", level: "suggestion", params: { questions: 2, limit: 2 } }]);
+    expect(checkReplyStyle(two, { manyQuestionsFrom: null })).toEqual([]);
+    // No context (adherence without a playbook): the default setting, one at a time.
+    expect(checkReplyStyle(two, null)).toMatchObject([{ check: "many_questions", params: { questions: 2, limit: 2 } }]);
+    expect(checkReplyStyle(run({ messages: [agent("How many sites?")] }), { manyQuestionsFrom: 2 })).toEqual([]);
+    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when? Where? Why?")] }), { manyQuestionsFrom: null })).toEqual([]);
+    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when? Where? Why?")] }), { manyQuestionsFrom: 3 })).toMatchObject([{ check: "many_questions", params: { questions: 4, limit: 3 } }]);
     // The order form's own link is not flagged.
     const form = run({ messages: [agent("Here: https://app.test/f/abc")], calls: [call("send_order_form", 0, { result: { link: "https://app.test/f/abc" } })] });
-    expect(checkReplyStyle(form)).toEqual([]);
+    expect(checkReplyStyle(form, ctx)).toEqual([]);
   });
 
   it("16: all messages used without the outcome and not stuck", () => {
@@ -282,6 +292,31 @@ describe("the report", () => {
     expect(r.cases.every((c) => c.outcome)).toBe(true);
     expect(r.partial).toBe(false);
     expect(casesToConfirm(runs, ctx)).toEqual([]);
+  });
+
+  it("questions_per_message: the threshold by the company's option; an own text is not checked and the report says so", () => {
+    const two = (caseId: string, kind: CaseRun["kind"]) => run({ caseId, kind, conversationId: `c-${caseId}`, messages: [agent("Is it for you? And when?", "understand"), agent("Here is your quote", "offer")], calls: [quoteOk(1)] });
+    const runs = cases.map((c) => two(c.id, c.kind));
+    const one = buildReport({ flowCheck: flowOk, cases, progress, runs, ctx: { ...ctx, manyQuestionsFrom: 2 }, callsCovered: true });
+    expect(one.findings.filter((f) => f.check === "many_questions")).toMatchObject([{ severity: "suggestion", params: { questions: 2, limit: 2 }, fix: "agent", chatOnly: true }]);
+    expect("notChecked" in one).toBe(false);
+    const oneOrTwo = buildReport({ flowCheck: flowOk, cases, progress, runs, ctx: { ...ctx, manyQuestionsFrom: 3 }, callsCovered: true });
+    expect(oneOrTwo.findings.filter((f) => f.check === "many_questions")).toEqual([]);
+    const own = buildReport({ flowCheck: flowOk, cases, progress, runs, ctx: { ...ctx, manyQuestionsFrom: null }, callsCovered: true });
+    expect(own.findings.filter((f) => f.check === "many_questions")).toEqual([]);
+    expect(own.notChecked).toEqual([{ setting: "questions_per_message", reason: "own_text" }]);
+    // No chat ran: nothing to say.
+    expect("notChecked" in buildReport({ flowCheck: flowOk, cases, progress, runs: [], ctx: { ...ctx, manyQuestionsFrom: null }, callsCovered: true })).toBe(false);
+  });
+
+  it("checkContextOf: manyQuestionsFrom from the playbook's questions_per_message (with its own text)", () => {
+    const state = { publishedCatalogVersionId: null, activeItemIds: [], livePriceListIds: [], taxRateBp: 0, factStatements: [] };
+    const pb = defaultPlaybook("Polar", 500);
+    const of = (extra: object) => checkContextOf({ ...pb, ...extra } as Playbook, state).manyQuestionsFrom;
+    expect(of({})).toBe(2);
+    expect(of({ settings: { questions_per_message: "one_or_two" } })).toBe(3);
+    expect(of({ settings: { questions_per_message: "custom" }, settingTexts: { questions_per_message: "Two at most." } })).toBeNull();
+    expect(of({ settings: { questions_per_message: "custom" } })).toBe(2);
   });
 
   it("a failed flow check is a Blocker on its own", () => {
@@ -342,6 +377,7 @@ describe("config, links and quote numbers", () => {
     expect(momentHref("/app/x", { conversationId: "c1", messageId: "m1" })).toBe("/app/x/setup/test-lab?c=c1#m-m1");
     expect(fixHref("/app/x", "knowledge")).toBe("/app/x/setup/knowledge");
     expect(fixHref("/app/x", "asks")).toBe("/app/x/setup/playbook/asks");
+    expect(fixHref("/app/x", "agent")).toBe("/app/x/setup/playbook/agent");
     expect(fixHref("/app/x", null)).toBeNull();
   });
 
