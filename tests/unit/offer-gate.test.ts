@@ -10,6 +10,7 @@ import { defaultPlaybook, parsePlayCard, parsePlayRow, playbookRowsFromForm, typ
 import { cardHasOffer, offerMovePlay, offerOpen, OFFER_MOVE_PLAYS } from "@/lib/agent/core/offer-gate";
 import { cardActs, DEFAULT_PLAY_ACTS, DEFAULT_PLAYS, effectivePlay, OFFER_MOVE_DEFAULT } from "@/lib/agent/core/plays";
 import { OBJECTION_PLAYS, OBJECTION_STATUSES } from "@/lib/agent/core/objections";
+import { playsWithStoredActs, withStoredActs } from "@/lib/agent/core/offer-place";
 
 const base = defaultPlaybook("Polar", 700);
 const card = (moves: string[], acts?: PlayCard["acts"]): PlayCard => ({ when: "The buyer says it costs too much.", do: moves, example: "e", notThis: "n", ...(acts ? { acts } : {}) });
@@ -115,5 +116,34 @@ describe("the save: offerAt (the editor's offer move)", () => {
   });
   it("OFFER_MOVE_PLAYS: the objection plays without the three safety plays", () => {
     expect(OFFER_MOVE_PLAYS).toEqual(OBJECTION_PLAYS.filter((k) => !["asks_for_person", "handoff", "no_answer"].includes(k)));
+  });
+});
+
+describe("withStoredActs: a writer that sends no acts keeps the stored offer placement", () => {
+  const stored = card(["a", "b", "c"], [null, OFFER, null]);
+  it.each([
+    ["sent with acts: as sent", card(["a", "b", "c"], [OFFER, null, null]), [OFFER, null, null]],
+    ["same moves: the stored acts", card(["a", "b", "c"]), [null, OFFER, null]],
+    ["reordered: follows the exact text", card(["b", "c", "a"]), [OFFER, null, null]],
+    ["the text changed: explicit no offer move", card(["a", "B!", "c"]), [null, null, null]],
+    ["moves added: placed on its text", card(["x", "a", "b"]), [null, null, OFFER]],
+  ] as const)("%s", (_t, next, want) => {
+    expect(withStoredActs(next as PlayCard, stored).acts).toEqual(want);
+  });
+  it("a stored card without acts, or none stored: unchanged (the legacy reading stays)", () => {
+    const next = card(["a", "b"]);
+    expect(withStoredActs(next, card(["a", "b"]))).toBe(next);
+    expect(withStoredActs(next, null)).toBe(next);
+  });
+  it("a stored card with explicit no offer move keeps explicit no offer move", () => {
+    expect(withStoredActs(card(["a", "z"]), card(["a", "b"], [null, null])).acts).toEqual([null, null]);
+  });
+  it("playsWithStoredActs: only own cards whose writer sent no acts change", () => {
+    const next = { plays: { too_expensive: { own: card(["b", "a"]) }, competitor: { facts: [{ text: "f" }] } } } as Playbook;
+    const out = playsWithStoredActs(next, { plays: { too_expensive: { own: card(["a", "b"], [OFFER, null]) } } });
+    expect(out.plays?.too_expensive?.own?.acts).toEqual([null, OFFER]);
+    expect(out.plays?.competitor).toBe(next.plays?.competitor);
+    const untouched = { plays: { competitor: { own: card(["a", "b"]) } } } as Playbook;
+    expect(playsWithStoredActs(untouched, { plays: {} })).toBe(untouched);
   });
 });
