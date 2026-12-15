@@ -131,3 +131,60 @@ describe("quoteWords: the price logic", () => {
     expect(beforeVat(11_800, { pricesIncludeTax: true, taxRateBp: 0 })).toBe(11_800);
   });
 });
+
+describe("quoteWords.priceParts: the same figures as labelled groups, in no order", () => {
+  it("digits: each item with its price for the quantity, the unit prices, the quantities, the totals", () => {
+    const w = quoteWords({ ...polar, ...digits });
+    expect(w.priceParts).toEqual({
+      lines: ["3 × wireless fridge sensor: ₪1770", "1 × kitchen hub: ₪660, plus ₪90 a month", "installation: ₪250"],
+      unitPrices: ["each wireless fridge sensor: ₪590", "each kitchen hub: ₪660, plus ₪90 a month"],
+      set: "for 3 × wireless fridge sensor, 1 × kitchen hub and installation",
+      totals: ["the one-time total: ₪2680", "the monthly total: ₪90 a month"],
+    });
+    // The groups are the parts of the default order (plus each item's price), whatever the seller's order.
+    for (const order of ["items_then_totals", "totals_then_items", "monthly_first"] as const) {
+      const o = quoteWords({ ...polar, order, ...digits });
+      expect(o.priceParts).toEqual(w.priceParts);
+      expect([...o.priceParts.unitPrices, o.priceParts.set, ...o.priceParts.totals].sort()).toEqual([...o.parts].sort());
+    }
+    // Every amount in the groups is an amount phrase made (amounts).
+    for (const p of [...w.priceParts.lines, ...w.priceParts.unitPrices, ...w.priceParts.totals]) {
+      for (const m of p.matchAll(/₪\d+(?:\.\d+)?/g)) expect(w.amounts.has(m[0])).toBe(true);
+    }
+  });
+
+  it("words, both VAT bases: a line's price on the basis amounts_said gives, as a unit price is", () => {
+    const before = quoteWords({ ...polar, ...words("en") });
+    expect(before.priceParts.lines).toEqual([
+      "three wireless fridge sensors: one thousand seven hundred and seventy shekels",
+      "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+      "installation: two hundred and fifty shekels",
+    ]);
+    const incl = quoteWords({ ...polar, ...digits, sales: { amounts_said: "including_vat", mention_vat: "only_if_asked" } });
+    expect(incl.priceParts.lines).toEqual(["3 × wireless fridge sensor: ₪2088.6", "1 × kitchen hub: ₪778.8, plus ₪106.2 a month", "installation: ₪295"]);
+    expect(incl.priceParts.unitPrices[0]).toBe("each wireless fridge sensor: ₪696.2");
+    expect(incl.priceParts.totals).toEqual(["the one-time total: ₪3162.4", "the monthly total: ₪106.2 a month"]);
+    // mention_vat always: the basis is the totals' last part.
+    const always = quoteWords({ ...polar, ...digits, sales: { amounts_said: "before_vat", mention_vat: "always" } });
+    expect(always.priceParts.totals.at(-1)).toBe(always.parts.at(-1));
+  });
+
+  it("a price list that includes VAT, a discount, a free item, Hebrew", () => {
+    const line: QuoteWordsLine = { sku: "S", name: "sensor", qty: 2, charge: "one_time", unitMinor: 11_800, totalMinor: 23_600 };
+    const app: QuoteWordsLine = { sku: "APP", name: "mobile app", qty: 1, charge: "one_time", unitMinor: 0, totalMinor: 0 };
+    const w = quoteWords({
+      lines: [line, app], pricesIncludeTax: true, taxRateBp: 1800, discountBp: 1000, oneTimeTotalMinor: 21_240, recurringTotalMinor: 0,
+      oneTimeTaxMinor: 3_240, recurringTaxMinor: 0, period: "month", language: "en", ...digits,
+    });
+    expect(w.priceParts.lines).toEqual(["2 × sensor: ₪200", "1 × mobile app: included"]);
+    expect(w.priceParts.totals).toEqual(["with the discount, the total: ₪180"]);
+    const he = quoteWords({ ...polar, lines: [{ ...sensor, name: "חיישן" }, { ...app, name: "אפליקציה" }], recurringTotalMinor: 0, recurringTaxMinor: 0, language: "he", ...digits });
+    expect(he.priceParts.lines).toEqual(["3 × חיישן: ₪1770", "1 × אפליקציה: כלול"]);
+  });
+
+  it("nothing to pay: free of charge, no basis", () => {
+    const app: QuoteWordsLine = { sku: "APP", name: "mobile app", qty: 1, charge: "one_time", unitMinor: 0, totalMinor: 0 };
+    const w = quoteWords({ lines: [app], pricesIncludeTax: false, taxRateBp: 1800, discountBp: 0, oneTimeTotalMinor: 0, recurringTotalMinor: 0, period: "month", language: "en", ...digits, sales: { amounts_said: "before_vat", mention_vat: "always" } });
+    expect(w.priceParts).toEqual({ lines: ["1 × mobile app: included"], unitPrices: [], set: "for 1 × mobile app", totals: ["free of charge"] });
+  });
+});
