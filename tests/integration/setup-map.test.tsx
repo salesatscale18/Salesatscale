@@ -94,7 +94,7 @@ describe("Conversation flow › Map (read only)", () => {
       { id: d, accountId: analysed.id, kind: "file", title: "Price list", status: "ready", extractedText: "x" },
     ]);
     const run = randomUUID();
-    await db.insert(pipelineRuns).values({ id: run, accountId: analysed.id, kind: "playbook", status: "done", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, result: { suggestions: 5, dropped: 0, callsInCorpus: 2 } } });
+    await db.insert(pipelineRuns).values({ id: run, accountId: analysed.id, kind: "playbook", status: "done", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, result: { suggestions: 5, dropped: 0, callsInCorpus: 2 } } as never });
     const ins = (kind: string, payload: Record<string, unknown>, evidence: { sourceId: string; locator: string; quote: string }[]) =>
       db.insert(playbookSuggestions).values({ id: randomUUID(), accountId: analysed.id, runId: run, kind: kind as "discovery_question", payload, evidence });
     await ins("discovery_question", { kind: "discovery_question", label: "Number of roofs", question: "How many roofs do you have?", questionHe: "", askedInCalls: 2, stage: "before_quote" }, [{ sourceId: a, locator: "01:57", quote: "How many roofs?" }, { sourceId: b, locator: "04:10", quote: "Two roofs." }]);
