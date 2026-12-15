@@ -17,13 +17,14 @@ import { transcriptToText } from "@/lib/sources/transcript";
 import { formatClock } from "@/lib/sources/text";
 import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, sourceReopenReason, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
 import { SuggestionItem } from "../../playbook/draft/suggestion";
-import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction, setSpeakerRoleAction } from "../actions";
+import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setSpeakerRoleAction } from "../actions";
 import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, RenameForm, SeekLinks, WebsiteEditForm } from "../forms";
 import { recordingOf } from "@/lib/sources/recording-service";
 import { estimateText, speakerName } from "@/lib/sources/recording";
 import { storedFileOf } from "@/lib/sources/blob";
 import { playsInBrowser } from "@/lib/sources/recording-types";
-import { callRoles, rolesComplete, SPEAKER_SIDES } from "@/lib/sources/speaker-roles";
+import { callRoles, rolesComplete, SPEAKER_SIDES, transcriptSide } from "@/lib/sources/speaker-roles";
+import { SegmentedSubmit } from "@/components/sas/segmented-submit";
 import { parseClock } from "@/lib/sources/transcript";
 import { transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
 import { usdText } from "@/lib/ai/usage";
@@ -219,7 +220,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
     </SidePanel>
   ) : null;
 
-  // The recording card: player, state (uploading, transcribing, ready, failed with reason), Retry, who is the rep.
+  // The recording card: player, state (uploading, transcribing, ready, failed with reason), Retry. Who is the rep: the Speakers panel.
   const recordingCard = rec && recState ? (
     <section className="sas-panel" aria-labelledby="rc-h" data-recording={recState}>
       <div className="sas-panel__body sas-stack-4">
@@ -251,25 +252,6 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
             ) : <span className="sas-small">{t("sources.rec.upload_again")}</span>}
           </div>
         ) : null}
-        {recSpeakers >= 2 ? (
-          <form action={setRepSpeakerAction} className="sas-stack-2" data-rep-speaker="">
-            <input type="hidden" name="slug" value={account.slug} />
-            <input type="hidden" name="sourceId" value={source.id} />
-            <span className="sas-small">{t("sources.rec.who_rep")}</span>
-            <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {Array.from({ length: recSpeakers }, (_, i) => (
-                <button
-                  key={i} type="submit" name="rep" value={String(i)} aria-pressed={rec.rep === i}
-                  className={buttonClass(rec.rep === i ? "secondary" : "ghost", "sm")}
-                  style={rec.rep === i ? { background: "var(--primary-soft)", borderColor: "var(--primary)", color: "var(--primary)" } : undefined}
-                >
-                  {t("sources.rec.speaker_n", { n: String(i + 1) })}
-                </button>
-              ))}
-            </span>
-            <span className="sas-hint">{recSpeakers === 2 ? t("sources.rec.who_rep_hint") : t("sources.rec.who_rep_hint_many")}</span>
-          </form>
-        ) : null}
         {rec.state === "ready" && recSpeakers === 0 ? <span className="sas-small">{t("sources.rec.no_speakers")}</span> : null}
       </div>
     </section>
@@ -277,6 +259,13 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
 
   // Who is on which side (lib/sources/speaker-roles.ts): each label, its side and who decided; the seller can change it.
   const speakers = isCall && sections.length && source.status !== "processing" ? callRoles({ sections, origin: o }) : null;
+  /** A transcript line's side as the analysis reads it (rep in the primary colour); "Rep" before the roles are known. */
+  const sideOf = (heading: string | null) => (speakers ? speakers.roles[(heading ?? "").trim()]?.side : heading === "Rep" ? "rep" : undefined);
+  /** "Speaker 2 · Buyer": the decided side after a transcript line's label, only when it says more than the label (transcriptSide). */
+  const sideTag = (heading: string | null) => {
+    const side = speakers ? transcriptSide(heading, speakers) : null;
+    return side ? <span className="sas-transcript__side" data-side={side}>{` · ${t(`sources.speakers.side.${side}`)}`}</span> : null;
+  };
   const speakersCard = speakers ? (
     <section className="sas-panel" aria-labelledby="sr-h" data-speaker-roles="">
       <div className="sas-panel__body sas-stack-4">
@@ -291,33 +280,29 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
               return (
                 <li key={label} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }} data-speaker-label={label} data-speaker-side={role?.side ?? ""} data-speaker-by={role?.by ?? ""}>
                   <span className="sas-stack-2" style={{ gap: 2, minWidth: 0, flex: "1 1 140px" }}>
-                    <strong dir="auto" style={{ overflowWrap: "anywhere" }}>{label}</strong>
+                    <strong style={{ overflowWrap: "anywhere" }}><bdi>{label}</bdi></strong>
                     <span className="sas-small">{role ? t(`sources.speakers.by.${role.by}`) : t("sources.speakers.by.none")}</span>
                   </span>
-                  <form action={setSpeakerRoleAction} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <form action={setSpeakerRoleAction} style={{ maxWidth: "100%" }}>
                     <input type="hidden" name="slug" value={account.slug} />
                     <input type="hidden" name="sourceId" value={source.id} />
                     <input type="hidden" name="label" value={label} />
-                    {SPEAKER_SIDES.map((side) => {
-                      const on = role?.side === side;
-                      return (
-                        <button
-                          key={side} type="submit" name="side" value={side} aria-pressed={on}
-                          className={buttonClass(on ? "secondary" : "ghost", "sm")}
-                          style={on ? { background: "var(--primary-soft)", borderColor: "var(--primary)", color: "var(--primary)" } : undefined}
-                        >
-                          {t(`sources.speakers.side.${side}`)}
-                        </button>
-                      );
-                    })}
+                    <SegmentedSubmit
+                      name="side" label={t("sources.speakers.group", { label })} value={role?.side}
+                      options={SPEAKER_SIDES.map((side) => ({ value: side, label: t(`sources.speakers.side.${side}`) }))}
+                    />
                   </form>
                 </li>
               );
             })}
           </ul>
         ) : null}
-        {!speakers.labels.length ? <span className="sas-small" data-speakers-note="none">{t("sources.speakers.none_note")}</span>
-          : !rolesComplete(speakers) ? <span className="sas-small" data-speakers-note="unknown">{t("sources.speakers.unknown_note")}</span> : null}
+        {!speakers.labels.length ? (
+          <div className="sas-stack-2" style={{ alignItems: "flex-start" }} data-speakers-note="none">
+            <span className="sas-small">{t("sources.speakers.none_note")}</span>
+            <a className={buttonClass("secondary", "sm")} href={`${here}?panel=edit`} data-edit-transcript=""><Icon name="pencil" />{t("sources.speakers.edit_transcript")}</a>
+          </div>
+        ) : !rolesComplete(speakers) ? <span className="sas-small" data-speakers-note="unknown">{t("sources.speakers.unknown_note")}</span> : null}
       </div>
     </section>
   ) : null;
@@ -423,7 +408,10 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
                   {sections.map((s) => (
                     <li key={s.id} className="sas-transcript__line" id={`l-${s.position}`} style={marked.has(s.locator) ? { background: "var(--agent-soft)", boxShadow: "inset 3px 0 0 var(--agent)" } : undefined}>
                       <a className="sas-transcript__time" href={`#l-${s.position}`} data-seek={recPlayable && parseClock(s.locator) !== null ? String(parseClock(s.locator)) : undefined} title={recPlayable && parseClock(s.locator) !== null ? t("sources.rec.play_from", { time: s.locator }) : undefined}>{s.locator}</a>
-                      <span className="sas-transcript__who" style={s.heading === "Rep" ? { color: "var(--primary)" } : { color: "var(--ink)" }}>{highlight(s.heading ?? "", q)}</span>
+                      <span className="sas-transcript__who" style={sideOf(s.heading) === "rep" ? { color: "var(--primary)" } : { color: "var(--ink)" }}>
+                        {highlight(s.heading ?? "", q)}
+                        {sideTag(s.heading)}
+                      </span>
                       <span dir="auto" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{highlight(s.text, q)}</span>
                     </li>
                   ))}

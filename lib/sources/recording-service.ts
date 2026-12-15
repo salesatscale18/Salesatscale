@@ -37,7 +37,7 @@ import {
   type RecordingInfo, type RecordingLimits,
 } from "./recording";
 import { getSource, listSections, NOT_REVIEWED, saveParse, SourceInputError } from "./service";
-import { afterRepChosen, speakerLabels, storedRolesOf } from "./speaker-roles";
+import { afterRepChosen, recordingRepFor, setSpeakerRole, speakerLabels, storedRolesOf, type SpeakerSide } from "./speaker-roles";
 import { parseClock, parseTranscript } from "./transcript";
 import type { Transcriber } from "./transcriber";
 
@@ -401,4 +401,23 @@ export async function setRepSpeaker(db: Db, accountId: string, sourceId: string,
   const speakerRoles = afterRepChosen(storedRolesOf(fresh.origin), speakerLabels(parsed.sections), rec.speakers);
   await db.update(sources).set({ origin: { ...fresh.origin, speakerRoles } as SourceOrigin, textHash: null, ...NOT_REVIEWED }).where(where(accountId, sourceId));
   return saveParse(db, accountId, sourceId, parsed, { language: src.language });
+}
+
+/**
+ * The seller's choice in a call's Speakers panel: `side` for one speaker label (its 0-based place among the labels in
+ * `index`, for the audit). On a transcribed recording, a choice the old "Who is the rep?" buttons could make (rep, or
+ * buyer with two speakers; recordingRepFor) goes through setRepSpeaker, so the analysis reads exactly what those buttons
+ * gave it; anything else is stored as a speaker role (setSpeakerRole). Null when not this account's call or the label
+ * is not in its transcript.
+ */
+export async function setCallSpeakerSide(db: Db, accountId: string, sourceId: string, label: string, side: SpeakerSide): Promise<{ index: number } | null> {
+  const src = await getSource(db, accountId, sourceId);
+  if (!src || src.kind !== "call") return null;
+  const rep = recordingRepFor(label, side, recordingOf(src.origin));
+  if (rep !== null) {
+    const index = speakerLabels(await listSections(db, accountId, sourceId)).indexOf(label);
+    if (index >= 0 && (await setRepSpeaker(db, accountId, sourceId, rep))) return { index };
+  }
+  const r = await setSpeakerRole(db, accountId, sourceId, label, side);
+  return r ? { index: r.index } : null;
 }

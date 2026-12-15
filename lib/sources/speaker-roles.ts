@@ -19,7 +19,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/types";
 import { sources, type Source, type SourceOrigin } from "@/db/schema";
-import type { RecordingInfo } from "./recording";
+import { speakerName, type RecordingInfo } from "./recording";
 import { getSource, listSections } from "./service";
 import { sha256 } from "./text";
 
@@ -200,6 +200,19 @@ export function corpusHeadings(r: CallRoles): Record<string, string> {
   return out;
 }
 
+/**
+ * The side the transcript shows after a line's label on the call's page ("Speaker 2 · Buyer"): the label's role as
+ * the analysis reads it (callRoles), only when it is rep or buyer, and not when the label already says that side by
+ * itself ("Rep" decided as rep shows just "Rep"; "Customer" as buyer just "Customer"). Null: the label alone (also
+ * for undecided and "Not sure").
+ */
+export function transcriptSide(label: string | null | undefined, r: CallRoles): "rep" | "buyer" | null {
+  const l = labelOf(label ?? null);
+  const side = l ? r.roles[l]?.side : undefined;
+  if (side !== "rep" && side !== "buyer") return null;
+  return labelSide(l) === side ? null : side;
+}
+
 /** The sections with the headings the analysis reads (corpusHeadings); text and everything else unchanged. */
 export function withRoleHeadings<T extends Turn>(sections: readonly T[], r: CallRoles): T[] {
   const map = corpusHeadings(r);
@@ -252,6 +265,22 @@ export async function setSpeakerRole(
     ...(changed ? { textHash: null, reviewedAt: null, reviewedByUserId: null } : {}),
   }).where(where(accountId, sourceId));
   return { source: (await getSource(db, accountId, sourceId))!, index, changed };
+}
+
+/**
+ * The rep a recording's "Who is the rep?" choice would have set for the seller's choice of `side` on `label` in the
+ * Speakers panel (it replaced those buttons, 15 Dec 2026), so the panel gives the analysis the same call: a transcribed
+ * recording with two or more speakers, a label the recording itself wrote ("Rep", "Buyer", "Speaker N": recording.ts
+ * speakerName), and rep, or buyer with two speakers (the other one is then the rep). Null otherwise ("Not sure", a
+ * buyer among three or more, a label the seller typed): the choice is stored as a speaker role instead.
+ */
+export function recordingRepFor(label: string, side: SpeakerSide, rec: RecordingInfo | null | undefined): number | null {
+  const n = rec?.state === "ready" ? rec.speakers ?? 0 : 0;
+  if (n < 2 || side === "unknown") return null;
+  const index = Array.from({ length: n }, (_, i) => speakerName(i, n, rec!.rep)).indexOf(label);
+  if (index < 0) return null;
+  if (side === "rep") return index;
+  return n === 2 ? 1 - index : null;
 }
 
 /**

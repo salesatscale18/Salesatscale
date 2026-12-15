@@ -8,9 +8,12 @@ import {
 import { buyerTurn, guardCustomerSpecific, isRepHeading, type CleanSuggestion, type CorpusIndex } from "@/lib/pipeline/validate";
 import type { RecordingInfo } from "@/lib/sources/recording";
 import {
-  afterRepChosen, callRoles, corpusHeadings, labelSide, needsModel, normalizeLabel, rolesComplete, transcriptKey, withModelAnswers, withRoleHeadings,
+  afterRepChosen, callRoles, corpusHeadings, labelSide, needsModel, normalizeLabel, recordingRepFor, rolesComplete, transcriptKey, transcriptSide, withModelAnswers, withRoleHeadings,
   type StoredSpeakerRoles,
 } from "@/lib/sources/speaker-roles";
+import { parseTranscript } from "@/lib/sources/transcript";
+import { segmentedTarget } from "@/components/sas/segmented-submit";
+import { messages } from "@/lib/i18n";
 
 const turns = (...xs: [string | null, string][]) => xs.map(([heading, text]) => ({ heading, text }));
 const origin = (o: Record<string, unknown> = {}) => o as SourceOrigin;
@@ -203,5 +206,116 @@ describe("the estimate", () => {
     expect(e.costMicros).toBe(estimateAnalysis(base).costMicros + roles.costMicros);
     expect(mainRequestCount(e)).toBe(2);
     expect(estimateAnalysis({ ...base, runFacts: false, speakerRoles: { calls: 6, inputTokens: 1, outputTokens: 1 } }).stages.map((s) => s.stage)).toEqual(["playbook", "same_meaning"]);
+  });
+});
+
+describe("the labels the call's page tells the seller to type (UX sign-off, 15 Dec 2026)", () => {
+  it("Rep: / Buyer: and נציג: / לקוח: (named in each language's no-labels sentence) parse as labels and read as rep / buyer", () => {
+    expect(messages.en["sources.speakers.none_note"]).toContain("start each line with Rep: or Buyer:.");
+    expect(messages.he["sources.speakers.none_note"]).toContain("נציג: או לקוח:");
+    for (const [rep, buyer] of [["Rep", "Buyer"], ["rep", "BUYER"], ["נציג", "לקוח"], ["נציגה", "לקוחה"]]) {
+      const parsed = parseTranscript(`${rep}: Hello, this is Omer from Brightpath.\n${buyer}: Hi, what does it cost?\n${rep}: The plan is per seat.`);
+      expect(parsed.problems, rep).toEqual([]);
+      const r = callRoles({ sections: parsed.sections, origin: origin() });
+      expect(r.labels.length, rep).toBe(2);
+      expect(r.labels.map((l) => r.roles[l]?.side), rep).toEqual(["rep", "buyer"]);
+      expect(rolesComplete(r), rep).toBe(true);
+      expect(withRoleHeadings(parsed.sections, r).map((x) => x.heading), rep).toEqual(["Rep", "Buyer", "Rep"]);
+    }
+  });
+});
+
+describe("the Speakers panel's words in both languages (UX sign-off, 15 Dec 2026)", () => {
+  it("Set by you, the no-labels sentence, Edit transcript, the group's name; the old buttons' words are gone", () => {
+    expect(messages.en["sources.speakers.by.seller"]).toBe("Set by you");
+    expect(messages.he["sources.speakers.by.seller"]).toBe("קבעת בעצמך");
+    expect(messages.en["sources.speakers.none_note"]).toBe("This transcript has no speaker labels, so the analysis cannot use this call as your company's own arguments yet. Edit the transcript and start each line with Rep: or Buyer:.");
+    expect(messages.he["sources.speakers.none_note"]).toBe("בתמליל הזה אין תוויות דוברים, ולכן הניתוח עדיין לא יכול להשתמש בשיחה הזו כטיעונים של החברה שלכם. ערכו את התמליל והתחילו כל שורה ב־נציג: או לקוח:.");
+    expect([messages.en["sources.speakers.edit_transcript"], messages.he["sources.speakers.edit_transcript"]]).toEqual(["Edit transcript", "עריכת התמליל"]);
+    expect([messages.en["sources.speakers.group"], messages.he["sources.speakers.group"]]).toEqual(["Side of {label}", "הצד של {label}"]);
+    for (const k of ["sources.rec.who_rep", "sources.rec.who_rep_hint", "sources.rec.who_rep_hint_many", "sources.rec.speaker_n"]) {
+      expect(k in messages.en, k).toBe(false);
+      expect(k in messages.he, k).toBe(false);
+    }
+  });
+});
+
+describe("the side shown after a transcript line's label", () => {
+  const r = (sections: ReturnType<typeof turns>, o: Record<string, unknown> = {}) => callRoles({ sections, origin: origin(o) });
+
+  it("rep or buyer as the analysis reads it, after a label that does not say it", () => {
+    const roles = r(turns(["Speaker 1", "Hi"], ["Speaker 2", "Hello"], ["Speaker 3", "Hm"]), {
+      speakerRoles: { labels: { "Speaker 1": { side: "rep", by: "seller" }, "Speaker 2": { side: "buyer", by: "model" }, "Speaker 3": { side: "unknown", by: "seller" } }, modelKey: transcriptKey(turns(["Speaker 1", "Hi"], ["Speaker 2", "Hello"], ["Speaker 3", "Hm"])) },
+    });
+    expect(transcriptSide("Speaker 1", roles)).toBe("rep");
+    expect(transcriptSide("Speaker 2", roles)).toBe("buyer");
+    // "Not sure", undecided, no label: the label alone.
+    expect(transcriptSide("Speaker 3", roles)).toBeNull();
+    expect(transcriptSide("Speaker 9", roles)).toBeNull();
+    expect(transcriptSide(null, roles)).toBeNull();
+    expect(transcriptSide("Moshe", r(turns(["Moshe", "Hi"])))).toBeNull();
+  });
+
+  it("no tag that only repeats the label; a label decided against its word shows the decided side", () => {
+    const words = r(turns(["Rep", "Hi"], ["Customer", "Hello"], ["נציג", "שלום"], ["Dana", "Hey"]), { rep: "Dana" });
+    expect(transcriptSide("Rep", words)).toBeNull();
+    expect(transcriptSide("Customer", words)).toBeNull();
+    expect(transcriptSide("נציג", words)).toBeNull();
+    // The call's rep name is not a side word: "Dana · Rep".
+    expect(transcriptSide("Dana", words)).toBe("rep");
+    const against = r(turns(["Rep", "Hi"], ["Buyer", "Hello"]), { speakerRoles: { labels: { Rep: { side: "buyer", by: "seller" }, Buyer: { side: "rep", by: "seller" } } } });
+    expect(transcriptSide("Rep", against)).toBe("buyer");
+    expect(transcriptSide("Buyer", against)).toBe("rep");
+  });
+
+  it("the same side the analysis reads (corpusHeadings), for every decided label", () => {
+    const sections = turns(["Speaker 1", "a"], ["Speaker 2", "b"], ["Speaker 3", "c"]);
+    const roles = r(sections, { speakerRoles: { labels: { "Speaker 1": { side: "buyer", by: "seller" }, "Speaker 2": { side: "rep", by: "seller" }, "Speaker 3": { side: "buyer", by: "seller" } } } });
+    const read = corpusHeadings(roles);
+    for (const l of roles.labels) expect(read[l].startsWith(transcriptSide(l, roles) === "rep" ? "Rep" : "Buyer"), l).toBe(true);
+  });
+});
+
+describe("the Speakers panel on a recording does what \"Who is the rep?\" did", () => {
+  it("two speakers: rep on a label sets that speaker as rep; buyer sets the other one", () => {
+    const two = rec({ speakers: 2, rep: 0 });
+    expect(recordingRepFor("Rep", "rep", two)).toBe(0);
+    expect(recordingRepFor("Rep", "buyer", two)).toBe(1);
+    expect(recordingRepFor("Buyer", "rep", two)).toBe(1);
+    expect(recordingRepFor("Buyer", "buyer", two)).toBe(0);
+    expect(recordingRepFor("Rep", "unknown", two)).toBeNull();
+    const swapped = rec({ speakers: 2, rep: 1 });
+    expect(recordingRepFor("Rep", "buyer", swapped)).toBe(0);
+    expect(recordingRepFor("Buyer", "rep", swapped)).toBe(0);
+  });
+
+  it("three speakers: rep on any speaker; a buyer is a stored role (the buttons had no buyer); no recording, not ready, other labels: null", () => {
+    const three = rec({ speakers: 3, rep: 0 });
+    expect(recordingRepFor("Speaker 3", "rep", three)).toBe(2);
+    expect(recordingRepFor("Rep", "rep", three)).toBe(0);
+    expect(recordingRepFor("Speaker 2", "buyer", three)).toBeNull();
+    expect(recordingRepFor("Speaker 1", "rep", three)).toBeNull();
+    expect(recordingRepFor("Speaker 1", "rep", rec({ speakers: 3, rep: null }))).toBe(0);
+    expect(recordingRepFor("Rep", "rep", null)).toBeNull();
+    expect(recordingRepFor("Rep", "rep", rec({ state: "transcribing", speakers: 2, rep: 0 }))).toBeNull();
+    expect(recordingRepFor("Speaker 1", "rep", rec({ speakers: 0 }))).toBeNull();
+    expect(recordingRepFor("Dana", "rep", rec({ speakers: 2, rep: 0 }))).toBeNull();
+  });
+});
+
+describe("the segmented control's arrow keys (components/sas/segmented-submit.tsx)", () => {
+  it("next / previous with wrapping, Home / End, Left and Right swap under RTL; other keys do nothing", () => {
+    expect(segmentedTarget("ArrowRight", 0, 3, false)).toBe(1);
+    expect(segmentedTarget("ArrowRight", 2, 3, false)).toBe(0);
+    expect(segmentedTarget("ArrowLeft", 0, 3, false)).toBe(2);
+    expect(segmentedTarget("ArrowDown", 1, 3, false)).toBe(2);
+    expect(segmentedTarget("ArrowUp", 1, 3, false)).toBe(0);
+    expect(segmentedTarget("ArrowRight", 0, 3, true)).toBe(2);
+    expect(segmentedTarget("ArrowLeft", 0, 3, true)).toBe(1);
+    expect(segmentedTarget("ArrowDown", 2, 3, true)).toBe(0);
+    expect(segmentedTarget("Home", 2, 3, false)).toBe(0);
+    expect(segmentedTarget("End", 0, 3, true)).toBe(2);
+    for (const k of ["Enter", " ", "Tab", "a"]) expect(segmentedTarget(k, 1, 3, false), k).toBeNull();
+    expect(segmentedTarget("ArrowRight", 0, 0, false)).toBeNull();
   });
 });

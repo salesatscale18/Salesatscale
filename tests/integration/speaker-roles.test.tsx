@@ -191,8 +191,76 @@ describe("speaker roles in the analysis", () => {
       // The seller's choice afterwards wins and is recorded as theirs: the model is not asked again.
       await setRepSpeaker(db, a.id, id, 1);
       const roles = storedRolesOf((await getSource(db, a.id, id))!.origin)!;
+      expect((await listSections(db, a.id, id)).find((x) => x.locator === "00:16")?.heading).toBe("Rep");
       expect(roles).toMatchObject({ repChosen: true, labels: { Rep: { side: "rep", by: "seller" }, Buyer: { side: "buyer", by: "seller" } } });
       expect((await planAnalysis(db, a.id, process.env, { store: null }))!.estimate.stages.map((s) => s.stage)).not.toContain("speaker_roles");
+    });
+  });
+
+  describe("(b2) the Speakers panel on a recording replaces \"Who is the rep?\" (UX sign-off, 15 Dec 2026)", () => {
+    const form = (v: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, val] of Object.entries(v)) f.set(k, val);
+      return f;
+    };
+    const go = async (p: Promise<unknown>) => {
+      try { await p; } catch (e) { const url = (e as { url?: string }).url; if (url) return url; throw e; }
+      throw new Error("no redirect");
+    };
+    /** What the analysis reads of a call: its corpus headings by locator, and the stored roles. */
+    const reads = async (accountId: string, sourceId: string) => {
+      const plan = (await planAnalysis(db, accountId, process.env, { store: null }))!;
+      const corpus = plan.factsCorpus.slice(plan.factsCorpus.indexOf(sourceId));
+      return { headings: [...corpus.matchAll(/locator="([^"]+)" heading="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`), roles: storedRolesOf((await getSource(db, accountId, sourceId))!.origin), stages: plan.estimate.stages.map((s) => s.stage) };
+    };
+
+    it("no old buttons on the recording card; Buyer on the guessed \"Rep\" (or Rep on \"Buyer\") gives the analysis what choosing speaker 2 gave", async () => {
+      // The old way, on one call: setRepSpeaker(1) (what "Speaker 2" under "Who is the rep?" did).
+      const a = await account();
+      holder.access = { account: a, user: me, actingAs: false, role: "seller_admin" };
+      const old = await call(a.id, "buyer-first.txt");
+      await asRecording(a.id, old, 2, 0);
+      await setRepSpeaker(db, a.id, old, 1);
+      const want = await reads(a.id, old);
+      expect(want.headings).toContain("00:16 Rep");
+      expect(want.headings).toContain("00:00 Buyer");
+
+      for (const [label, side] of [["Rep", "buyer"], ["Buyer", "rep"]]) {
+        const b = await account();
+        holder.access = { account: b, user: me, actingAs: false, role: "seller_admin" };
+        const id = await call(b.id, "buyer-first.txt");
+        await asRecording(b.id, id, 2, 0);
+        const html = renderToStaticMarkup((await SourcePage({ params: Promise.resolve({ account: b.slug, sourceId: id }), searchParams: Promise.resolve({}) })) as ReactElement);
+        expect(html).toContain('data-recording="ready"');
+        expect(html).not.toContain("data-rep-speaker");
+        expect(text(html)).not.toContain("Who is the rep?");
+        expect(html).toContain('data-speaker-label="Rep" data-speaker-side="rep" data-speaker-by="guess"');
+        const url = await go(actions.setSpeakerRoleAction(form({ slug: b.slug, sourceId: id, label, side })));
+        expect(url).toBe(`/app/${b.slug}/setup/sources/${id}?done=saved`);
+        const got = await reads(b.id, id);
+        expect(got.headings, label).toEqual(want.headings);
+        expect(got.roles, label).toEqual(want.roles);
+        expect(got.stages, label).toEqual(want.stages);
+        expect((await listSections(db, b.id, id)).map((x) => x.heading), label).toEqual((await listSections(db, a.id, old)).map((x) => x.heading));
+        const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.accountId, b.id), eq(auditLog.targetId, id), eq(auditLog.action, "source.edited")));
+        expect(audit.details).toEqual({ kind: "call", speaker: label === "Rep" ? 1 : 2, side });
+        // The page: both speakers set by the seller, the transcript relabelled (no tag repeats "Rep" / "Buyer").
+        const after = renderToStaticMarkup((await SourcePage({ params: Promise.resolve({ account: b.slug, sourceId: id }), searchParams: Promise.resolve({}) })) as ReactElement);
+        expect(after).toContain('data-speaker-label="Buyer" data-speaker-side="buyer" data-speaker-by="seller"');
+        expect(after).toContain('data-speaker-label="Rep" data-speaker-side="rep" data-speaker-by="seller"');
+        expect(after).not.toContain("sas-transcript__side");
+      }
+    });
+
+    it("\"Not sure\" on a recording's speaker is stored as a role and leaves the transcript as it is", async () => {
+      const b = await account();
+      holder.access = { account: b, user: me, actingAs: false, role: "seller_admin" };
+      const id = await call(b.id, "buyer-first.txt");
+      await asRecording(b.id, id, 2, 0);
+      const before = (await listSections(db, b.id, id)).map((x) => x.heading);
+      await go(actions.setSpeakerRoleAction(form({ slug: b.slug, sourceId: id, label: "Rep", side: "unknown" })));
+      expect((await listSections(db, b.id, id)).map((x) => x.heading)).toEqual(before);
+      expect(storedRolesOf((await getSource(db, b.id, id))!.origin)?.labels.Rep).toEqual({ side: "unknown", by: "seller" });
     });
   });
 
@@ -258,7 +326,32 @@ describe("speaker roles in the analysis", () => {
       expect(html).not.toContain("data-speakers-note");
       const none = await page(noLabels);
       expect(none).toContain('data-speakers-note="none"');
-      expect(text(none)).toContain("This transcript has no speaker labels, so the analysis cannot use what was said in this call as your company's own arguments until the speakers are marked.");
+      expect(text(none)).toContain("This transcript has no speaker labels, so the analysis cannot use this call as your company's own arguments yet. Edit the transcript and start each line with Rep: or Buyer:.");
+      // Right under it: the call's transcript editor (the page's Edit panel, CallEditForm).
+      expect(none).toMatch(new RegExp(`data-speakers-note="none"><span class="sas-small">[^<]*</span><a class="[^"]*" href="/app/${a.slug}/setup/sources/${noLabels}\\?panel=edit" data-edit-transcript="">`));
+      expect(text(none)).toContain("Edit transcript");
+      const editor = renderToStaticMarkup((await SourcePage({ params: Promise.resolve({ account: a.slug, sourceId: noLabels }), searchParams: Promise.resolve({ panel: "edit" }) })) as ReactElement);
+      expect(editor).toContain('id="src-call-e-text"');
+    });
+
+    it("each speaker's three choices are one radio group (one tab stop, aria-checked); the transcript shows the decided side after the label", async () => {
+      const html = await page(id);
+      const groups = [...html.matchAll(/<span class="sas-seg sas-seg--inline" role="radiogroup" aria-label="([^"]+)"[^>]*>(.*?)<\/span>/g)];
+      expect(groups.map((g) => g[1])).toEqual(["Side of Dana", "Side of Yossi"]);
+      const attr = (tag: string, name: string) => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1];
+      const radios = [...groups[0][2].matchAll(/<button([^>]*)>([^<]+)<\/button>/g)].map(([, tag, label]) => {
+        expect(attr(tag, "type")).toBe("submit");
+        expect(attr(tag, "name")).toBe("side");
+        expect(attr(tag, "role")).toBe("radio");
+        return [attr(tag, "value"), attr(tag, "aria-checked"), attr(tag, "tabindex"), label];
+      });
+      expect(radios).toEqual([["rep", "true", "0", "Rep"], ["buyer", "false", "-1", "Buyer"], ["unknown", "false", "-1", "Not sure"]]);
+      expect(html).not.toContain("aria-pressed");
+      // "Dana · Rep" (a name says no side); the stored label is kept.
+      expect(html).toContain('<span class="sas-transcript__who" style="color:var(--primary)">Dana<span class="sas-transcript__side" data-side="rep"> · Rep</span></span>');
+      expect(html).toContain('Yossi<span class="sas-transcript__side" data-side="buyer"> · Buyer</span>');
+      // A call with no labels: no tag anywhere.
+      expect(await page(noLabels)).not.toContain("sas-transcript__side");
     });
 
     it("the seller marks a speaker (not sure): recorded as theirs, audited by number, the call counts as changed; the sentence shows", async () => {
@@ -272,6 +365,9 @@ describe("speaker roles in the analysis", () => {
       const html = await page(id);
       expect(html).toContain('data-speaker-label="Yossi" data-speaker-side="unknown" data-speaker-by="seller"');
       expect(text(html)).toContain("Until every speaker is marked as rep or buyer, the analysis cannot use what was said in this call as your company's own arguments.");
+      expect(text(html)).toContain("Set by you");
+      // "Not sure": the label alone in the transcript.
+      expect(html).toContain('<span class="sas-transcript__who" style="color:var(--ink)">Yossi</span>');
       // Only this call is re-read; the seller decided, so the model is not asked about it.
       const plan = (await planAnalysis(db, a.id, process.env, { store: null }))!;
       expect(plan.factsSources.map((s) => s.id)).toEqual([id]);
