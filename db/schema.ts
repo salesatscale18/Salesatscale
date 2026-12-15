@@ -833,8 +833,19 @@ export type AccountVoiceSettings = {
 /** A call's recording (lib/voice/recording.ts): off (not recorded), recording, saved, failed (nothing kept), deleted. */
 export type VoiceRecordingState = "off" | "recording" | "saved" | "failed" | "deleted";
 
-/** One play card: when it applies, the moves in order, a good reply and a reply to avoid. */
-export type PlayCard = { when: string; do: string[]; example: string; notThis: string };
+/**
+ * An action move of a card (design three, 3.3): the move is done with a tool, not only said. One kind now: "offer"
+ * (Make an offer: check_offer). Later kinds use the same key.
+ */
+export type CardAct = { kind: "offer" };
+
+/**
+ * One play card: when it applies, the moves in order, a good reply and a reply to avoid. `acts` (optional, the same
+ * length as `do`): which moves are action moves, null for a move of words only. A card saved before action moves
+ * existed has no `acts` (lib/agent/core/offer-gate.ts reads it as before). `do` stays text, so every reader of the
+ * card's words keeps them as they are.
+ */
+export type PlayCard = { when: string; do: string[]; example: string; notThis: string; acts?: (CardAct | null)[] };
 
 /**
  * A version of the seller's agent (mvp-plan 3.10): a frozen package of

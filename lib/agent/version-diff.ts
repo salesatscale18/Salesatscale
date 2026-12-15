@@ -12,7 +12,7 @@
  * what is left over is an addition or a removal.
  */
 import { PLAY_KEYS, type Playbook, type PlaybookField, type PlayKey, type VoiceSettings } from "@/db/schema";
-import { DEFAULT_PLAYS, playFacts } from "@/lib/agent/core/plays";
+import { DEFAULT_PLAYS, effectivePlay, playFacts } from "@/lib/agent/core/plays";
 import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
@@ -272,6 +272,9 @@ function diffPlays(r: Rows, a: Playbook, b: Playbook) {
       else if (s.kind === "removed") r.whole(at(s.ai), "removed", s.a);
       else if (s.kind === "moved") r.moved(at(s.bi), s.ai, s.bi, s.b);
     }
+    // The offer move's place (design three, 3.3): "step N", or empty for none.
+    const offerAt = (p: Playbook) => { const i = effectivePlay(p, key).acts.findIndex((x) => x?.kind === "offer"); return i < 0 ? "" : L("compare.item.step", { n: i + 1 }); };
+    r.text(`${title} · ${L("playbook.play.offer_move")}`, offerAt(a), offerAt(b));
     r.text(`${title} · ${L("playbook.play.example")}`, ca.example, cb.example);
     r.text(`${title} · ${L("playbook.play.not_this")}`, ca.notThis, cb.notThis);
     const fa = playFacts(pa);

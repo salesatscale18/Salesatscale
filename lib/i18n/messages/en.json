@@ -2177,6 +2177,7 @@
   "playbook.play.own_title": "Your own card",
   "playbook.play.own_hint": "The agent uses this card instead of the default one for this situation.",
   "playbook.play.do_hint": "One move per line, 2 to 7 moves, in order.",
+  "playbook.play.offer_move": "Make an offer",
   "draft.section.opener": "Opening",
   "draft.section.plays": "Sales plays",
   "draft.section.catalog": "How the agent names your products",
