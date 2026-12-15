@@ -61,7 +61,7 @@ describe("chat VAT settings: the prompt lines (defaults: today's text, byte for 
     expect(CHAT_PRICE_NEXT.unitPrices(["x"], INCL_ASKED)).toContain("with no VAT words (not even \"including VAT\") unless the buyer asked about VAT");
     expect(CHAT_PRICE_NEXT.unitPrices(["x"], BEFORE_ALWAYS)).toContain("as plain amounts, with their say_basis said once, and briefly");
 
-    const ready = { status: "ready", price_logic: { parts: [] } };
+    const ready = { status: "ready", price_logic: { totals: [] } };
     expect(quoteNext(ready, BEFORE_ASKED)).toBe(quoteNext(ready));
     expect(quoteNext(ready)).toContain("every amount before VAT, with no VAT words unless the buyer asked about VAT; then");
     expect(quoteNext(ready, INCL_ASKED)).toContain(`${quoteLogicVatWords(INCL_ASKED)}; then`);

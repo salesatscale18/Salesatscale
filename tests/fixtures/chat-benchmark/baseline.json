@@ -110,8 +110,8 @@
           "requests": [
             "2d7a3caf28c3ab03",
             "06c0d0001d99aa6b",
-            "584c709de3dc052e",
-            "2b3870fb2076ac7e"
+            "57840e74ee0ae040",
+            "cc7c165758451585"
           ],
           "calls": [
             "update_deal_state",
@@ -231,15 +231,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -252,7 +263,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -278,8 +289,8 @@
           },
           "price_block": null,
           "requests": [
-            "bb3f11b5c3b4388a",
-            "ad0f9d3042d35e26"
+            "3c247bc209b683a6",
+            "d5eb79dc317f0c40"
           ],
           "calls": [
             "send_order_form"
@@ -439,7 +450,7 @@
           "requests": [
             "c3cd2e03b67b4266",
             "71325a69ee11bd77",
-            "9525e63c4ed2531c"
+            "2989ca51485d989a"
           ],
           "calls": [
             "update_deal_state",
@@ -480,15 +491,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -501,7 +523,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -617,8 +639,8 @@
           "requests": [
             "2d7a3caf28c3ab03",
             "82e88cc14926c612",
-            "712ac06732aac705",
-            "83bcaae98cccf5b7"
+            "3bcc8e35893b7daa",
+            "4335280d301a48b6"
           ],
           "calls": [
             "update_deal_state",
@@ -738,15 +760,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -759,7 +792,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -785,8 +818,8 @@
           },
           "price_block": null,
           "requests": [
-            "d2b98001c650b5ea",
-            "268f0a82123e1170"
+            "245cc3ce8b48cf22",
+            "75ecb1b2dc8bea6d"
           ],
           "calls": [
             "update_deal_state"
@@ -868,9 +901,9 @@
           },
           "price_block": null,
           "requests": [
-            "b816da93938e65b9",
-            "03ade913ca5a4ffb",
-            "83738d9d3e32c7f5"
+            "135a84ed35968276",
+            "4c5624ea4b48b804",
+            "a3285864da95dd8d"
           ],
           "calls": [
             "update_deal_state",
@@ -1125,8 +1158,8 @@
           "requests": [
             "2d7a3caf28c3ab03",
             "63621a91243884e2",
-            "133c49ff1201083f",
-            "29608f24b00bfda5"
+            "cad4d9f476cea122",
+            "3e061085780cfe7b"
           ],
           "calls": [
             "update_deal_state",
@@ -1246,15 +1279,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -1267,7 +1311,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -1293,8 +1337,8 @@
           },
           "price_block": null,
           "requests": [
-            "79b3d228981dcfbf",
-            "c3f800ebd7eb1b00"
+            "125517deafa85417",
+            "b083045421f428ee"
           ],
           "calls": [
             "search_catalog"
@@ -1615,8 +1659,8 @@
           "requests": [
             "2d7a3caf28c3ab03",
             "dd282d890b6147fe",
-            "1ec6dcc9d69a0973",
-            "d50b20907296eafe"
+            "6716f8b27cabcedb",
+            "b0440660eb935b67"
           ],
           "calls": [
             "update_deal_state",
@@ -1736,15 +1780,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "6 × fridge sensor: ₪3,000.00",
+                    "2 × gateway: ₪1,118.64",
+                    "2 × monitoring plan: ₪152.54 a month",
+                    "2 × Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 6 × fridge sensor, 2 × gateway, 2 × monitoring plan and 2 × Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪4,118.64",
                     "the monthly total: ₪152.54 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -1757,7 +1812,7 @@
                   "recurring_including_vat": "₪180.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             },
             {
@@ -1783,8 +1838,8 @@
           },
           "price_block": null,
           "requests": [
-            "4de68d4afa7ac93c",
-            "9befa8090f011caa"
+            "c5d3a41a3b5c4165",
+            "702668c873b71d1e"
           ],
           "calls": [
             "update_deal_state"
@@ -1866,8 +1921,8 @@
           },
           "price_block": null,
           "requests": [
-            "f22eed505185804c",
-            "460e0b6c2499ad38"
+            "ac123ee46a7a3813",
+            "5cbdf18746cbf3ef"
           ],
           "calls": [
             "update_deal_state"
@@ -1949,8 +2004,8 @@
           },
           "price_block": null,
           "requests": [
-            "7763cdca78edf4d1",
-            "d272ea444892f0c6"
+            "7155b73e73d132d1",
+            "badae204cea03c87"
           ],
           "calls": [
             "request_callback"
@@ -2293,7 +2348,7 @@
           "requests": [
             "d3ccdf6503789fcc",
             "361cde993e601faf",
-            "54707ee77472f2ac"
+            "771b9f524298836d"
           ],
           "calls": [
             "update_deal_state",
@@ -2334,15 +2389,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "including VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,770.00",
+                    "1 × gateway: ₪660.00",
+                    "monitoring plan: ₪90.00 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪590.00",
-                    "each gateway: ₪660.00",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪660.00"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,430.00",
                     "the monthly total: ₪90.00 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2355,7 +2421,7 @@
                   "recurring_before_vat": "₪76.27/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount including VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount including VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2370,7 +2436,7 @@
           },
           "price_block": null,
           "requests": [
-            "c73e75a868ec1b7b"
+            "3e04b52157ef3b0a"
           ],
           "calls": [],
           "results": []
@@ -2518,7 +2584,7 @@
           "requests": [
             "00837b6c3e13aa5a",
             "13ad7e98843eee02",
-            "21df7be4008f0582"
+            "ee2a479dc722c2c8"
           ],
           "calls": [
             "update_deal_state",
@@ -2559,16 +2625,27 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, the basis said once (the last part)",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month",
                     "these prices are before VAT"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2581,7 +2658,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "once with the amounts, as the part that states it says"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, saying so once (its last part); then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, saying so once (its last part); then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2596,7 +2673,7 @@
           },
           "price_block": null,
           "requests": [
-            "f122220adf7057f4"
+            "817414bcd94bec2e"
           ],
           "calls": [],
           "results": []
@@ -2699,7 +2776,7 @@
           "requests": [
             "143cd79d7999f8b2",
             "d4a94bfd04caada6",
-            "e7d7e277bfc03e41"
+            "4659ddf0e9b810f0"
           ],
           "calls": [
             "update_deal_state",
@@ -2740,15 +2817,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -2761,7 +2849,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
@@ -2923,7 +3011,7 @@
           "requests": [
             "80496ef43290497d",
             "4d01d22eb6547d67",
-            "ac03587f84d74857"
+            "96acffae38575a34"
           ],
           "calls": [
             "update_deal_state",
@@ -3010,15 +3098,26 @@
                 "quote_version": 1,
                 "headline": "Fridge monitoring for your kitchens",
                 "price_logic": {
-                  "order": "the price logic: each main product's unit price, then the quantities, then each total",
                   "amounts": "before VAT, said with no VAT words",
-                  "parts": [
+                  "lines": [
+                    "3 × fridge sensor: ₪1,500.00",
+                    "1 × gateway: ₪559.32",
+                    "monitoring plan: ₪76.27 a month",
+                    "Installation: included"
+                  ],
+                  "unit_prices": [
                     "each fridge sensor: ₪500.00",
-                    "each gateway: ₪559.32",
-                    "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
+                    "each gateway: ₪559.32"
+                  ],
+                  "totals": [
                     "the one-time total: ₪2,059.32",
                     "the monthly total: ₪76.27 a month"
                   ]
+                },
+                "present_price": {
+                  "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+                  "from": "platform default",
+                  "always": "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there"
                 },
                 "buyer_sees": "the quote card above your reply: every line, the totals and the valid-until date",
                 "order_form_offered": false,
@@ -3031,7 +3130,7 @@
                   "recurring_including_vat": "₪90.00/month",
                   "mention": "only if the buyer asks about VAT"
                 },
-                "next": "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
+                "next": "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line"
               }
             }
           ]
