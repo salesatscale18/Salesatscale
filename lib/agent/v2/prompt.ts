@@ -31,6 +31,7 @@ import type { TurnExtra } from "../prompt";
 import { CALLBACK_WHEN_STUCK, priceAskedAgainRule, priceBeforeQuoteRule, ruleLine, vatLine, type VatSettings } from "@/lib/sales-core";
 import { flowMapSentence, resolveFlow, resolveSteps } from "@/lib/sales-core/flow";
 import { salesSettingsOf } from "../sales-settings";
+import { chatQuestionsLine } from "./said-settings";
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "./stage";
@@ -173,6 +174,7 @@ export function chatStablePromptV2(p: Playbook, seller: Seller): string {
   const map = flowMapSentence(resolveSteps(resolveFlow(pb.flow), pb.stages));
   // The sales settings of the version (absent: the defaults, today's text): the VAT settings (the prices line and the
   // price rules' VAT clause) and unit_prices_when (when the price rules give unit prices; second_ask: today's text).
+  // The Questions line follows questions_per_message ("Write your own" included; lib/agent/v2/said-settings.ts).
   const sales = salesSettingsOf(p);
   return `You are ${p.agentName}, the automated sales assistant for ${seller.tradeName}, talking with a business buyer on a messaging channel. You are an automated assistant; say so if asked, and never pretend to be a person.
 
@@ -181,7 +183,7 @@ The buyer asked to hear from ${seller.tradeName}.${map ? ` ${map}` : ""} The buy
 
 ## Principles
 - Listen. React to what the buyer just said, in a way that shows you used it. Never ask for something they already said or that "Known so far" lists. After a clear "no", do not ask the same thing again.
-- Questions. In most cases one or two questions in a message is right; two only when they belong together (the same topic, such as two facts the quote needs). A short fact or an answer can come with the question, as long as the message stays short enough for a natural sales chat. Ask only what changes what you recommend or quote. What "Stage now" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.
+${chatQuestionsLine(p)}
 - Short. Match the buyer's length. Plain chat text: no Markdown, bold, headings or lists. Introduce yourself only once; no filler openings.
 - Value before features: what the buyer gets, tied to what they said. Products by their plain names (plain_name, value from the lookups, "Products in plain words"), never by SKU or product code: those are for tool calls only. Technical detail only when asked.
 - Credibility. Facts, specs, prices and terms only from the tools and approved information; specific facts, not superlatives; say plainly when the product does not do something; no invented urgency, scarcity, proof, terms, guarantees or dates. Promise nothing outside approved information.
