@@ -20,6 +20,10 @@
  * quantities, then a total per charge type (one-time, monthly). Every amount BEFORE VAT and no VAT word at all (before
  * VAT is the norm; the details are on the quote card). The VAT figures stay as facts (`vat`) for a buyer who asks, and
  * each item's price stays in `linesSpoken` for a later "how much is each one?".
+ * Since 15 Dec 2026 (owner: a call presents the price as chat does, by the company's text or the platform default;
+ * lib/voice-guarded/present-price.ts) the short quote also gives the same figures as labelled groups (`priceParts`:
+ * each line with its price, the unit prices, the totals) and ignores the seller's order: its say_in_order and its
+ * fallback sentence are in the default order. The full quote (lean calls off: the rollback) keeps the seller's order.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/types";
@@ -31,7 +35,9 @@ import { deliveryByPhrase } from "@/lib/agent/quote-message";
 import { minorDigits, quantityWords, wholeMoneyWords, type WordsLanguage } from "./money-words";
 import { EXACT_IN_CHAT, pluralName } from "./quote-summary";
 import { includingVat, isFreeItem as isFree, QUOTE_WORDS_ORDER_LABEL, quoteItems, quoteWords, type QuoteItem as Item, type QuoteWordsLine } from "@/lib/sales-core/quote-words";
-import { DEFAULT_QUOTE_ORDER, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
+import { DEFAULT_QUOTE_ORDER, pricePresentationOf, quotePresentationOf, type QuoteOrder, type QuotePresentation } from "@/lib/agent/quote-presentation";
+import type { PricePresentation } from "@/lib/agent/v2/tools";
+import type { QuotePriceParts } from "@/lib/sales-core";
 import { amountsIncludeVat, type VatSettings } from "@/lib/sales-core/vat-words";
 
 /**
@@ -42,6 +48,15 @@ import { amountsIncludeVat, type VatSettings } from "@/lib/sales-core/vat-words"
  */
 export function quotePresentationForCall(playbook: object | null | undefined): QuotePresentation {
   return quotePresentationOf(playbook);
+}
+
+/**
+ * How the agent presents the price on a lean call (owner, 15 Dec 2026): the company's text, or the platform default,
+ * as chat reads it (lib/agent/quote-presentation.ts pricePresentationOf). The one place a call reads it; with it, the
+ * order and note above stop steering a lean call (they still steer the rollback's full quote).
+ */
+export function presentPriceForCall(playbook: object | null | undefined): PricePresentation {
+  return pricePresentationOf(playbook);
 }
 
 /** Above this many items, each is named with its unit price in shorter words. */
@@ -67,7 +82,7 @@ export type SpokenInput = {
   period: "month" | "year";
   deliveryBy: string | null;
   language: WordsLanguage;
-  /** Q: the seller's order (absent: DEFAULT_QUOTE_ORDER, items then totals). */
+  /** Q: the seller's order (absent: DEFAULT_QUOTE_ORDER, items then totals). The full quote only: the short quote ignores it. */
   order?: QuoteOrder;
   /**
    * The short spoken quote (lean test calls, 4 Dec 2026): the price logic (main products' unit prices, the quantities,
@@ -130,6 +145,12 @@ export type QuoteSpoken = {
    * never part of what is said.
    */
   vat?: Record<string, string>;
+  /**
+   * The short quote only: the same figures as labelled groups in no order (lib/sales-core quoteWords priceParts): each
+   * line with its price, the main products' unit prices, the totals; presented by the company's text or the platform
+   * default (lib/voice-guarded/present-price.ts).
+   */
+  priceParts?: QuotePriceParts;
 };
 
 /** The order labels of `sayInOrder` (the order actually used: monthly_first with nothing monthly is items first). */
@@ -173,7 +194,8 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
   const w = quoteWords({
     lines: q.lines.map(wordsLine), pricesIncludeTax: q.pricesIncludeTax, taxRateBp: q.taxRateBp, discountBp: q.discountBp,
     oneTimeTotalMinor: q.oneTimeTotalMinor, recurringTotalMinor: q.recurringTotalMinor, oneTimeTaxMinor: q.oneTimeTaxMinor, recurringTaxMinor: q.recurringTaxMinor,
-    period: q.period, language: lang, ...(q.order ? { order: q.order } : {}),
+    // No seller's order: the price is presented by the text (priceParts); the fallback sentence is the default order.
+    period: q.period, language: lang,
     money: (m) => wholeMoneyWords(m, q.currency, lang), count: (qty, name) => countWords(qty, name, he), ...(q.sales ? { sales: q.sales } : {}),
   });
   const values = new Map([...w.amounts].map(([p, m]) => [p, m / scale]));
@@ -192,7 +214,7 @@ function shortQuoteSpoken(q: SpokenInput, full: QuoteSpoken): QuoteSpoken {
     totalValues: w.totals.map((p) => values.get(p)).filter((v): v is number => v !== undefined),
     // W4: the main products' unit prices are said (by value, major units).
     itemValues: [...new Set(w.unitMinors.map((m) => m / scale))],
-    sayInOrder: w.parts, orderLabel: w.orderLabel, deliveryBy: q.deliveryBy, vat: w.vat,
+    sayInOrder: w.parts, orderLabel: w.orderLabel, deliveryBy: q.deliveryBy, vat: w.vat, priceParts: w.priceParts,
   };
 }
 

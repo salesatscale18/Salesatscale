@@ -21,6 +21,9 @@
  */
 
 import { spokenNumbers } from "@/lib/voice/spoken-numbers";
+import type { PricePresentation } from "@/lib/agent/v2/tools";
+import type { QuotePriceParts } from "@/lib/sales-core";
+import { callPresentPrice, callPriceLogic } from "./present-price";
 
 export type QuoteOrder = "items_then_totals" | "totals_then_items" | "monthly_first";
 
@@ -45,19 +48,25 @@ const FRAMED_QUOTE_DROP = ["totals", "price_basis", "delivery", "delivery_by", "
  * amount as its fixed phrase; `lines_spoken`: each item's price for a later question; the seller's own note as data
  * that is not read aloud. No sample sentence on either output (W1 audio, W3 text): the text path's fixed sentence
  * stays in the engine and is spoken only on a fallback.
+ * `price` (a lean call's short quote, owner 15 Dec 2026, lib/voice-guarded/present-price.ts): no seller's order and no
+ * say_in_order; the figures as chat's price_logic groups (each line with its price, the unit prices, the totals, every
+ * amount as spoken words) and present_price right after them (the company's text or the platform default); the
+ * seller's note is not given (the text replaces it). The result contract moves them into `say`.
  */
 export function framedQuoteForModel(
   result: Record<string, unknown>,
-  spoken: { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; deliveryBy: string | null; vat?: Record<string, string> },
-  o: { note?: string | null } = {},
+  spoken: { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; deliveryBy: string | null; vat?: Record<string, string>; priceParts?: QuotePriceParts },
+  o: { note?: string | null; price?: PricePresentation | null } = {},
 ): Record<string, unknown> {
   const rest: Record<string, unknown> = Object.fromEntries(Object.entries(result).filter(([k]) => !(FRAMED_QUOTE_DROP as readonly string[]).includes(k)));
+  const byText = o.price && spoken.priceParts ? { parts: spoken.priceParts, price: o.price } : null;
   return {
     ...rest,
     ...(Array.isArray(result.cannot_remove) && result.cannot_remove.length ? { cannot_remove_why: "required" } : {}),
     quote_in_chat: true,
-    order: spoken.orderLabel,
-    say_in_order: [...spoken.sayInOrder],
+    ...(byText
+      ? { price_logic: callPriceLogic(byText.parts), present_price: callPresentPrice(byText.price, "price_logic") }
+      : { order: spoken.orderLabel, say_in_order: [...spoken.sayInOrder] }),
     amounts: "say as written",
     delivery: spoken.deliveryBy ?? "not set",
     exact_figures: "in the chat",
@@ -67,7 +76,7 @@ export function framedQuoteForModel(
     // The short quote (lean test calls): the VAT as facts, for a buyer who asks.
     ...(spoken.vat ? { vat: { ...spoken.vat } } : {}),
     item_price_asked_later: "from lines_spoken, as written",
-    ...(o.note ? { seller_note: { text: o.note, read_aloud: false } } : {}),
+    ...(o.note && !byText ? { seller_note: { text: o.note, read_aloud: false } } : {}),
   };
 }
 

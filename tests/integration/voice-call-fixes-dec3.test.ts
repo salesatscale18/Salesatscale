@@ -14,7 +14,8 @@ import { VoiceEngine, type VoiceLimits } from "@/lib/voice/engine";
 import { flushAsync, ManualClock, type RealtimeConnection, type RealtimeEvent, type RealtimeModel, type RealtimeSessionConfig } from "@/lib/voice/realtime";
 import { createVoiceSession, startVoiceTestConversation } from "@/lib/voice/service";
 import { GUARDED_PROFILE } from "@/lib/voice-guarded/profile";
-import { OFFER_SAID_NEXT } from "@/lib/voice-guarded/result-contract";
+import { OFFER_PRESENTED_NEXT } from "@/lib/voice-guarded/result-contract";
+import { DEFAULT_PRICE_PRESENTATION } from "@/lib/agent/quote-presentation";
 import { OPT_OUT_REPLY } from "@/lib/agent/safety";
 import { createTestDb, type TestDb } from "../helpers/db";
 
@@ -116,7 +117,7 @@ describe("1. check_offer's smaller first step: the items and the parts to say, n
     await c.buyerSays("That's too expensive, we only have 4,000.");
     await c.tool("update_deal_state", { ...noUpdate, objection: { play: "too_expensive", buyer_words: "too expensive, we only have 4,000", step: 1, attempt: false, status: "open" } });
     const o = await c.tool("check_offer", { quote, reason: "smaller_start", lines: [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }], sites: 1 });
-    expect(Object.keys(o).filter((k) => k !== "scheduling"), JSON.stringify(o)).toEqual(["facts", "say", "next"]);
+    expect(Object.keys(o).filter((k) => k !== "scheduling"), JSON.stringify(o)).toEqual(["facts", "say", "present_price", "next"]);
     const offer = o.facts.offer as Record<string, unknown>;
     expect(offer.totals).toMatchObject({ subtotal_before_vat: "₪2,680.00", vat_amount: "₪482.40", total_today_including_vat: "₪3,162.40" });
     expect(String((offer.totals as Record<string, string>).recurring_total_including_vat)).toMatch(/^₪106\.20/);
@@ -126,16 +127,18 @@ describe("1. check_offer's smaller first step: the items and the parts to say, n
       [1, "six hundred and sixty shekels, one time, plus ninety shekels a month"],
       [1, "two hundred and fifty shekels, one time"],
     ]);
-    const parts = o.say!.parts as string[];
-    // Lean test call (4 Dec 2026): the price logic before VAT, no VAT words (the VAT figures stay in facts.offer.totals).
-    expect(parts).toEqual([
-      "each wireless fridge sensor: five hundred and ninety shekels", "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-      "for three wireless fridge sensors, one kitchen hub and installation", "the one-time total: two thousand six hundred and eighty shekels",
-      "the monthly total: ninety shekels a month",
-    ]);
+    // Lean test call (4 Dec 2026): the price logic before VAT, no VAT words (the VAT figures stay in facts.offer.totals);
+    // since 15 Dec 2026 as labelled groups presented by the text (present_price), not in the seller's order.
+    expect(o.say).toEqual({
+      order: "the offer's terms, then its price as present_price.how says",
+      lines: ["three wireless fridge sensors: one thousand seven hundred and seventy shekels", "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month", "installation: two hundred and fifty shekels"],
+      unit_prices: ["each wireless fridge sensor: five hundred and ninety shekels", "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"],
+      totals: ["the one-time total: two thousand six hundred and eighty shekels", "the monthly total: ninety shekels a month"],
+      then: "one closing question",
+    });
     expect(JSON.stringify(o.say)).not.toMatch(/VAT/);
-    expect(o.say).toMatchObject({ order: "the offer, then the price logic: each main product's unit price, then the quantities, then each total", then: "one closing question" });
-    expect(o.next).toEqual([...OFFER_SAID_NEXT]);
+    expect(o.present_price).toMatchObject({ how: DEFAULT_PRICE_PRESENTATION, from: "platform default" });
+    expect(o.next).toEqual([...OFFER_PRESENTED_NEXT]);
     // create_quote still gets the SKUs.
     expect(o.facts.accept_with).toMatchObject({ lines: [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }], sites: 1 });
   });

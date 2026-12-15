@@ -150,7 +150,7 @@ describe("sales settings, step 4: unit_prices_when on a voice call", () => {
       expect(r.logs.filter((l) => l.includes("tool lookup_knowledge: price figures held back (a price question before the quote: unit_prices_when with_quote_only)"))).toHaveLength(3);
       // Then the quantities: the quote, with its prices.
       expect(field(r.quote, "facts", "status")).toBe("ready");
-      expect(field(r.quote, "say", "parts")).toContain("each wireless fridge sensor: five hundred and ninety shekels");
+      expect(field(r.quote, "say", "unit_prices")).toContain("each wireless fridge sensor: five hundred and ninety shekels");
     } finally {
       await db.delete(knowledgeFacts).where(eq(knowledgeFacts.id, fact.id));
     }

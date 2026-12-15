@@ -204,7 +204,8 @@ describe("the instruction line", () => {
   it("the 5 Order form prices line names the contract's fields with the pilot on, today's fields off", () => {
     expect(pricesAfterQuoteLine(true)).toBe(PRICES_AFTER_QUOTE_LINE_CONTRACT);
     expect(PRICES_AFTER_QUOTE_LINE_CONTRACT).toContain("facts.lines");
-    expect(PRICES_AFTER_QUOTE_LINE_CONTRACT).toContain("say.parts");
+    // say.totals since 15 Dec 2026 (a lean call's quote presented by the text).
+    expect(PRICES_AFTER_QUOTE_LINE_CONTRACT).toContain("say.totals");
     expect(pricesAfterQuoteLine(false)).toBe(PRICES_AFTER_QUOTE_LINE);
   });
 });

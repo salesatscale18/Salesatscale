@@ -16,6 +16,7 @@ import type { SalesSettings } from "@/lib/sales-core";
 import { VOLUME_PRICE_ANSWER_NEXT, VOLUME_PRICE_NEXT } from "@/lib/voice-guarded/result-contract";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { bareLog, liveVersion, parityCall, parityConversation } from "../helpers/voice-parity";
+import { sayPriceParts } from "../helpers/quote-say";
 
 const GEMINI = "google/gemini-3.8-live";
 const TIER_EN = "price list: from ten units, five hundred and fifty shekels each; one more unit reaches it";
@@ -68,7 +69,8 @@ async function run(o: { sensors: number; language?: "en" | "he"; buyer?: boolean
   const quote = await c.tool("create_quote", {
     lines: [{ sku: "SNS-200", qty: o.sensors }, { sku: "GW-10", qty: 1 }], discount_percent: 0, offer: null, sites: 1, remove_auto_added: null, exception: null, headline: "Monitoring", assumed: null,
   });
-  const parts = (field(quote, "say", "parts") as string[] | undefined) ?? [];
+  // A quote presented by the text (15 Dec 2026): no say.parts; the reply says its unit prices and totals (say.unit_prices, say.totals).
+  const parts = sayPriceParts(quote);
   const tier = (field(quote, "facts", "volume_price") as string[] | undefined) ?? [];
   await c.agentSays(o.reply ? o.reply(parts, tier) : `${parts.join("; ")}. Shall I send the order form?`);
   await c.run(3_000);
@@ -89,7 +91,7 @@ const noFigures = (a: Answer) => {
 };
 
 describe("the next volume tier on a call, in words", () => {
-  it("9 sensors: the quote carries the tier as a fact (not in say.parts, no figures); the better-price ask says it", async () => {
+  it("9 sensors: the quote carries the tier as a fact (not in say, no figures); the better-price ask says it", async () => {
     await setSettings(undefined);
     const r = await run({ sensors: 9 });
     expect(r.tier).toEqual([TIER_EN]);
