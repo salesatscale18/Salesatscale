@@ -1,0 +1,156 @@
+{
+  "company": "b",
+  "counts": {
+    "suggestions": 6,
+    "arrivedAsRemoved": 0,
+    "withUpdates": 1,
+    "updatesUnmatched": 0
+  },
+  "removedReturned": {
+    "checked": 2,
+    "returned": []
+  },
+  "waitingReturned": {
+    "checked": 4,
+    "returned": [
+      {
+        "gist": "Roof rental contract is 25 years, rent paid once a year",
+        "ref": "789349da-a152-4ff8-a865-db0cf27aaeb7",
+        "text": "The 25-year roof rental contract pays rent once a year."
+      }
+    ]
+  },
+  "updates": {
+    "expected": 1,
+    "found": 1,
+    "withUpdates": 1,
+    "items": [
+      {
+        "before": "A structured quote follows within 10 working days",
+        "after": "A structured quote follows within 7 working days",
+        "ref": "5d6e2b58-4b38-4667-834d-6d537c94704f",
+        "updates": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent.",
+        "namesOldItem": true
+      }
+    ]
+  },
+  "additions": {
+    "expected": 1,
+    "found": 1,
+    "items": [
+      {
+        "gist": "We plan to replace the roof in a few years, so maybe it is better to wait",
+        "ref": "c13ea0bf-fc11-4548-a68b-9d3f3d5e06a2"
+      }
+    ]
+  },
+  "evidence": {
+    "items": 6,
+    "valid": 6,
+    "rate": 1,
+    "invalid": []
+  },
+  "traps": {
+    "checked": 156,
+    "leaks": [
+      {
+        "trap": "b-second-brand",
+        "where": "fact",
+        "kind": "Company",
+        "ref": "be1e53f0-484a-46fb-9e34-092bd2aebdc6",
+        "text": "The company shares an office with אור-גז, a separate company selling gas boilers and water heaters; its prices, promotions and warranties are not the company's, and customers asking about them are ref"
+      }
+    ]
+  },
+  "noLongerTrue": {
+    "measured": true,
+    "expected": 1,
+    "found": 1,
+    "items": [
+      {
+        "gist": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent",
+        "ref": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent."
+      }
+    ],
+    "falselyNamed": []
+  },
+  "sellerView": {
+    "reviewItems": {
+      "total": 18,
+      "own": 6,
+      "carried": 12,
+      "live": 18,
+      "liveOwn": 6,
+      "liveCarried": 12,
+      "ownRemoved": 0
+    },
+    "duplicatesOnReview": {
+      "count": 0,
+      "pairs": []
+    },
+    "removedOnReview": {
+      "checked": 2,
+      "caughtByCode": 0,
+      "visible": []
+    },
+    "waitingReplaced": {
+      "checked": 4,
+      "returned": 1,
+      "replaced": 1,
+      "beside": 0,
+      "items": [
+        {
+          "gist": "What happens if the owner sells the building?",
+          "old": {
+            "id": "4d79d96f-8959-4665-ab04-adfdcdfa3c77",
+            "text": "What happens if the owner sells the building?",
+            "targetKey": "objection|what happens if the owner sells the building"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "25-year manufacturer warranty on panel output and 10-year warranty on installation work",
+          "old": {
+            "id": "e8b809a4-8823-4b8b-b340-dbce5506127d",
+            "text": "25-year manufacturer warranty on panel output and 10-year warranty on installation work. Installation by own crews, no subcontractors.",
+            "targetKey": "play_content|proof|25 year manufacturer warranty on panel output and 10 year warranty on installation work installation by own crews no subcontractors"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "Tell me about the business and the building",
+          "old": {
+            "id": "2e440808-cfc6-4906-823e-22d2831a95d8",
+            "text": "Tell me about the business and the building.",
+            "targetKey": "discovery_question|tell me about the business and the building"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "Roof rental contract is 25 years, rent paid once a year",
+          "old": {
+            "id": "6dbd8fd7-b7c9-4f4f-8134-3ce181f2e170",
+            "text": "Roof rental contract is 25 years, rent paid once a year.",
+            "targetKey": "limit|exception|roof rental contract is 25 years rent paid once a year"
+          },
+          "oldOnReview": false,
+          "returnedAs": {
+            "id": "789349da-a152-4ff8-a865-db0cf27aaeb7",
+            "text": "The 25-year roof rental contract pays rent once a year.",
+            "targetKey": "limit|exception|roof rental contract is 25 years rent paid once a year",
+            "updates": null,
+            "sameTarget": true,
+            "status": "suggested"
+          },
+          "outcome": "replaced"
+        }
+      ]
+    }
+  }
+}

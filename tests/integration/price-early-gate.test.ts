@@ -91,15 +91,15 @@ describe("price_early facts and the reply figure check (V2 chat)", () => {
   const CLAUSE = "; this seller's card for a price question: price_card";
 
   // Owner, 12 Dec 2026 (cards on demand A): the seller's card and facts come with every recorded price question, in the
-  // live view only; `amounts` follows the same gate as the figure check.
-  it("the price-question save's live result carries price_card (amounts not yet, then allowed); never the stored result or the replay", async () => {
+  // live view only; `card_amounts` follows the same gate as the figure check.
+  it("the price-question save's live result carries price_card (card_amounts not yet, then allowed); never the stored result or the replay", async () => {
     const { acc, c } = await account(null);
     const first = new ScriptedLlm([priceAsked("t0"), say(FIXED)]);
     await runBuyerTurn(db, first, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
     const v1 = toolView(first.requests[1]);
     expect(v1.price_card).toEqual({
       when: "The buyer asks the price first.", do: [`${RULE}.`, "Ask how many fridges they have."], example: REPLY, not_this: "I can't say yet.",
-      seller_facts: `${RULE}.`, amounts: "not yet",
+      seller_facts: `${RULE}.`, card_amounts: "not yet: say no amount written on this card",
     });
     expect(Object.keys(v1).slice(-2)).toEqual(["price_card", "next"]);
     expect(String(v1.next).endsWith(CLAUSE)).toBe(true);
@@ -109,18 +109,18 @@ describe("price_early facts and the reply figure check (V2 chat)", () => {
     const second = new ScriptedLlm([priceAsked("t1"), say(FIXED)]);
     await runBuyerTurn(db, second, { accountId: acc, conversationId: c.conversationId, text: "Just tell me the price please." });
     const v2 = toolView(second.requests[1]);
-    expect(v2.price_card).toMatchObject({ amounts: "allowed", seller_facts: `${RULE}.` });
+    expect(v2.price_card).toMatchObject({ card_amounts: "allowed", seller_facts: `${RULE}.` });
     expect(String(v2.next)).toMatch(/^give the unit prices .*; this seller's card for a price question: price_card$/);
     // The earlier save, replayed in this turn's history: no card.
     expect(JSON.stringify(second.requests[0].messages)).not.toContain("price_card");
     expect(JSON.stringify((await rows()).map((r) => r.result))).not.toContain("price_card");
   });
 
-  it("up_front: amounts allowed from the first ask; facts only: the card is the facts and amounts", async () => {
+  it("up_front: card_amounts allowed from the first ask; facts only: the card is the facts and card_amounts", async () => {
     const { acc, c } = await account({ unit_prices_when: "up_front" }, { price_early: { facts: [{ text: `${RULE}.` }] } });
     const llm = new ScriptedLlm([priceAsked("t0"), say(FIXED)]);
     await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
-    expect(toolView(llm.requests[1]).price_card).toEqual({ seller_facts: `${RULE}.`, amounts: "allowed" });
+    expect(toolView(llm.requests[1]).price_card).toEqual({ seller_facts: `${RULE}.`, card_amounts: "allowed" });
   });
 
   it("a company with no price_early card or facts: no price_card, next as before", async () => {
@@ -129,7 +129,7 @@ describe("price_early facts and the reply figure check (V2 chat)", () => {
     await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
     const v = toolView(llm.requests[1]);
     expect(v).not.toHaveProperty("price_card");
-    expect(String(v.next)).toBe("ask for Number of fridges in your own words, saying it is so you can give the price");
+    expect(String(v.next)).toBe("ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Number of fridges)");
   });
 
   it("second_ask (default): the first ask's 590 is caught; on the second ask, 590 from the tool's unit prices passes", async () => {

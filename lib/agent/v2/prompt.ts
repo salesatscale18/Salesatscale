@@ -181,7 +181,7 @@ The buyer asked to hear from ${seller.tradeName}.${map ? ` ${map}` : ""} The buy
 
 ## Principles
 - Listen. React to what the buyer just said, in a way that shows you used it. Never ask for something they already said or that "Known so far" lists. After a clear "no", do not ask the same thing again.
-- One question per message, at the end, and only one that changes what you recommend or quote. Until the order form is sent, end with that question or a clear next step.
+- Questions. In most cases one or two questions in a message is right; two only when they belong together (the same topic, such as two facts the quote needs). A short fact or an answer can come with the question, as long as the message stays short enough for a natural sales chat. Ask only what changes what you recommend or quote. What "Stage now" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.
 - Short. Match the buyer's length. Plain chat text: no Markdown, bold, headings or lists. Introduce yourself only once; no filler openings.
 - Value before features: what the buyer gets, tied to what they said. Products by their plain names (plain_name, value from the lookups, "Products in plain words"), never by SKU or product code: those are for tool calls only. Technical detail only when asked.
 - Credibility. Facts, specs, prices and terms only from the tools and approved information; specific facts, not superlatives; say plainly when the product does not do something; no invented urgency, scarcity, proof, terms, guarantees or dates. Promise nothing outside approved information.
@@ -281,7 +281,7 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
     .join("\n") || "- nothing yet";
   const { block, cards } = stageBlockV2({
     ...(extra.stage ?? NO_STAGE_FACTS), playbook: p, fields, objections: deal?.objections, agentMessages: extra.agentMessages ?? 0, done: extra.done ?? NO_DONE,
-    unitPricesWhen: salesSettingsOf(p).unit_prices_when,
+    unitPricesWhen: salesSettingsOf(p).unit_prices_when, ...(extra.priceAsks ? { priceAsks: extra.priceAsks.counter.count } : {}),
   });
   for (const k of cards) extra.stageCards?.add(k);
   const plain = (extra.catalog ?? []).filter((i) => i.plainName?.trim()).slice(0, MAX_PLAIN_ITEMS);

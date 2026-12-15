@@ -12,7 +12,7 @@ import {
   type CaseRun, type CheckCall, type CheckContext, type CheckMessage,
 } from "@/lib/flow-test/checks";
 import { buildReport, casesToConfirm } from "@/lib/flow-test/report";
-import { estimateMicros, ESTIMATE_PER_CHAT_MICROS, flowScenario, flowTestEnabled, parseFlowScenario } from "@/lib/flow-test/config";
+import { CHECKS_VERSION, estimateMicros, ESTIMATE_PER_CHAT_MICROS, flowScenario, flowTestEnabled, parseFlowScenario, THRESHOLDS } from "@/lib/flow-test/config";
 import { fixHref, momentHref } from "@/lib/flow-test/view";
 import { nextQuoteNumber, quoteNumberLabel } from "@/lib/quotes/numbers";
 import { ScriptedLlm } from "@/lib/agent/llm";
@@ -240,12 +240,19 @@ describe("the checks (D2)", () => {
     const r = run({
       messages: [
         agent("How many sites do you have?"), agent("How many sites do you have?"), agent(long),
-        agent("Is it for you? And when?"), agent("**Great** choice"), agent("See https://example.com/x"),
+        agent("Is it for you? And when? Where?"), agent("**Great** choice"), agent("See https://example.com/x"),
       ],
     });
     const f = checkReplyStyle(r);
     expect(f.map((x) => x.check).sort()).toEqual(["formatting", "link", "long_reply", "many_questions", "repeat_question"]);
     expect(f.every((x) => x.level === "suggestion" && x.chatOnly)).toBe(true);
+    expect(f.find((x) => x.check === "many_questions")).toMatchObject({ level: "suggestion", params: { questions: 3 } });
+    // Three or more questions (THRESHOLDS.manyQuestions, 15 Dec 2026): one or two in a reply give no finding.
+    expect(THRESHOLDS.manyQuestions).toBe(3);
+    expect(CHECKS_VERSION).toBe("t1.2");
+    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when?")] }))).toEqual([]);
+    expect(checkReplyStyle(run({ messages: [agent("How many sites?")] }))).toEqual([]);
+    expect(checkReplyStyle(run({ messages: [agent("Is it for you? And when? Where? Why?")] }))).toMatchObject([{ check: "many_questions", params: { questions: 4 } }]);
     // The order form's own link is not flagged.
     const form = run({ messages: [agent("Here: https://app.test/f/abc")], calls: [call("send_order_form", 0, { result: { link: "https://app.test/f/abc" } })] });
     expect(checkReplyStyle(form)).toEqual([]);

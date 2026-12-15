@@ -89,7 +89,7 @@ describe("chat lean: the price question steps (V2 test chat)", () => {
   });
 
   it("first question: the per-turn context and the save's result say to ask for what the quote needs", () => {
-    expect(req(v2Run, 1, 1).system[1]).toContain("## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites");
+    expect(req(v2Run, 1, 1).system[1]).toContain("## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites).");
     const [saved] = lastResults(req(v2Run, 1, 2));
     expect(saved.price_question).toEqual({ asks: 1, missing: ["Business type", "Number of sites"] });
     expect(saved.next).toBe(CHAT_PRICE_NEXT.ask(["Business type", "Number of sites"]));

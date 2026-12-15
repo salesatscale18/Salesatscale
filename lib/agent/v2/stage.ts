@@ -10,10 +10,11 @@ import { withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
 import { priceGateStep } from "../core/flow-engine";
-import { resolveFlow, resolveSteps, stepOn, type FlowStep, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
-import { agentQuestionsAsked, askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, type StageInput } from "../core/stage";
+import { resolveFlow, resolveSteps, stepOn, type Flow, type FlowStep, type StepId, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
+import { askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, stageQuestionsAsked, type StageInput } from "../core/stage";
 import { salePlayLines } from "./sale-cards";
-import { stepCards } from "../step-content";
+import { questionSteps, stepCards, stepContent, stepHomesDiffer, stepOpenQuestions } from "../step-content";
+import { PRICES_ASKED_ONCE_LINE, pricesHeldByAsk } from "./price-ask";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
 export type DoneFlags = {
@@ -86,13 +87,38 @@ function missingLine(d: Detail): string {
   return `Missing for the quote: ${parts.join("; ")}.`;
 }
 
+/**
+ * N1 (owner-approved wording, 14 Dec 2026): a step's own open questions, in a step whose questions differ from the
+ * default homes (a company moved a question into or out of it; lib/agent/step-content.ts). Same group rules as
+ * missingLine: an empty group is left out; nothing open: "nothing".
+ */
+function stepQuestionsLine(open: { notAsked: string[]; askedOnce: string[] }): string {
+  const parts = [
+    open.notAsked.length ? `not asked yet: ${open.notAsked.join(", ")}` : "",
+    open.askedOnce.length ? `asked once (one more ask, in other words): ${open.askedOnce.join(", ")}` : "",
+  ].filter(Boolean);
+  return parts.length ? `To find out in this stage: ${parts.join("; ")}.` : "To find out in this stage: nothing.";
+}
+
+/**
+ * W11 (owner-approved wording, 15 Dec 2026): a step's "helps the pitch" questions not asked yet, in a step whose
+ * questions sit in their default homes (one that differs prints N1, stepQuestionsLine, which lists the same questions:
+ * N1 wins). Asked once, a pitch question is done here and shows under "Asked and not answered". None open: no line.
+ */
+function pitchOpenLine(d: Detail, flow: Flow, stepId: StepId): string | null {
+  const open = stepContent(d.playbook, flow, stepId)?.questions.fields
+    .filter((f) => f.need === "pitch" && !d.fields?.[f.key]?.value?.trim() && askedCount(d.fields, f.key) === 0)
+    .map((f) => f.label) ?? [];
+  return open.length ? `Also open in this stage, helps the pitch (each at most once, never holding up the next step): ${open.join(", ")}.` : null;
+}
+
 /** The step's lines, keyed on its kind (the six built-in kinds; a later kind has no wording yet: no lines). */
 function stepLines(d: Detail, kind: StepKind): string[] {
   const meetingOrHandOff = d.playbook.outcomes.meeting ? "offer a meeting" : "hand off to a person";
   switch (kind) {
     case "open":
       return [
-        "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
+        "This is your first message: who you are, a reaction to what the buyer wrote, and an easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
         "Moves on when: the buyer answers.",
       ];
     case "understand":
@@ -188,13 +214,15 @@ export const PRICES_WITH_QUOTE_LINE = "Prices: only with the quote (lookups show
  * the sales setting (absent: the default); with `with_quote_only` no price is shown before the quote
  * (lib/agent/tools.ts pricesOpen), and the price state says so. The company's stage definitions (the playbook's
  * `stages`, lib/sales-core/stages.ts) are applied last: a renamed title, an edited goal, extra questions; with none
- * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages).
+ * the block is as before, byte for byte. A stored `skip` is ignored (resolveStages). `priceAsks` (V2 chat turns only):
+ * the buyer's price questions counted by the app; with it, the price line follows the price step (pricesHeldByAsk).
  */
-export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen; hideCards?: ReadonlySet<PlayKey> }): { block: string; missingForQuote: string[]; cards: PlayKey[] } {
-  const s = deriveStage(input);
-  const questionsAsked = agentQuestionsAsked(input.fields);
+export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWhen?: UnitPricesWhen; hideCards?: ReadonlySet<PlayKey>; priceAsks?: number }): { block: string; missingForQuote: string[]; cards: PlayKey[] } {
+  // Chat: a step counts only its own questions when a company moved one (lib/agent/step-content.ts; unchanged otherwise).
+  const s = deriveStage({ ...input, stepQuestions: true });
   const asked = priceAsked(input.fields);
   const budget = questionBudgetOf(input.playbook);
+  const questionsAsked = stageQuestionsAsked({ ...input, stepQuestions: true }, budget);
   const d: Detail = { ...input, missing: s.missingForQuote, asked, questionsAsked, budget, variant: s.step.variant };
   // The version's flow (deriveStage read it the same way): which steps are on, and the price gate's step.
   const flow = resolveFlow(input.playbook.flow);
@@ -212,15 +240,25 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
     lines.push(text);
     cards.push(k);
   }
+  // A step before the quote whose questions were moved (WP4): its own open questions (N1), not the quote's list, unless
+  // the buyer asked the price (then the price step gathers what the quote needs: "Missing for the quote").
+  const questionStep = !asked && questionSteps(flow).some((q) => q.id === s.step.id);
+  const ownQuestions = questionStep && stepHomesDiffer(input.playbook.fields, flow, s.step.id);
   if (kind !== "order_form" && kind !== "after" && !(kind === "quote_close" && input.quote !== "none")) {
-    if (s.missingForQuote.length) lines.push(missingLine(d));
+    if (ownQuestions) lines.push(stepQuestionsLine(stepOpenQuestions(input.playbook.fields, flow, s.step.id, input.fields)));
+    else if (s.missingForQuote.length) lines.push(missingLine(d));
     else lines.push("Missing for the quote: nothing.");
+    // W11: the step's open "helps the pitch" questions, where N1 is not printed (the same condition, homes unchanged).
+    const pitch = questionStep && !ownQuestions ? pitchOpenLine(d, flow, s.step.id) : null;
+    if (pitch) lines.push(pitch);
     const unanswered = askedNotAnswered(input.playbook, input.fields);
     if (unanswered.length) lines.push(`Asked and not answered: ${unanswered.join("; ")}.`);
   }
   if (input.unitPricesWhen === "with_quote_only" && input.quote === "none") lines.push(PRICES_WITH_QUOTE_LINE);
   else {
-    lines.push(s.pricesAllowed ? "Prices: allowed (from the tools)."
+    // V2 chat (`priceAsks`, the app's count): a price question alone opens prices only with the price step (P1, 14 Dec 2026).
+    const held = input.priceAsks !== undefined && s.pricesAllowed && pricesHeldByAsk({ ...input, stepQuestions: true }, input.priceAsks, input.unitPricesWhen);
+    lines.push(held ? PRICES_ASKED_ONCE_LINE : s.pricesAllowed ? "Prices: allowed (from the tools)."
       : recommendGates ? "Prices: not yet (lookups withhold them until the buyer confirms or asks the price)." : PRICES_NOT_YET_FLOW_LINE);
   }
   const open = openObjections(input.objections);

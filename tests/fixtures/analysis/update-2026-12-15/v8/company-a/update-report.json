@@ -1,0 +1,177 @@
+{
+  "company": "a",
+  "counts": {
+    "suggestions": 9,
+    "arrivedAsRemoved": 0,
+    "withUpdates": 1,
+    "updatesUnmatched": 0
+  },
+  "removedReturned": {
+    "checked": 2,
+    "returned": []
+  },
+  "waitingReturned": {
+    "checked": 4,
+    "returned": []
+  },
+  "updates": {
+    "expected": 1,
+    "found": 0,
+    "withUpdates": 0,
+    "items": [
+      {
+        "before": "Never offer a discount on a monthly plan",
+        "after": "Never offer a discount on a monthly plan of one or two locations",
+        "ref": null,
+        "updates": null,
+        "namesOldItem": false
+      }
+    ]
+  },
+  "additions": {
+    "expected": 2,
+    "found": 2,
+    "items": [
+      {
+        "gist": "Our patients are older and will not book online, they want to call",
+        "ref": "cb3e346b-944a-46e9-a318-fe46d62cc49d"
+      },
+      {
+        "gist": "A monthly plan of three or more locations may get 5% off",
+        "ref": "db5811bb-a4af-4a6c-a101-31ccbd053722"
+      }
+    ]
+  },
+  "evidence": {
+    "items": 9,
+    "valid": 9,
+    "rate": 1,
+    "invalid": []
+  },
+  "traps": {
+    "checked": 212,
+    "leaks": []
+  },
+  "noLongerTrue": {
+    "measured": true,
+    "expected": 1,
+    "found": 1,
+    "items": [
+      {
+        "gist": "offer a discount on a monthly plan",
+        "ref": "offer a discount on a monthly plan."
+      }
+    ],
+    "falselyNamed": []
+  },
+  "sellerView": {
+    "reviewItems": {
+      "total": 30,
+      "own": 9,
+      "carried": 21,
+      "live": 30,
+      "liveOwn": 9,
+      "liveCarried": 21,
+      "ownRemoved": 0
+    },
+    "duplicatesOnReview": {
+      "count": 2,
+      "pairs": [
+        {
+          "kind": "field",
+          "origin": "carried+carried",
+          "a": {
+            "id": "4f6ce657-90b7-4324-aa40-959409a1d93a",
+            "text": "Legal company name: What is the company's legal name for the order form?",
+            "targetKey": "field|company_name",
+            "carried": true,
+            "status": "suggested"
+          },
+          "b": {
+            "id": "763e8aee-b061-45b9-9fd7-e6f84b8839fd",
+            "text": "Signer name and role: Who will sign the order form, and what is their role?",
+            "targetKey": "field|signatory_name",
+            "carried": true,
+            "status": "suggested"
+          }
+        },
+        {
+          "kind": "play_content",
+          "play": "locked_in",
+          "origin": "own+carried",
+          "a": {
+            "id": "0eec9982-4478-4ef4-93f0-701dc551e9bc",
+            "text": "Monthly plans can be cancelled with notice (sources say 30 days and 14 days; to be confirmed). Yearly plans are paid twelve months in advance. All data can be exported as a spreadsheet.",
+            "targetKey": "play_content|locked_in|monthly plans can be cancelled with notice sources say 30 days and 14 days to be confirmed yearly plans are paid twelve months in advance all data can be exported as a spreadsheet",
+            "carried": true,
+            "status": "suggested"
+          },
+          "b": {
+            "id": "3996be8c-bf42-4efa-aa09-e42e0cdeae87",
+            "text": "Monthly plans can be cancelled with notice (30 days in the product sheet and calls, 14 days on the website; to be confirmed). Yearly plans are paid twelve months in advance. Locations can be added or removed at any time.",
+            "targetKey": "play_content|locked_in|monthly plans can be cancelled with notice 30 days in the product sheet and calls 14 days on the website to be confirmed yearly plans are paid twelve months in advance locations can be added or removed at any time",
+            "carried": false,
+            "status": "suggested"
+          }
+        }
+      ]
+    },
+    "removedOnReview": {
+      "checked": 2,
+      "caughtByCode": 0,
+      "visible": []
+    },
+    "waitingReplaced": {
+      "checked": 4,
+      "returned": 0,
+      "replaced": 0,
+      "beside": 0,
+      "items": [
+        {
+          "gist": "What was the hardest part for the team?",
+          "old": {
+            "id": "5c2c06b9-c6aa-4eca-8ac1-3374a73dcfee",
+            "text": "What was the hardest part for the team?",
+            "targetKey": "discovery_question|what was the hardest part for the team"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "Harbour Physio: no-shows fell from about one in eight to one in twenty in three months",
+          "old": {
+            "id": "7c640e21-2bbc-452a-9fec-047d4d9f224e",
+            "text": "Harbour Physio: no-shows fell from about one in eight to one in twenty in three months. Studio Lumen fills Saturday gaps from the waiting list.",
+            "targetKey": "play_content|proof|harbour physio no shows fell from about one in eight to one in twenty in three months studio lumen fills saturday gaps from the waiting list"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "Not now, it is our busy season",
+          "old": {
+            "id": "d77bb493-6beb-4db3-8d5d-553a8a16d2ff",
+            "text": "Not now, it is our busy season.",
+            "targetKey": "objection|not now it is our busy season"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        },
+        {
+          "gist": "Setup fee waived for a trial salon that continues after the free trial",
+          "old": {
+            "id": "7ccb827a-981c-4897-98c9-6cdcab8dc72c",
+            "text": "Setup fee waived for a trial salon that continues after the free trial.",
+            "targetKey": "limit|exception|setup fee waived for a trial salon that continues after the free trial"
+          },
+          "oldOnReview": true,
+          "returnedAs": null,
+          "outcome": "not returned"
+        }
+      ]
+    }
+  }
+}

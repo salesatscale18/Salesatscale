@@ -95,6 +95,40 @@ describe("(a) the call's stage swaps keyed on the step's kind", () => {
     expect(quoteFlowInstructions(text)).toBe(`## Rules\n${PRICES_ALLOWED_LINE}\n\n${orderBlock(4).replace(PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE)}`);
     expect(quoteFlowStage(orderBlock(4)).block).toBe(orderBlock(4).replace(PRICES_ALLOWED_LINE, PRICES_FROM_QUOTE_LINE));
   });
+  it("Open with the price asked and no quote: the before-quote prices line on both blocks, any flow; prices only", async () => {
+    const openBlock = (prices: string) => `## Stage now: 1 Open\nDo: this is your first message.\nStill missing for a quote: Number of sites.\n${prices}`;
+    const asked = openBlock(PRICES_ALLOWED_LINE);
+    const swapped = openBlock(PRICES_FROM_QUOTE_LINE);
+    // Open is step 1 in every flow: read by its header (Understand off, Recommend off, the default) or given by its kind.
+    for (const at of [{}, { steps: DEFAULT_CALL_STEPS }, { steps: NO_UNDERSTAND }, { steps: NO_RECOMMEND }, { kind: "open" as const, steps: NO_UNDERSTAND }]) {
+      expect(quoteFlowStage(asked, at)).toEqual({ block: swapped, lines: [] });
+      expect(quoteFlowInstructions(`## Rules\n${PRICES_ALLOWED_LINE}\n\n${asked}`, at.steps)).toBe(`## Rules\n${PRICES_ALLOWED_LINE}\n\n${swapped}`);
+    }
+    // No price asked ("Prices: not yet"): only the generic sentence swap, the line stays "not yet".
+    const notYet = openBlock(`Prices: not yet. State no price and no total. ${STAGE_SWAPS[1].from}`);
+    expect(quoteFlowStage(notYet, { steps: NO_UNDERSTAND }).block).toBe(openBlock(`Prices: not yet. State no price and no total. ${STAGE_SWAPS[1].to}`));
+    // Prices only: what a quote needs is not said on Open (no read).
+    let reads = 0;
+    expect(await guardedStageHints(asked, async () => { reads++; return needs(); }, { steps: NO_UNDERSTAND })).toEqual([]);
+    expect(reads).toBe(0);
+  });
+  it("Open as deriveStage writes it (Understand off, the price asked before any agent line): the before-quote prices line", () => {
+    const pb = { ...defaultPlaybook("Acme", 700), fields: [{ key: "sites", label: "Number of sites", stage: "before_quote" }] } as Playbook;
+    const asked = { _price_asked: { value: "yes", provenance: "buyer" as const, updatedAt: "2026-12-15T00:00:00Z" } };
+    const flow = { v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(id === "understand" ? { on: false } : {}) })) };
+    for (const playbook of [pb, { ...pb, flow } as Playbook]) {
+      const st = deriveStage({ ...NO_STAGE_FACTS, playbook, fields: asked, objections: null, agentMessages: 0 });
+      expect(st.step.kind).toBe("open");
+      expect(st.instruction).toContain(PRICES_ALLOWED_LINE);
+      const steps = callStepsOf(playbook);
+      expect(steps.some((x) => x.kind === "understand")).toBe(playbook === pb);
+      const block = GUARDED_PROFILE.stageText(st.instruction);
+      for (const out of [quoteFlowStage(block, { kind: st.step.kind, steps }).block, quoteFlowStage(block, { steps }).block, quoteFlowInstructions(block, steps)]) {
+        expect(out).toContain(PRICES_FROM_QUOTE_LINE);
+        expect(out).not.toContain(PRICES_ALLOWED_LINE);
+      }
+    }
+  });
   it("a renamed step keeps its swaps (the kind, never the title)", () => {
     const renamed = quoteBlock(4).replace("Quote and close", "Price and close");
     expect(quoteFlowStage(renamed).lines).toEqual([QUOTE_STRAIGHT_LINE]);

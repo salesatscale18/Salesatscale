@@ -87,7 +87,7 @@ export const CARD_STEP_WHEN: Partial<Record<PlayKey, readonly string[]>> = {
  * The objection method, condensed (the old prompt's "### Objections" section, core/design.ts objectionMethod): it now
  * comes with the card, first, so it is read when an objection is handled and not before.
  */
-export const OBJECTION_METHOD = "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.";
+export const OBJECTION_METHOD = "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.";
 
 type CardStep = { step: number; move: string; when: string | null; done: boolean };
 

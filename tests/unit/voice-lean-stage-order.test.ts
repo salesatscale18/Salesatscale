@@ -19,7 +19,8 @@ import { PRICES_ALLOWED_LINE, QUOTE_STRAIGHT_LINE, quoteFlowInstructions, RECOMM
 import { QUOTE_NEEDS_LINE } from "@/lib/voice-guarded/stage-hints";
 import { describedInstructions, STAGE_EXAMPLE_SWAPS } from "@/lib/voice-guarded/wording";
 import { callStageText } from "@/lib/voice/call-stage";
-import { DEFAULT_CALL_STEPS } from "@/lib/voice/call-steps";
+import { callStepsOf, DEFAULT_CALL_STEPS } from "@/lib/voice/call-steps";
+import { SALES_STAGE_IDS } from "@/lib/sales-core";
 
 const at = "2026-11-17T10:00:00.000Z";
 const said = (value: string): DealFieldValue => ({ value, provenance: "buyer", updatedAt: at });
@@ -57,8 +58,10 @@ const PRICE_ASKED: Partial<StageInput> = { fields: { [PRICE_ASKED_KEY]: said("ye
 const UNDERSTAND: Partial<StageInput> = { fields: { ...askedTimes("current", 1) } };
 const CONFIRMED = { sites: said("3"), [RECOMMENDATION_CONFIRMED_KEY]: said("yes") };
 
-/** One scenario per step a call words (Understand, Recommend, Quote and close, Order form), with and without a price question. */
+/** One scenario per step a call words (Open, Understand, Recommend, Quote and close, Order form), with and without a price question. */
 const STEPS: Record<string, Partial<StageInput>> = {
+  "open": { agentMessages: 0 },
+  "open, price asked": { agentMessages: 0, fields: { [PRICE_ASKED_KEY]: said("yes") } },
   "understand": UNDERSTAND,
   "understand, price asked": PRICE_ASKED,
   "recommend": { agentMessages: 3, fields: { sites: said("3") } },
@@ -157,7 +160,7 @@ describe("lean stage swaps after the call wording (tool results and instructions
         expect(upFront.split("\n"), `${name} (${when})`).toEqual(result.split("\n").filter((l) => !toolResultOnly(l)));
       }
       // Before a quote with prices open: the lean "from the quote" line for that setting, on both.
-      for (const name of ["understand, price asked", "recommend, price asked", "quote, a field asked twice", "quote, nothing missing"]) {
+      for (const name of ["open, price asked", "understand, price asked", "recommend, price asked", "quote, a field asked twice", "quote, nothing missing"]) {
         expect(pricesLines(instructionsBlock(STEPS[name]!, true, when)), `${name} (${when})`).toEqual([LEAN_FROM_QUOTE[when ?? "second_ask"]]);
       }
     }
@@ -165,6 +168,28 @@ describe("lean stage swaps after the call wording (tool results and instructions
     expect(instructionsBlock(ASKED_TWICE, true, "with_quote_only")).not.toContain("unit prices");
     expect(pricesLines(instructionsBlock(STEPS["quote waiting for approval"]!))).toEqual([PRICES_ALLOWED_LINE]);
     expect(pricesLines(instructionsBlock(STEPS["order form"]!))[0]).toMatch(/^Prices: state a price only from the quote result/);
+  });
+
+  it("Open, the price asked before any agent line (no quote): the setting's before-quote line on both, Understand off too", async () => {
+    const noUnderstand = { ...pb, flow: { v: 1, steps: SALES_STAGE_IDS.map((id) => ({ id, kind: id, ...(id === "understand" ? { on: false } : {}) })) } } as Playbook;
+    for (const playbook of [pb, noUnderstand]) {
+      const steps = callStepsOf(playbook);
+      expect(steps.some((x) => x.kind === "understand")).toBe(playbook === pb);
+      const st = deriveStage({ ...NO_STAGE_FACTS, playbook, fields: { [PRICE_ASKED_KEY]: said("yes") }, agentMessages: 0 });
+      expect(st.step.kind).toBe("open");
+      expect(pricesLines(st.instruction)).toEqual([PRICES_ALLOWED_LINE]);
+      for (const when of ["second_ask", "up_front", "with_quote_only"] as const) {
+        // The tool result (the engine's kind; update_deal_state's own block: read by its header) and the instructions.
+        for (const kind of [st.step.kind, null]) {
+          const called = await GUARDED_PROFILE.stageForCall!(GUARDED_PROFILE.stageText(st.instruction), noNeeds, { kind, steps });
+          expect(pricesLines(callStageText(leanStage(called, when), steps)), `${when} ${kind}`).toEqual([LEAN_FROM_QUOTE[when]]);
+          // Open gets the prices line only: no quote-flow line, nothing on what a quote needs.
+          expect(called.split("\n").filter(toolResultOnly)).toEqual([]);
+        }
+        const upFront = leanStage(describedInstructions(quoteFlowInstructions(GUARDED_PROFILE.stageText(st.instruction), steps), playbook), when);
+        expect(pricesLines(upFront), when).toEqual([LEAN_FROM_QUOTE[when]]);
+      }
+    }
   });
 
   it("a reconnect's instructions (the stage block, then the conversation so far): only the stage block's prices line changes", () => {

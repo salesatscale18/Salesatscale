@@ -1,0 +1,288 @@
+{
+  "company": "b",
+  "sourceIds": {
+    "website": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+    "note": "0a1fe757-d9bd-474b-8fb8-260842c31e7a",
+    "call-1": "043cdd6c-6540-457b-aacc-7e9eddc74771",
+    "call-2": "60f2b2b9-8bb4-439a-aaab-4d7027346173",
+    "call-3": "66ce7373-aaf5-40f1-8333-14cbb334c99d",
+    "call-4": "520abf2c-8e15-4809-8c22-be98be1f2d66",
+    "call-5": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4"
+  },
+  "calls": [
+    {
+      "tool": "record_facts",
+      "input": {
+        "facts": [
+          {
+            "topic": "Process",
+            "statement": "A structured quote arrives within 7 working days after the survey.",
+            "language": "he",
+            "customer_specific": false,
+            "known_fact_id": "K12",
+            "evidence": [
+              {
+                "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+                "locator": "/process",
+                "quote": "הצעה מסודרת תוך 7 ימי עבודה"
+              }
+            ]
+          },
+          {
+            "topic": "Roof rental",
+            "statement": "A roof rental contract is signed for 25 years, and the rent is paid once a year.",
+            "language": "he",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+                "locator": "/faq",
+                "quote": "חוזה השכרת גג נחתם ל-25 שנה. דמי השכירות משולמים פעם בשנה."
+              }
+            ]
+          },
+          {
+            "topic": "Roof condition",
+            "statement": "If a roof replacement is near, the company recommends replacing the roof before installation; if the roof is in good condition, there is no reason to wait.",
+            "language": "he",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+                "locator": "00:24",
+                "quote": "אם ההחלפה קרובה, נמליץ להחליף לפני ההתקנה, ואם הגג במצב טוב, אין סיבה לחכות."
+              }
+            ]
+          },
+          {
+            "topic": "Pricing terms",
+            "statement": "The price is given only after the survey, because without seeing the roof and electrical panel the number would not be correct.",
+            "language": "he",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+                "locator": "00:40",
+                "quote": "בלי לראות את הגג ואת לוח החשמל המספר לא יהיה נכון"
+              }
+            ]
+          }
+        ],
+        "contradictions": [],
+        "gaps": [
+          {
+            "topic": "Pricing",
+            "question": "What is the typical price range per kilowatt for purchase?"
+          },
+          {
+            "topic": "Roof rental",
+            "question": "How much annual rent is paid in roof rental?"
+          },
+          {
+            "topic": "Proof",
+            "question": "Which customers or reference projects can be shown?"
+          },
+          {
+            "topic": "Financing",
+            "question": "Is financing available for purchase?"
+          },
+          {
+            "topic": "Process",
+            "question": "What happens at the end of the 25-year roof rental contract?"
+          },
+          {
+            "topic": "Process",
+            "question": "Is quote time 7 or 10 working days?"
+          }
+        ],
+        "source_about": [
+          {
+            "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+            "about": "Company website, solar services, process"
+          },
+          {
+            "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+            "about": "Call with printing house lead"
+          }
+        ],
+        "customer_specific": [
+          {
+            "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+            "locator": "00:05",
+            "note": "Printing house's roof size, machines and plan to replace the roof are about one customer."
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 5846,
+        "outputTokens": 1167,
+        "cacheReadTokens": 9001,
+        "cacheWriteTokens": 0
+      }
+    },
+    {
+      "tool": "record_playbook",
+      "input": {
+        "goal": {
+          "text": "",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "0a1fe757-d9bd-474b-8fb8-260842c31e7a",
+              "locator": "note",
+              "quote": "מטרת כל שיחה היא פגישת סקר בעסק עם מהנדס."
+            }
+          ]
+        },
+        "fields": [
+          {
+            "key": "roof_material",
+            "label": "Roof type and condition",
+            "label_he": "סוג הגג ומצבו",
+            "stage": "before_quote",
+            "example_question": "What is the roof made of, and what condition is it in?",
+            "example_question_he": "ממה עשוי הגג ומה מצבו?",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+                "locator": "00:12",
+                "quote": "ממה עשוי הגג?"
+              }
+            ]
+          }
+        ],
+        "objections": [
+          {
+            "objection": "Our roof will be replaced in a few years, maybe it's better to wait.",
+            "objection_he": "אנחנו מתכננים להחליף את הגג בעוד כמה שנים, אולי עדיף לחכות",
+            "answer": "The engineer checks the roof at the survey. If replacement is near, we recommend replacing before installation; if the roof is in good condition, there is no reason to wait.",
+            "answer_he": "בפגישת הסקר המהנדס בודק את מצב הגג. אם ההחלפה קרובה, נמליץ להחליף לפני ההתקנה, ואם הגג במצב טוב אין סיבה לחכות.",
+            "outcome": "Survey dates sent in the call",
+            "evidence": [
+              {
+                "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+                "locator": "00:24",
+                "quote": "אם ההחלפה קרובה, נמליץ להחליף לפני ההתקנה, ואם הגג במצב טוב, אין סיבה לחכות."
+              }
+            ]
+          }
+        ],
+        "limits": [
+          {
+            "rule": "The 25-year roof rental contract pays rent once a year.",
+            "rule_he": "",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+                "locator": "/faq",
+                "quote": "חוזה השכרת גג נחתם ל-25 שנה. דמי השכירות משולמים פעם בשנה."
+              }
+            ]
+          },
+          {
+            "rule": "Offer a survey meeting in every conversation; the goal of every call is a survey with an engineer.",
+            "rule_he": "",
+            "setting": "offer_meeting",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "In every conversation, since no quote is given without a survey.",
+            "evidence": [
+              {
+                "source_id": "0a1fe757-d9bd-474b-8fb8-260842c31e7a",
+                "locator": "note",
+                "quote": "מטרת כל שיחה היא פגישת סקר בעסק עם מהנדס."
+              }
+            ]
+          }
+        ],
+        "tone": {
+          "text": "",
+          "text_he": "",
+          "evidence": [
+            {
+              "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+              "locator": "00:40",
+              "quote": "את המחיר אני נותן רק אחרי הסקר"
+            }
+          ]
+        },
+        "never": [],
+        "discovery_questions": [],
+        "opener": {
+          "leads_ask_about": "a solar system for your business roof",
+          "topics": [
+            {
+              "text": "a solar system for your business roof",
+              "text_he": "מערכת סולארית לגג העסק"
+            },
+            {
+              "text": "roof rental",
+              "text_he": "השכרת גג"
+            },
+            {
+              "text": "payback on buying a system",
+              "text_he": "החזר ההשקעה ברכישה"
+            }
+          ],
+          "opening_question": "What does the roof look like: size, type, and who owns it?",
+          "opening_question_he": "איך נראה הגג: גודל, סוג ומי הבעלים?",
+          "evidence": [
+            {
+              "source_id": "cee6d58d-02c9-47de-a196-e2b9e1fdb2c4",
+              "locator": "00:00",
+              "quote": "השארת פרטים לגבי מערכת סולארית לבית הדפוס."
+            }
+          ]
+        },
+        "play_content": [
+          {
+            "play": "price_early",
+            "content": "No price before the survey. A structured quote follows within 7 working days after the survey, with system size, expected yearly production and the purchase price or rent.",
+            "evidence": [
+              {
+                "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+                "locator": "/process",
+                "quote": "הצעה מסודרת תוך 7 ימי עבודה"
+              }
+            ],
+            "updates": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent."
+          }
+        ],
+        "play_cards": [],
+        "catalog_items": [],
+        "no_longer_true": [
+          {
+            "kind": "play_content",
+            "text": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent.",
+            "why": "The website now says the quote arrives within 7 working days.",
+            "evidence": [
+              {
+                "source_id": "5493e7b2-2425-4d48-aafe-ca19f5e64e6d",
+                "locator": "/process",
+                "quote": "הצעה מסודרת תוך 7 ימי עבודה"
+              }
+            ]
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 16832,
+        "outputTokens": 1951,
+        "cacheReadTokens": 9001,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}

@@ -4,8 +4,8 @@
     "normal_path": {
       "title": "Details, recommendation confirmed, check_fit, create_quote, order form sent",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -22,9 +22,9 @@
           },
           "price_block": null,
           "requests": [
-            "362c3132d64cea58",
-            "05354709640ba1b3",
-            "83fb4f01a12ecdec"
+            "c8e77c8d8a5b4673",
+            "2826b6fffc3c4d8a",
+            "5b5c40f958d6123c"
           ],
           "calls": [
             "update_deal_state",
@@ -108,10 +108,10 @@
           },
           "price_block": null,
           "requests": [
-            "204fe94686b70efe",
-            "48336d81efba2330",
-            "01c135b8b7e17a50",
-            "f2e89d7a300e4345"
+            "2d7a3caf28c3ab03",
+            "06c0d0001d99aa6b",
+            "584c709de3dc052e",
+            "2b3870fb2076ac7e"
           ],
           "calls": [
             "update_deal_state",
@@ -273,13 +273,13 @@
           "status": "replied",
           "reply": "Here it is: fill in your company details, sign and pay.\n<url>",
           "context": {
-            "chars": 1499,
-            "sha256": "f043bcf7c7626b70"
+            "chars": 1595,
+            "sha256": "61f4117ba150f5ae"
           },
           "price_block": null,
           "requests": [
-            "18a62282560fdbaa",
-            "ae3b539c5b8a07b2"
+            "bb3f11b5c3b4388a",
+            "ad0f9d3042d35e26"
           ],
           "calls": [
             "send_order_form"
@@ -302,8 +302,8 @@
     "price_twice": {
       "title": "Price asked twice before the details: first what is missing, then the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -315,13 +315,13 @@
           "status": "replied",
           "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1550,
-            "sha256": "7566bd20a06b1f4a"
+            "chars": 1606,
+            "sha256": "a69688a21d17bfc8"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "e3d298aff3ed2f94",
-            "ff4b30491abe9751"
+            "9054d15730a98d15",
+            "a3055dcd57b610bf"
           ],
           "calls": [
             "update_deal_state"
@@ -352,8 +352,8 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -363,13 +363,13 @@
           "status": "replied",
           "reply": "Sure: a fridge sensor is ₪500.00 each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1940,
-            "sha256": "666b90bb225bd880"
+            "chars": 1995,
+            "sha256": "19397501d209afb0"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "949ae5aab6ee6b54",
-            "3b9dcdd52f9c0539"
+            "131f884ac5d2ed6d",
+            "9e4c9f669df18479"
           ],
           "calls": [
             "update_deal_state"
@@ -422,7 +422,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -432,14 +432,14 @@
           "status": "replied",
           "reply": "Here is your quote. Shall I send the order form?",
           "context": {
-            "chars": 1888,
-            "sha256": "3571d1f5551fcfc5"
+            "chars": 1943,
+            "sha256": "0c52589241774c1e"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "7f4016706cf9e425",
-            "f89920b0967646d5",
-            "e3e17592a7c61db7"
+            "c3cd2e03b67b4266",
+            "71325a69ee11bd77",
+            "9525e63c4ed2531c"
           ],
           "calls": [
             "update_deal_state",
@@ -511,8 +511,8 @@
     "too_expensive_twice": {
       "title": "\"Too expensive\" twice after the quote: the objection saved, its card, then check_offer on the second",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -529,9 +529,9 @@
           },
           "price_block": null,
           "requests": [
-            "362c3132d64cea58",
-            "c0ce2e7d83037684",
-            "a2cde6fe86903462"
+            "c8e77c8d8a5b4673",
+            "b694132c0a37b64b",
+            "ebbf5d150408ebc9"
           ],
           "calls": [
             "update_deal_state",
@@ -615,10 +615,10 @@
           },
           "price_block": null,
           "requests": [
-            "204fe94686b70efe",
-            "57a56d0463367815",
-            "340f5b44de3f4dec",
-            "6e1dcf41d82f39be"
+            "2d7a3caf28c3ab03",
+            "82e88cc14926c612",
+            "712ac06732aac705",
+            "83bcaae98cccf5b7"
           ],
           "calls": [
             "update_deal_state",
@@ -780,13 +780,13 @@
           "status": "replied",
           "reply": "I understand. Is it the total, or more than you planned to spend on this?",
           "context": {
-            "chars": 1499,
-            "sha256": "f043bcf7c7626b70"
+            "chars": 1595,
+            "sha256": "61f4117ba150f5ae"
           },
           "price_block": null,
           "requests": [
-            "68f70831d14668bd",
-            "7eee6656e789f37d"
+            "d2b98001c650b5ea",
+            "268f0a82123e1170"
           ],
           "calls": [
             "update_deal_state"
@@ -810,7 +810,7 @@
                 "still_needed_before_quote": [],
                 "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive for us\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
-                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "method": "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
                   "concern": "\"Too expensive\"",
                   "buyer_words": "too expensive for us",
@@ -863,14 +863,14 @@
           "status": "replied",
           "reply": "I can take a little off the one-time charges. Shall I update the quote?",
           "context": {
-            "chars": 4818,
-            "sha256": "a83f8ba1d426b5d4"
+            "chars": 4886,
+            "sha256": "6518359768a8b4df"
           },
           "price_block": null,
           "requests": [
-            "0a6cf9b07d283314",
-            "870e19209d42ce54",
-            "b381ec228b8d760e"
+            "b816da93938e65b9",
+            "03ade913ca5a4ffb",
+            "83738d9d3e32c7f5"
           ],
           "calls": [
             "update_deal_state",
@@ -896,7 +896,7 @@
                 "still_needed_before_quote": [],
                 "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"still too expensive, can you do better\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
-                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "method": "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
                   "concern": "\"Too expensive\"",
                   "buyer_words": "still too expensive, can you do better",
@@ -1019,8 +1019,8 @@
     "vat_question": {
       "title": "The buyer asks whether the quote includes VAT: the catalog's figures with the VAT apart",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1037,9 +1037,9 @@
           },
           "price_block": null,
           "requests": [
-            "362c3132d64cea58",
-            "ee504218e7614855",
-            "645eed6978dd44cf"
+            "c8e77c8d8a5b4673",
+            "f20a8ec4f82a2d0a",
+            "2bacf4f3f5bfa7bd"
           ],
           "calls": [
             "update_deal_state",
@@ -1123,10 +1123,10 @@
           },
           "price_block": null,
           "requests": [
-            "204fe94686b70efe",
-            "6b4b0154bbeeaebf",
-            "961ef6c794b50186",
-            "5aba266798ba63c6"
+            "2d7a3caf28c3ab03",
+            "63621a91243884e2",
+            "133c49ff1201083f",
+            "29608f24b00bfda5"
           ],
           "calls": [
             "update_deal_state",
@@ -1288,13 +1288,13 @@
           "status": "replied",
           "reply": "The totals on the quote include VAT at 18%. Shall I send the order form?",
           "context": {
-            "chars": 1499,
-            "sha256": "f043bcf7c7626b70"
+            "chars": 1595,
+            "sha256": "61f4117ba150f5ae"
           },
           "price_block": null,
           "requests": [
-            "3a66d0b19baa0c3a",
-            "d355307079ac0448"
+            "79b3d228981dcfbf",
+            "c3f800ebd7eb1b00"
           ],
           "calls": [
             "search_catalog"
@@ -1376,8 +1376,8 @@
     "volume_near_tier": {
       "title": "A quantity that reaches a volume price (12 sensors, a price from 10), price asked twice: the unit prices with that tier",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1389,13 +1389,13 @@
           "status": "replied",
           "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1550,
-            "sha256": "7566bd20a06b1f4a"
+            "chars": 1606,
+            "sha256": "a69688a21d17bfc8"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "535802b922ba5991",
-            "8571725438ba3d12"
+            "5613a1b174c1fa32",
+            "75e6122a0d9b7973"
           ],
           "calls": [
             "update_deal_state"
@@ -1426,8 +1426,8 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -1437,13 +1437,13 @@
           "status": "replied",
           "reply": "A fridge sensor is ₪500.00 each, less from 10 sensors. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1940,
-            "sha256": "666b90bb225bd880"
+            "chars": 1995,
+            "sha256": "19397501d209afb0"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "29901a771e20fb86",
-            "2cddc1a95512dca1"
+            "1e15af46ac9ce9ff",
+            "5172835632cecc20"
           ],
           "calls": [
             "update_deal_state"
@@ -1499,7 +1499,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -1509,8 +1509,8 @@
     "callback_when_stuck": {
       "title": "Stuck on price after the quote: the answers run out, the buyer cannot decide, a call back is requested",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1527,9 +1527,9 @@
           },
           "price_block": null,
           "requests": [
-            "362c3132d64cea58",
-            "63dedf30a9644c54",
-            "a831324669aae34b"
+            "c8e77c8d8a5b4673",
+            "f2791fe0164788d4",
+            "a7af793cc0762ee2"
           ],
           "calls": [
             "update_deal_state",
@@ -1613,10 +1613,10 @@
           },
           "price_block": null,
           "requests": [
-            "204fe94686b70efe",
-            "fafd134c2f6860d0",
-            "2e807264ac3a8a81",
-            "27bcc0345d36d156"
+            "2d7a3caf28c3ab03",
+            "dd282d890b6147fe",
+            "1ec6dcc9d69a0973",
+            "d50b20907296eafe"
           ],
           "calls": [
             "update_deal_state",
@@ -1778,13 +1778,13 @@
           "status": "replied",
           "reply": "I hear you. Is it the total, or more than you planned for this?",
           "context": {
-            "chars": 1499,
-            "sha256": "f043bcf7c7626b70"
+            "chars": 1595,
+            "sha256": "61f4117ba150f5ae"
           },
           "price_block": null,
           "requests": [
-            "6fc475778f3a30db",
-            "3484f9f897a3186f"
+            "4de68d4afa7ac93c",
+            "9befa8090f011caa"
           ],
           "calls": [
             "update_deal_state"
@@ -1808,7 +1808,7 @@
                 "still_needed_before_quote": [],
                 "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"too expensive\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
-                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "method": "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
                   "concern": "\"Too expensive\"",
                   "buyer_words": "too expensive",
@@ -1861,13 +1861,13 @@
           "status": "replied",
           "reply": "Would a short call with someone from our team help you decide?",
           "context": {
-            "chars": 4804,
-            "sha256": "084370112bf36f14"
+            "chars": 4872,
+            "sha256": "fc48718addd76ca6"
           },
           "price_block": null,
           "requests": [
-            "543d33814152dedd",
-            "81c5470dfee46576"
+            "f22eed505185804c",
+            "460e0b6c2499ad38"
           ],
           "calls": [
             "update_deal_state"
@@ -1892,7 +1892,7 @@
                 "still_needed_before_quote": [],
                 "stage": "## Stage now: 5 Order form\nThe quote is in the chat. When the buyer agrees, send_order_form. A change of need: a new quote at once, no new recommendation.\nMoves on when: the link is sent.\nPrices: allowed (from the tools).\nOpen objection: \"Too expensive\" (\"only 4,000, can't decide now\"). The stage waits until it is settled or dropped.\n## Already done\n- Recommendation given: yes\n- Quote made: yes (T-<n>)\n- Price offer made: no\n- Order form offered: yes; sent: no\n- Booking card in the chat: no",
                 "objection_card": {
-                  "method": "Acknowledge it in one short line, find what is really behind it with one question, answer that one thing from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
+                  "method": "Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. If the buyer says no twice to the same thing, or sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.",
                   "order": "When the buyer says the price is too high: first find which kind of concern it is. Then make the value case: set the price against what the problem costs them, in their own numbers or approved information (another offer: what this price includes that the other may not). Only if they still object after that, a smaller first step or a discount as a trade. A buyer who asks for a discount or a smaller option may get the trade at once. A seller's own card replaces this order.",
                   "concern": "\"Too expensive\"",
                   "buyer_words": "only 4,000, can't decide now",
@@ -1944,13 +1944,13 @@
           "status": "replied",
           "reply": "Of course. Pick a time that suits you on the card below.",
           "context": {
-            "chars": 4777,
-            "sha256": "94f2bb0eb0b5684b"
+            "chars": 4845,
+            "sha256": "6a51e863fc6897b4"
           },
           "price_block": null,
           "requests": [
-            "a244e7aab3daabfa",
-            "e7427022ca263c69"
+            "7763cdca78edf4d1",
+            "d272ea444892f0c6"
           ],
           "calls": [
             "request_callback"
@@ -1971,8 +1971,8 @@
     "volume_near_tier_80": {
       "title": "A quantity just under a volume price (9 sensors, a price from 10: within 20%), price asked twice: the unit prices and the catalog show that tier only",
       "prompt": {
-        "chars": 8011,
-        "sha256": "b6b8b95fb95d5a3f"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1984,13 +1984,13 @@
           "status": "replied",
           "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1550,
-            "sha256": "7566bd20a06b1f4a"
+            "chars": 1606,
+            "sha256": "a69688a21d17bfc8"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "543a429a251494f5",
-            "0443096ec3a0ca39"
+            "770f24e949b02777",
+            "75ab64a41529b812"
           ],
           "calls": [
             "update_deal_state"
@@ -2021,8 +2021,8 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2032,13 +2032,13 @@
           "status": "replied",
           "reply": "A fridge sensor is ₪500.00 each, less from 10 sensors. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1940,
-            "sha256": "666b90bb225bd880"
+            "chars": 1995,
+            "sha256": "19397501d209afb0"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "95694fd9d07443a8",
-            "13785d016e47155b"
+            "2316e5ffd67d21a8",
+            "0e0c551a51f1712e"
           ],
           "calls": [
             "update_deal_state",
@@ -2095,7 +2095,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             },
             {
@@ -2142,8 +2142,8 @@
     "including_vat": {
       "title": "Sales setting amounts_said including_vat: the unit prices and the quote's totals said including VAT, the before-VAT figures under vat",
       "prompt": {
-        "chars": 8006,
-        "sha256": "01abf38bb088f19f"
+        "chars": 8369,
+        "sha256": "8372d08c791cf624"
       },
       "tools": {
         "count": 13,
@@ -2155,13 +2155,13 @@
           "status": "replied",
           "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1601,
-            "sha256": "b12af151ddf7b9b4"
+            "chars": 1657,
+            "sha256": "336a6a73407ae265"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "933191a101477315",
-            "c5cda3a3536d2422"
+            "d243c49a1f8bfd0d",
+            "8ff0f0f82ca5f746"
           ],
           "calls": [
             "update_deal_state"
@@ -2192,8 +2192,8 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2203,13 +2203,13 @@
           "status": "replied",
           "reply": "Sure: a fridge sensor is ₪590.00 each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1994,
-            "sha256": "210ef4ec94489fea"
+            "chars": 2049,
+            "sha256": "bb0b67ba10aa4a1c"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "85879fcb4693686c",
-            "271bdcce7ec2a357"
+            "4f112912d76e1090",
+            "f559abf08a7e2d81"
           ],
           "calls": [
             "update_deal_state"
@@ -2276,7 +2276,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2286,14 +2286,14 @@
           "status": "replied",
           "reply": "Here is your quote: ₪2,430.00 one time and ₪90.00/month. Shall I send the order form?",
           "context": {
-            "chars": 1942,
-            "sha256": "a91c2a198f2a7898"
+            "chars": 1997,
+            "sha256": "dda29395fddf7670"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "6b52eaea4658b1e2",
-            "de21ca4e8973d69d",
-            "2143ec6d3fd0ef3c"
+            "d3ccdf6503789fcc",
+            "361cde993e601faf",
+            "54707ee77472f2ac"
           ],
           "calls": [
             "update_deal_state",
@@ -2365,12 +2365,12 @@
           "status": "replied",
           "reply": "Yes, those amounts include VAT. Before VAT it is ₪2,059.32 one time.",
           "context": {
-            "chars": 1542,
-            "sha256": "8b165e963dbb0555"
+            "chars": 1640,
+            "sha256": "daf73fa7014886b5"
           },
           "price_block": null,
           "requests": [
-            "b436bbde8c2ae500"
+            "c73e75a868ec1b7b"
           ],
           "calls": [],
           "results": []
@@ -2380,8 +2380,8 @@
     "vat_always": {
       "title": "Sales setting mention_vat always: amounts before VAT, the basis said once with the unit prices and the quote",
       "prompt": {
-        "chars": 7995,
-        "sha256": "3db8bb54edddf72e"
+        "chars": 8358,
+        "sha256": "78a2188d7eb2dba2"
       },
       "tools": {
         "count": 13,
@@ -2393,13 +2393,13 @@
           "status": "replied",
           "reply": "Happy to give you the price. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1565,
-            "sha256": "96bfc0615c3b0ce2"
+            "chars": 1621,
+            "sha256": "ab3dd57af1b373a1"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Business type and Number of sites in your own words, saying it is so you can give the price. Every amount is said before VAT; say so once with the amounts.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "721b399d1d35b378",
-            "bf4ce26f4e0543fb"
+            "2f0dad01d01c4e83",
+            "3ff5da33c767ebd1"
           ],
           "calls": [
             "update_deal_state"
@@ -2430,8 +2430,8 @@
                     "Number of sites"
                   ]
                 },
-                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "ask for Business type and Number of sites in your own words, saying it is so you can give the price"
+                "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
+                "next": "ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2441,13 +2441,13 @@
           "status": "replied",
           "reply": "Sure: a fridge sensor is ₪500.00 each; these prices are before VAT. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1911,
-            "sha256": "b0fea6755a5f12d2"
+            "chars": 1966,
+            "sha256": "21cb8fff57fe3eaa"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "f4dd42a3ff3c124c",
-            "2f3f467ea56bff90"
+            "3edd1792c00a04a8",
+            "da701c8be0638bfd"
           ],
           "calls": [
             "update_deal_state"
@@ -2501,7 +2501,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2511,14 +2511,14 @@
           "status": "replied",
           "reply": "Here is your quote: ₪2,059.32 one time and ₪76.27/month; these prices are before VAT. Shall I send the order form?",
           "context": {
-            "chars": 1859,
-            "sha256": "49cd3d41a6481e33"
+            "chars": 1914,
+            "sha256": "687c5fe7c832a982"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said before VAT; say so once with the amounts.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "233de4f9879452a0",
-            "73e26c0f77b32ae6",
-            "81a4c068320fd2aa"
+            "00837b6c3e13aa5a",
+            "13ad7e98843eee02",
+            "21df7be4008f0582"
           ],
           "calls": [
             "update_deal_state",
@@ -2591,12 +2591,12 @@
           "status": "replied",
           "reply": "No, those are before VAT. With VAT it is ₪2,430.00 one time.",
           "context": {
-            "chars": 1530,
-            "sha256": "613309f09829145a"
+            "chars": 1590,
+            "sha256": "4c9d9b4e1e536141"
           },
           "price_block": null,
           "requests": [
-            "ae39ccf2eb15df4a"
+            "f122220adf7057f4"
           ],
           "calls": [],
           "results": []
@@ -2606,8 +2606,8 @@
     "unit_prices_up_front": {
       "title": "Sales setting unit_prices_when up_front: the first price question gets the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8433,
-        "sha256": "4e0e07e82a5063ea"
+        "chars": 8796,
+        "sha256": "5a5f13168d4bcca3"
       },
       "tools": {
         "count": 13,
@@ -2619,13 +2619,13 @@
           "status": "replied",
           "reply": "Sure: a fridge sensor is ₪500.00 each, plus a gateway per site and a monthly plan. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1820,
-            "sha256": "bd2bc0facb61dcc4"
+            "chars": 1875,
+            "sha256": "d8fe758c1e1fb708"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "1dc942694d562528",
-            "8fa996f473275c2d"
+            "7000646452bf7582",
+            "581fdff82340ae92"
           ],
           "calls": [
             "update_deal_state"
@@ -2682,7 +2682,7 @@
                   }
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: allowed (from the tools).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites"
+                "next": "give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites)"
               }
             }
           ]
@@ -2692,14 +2692,14 @@
           "status": "replied",
           "reply": "Here is your quote: ₪2,059.32 one time and ₪76.27/month. Shall I send the order form?",
           "context": {
-            "chars": 1955,
-            "sha256": "4ea400b1c1192505"
+            "chars": 2010,
+            "sha256": "0f0ac22d6a862203"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for Business type and Number of sites. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "396b5ad838aeae6b",
-            "9e6aea5f9fed6dcc",
-            "edd9e2e36ee174f0"
+            "143cd79d7999f8b2",
+            "d4a94bfd04caada6",
+            "e7d7e277bfc03e41"
           ],
           "calls": [
             "update_deal_state",
@@ -2771,8 +2771,8 @@
     "unit_prices_with_quote_only": {
       "title": "Sales setting unit_prices_when with_quote_only: price asked twice, no unit prices (the call back offered on the second); lookups show no price; then the quote",
       "prompt": {
-        "chars": 8167,
-        "sha256": "05319fb3e00cc337"
+        "chars": 8530,
+        "sha256": "1ce4c4471ab079e3"
       },
       "tools": {
         "count": 13,
@@ -2784,13 +2784,13 @@
           "status": "replied",
           "reply": "You will get the exact price with the quote. What kind of business is it, and how many sites?",
           "context": {
-            "chars": 1651,
-            "sha256": "e82440e0866e2d01"
+            "chars": 1700,
+            "sha256": "2019ac25dd34cecd"
           },
-          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for Business type and Number of sites in your own words, so you can make it. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "cb49a35f57db0d1b",
-            "6556503fcb668845"
+            "a17217e9f0cd142f",
+            "7407d9f69a0ece03"
           ],
           "calls": [
             "update_deal_state",
@@ -2823,7 +2823,7 @@
                   ]
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: only with the quote (lookups show none before it is made).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say the exact price comes with the quote, and ask for Business type and Number of sites in your own words, so you can make it"
+                "next": "say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites)"
               }
             },
             {
@@ -2872,13 +2872,13 @@
           "status": "replied",
           "reply": "The exact price comes with the quote. What kind of business is it, and how many sites? If you would rather not say now, someone from the team can call you.",
           "context": {
-            "chars": 1996,
-            "sha256": "6e7c20c019432b27"
+            "chars": 2045,
+            "sha256": "1854dac865c62aff"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for Business type and Number of sites in your own words, so you can make it; if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "cf4e59ac9999223f",
-            "70daa2e34dbc2367"
+            "b8b7e27f7dc8f49b",
+            "a7108ffe093402fd"
           ],
           "calls": [
             "update_deal_state"
@@ -2906,7 +2906,7 @@
                   ]
                 },
                 "stage": "## Stage now: 2 Understand\nThe buyer asked the price and the quote still needs something: take the price step (\"Price question\", or price_question and next in update_deal_state's result).\nMoves on when: nothing is missing for a quote. Then make the quote.\nMissing for the quote: asked once (one more ask, in other words): Business type, Number of sites.\nAsked and not answered: Business type (asked once; needed for the quote: ask once more, in different words, just before the quote); Number of sites (asked once; needed for the quote: ask once more, in different words, just before the quote).\nPrices: only with the quote (lookups show none before it is made).\n## Already done\n- Recommendation given: no\n- Quote made: no\n- Price offer made: no\n- Order form offered: no; sent: no\n- Booking card in the chat: no",
-                "next": "say the exact price comes with the quote, and ask for Business type and Number of sites in your own words, so you can make it; if they would rather not say now, offer a call back from the team or carry on with what they want to know"
+                "next": "say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know"
               }
             }
           ]
@@ -2916,14 +2916,14 @@
           "status": "replied",
           "reply": "Here is your quote: ₪2,059.32 one time and ₪76.27/month. Shall I send the order form?",
           "context": {
-            "chars": 2011,
-            "sha256": "64854e9a2c7bbd68"
+            "chars": 2060,
+            "sha256": "467f373c6ccd0b45"
           },
-          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: say the exact price comes with the quote, and ask for Business type and Number of sites in your own words, so you can make it; if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
+          "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "af7f845274d4d09e",
-            "acaff044578c37d7",
-            "f5fab4c330b4a765"
+            "80496ef43290497d",
+            "4d01d22eb6547d67",
+            "ac03587f84d74857"
           ],
           "calls": [
             "update_deal_state",

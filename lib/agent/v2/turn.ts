@@ -78,9 +78,9 @@ export async function afterReplyV2(
   if (!stepOn(resolveFlow((ctx.playbook as { flow?: unknown }).flow), "recommend")) return;
   const deal = await readDealState(db, ctx.accountId, ctx.leadId);
   if (doneFlag(deal?.fields, "recommendation_given")) return;
-  const atStart = deriveStage({ ...i.atStart, playbook: ctx.playbook }).stage;
+  const atStart = deriveStage({ ...i.atStart, playbook: ctx.playbook, stepQuestions: true }).stage;
   const stageFacts = await loadStageFacts(db, ctx.accountId, ctx.leadId);
-  const now = deriveStage({ ...stageFacts, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: i.atStart.agentMessages }).stage;
+  const now = deriveStage({ ...stageFacts, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: i.atStart.agentMessages, stepQuestions: true }).stage;
   if (!replyGaveRecommendation({ stages: [atStart, now], text: i.text, priceAsked: priceAsked(deal?.fields), catalog: i.catalog })) return;
   await applyAgentUpdates(db, ctx.accountId, ctx.leadId, ctx.playbook, [], { done: { [DONE_KEYS.recommendation_given]: true } });
 }
@@ -170,7 +170,6 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
 }
 
 const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
-const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /**
  * How a ready quote's price logic is said about VAT, by the VAT settings (the defaults: today's words): every amount
@@ -186,8 +185,10 @@ export function quoteNext(result: Record<string, unknown>, s?: VatSettings): str
   if (result.rule === "Before-quote fields missing") {
     const first = listed(result.not_asked_yet);
     const again = listed(result.asked_once);
-    if (first.length) return `ask for ${andList(first)} in one short question, and record it in update_deal_state asked`;
-    if (again.length) return `ask once more for ${andList(again)}, in other words, in one short question (update_deal_state asked); not given after that: quote on a stated assumption`;
+    // The whole list, both groups (owner-approved wording W5, W6, 15 Dec 2026): never "A and B" as one ask.
+    const groups = [first.length ? `not asked yet: ${first.join(", ")}` : "", again.length ? `asked once: ${again.join(", ")}` : ""].filter(Boolean).join("; ");
+    if (first.length) return `ask for what the quote still needs and record it in update_deal_state asked (still missing for the quote: ${groups})`;
+    if (again.length) return `ask once more, in other words, and record it in update_deal_state asked (still missing for the quote: ${groups}); not given after that: quote on a stated assumption`;
     return null;
   }
   if (result.status === "ready") {
@@ -229,15 +230,17 @@ export async function liveResult(
       latestQuoteOf(db, ctx.accountId, ctx.leadId),
     ]);
     const done = await doneFlagsOf(db, ctx.accountId, ctx.leadId, deal?.fields, facts);
+    // The price step first: a price question recorded by this save is counted before the stage's price line reads the count.
+    const price = await priceQuestionV2(db, ctx, input, r, asks);
     const now = stageBlockV2({
       ...stage, playbook: ctx.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages: ctx.agentMessages ?? 1, done,
       unitPricesWhen: ctx.salesSettings?.unit_prices_when, ...(stageCards ? { hideCards: stageCards } : {}),
+      ...(asks ? { priceAsks: asks.counter.count } : {}),
     });
     extras.stage = now.block;
     for (const k of now.cards) stageCards?.add(k);
     const card = cardOf(r.result, input, ctx.playbook, quote);
     if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
-    const price = await priceQuestionV2(db, ctx, input, r, asks);
     // The seller's price card: in the live view only (never on the stored result: not an allowed figure, not replayed).
     if (price?.card) extras.price_card = price.card;
     if (price) extras.next = price.next;
