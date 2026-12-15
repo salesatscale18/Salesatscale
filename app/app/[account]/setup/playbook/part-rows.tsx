@@ -227,7 +227,7 @@ export function CloseRows({ slug, hrefs, edit, p }: Base & { p: Pick<PlaybookWit
         read={(
           <span data-quote-read="" data-quote-guidance={price.own ? "own" : "default"}>
             <span dir="auto" className="pb-long">{price.how}</span>
-            {price.own ? null : <span className="pb-muted"> · {t("playbook.default_value")}</span>}
+            {price.own ? null : <span className="pb-muted"> · {t("playbook.quote_presentation.standard")}</span>}
           </span>
         )}
         editor={(e) => <QuoteEditor guidance={price.own ? price.how : ""} e={e} />}

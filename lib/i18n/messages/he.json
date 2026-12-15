@@ -611,6 +611,7 @@
   "playbook.quote_presentation.guidance": "איך הסוכן מציג את המחיר",
   "playbook.quote_presentation.guidance_hint": "לכתוב את זה כמו תדריך לאיש מכירות חדש. הסכומים תמיד מגיעים מהצעת המחיר. ריק: הטקסט הרגיל.",
   "playbook.quote_presentation.guidance_start": "להתחיל מהטקסט הרגיל",
+  "playbook.quote_presentation.standard": "רגיל",
   "playbook.settings.title": "איך הסוכן כותב",
   "playbook.settings.sub": "בחירות שהסוכן פועל לפיהן בכל צ'אט.",
   "playbook.settings.kind.enforced": "האפליקציה אוכפת את זה",

@@ -68,18 +68,20 @@ describe("How we present a quote", () => {
   }, 120_000);
   afterAll(async () => t.close());
 
-  it("absent: the row reads the platform default, marked as the default; home does not mention it", async () => {
+  it("absent: the row reads the platform default, marked \"standard\"; home does not mention it", async () => {
     await saveDraftPlaybook(db, acc.id, defaultPlaybook("Quoty", 500));
     expect("quotePresentation" in (await draftOf())).toBe(false);
     const html = await render(PartPage, { part: "close" });
     const row = quoteRow(html);
     expect(row).toContain("How we present a quote");
-    expect(row).toContain("the default");
+    // UX: this row says "standard" (its own key), not the shared "the default".
+    expect(row).toContain('<span class="pb-muted"> · standard</span>');
+    expect(row).not.toContain("the default");
     // The helper is behind the (i), not a grey line in the read state: chat and calls follow the one text.
     expect(row).toContain("How the agent presents the price after it makes a quote, in chat and on calls. The agent follows your text, or ours if you write none.");
     // The stale copy is gone (chat has read the presentation since 4 Dec).
     expect(row).not.toContain("Chat quotes are a card");
-    // How the agent presents the price: the platform default, marked as the default. No calls-only line any more.
+    // How the agent presents the price: the platform default, marked "standard". No calls-only line any more.
     expect(row).toContain('data-quote-guidance="default"');
     expect(row).toContain("Up to three lines on the quote: each line with its price, then the total.");
     expect(row).not.toContain("On calls");
@@ -163,6 +165,7 @@ describe("How we present a quote", () => {
     expect(row).not.toContain('name="quotePresentation.note"');
     const read = quoteRow(await render(PartPage, { part: "close" }));
     expect(read).toContain('data-quote-guidance="own"');
+    expect(read).not.toContain(" · standard");
     expect(read).toContain('<span dir="auto" class="pb-long">Total first, then the monthly fee.</span>');
     expect(read).not.toContain("Up to three lines");
     expect(read).not.toContain("Monthly price first");
@@ -174,8 +177,9 @@ describe("How we present a quote", () => {
     expect(he("playbook.quote_presentation.info")).toBe("איך הסוכן מציג את המחיר אחרי שהוא מכין הצעת מחיר, בצ'אט ובשיחות קוליות. הסוכן פועל לפי הטקסט שלך, או לפי שלנו אם לא כתבת.");
     expect(he("playbook.quote_presentation.guidance_hint")).toMatch(/ ריק: הטקסט הרגיל\.$/);
     expect(he("playbook.quote_presentation.guidance_start")).toBe("להתחיל מהטקסט הרגיל");
+    expect(he("playbook.quote_presentation.standard")).toBe("רגיל");
     expect(he("playbook.quote_presentation.info")).toContain("שיחות קוליות");
-    for (const k of ["info", "guidance_hint", "guidance_start"] as const) {
+    for (const k of ["info", "guidance_hint", "guidance_start", "standard"] as const) {
       expect(he(`playbook.quote_presentation.${k}`)).not.toContain("טלפון");
     }
   });
