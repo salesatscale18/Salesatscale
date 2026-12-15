@@ -20,10 +20,18 @@ import { callObjectionCard, STEP_KINDS, type CallObjectionCard, type LatestQuote
 import { withoutSentences } from "./results-data";
 import { languageNameEn } from "@/lib/voice-classic/instructions";
 import { namesOr } from "./language";
+import type { PricePresentation } from "@/lib/agent/v2/tools";
+import type { QuotePriceParts } from "@/lib/sales-core";
+import { callPresentPrice, callPriceLogic, OFFER_PRESENT_PRICE_ORDER, PRESENT_PRICE_ORDER, presentPriceAlways, type CallPresentPrice } from "./present-price";
 
 export type ResultContract = {
   facts: Record<string, unknown>;
   say?: Record<string, unknown>;
+  /**
+   * A quote or offer presented by the text (lib/voice-guarded/present-price.ts): the company's text or the platform
+   * default, right after the figures in `say`, as chat gives it right after price_logic. Never words to say.
+   */
+  present_price?: CallPresentPrice;
   next: string[];
   closed?: Record<string, string>;
 };
@@ -103,9 +111,9 @@ export function cardNext(card: CallObjectionCard, play: PlayKey | null): { next:
   return { next: next.length ? next : [CONTINUE], ...(closed ? { closed } : {}) };
 }
 
-/** A contract with its keys in order (facts, say, next, closed). */
-function contract(facts: Record<string, unknown>, say: Record<string, unknown> | null, next: string[], closed?: Record<string, string>): ResultContract {
-  return { facts, ...(say ? { say } : {}), next, ...(closed && Object.keys(closed).length ? { closed } : {}) };
+/** A contract with its keys in order (facts, say, present_price, next, closed). */
+function contract(facts: Record<string, unknown>, say: Record<string, unknown> | null, next: string[], closed?: Record<string, string>, present?: CallPresentPrice): ResultContract {
+  return { facts, ...(say ? { say } : {}), ...(present ? { present_price: present } : {}), next, ...(closed && Object.keys(closed).length ? { closed } : {}) };
 }
 
 /** What a ready quote opens. */
@@ -125,19 +133,33 @@ export function quoteStage(block: string): string {
   return block.split("\n").filter((l) => QUOTE_STAGE_KEEP.test(l)).join("\n");
 }
 
+/** A framed quote's figures presented by the text (lib/voice-guarded/quote-framing.ts with `price`), or null. */
+function presentedOf(forModel: Record<string, unknown>): { logic: Record<string, unknown>; present: CallPresentPrice } | null {
+  const logic = forModel.price_logic;
+  const present = forModel.present_price;
+  if (!logic || typeof logic !== "object" || Array.isArray(logic) || !present || typeof present !== "object") return null;
+  // The fixed line names where the figures are: `say` here.
+  return { logic: logic as Record<string, unknown>, present: { ...(present as CallPresentPrice), always: presentPriceAlways("say") } };
+}
+
 /**
  * create_quote ready (its framed result: say_in_order in the seller's order; or the fallback summary, say_this): the
- * order and the parts to say, then one closing question.
+ * order and the parts to say, then one closing question. A lean call's quote presented by the text (owner, 15 Dec
+ * 2026: price_logic and present_price on the framed result): `say` gives the figures as labelled groups (each line
+ * with its price, the unit prices, the totals) and its order is present_price's text, which follows right after.
  */
 export function readyQuoteContract(forModel: Record<string, unknown>): ResultContract {
   const parts = Array.isArray(forModel.say_in_order) ? forModel.say_in_order : null;
-  const facts = without(forModel, ["say_in_order", "say_this", "order", "after_quote", "lines_spoken", "item_price_asked_later"]);
+  const presented = presentedOf(forModel);
+  const facts = without(forModel, ["say_in_order", "say_this", "order", "after_quote", "lines_spoken", "item_price_asked_later", "price_logic", "present_price"]);
   if (Array.isArray(forModel.lines_spoken)) facts.lines = forModel.lines_spoken;
   if (typeof facts.stage === "string") facts.stage = quoteStage(facts.stage);
+  const next = [...nextOf(forModel), ...QUOTE_NEXT, ...volumePriceNext(forModel)];
+  if (presented) return contract(facts, { order: PRESENT_PRICE_ORDER, ...presented.logic, then: "one closing question" }, next, undefined, presented.present);
   const say = parts
     ? { order: typeof forModel.order === "string" ? forModel.order : "items, then totals", parts: [...parts], then: "one closing question" }
     : { exact: forModel.say_this, then: "one closing question" };
-  return contract(facts, say, [...nextOf(forModel), ...QUOTE_NEXT, ...volumePriceNext(forModel)]);
+  return contract(facts, say, next);
 }
 
 /**
@@ -295,25 +317,35 @@ export const OFFER_SAID_NEXT = [
   "create_quote with facts.accept_with when the buyer accepts", "check_offer next when the buyer declines",
 ] as const;
 
+/** The same for an offer presented by the text (a lean call, owner 15 Dec 2026): its price as present_price says. */
+export const OFFER_PRESENTED_NEXT = [
+  "offer it: its terms in a few words, then its price as present_price says", ...OFFER_SAID_NEXT.slice(1),
+] as const;
+
 /**
  * The offer's figures as create_quote's (lib/voice-guarded/offer-spoken.ts): each item by plain name with its
  * quantity and unit price (`lines`, the quote's lines_spoken), the parts to say in the seller's order, the basis.
  */
-export type OfferSpoken = { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null };
+export type OfferSpoken = { sayInOrder: readonly string[]; orderLabel: string; linesSpoken: readonly unknown[]; linesBasis: string | null; priceParts?: QuotePriceParts };
 
 /**
  * check_offer ok: the offer and its figures as data; next by the outcome. An offer said item by item (`spoken`, test
  * calls): facts.offer.lines are its items with quantity and unit price (as a quote's facts.lines), its totals stay
  * (before VAT, VAT, today, recurring), and say gives the parts in order like a ready quote's, so no amount is worked
- * out. Without it: no say (the figures as the tool gives them).
+ * out. Without it: no say (the figures as the tool gives them). `price` (a lean call's short offer, with its
+ * priceParts; owner, 15 Dec 2026): say gives the figures as labelled groups and present_price follows, as a quote's.
  */
-export function offerContract(forModel: Record<string, unknown>, spoken?: OfferSpoken | null): ResultContract {
+export function offerContract(forModel: Record<string, unknown>, spoken?: OfferSpoken | null, price?: PricePresentation | null): ResultContract {
   const facts = without(withoutSentences(forModel), []);
   const own = nextOf(forModel);
   const tier = volumePriceOf(forModel);
   if (forModel.offer && typeof forModel.offer === "object") {
     if (!spoken) return contract(facts, null, [...own, ...OFFER_MADE_NEXT, ...volumePriceNext(forModel)]);
     const offer = { ...(forModel.offer as Record<string, unknown>), lines: [...spoken.linesSpoken], ...(spoken.linesBasis ? { lines_basis: spoken.linesBasis } : {}) };
+    if (price && spoken.priceParts) {
+      const say = { order: OFFER_PRESENT_PRICE_ORDER, ...callPriceLogic(spoken.priceParts), then: "one closing question" };
+      return contract({ ...facts, offer }, say, [...own, ...OFFER_PRESENTED_NEXT, ...volumePriceNext(forModel)], undefined, callPresentPrice(price, "say"));
+    }
     const say = { order: `the offer, then ${spoken.orderLabel}`, parts: [...spoken.sayInOrder], then: "one closing question" };
     return contract({ ...facts, offer }, say, [...own, ...OFFER_SAID_NEXT, ...volumePriceNext(forModel)]);
   }
@@ -406,11 +438,12 @@ export function switchLanguageContract(forModel: Record<string, unknown>, ok: bo
  * quote, a refused save). `held`: create_quote held for approval; `ok`: the tool's outcome was ok.
  */
 export function toContract(
-  name: string, forModel: Record<string, unknown>, o: { ok: boolean; held: boolean; replyNeeded: boolean; offerSpoken?: OfferSpoken | null },
+  name: string, forModel: Record<string, unknown>,
+  o: { ok: boolean; held: boolean; replyNeeded: boolean; offerSpoken?: OfferSpoken | null; price?: PricePresentation | null },
 ): ResultContract | null {
   if (name === "create_quote") {
     if (o.held) return heldQuoteContract(forModel);
-    if (o.ok && (Array.isArray(forModel.say_in_order) || typeof forModel.say_this === "string")) return readyQuoteContract(forModel);
+    if (o.ok && (Array.isArray(forModel.say_in_order) || typeof forModel.say_this === "string" || presentedOf(forModel))) return readyQuoteContract(forModel);
     return null;
   }
   if (name === "update_deal_state") return o.ok ? dealStateContract(forModel, { replyNeeded: o.replyNeeded }) : null;
@@ -422,7 +455,7 @@ export function toContract(
   if (!o.ok || (forModel.ok === false && name !== "check_fit")) return notOkContract(name, forModel);
   switch (name) {
     case "search_catalog": case "check_fit": case "order_form_status": return researchContract(name, forModel);
-    case "check_offer": return offerContract(forModel, o.offerSpoken);
+    case "check_offer": return offerContract(forModel, o.offerSpoken, o.price);
     case "lookup_knowledge": return knowledgeContract(forModel);
     case "ask_team": return askTeamContract(forModel);
     case "send_order_form": return orderFormContract(forModel);

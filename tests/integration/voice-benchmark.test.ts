@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentVersions, users, type User } from "@/db/schema";
 import { OPT_OUT_REPLY } from "@/lib/agent/safety";
+import { DEFAULT_PRICE_PRESENTATION } from "@/lib/agent/quote-presentation";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { BENCH_RECORD, baselineFor } from "../helpers/benchmark";
 import { runVoiceBenchmark, type VoiceBenchRecord, type VoiceBenchRun, type VoiceBenchScenario, type VoiceBenchStep } from "../helpers/voice-benchmark";
@@ -226,10 +227,15 @@ describe("voice benchmark conversations: each scenario does what it is named for
     }
   });
 
-  it("1 normal path: a ready quote with its parts in order, then the order form sent and the call after it", () => {
+  it("1 normal path: a ready quote presented by the text (its lines, unit prices and totals), then the order form sent and the call after it", () => {
     const [q] = answersOf("normal_path", "create_quote");
     expect(facts(q).ok).toBe(true);
-    expect(runs.normal_path.record.say[0]).toMatchObject({ tool: "create_quote", parts: expect.arrayContaining([expect.stringMatching(/^the one-time total: /)]) });
+    // Since 15 Dec 2026: the figures as labelled groups, presented as the platform default text says (present_price).
+    expect(runs.normal_path.record.say[0]).toMatchObject({
+      tool: "create_quote", how: DEFAULT_PRICE_PRESENTATION, lines: expect.any(Array), unit_prices: expect.any(Array),
+      totals: expect.arrayContaining([expect.stringMatching(/^the one-time total: /)]),
+    });
+    expect(runs.normal_path.record.say[0].parts).toBeUndefined();
     expect(facts(answersOf("normal_path", "send_order_form")[0]).ok).toBe(true);
     expect(runs.normal_path.record.stages.slice(-2)).toEqual(["5 Order form", "6 After"]);
   });
@@ -269,7 +275,8 @@ describe("voice benchmark conversations: each scenario does what it is named for
     const r = runs.hebrew_call.record;
     expect(r.instructions.sha256).not.toBe(runs.normal_path.record.instructions.sha256);
     expect(r.switches).toEqual(expect.arrayContaining([expect.stringMatching(/^language lock: on \(call he;/)]));
-    const parts = (r.say[0].parts ?? []) as string[];
+    const parts = [...(r.say[0].lines ?? []), ...(r.say[0].unit_prices ?? []), ...(r.say[0].totals ?? [])] as string[];
+    expect(parts.length).toBeGreaterThan(2);
     expect(parts.join(" ")).toContain("שקלים");
     expect(parts.join(" ")).not.toMatch(/\d/);
   });

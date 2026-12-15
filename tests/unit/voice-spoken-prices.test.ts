@@ -46,7 +46,8 @@ describe("the short spoken quote (lean test calls): the price logic", () => {
     );
     expect(s.totals).toEqual(["two thousand six hundred and eighty shekels", "ninety shekels"]);
     expect(s.totalValues).toEqual([2680, 90]);
-    expect(s.itemValues).toEqual([590, 660, 90]);
+    // W4: the unit prices, and each line's price that is not a total (15 Dec 2026: a line price covers its item).
+    expect(s.itemValues).toEqual([590, 660, 90, 1770, 250]);
     expect(s.orderLabel).toBe("the price logic: each main product's unit price, then the quantities, then each total");
   });
 
@@ -76,11 +77,11 @@ describe("the short spoken quote (lean test calls): the price logic", () => {
     expect(c.facts.lines_basis).toBe("item prices and totals are before VAT");
   });
 
-  it("the seller's order, a discount, a list that includes VAT, nothing monthly, only services, Hebrew", () => {
-    expect(quoteSpokenText({ ...short, order: "totals_then_items" }).sayInOrder.slice(0, 2)).toEqual([
-      "the one-time total: two thousand six hundred and eighty shekels", "the monthly total: ninety shekels a month",
-    ]);
-    expect(quoteSpokenText({ ...short, order: "monthly_first" }).sayInOrder[0]).toBe("the monthly total: ninety shekels a month");
+  it("the seller's order (ignored since 15 Dec 2026), a discount, a list that includes VAT, nothing monthly, only services, Hebrew", () => {
+    // The short quote is presented by the text (lib/voice-guarded/present-price.ts): the seller's order does not steer it.
+    expect(quoteSpokenText({ ...short, order: "totals_then_items" }).sayInOrder).toEqual(quoteSpokenText(short).sayInOrder);
+    expect(quoteSpokenText({ ...short, order: "monthly_first" }).sayInOrder[0]).toBe("each wireless fridge sensor: five hundred and ninety shekels");
+    expect(quoteSpokenText({ ...short, order: "monthly_first" }).sayThis).toBe(quoteSpokenText(short).sayThis);
     expect(quoteSpokenText({ ...short, discountBp: 500 }).sayInOrder[3]).toBe("with the discount, the one-time total: two thousand six hundred and eighty shekels");
     // Prices include VAT: the VAT is taken out of the unit prices and the totals said.
     const incl = quoteSpokenText({

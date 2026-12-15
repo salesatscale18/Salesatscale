@@ -156,6 +156,13 @@ function totalLine(ctx: ScriptCtx): string {
   if (q?.ok && q.say_this === undefined && Array.isArray(q.say_in_order) && q.say_in_order.length) {
     return `The quote is in the chat, every amount as on it: ${q.say_in_order.map(String).join("; ")}. Shall I send the order form now?`;
   }
+  // A lean call's quote presented by the text (15 Dec 2026, lib/voice-guarded/present-price.ts): its unit prices and
+  // totals from price_logic, as given.
+  const logic = q?.price_logic as { unit_prices?: unknown; totals?: unknown } | undefined;
+  if (q?.ok && q.say_this === undefined && logic && Array.isArray(logic.totals) && logic.totals.length) {
+    const said = [...(Array.isArray(logic.unit_prices) ? logic.unit_prices : []), ...logic.totals].map(String);
+    return `The quote is in the chat, every amount as on it: ${said.join("; ")}. Shall I send the order form now?`;
+  }
   if (q?.ok && totals && typeof totals === "object" && typeof totals.total_today_including_vat === "string") {
     return `Your total today is ${totals.total_today_including_vat}. The quote is in the chat. Shall I send the order form now?`;
   }
