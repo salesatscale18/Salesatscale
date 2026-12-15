@@ -32,7 +32,7 @@ import { CALLBACK_WHEN_STUCK, priceAskedAgainRule, priceBeforeQuoteRule, ruleLin
 import { flowMapSentence, resolveFlow, resolveSteps } from "@/lib/sales-core/flow";
 import { salesSettingsOf } from "../sales-settings";
 import { chatQuestionsLine } from "./said-settings";
-import { cardOrder, stepWhen, withMethod } from "./card-steps";
+import { cardOrder, isOwnCard, stepWhen, withMethod } from "./card-steps";
 import { missingFieldsOf, priceQuestionBlock, type PriceAsks } from "./price-ask";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "./stage";
 import { factsLine, ownCard, sellerPlayLines, stageShowsPlay } from "./sale-cards";
@@ -197,7 +197,7 @@ ${chatQuestionsLine(p)}
 ${chatPricesLine(sales)}
 ${ruleLine(priceBeforeQuoteRule(sales, sales.unit_prices_when))}
 ${ruleLine(priceAskedAgainRule(sales, sales.unit_prices_when))}
-- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result ("Too expensive": with its order, the value case first).
+- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result, with its steps in order.
 - Questions: when your reply asks for a deal-state field, record it in update_deal_state asked in the same turn.
 - What your reply does: record it in update_deal_state done (a recommendation given, the order form offered), so it is not repeated.
 - A quote waiting for the seller's approval has no final prices: state none of them.
@@ -260,7 +260,7 @@ function openObjectionV2(raw: DealState["objections"] | null | undefined, p: Pla
   const lines: string[] = [];
   if (open?.play && !SAFETY.includes(open.play)) {
     const card = chatObjectionCard({ play: open.play, words: open.words, done: open.steps, attempts: open.attempts, playbook: p, quote, stepWhen });
-    lines.push(`## Open objection\n${JSON.stringify(withMethod(card, cardOrder(open.play, p)))}`);
+    lines.push(`## Open objection\n${JSON.stringify(withMethod(card, cardOrder(open.play, p), isOwnCard(open.play, p)))}`);
   } else if (open) {
     lines.push(`## Open objection\n${open.play ? DEFAULT_PLAYS[open.play].title : `"${open.words}"`}${open.play && open.words ? `: "${open.words}"` : ""}`);
   }

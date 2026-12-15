@@ -23,7 +23,7 @@ import { dealItemCounts } from "@/lib/leads/deal-estimate";
 import { catalogAutoAdd, type PricingContext } from "@/lib/quotes/pricing";
 import { latestBookingOffer } from "@/lib/team-calls/service";
 import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "@/lib/voice-guarded/objection-card";
-import { cardOrder, stepWhen, withMethod } from "./card-steps";
+import { cardOrder, isOwnCard, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
 import { chatPriceCard, chatPriceNext, chatPriceStep, missingFieldsOf, mustHaveNext, PRICE_CARD_NEXT, priceEarlyFiguresOpen, recordThisLine, type ChatPriceCard, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
@@ -247,7 +247,10 @@ export async function liveResult(
     extras.stage = now.block;
     for (const k of now.cards) stageCards?.add(k);
     const card = cardOf(r.result, input, ctx.playbook, quote);
-    if (card) extras.objection_card = withMethod(card, cardOrder((r.result.objection_recorded as { play?: PlayKey } | undefined)?.play, ctx.playbook));
+    if (card) {
+      const play = (r.result.objection_recorded as { play?: PlayKey } | undefined)?.play;
+      extras.objection_card = withMethod(card, cardOrder(play, ctx.playbook), isOwnCard(play, ctx.playbook));
+    }
     // The seller's price card: in the live view only (never on the stored result: not an allowed figure, not replayed).
     if (price?.card) extras.price_card = price.card;
     if (price) extras.next = price.next;

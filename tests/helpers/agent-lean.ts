@@ -74,15 +74,15 @@ export const deal = (v2: boolean, a: DealArgs) => ({
   ...(v2 ? { done: a.done ?? null } : {}),
 });
 
-const quoteArgs = (lines: { sku: string; qty: number }[], sites: number | null, extra: Record<string, unknown> = {}) => ({
+export const quoteArgs = (lines: { sku: string; qty: number }[], sites: number | null, extra: Record<string, unknown> = {}) => ({
   lines, discount_percent: 0, offer: null, sites, remove_auto_added: null, exception: null, headline: "Fridge monitoring for your kitchens", assumed: null, ...extra,
 });
 
-const SET = [{ sku: "SNS-200", qty: 6 }, { sku: "GW-10", qty: 2 }, { sku: "PLAN-M", qty: 2 }];
+export const SET = [{ sku: "SNS-200", qty: 6 }, { sku: "GW-10", qty: 2 }, { sku: "PLAN-M", qty: 2 }];
 const SMALL = [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }];
 
 /** Turns 1-2 that every quoted scenario shares: needs learned and recommended, then confirmed and quoted. */
-const toQuote = (p: string, lines = SET, sites = 2): Turn[] => [
+export const toQuote = (p: string, lines = SET, sites = 2): Turn[] => [
   {
     buyer: "We run 2 restaurant kitchens with 6 fridges and want alerts when one gets warm.",
     rounds: (v2) => [

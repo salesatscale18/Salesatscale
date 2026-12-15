@@ -14,8 +14,9 @@ import { NO_STAGE_FACTS } from "@/lib/agent/core/stage";
 import { NO_DONE } from "@/lib/agent/v2/stage";
 import { chatPriceAsks } from "@/lib/agent/v2/price-ask";
 import { chatStablePromptV2, stableSystemPromptV2, turnContextV2 } from "@/lib/agent/v2/prompt";
-import { cardOrder, stepWhen, withMethod } from "@/lib/agent/v2/card-steps";
-import { v2ResultForModel } from "@/lib/agent/v2/tools";
+import { cardOrder, isOwnCard, OBJECTION_METHOD, OWN_CARD_METHOD, stepWhen, withMethod } from "@/lib/agent/v2/card-steps";
+import { TOOL_DEFS } from "@/lib/agent/tools";
+import { toolDefsV2, v2ResultForModel } from "@/lib/agent/v2/tools";
 import { chatCardForSave } from "@/lib/voice-guarded/objection-card";
 import { DEFAULT_PLAYS } from "@/lib/agent/core/plays";
 import { leanStable } from "@/lib/voice-guarded/lean";
@@ -55,14 +56,19 @@ const putBack = (text: string, w: { before: string; after: string }): string => 
   expect(text.split(w.after)).toHaveLength(2);
   return text.replace(w.after, w.before);
 };
+/** Design three, O1 (owner-approved, 15 Dec 2026): the objections line no longer gives "Too expensive"'s order up front. */
+export const O1 = {
+  before: "- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result (\"Too expensive\": with its order, the value case first).",
+  after: "- Objections: when the buyer raises a doubt or an objection, save it first with update_deal_state objection; its card comes back in the result, with its steps in order.",
+};
 /**
  * The chat stable prompt less that one line, after checking it is there once, right after the "Tool results" line, and
- * with W1's sentence put back.
+ * with W1's sentence and O1's line put back.
  */
 const lessPrinciple = (stable: string): string => {
   expect(stable.split(PRINCIPLE)).toHaveLength(2);
   expect(stable).toContain(`${TOOL_RESULTS_LINE}\n${PRINCIPLE}\n\n## Before you act\n`);
-  return putBack(putBack(stable.replace(`\n${PRINCIPLE}`, ""), W12), W1);
+  return putBack(putBack(putBack(stable.replace(`\n${PRINCIPLE}`, ""), W12), W1), O1);
 };
 const seller = { tradeName: "Acme", currency: "ILS", languages: ["en", "he"] };
 const pb = defaultPlaybook("Acme", 500);
@@ -245,5 +251,62 @@ describe("an own card keeps the default's sentences as written (owner, 12 Dec 20
     expect(c).toHaveProperty("good_move");
     expect(c).toHaveProperty("avoid");
     expect(c).not.toHaveProperty("example");
+  });
+});
+
+describe("design three (owner, 15 Dec 2026): the offer move, the company's order, O2 to O5 on chat", () => {
+  const OFFER_FIRST: PlayCard = { when: "The buyer says it costs too much.", do: ["Make the offer check_offer returns.", "Ask what they compare it with.", "Set the price against one spoiled cold room."], example: "e", notThis: "n", acts: [{ kind: "offer" }, null, null] };
+  const NO_OFFER: PlayCard = { ...OFFER_FIRST, do: ["Ask what they compare it with.", "Set the price against one spoiled cold room."], acts: [null, null] };
+  const LEGACY: PlayCard = { when: "The buyer says it costs too much.", do: ["Ask what they compare it with.", "Offer what check_offer returns."], example: "e", notThis: "n" };
+  const quote = { number: 1, isTest: false, status: "sent" } as never;
+  const cardOf = (playbook: Playbook, play = "too_expensive", q: unknown = quote, steps: number[] = []) => {
+    const result = { objection_recorded: { play, status: "open", steps_used: steps, attempts: 0 } };
+    const card = chatCardForSave(result, { step: null, words: "that's a lot" }, playbook, q as never, stepWhen)!;
+    return withMethod(card, cardOrder(play as never, playbook), isOwnCard(play as never, playbook)) as unknown as Record<string, unknown> & { steps: { step: number; action?: string }[]; method: string; price_offer: string };
+  };
+  it("an own card with the offer move FIRST: step 1 carries action check_offer, the own-card method (O2), today's offer text", () => {
+    const c = cardOf(withPlays({ too_expensive: { own: OFFER_FIRST } }));
+    expect(c.method).toBe(OWN_CARD_METHOD);
+    expect(OWN_CARD_METHOD).toBe("These are this seller's steps, in this seller's order: take the first one not yet taken, unless what the buyer just said clearly calls for a later one. A step already done is not repeated, nor an argument already used. A step marked action is done with that tool, never from memory. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. When answers_left is 0, or the buyer sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.");
+    expect(c.steps).toEqual([{ step: 1, move: OFFER_FIRST.do[0], when: null, action: "check_offer" }, { step: 2, move: OFFER_FIRST.do[1], when: null }, { step: 3, move: OFFER_FIRST.do[2], when: null }]);
+    expect(c.price_offer).toMatch(/^check_offer is allowed on /);
+    expect(c).not.toHaveProperty("order");
+    // Taken: number and move only (no action), as before.
+    expect(cardOf(withPlays({ too_expensive: { own: OFFER_FIRST } }), "too_expensive", quote, [1]).taken).toEqual([{ step: 1, move: OFFER_FIRST.do[0] }]);
+  });
+  it("an own card with no offer move: \"none on this card\" (O3); a pre-change own card (no acts): today's texts, no action", () => {
+    expect(cardOf(withPlays({ too_expensive: { own: NO_OFFER } })).price_offer).toBe("none on this card");
+    const legacy = cardOf(withPlays({ too_expensive: { own: LEGACY } }));
+    expect(legacy.price_offer).toMatch(/^check_offer is allowed on /);
+    expect(legacy.steps.some((s) => "action" in s)).toBe(false);
+    expect(cardOf(withPlays({ too_expensive: { own: LEGACY } }), "too_expensive", null).price_offer).toBe("no quote yet: check_offer needs a quote, and the first quote has no discount");
+  });
+  it("default cards: the platform method (O2), move 4 of \"Too expensive\" carries the action, every other card \"none on this card\"", () => {
+    const c = cardOf(pb);
+    expect(c.method).toBe(OBJECTION_METHOD);
+    expect(OBJECTION_METHOD).toBe("Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said; a step already done is not repeated, nor an argument already used. The buyer leads: a buying signal ends the objection at once (go to the quote or the order form, without asking whether it is settled); a new objection replaces it; a question is answered first. When answers_left is 0, or the buyer sounds annoyed, go to after_last. Save it settled or dropped with update_deal_state when it ends.");
+    expect(c.steps.filter((s) => s.action).map((s) => [s.step, s.action])).toEqual([[4, "check_offer"]]);
+    expect(c.order).toBeTruthy();
+    expect(cardOf(pb, "competitor").price_offer).toBe("none on this card");
+    expect(cardOf(pb, "competitor").steps.some((s) => "action" in s)).toBe(false);
+  });
+  it("another objection's own card with an offer move gets the offer texts", () => {
+    const own: PlayCard = { when: "They need to think.", do: ["Ask what is behind it.", "Make the offer."], example: "e", notThis: "n", acts: [null, { kind: "offer" }] };
+    const c = cardOf(withPlays({ need_to_think: { own } }), "need_to_think");
+    expect(c.price_offer).toMatch(/^check_offer is allowed on /);
+    expect(c.steps[1]).toMatchObject({ action: "check_offer" });
+  });
+  it("O4: chat's check_offer description is the shared one with its last sentence for chat; calls keep theirs (O5: the refusal as chat reads it)", () => {
+    const shared = TOOL_DEFS.find((d) => d.name === "check_offer")!.description!;
+    const chat = toolDefsV2().find((d) => d.name === "check_offer")!.description;
+    const OLD = "Refused until the buyer's price objection or discount request is recorded (update_deal_state objection, play too_expensive).";
+    const NEW = "Refused unless an offer is open now: the card of the open objection, or of the stage you are in, has an offer step.";
+    expect(shared.endsWith(OLD)).toBe(true);
+    expect(chat).toBe(shared.replace(OLD, NEW));
+    const needs = "an offer step in play: save the buyer's objection (update_deal_state objection) and follow its card; an offer is made only where the card has an offer step";
+    for (const message of [
+      "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer again. Otherwise offer nothing.",
+      "An offer answers a price objection or a discount request. If the buyer raised one, record it with update_deal_state objection (play too_expensive, status open), then call check_offer. Otherwise quote without a discount.",
+    ]) expect(v2ResultForModel("check_offer", { ok: false, rule: "No price objection recorded", message })).toEqual({ ok: false, rule: "No price objection recorded", needs });
   });
 });
