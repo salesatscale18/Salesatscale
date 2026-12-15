@@ -8,7 +8,7 @@
  * specifics (guarantees, numbers, facts); <angle brackets> mark what the
  * agent fills in from this seller's data.
  */
-import { PLAY_KEYS, type PlayCard, type PlayFact, type PlayKey, type Playbook } from "@/db/schema";
+import { PLAY_KEYS, type CardAct, type PlayCard, type PlayFact, type PlayKey, type Playbook } from "@/db/schema";
 
 export type DefaultPlay = PlayCard & {
   /** Shown to the seller in the playbook editor. */
@@ -274,11 +274,41 @@ export function factsText(facts: PlayFact[]): string {
   return facts.map((f) => (/[.!?。:;]$/u.test(f.text) ? f.text : `${f.text}.`)).join(" ");
 }
 
-/** The card the agent uses for a situation: the seller's own card when set, else the default. `content` is the seller's facts as one text. */
-export function effectivePlay(playbook: Pick<Playbook, "plays">, key: PlayKey): { card: PlayCard; own: boolean; content: string } {
+/**
+ * The default cards' action moves (design three, 3.3), aligned with DEFAULT_PLAYS[key].do: the default "Too
+ * expensive" card's move 4 is its offer move. No other default card has one. A table next to the defaults, so the
+ * shared card text (DEFAULT_PLAYS, which calls read) does not change.
+ */
+export const DEFAULT_PLAY_ACTS: Partial<Record<PlayKey, readonly (CardAct | null)[]>> = {
+  too_expensive: [null, null, null, { kind: "offer" }, null, null],
+};
+
+/** The words of an offer move a company adds and leaves empty (design three, O6, owner-approved 15 Dec 2026). */
+export const OFFER_MOVE_DEFAULT = "Make the offer the offer check returns (check_offer), one offer at a time.";
+
+/**
+ * A card's action moves, aligned with its `do` (null: words only), and whether the card opens an offer (pure):
+ * a default card from DEFAULT_PLAY_ACTS; a seller's own card from its `acts`; a seller's own card saved before action
+ * moves existed (no `acts`) marks no move, and opens an offer only for "Too expensive", as before (the play's name
+ * decided then), until the company saves it again.
+ */
+export function cardActs(card: PlayCard | undefined, own: boolean, key: PlayKey): { acts: (CardAct | null)[]; offer: boolean } {
+  const moves = card?.do ?? [];
+  const stored = own ? card?.acts : DEFAULT_PLAY_ACTS[key];
+  if (own && !Array.isArray(stored)) return { acts: moves.map(() => null), offer: key === "too_expensive" };
+  const acts = moves.map((_, i) => (stored?.[i]?.kind === "offer" ? { kind: "offer" as const } : null));
+  return { acts, offer: acts.some((a) => a !== null) };
+}
+
+/**
+ * The card the agent uses for a situation: the seller's own card when set, else the default. `content` is the seller's
+ * facts as one text. `acts` and `offer`: its action moves and whether it opens an offer (cardActs).
+ */
+export function effectivePlay(playbook: Pick<Playbook, "plays">, key: PlayKey): { card: PlayCard; own: boolean; content: string; acts: (CardAct | null)[]; offer: boolean } {
   const p = playbook.plays?.[key];
   const own = p?.own;
-  return { card: own ?? DEFAULT_PLAYS[key], own: !!own, content: factsText(playFacts(p)) };
+  const card = own ?? DEFAULT_PLAYS[key];
+  return { card, own: !!own, content: factsText(playFacts(p)), ...cardActs(card, !!own, key) };
 }
 
 export const allPlayKeys = (): readonly PlayKey[] => PLAY_KEYS;

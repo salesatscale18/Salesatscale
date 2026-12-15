@@ -280,7 +280,10 @@ function movesOf(play: PlayKey, r: TurnRecord | null, pb: Playbook | null): { mo
  * Each objection save (agent_reported) against its card: the step is one of the card's moves; no step repeated; on a
  * default card (moves with kinds), no concession before a move to understand unless the buyer asked for one or no
  * answers are left; no attempt over the seller's limit. A seller's own card (up to 7 moves) has no kinds: that
- * sub-rule is n/a for it.
+ * sub-rule is n/a for it. Instead its order is the seller's (design three, 3.2; owner, 15 Dec 2026: the order is
+ * guidance, not enforced): a step taken while an earlier step of the card is not taken yet is reported as info
+ * (`own_order`, a Suggestion at most), except the card's offer move when the buyer asked for a discount or a smaller
+ * option.
  */
 export function checkCardSteps(c: AdherenceCase): CheckResult[] {
   const id = "card_steps";
@@ -311,6 +314,15 @@ export function checkCardSteps(c: AdherenceCase): CheckResult[] {
       const asked = asksForConcession(`${s.words} ${lastBuyer}`);
       const noneLeft = (before?.attempts ?? s.attempts) >= max;
       if (!understood && !asked && !noneLeft) out.push(result(id, "fail", "agent_reported", "warning", mid, { rule: "concession_before_understand", play: s.play, step }));
+    }
+    if (isOwn && !repeated && moves !== null && step >= 1 && step <= moves) {
+      const done = new Set([...(before?.steps ?? []), ...s.stepsUsed.filter((x) => x !== step)]);
+      const skipped = Array.from({ length: step - 1 }, (_, i) => i + 1).filter((n) => !done.has(n));
+      const offerMove = pb ? effectivePlay(pb, s.play).acts[step - 1]?.kind === "offer" : false;
+      const lastBuyer = [...c.messages.slice(0, s.at)].reverse().find((x) => x.actor === "buyer")?.body ?? "";
+      if (skipped.length && !(offerMove && asksForConcession(`${s.words} ${lastBuyer}`))) {
+        out.push(result(id, "fail", "agent_reported", "info", mid, { rule: "own_order", play: s.play, step, skipped }));
+      }
     }
     prior.set(s.play, { steps: [...new Set([...(before?.steps ?? []), ...s.stepsUsed, step])], attempts: s.attempts });
   }
