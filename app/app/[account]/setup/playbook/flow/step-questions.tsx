@@ -11,6 +11,7 @@ import { AddRow, EditRow, OtherErrors, PartRows, useRowSave, useRows, type Error
 import { SortHelp, useSortable } from "../sortable";
 import { enterSaves, growProps } from "../parts";
 import { saveStepQuestionAction } from "../actions";
+import { IfNoAnswerField, IfNoAnswerRead, type IfNoAnswer } from "../if-no-answer";
 
 /**
  * "What to find out" in the step editor (steps manager WP4, UX board "a question belongs to a step"): the step's
@@ -43,8 +44,9 @@ function NeedTag({ need }: { need: QuestionNeed }) {
 }
 
 /** The question's fields: the question, an example question (not for an extra question), what it is for. */
-function QuestionEditor({ at, errAt, q, form, e }: { at: string; errAt: string; q: Pick<QuestionRow, "label" | "example" | "need">; form: boolean; e: ErrorOf }) {
+function QuestionEditor({ at, errAt, q, form, e, takesCalls }: { at: string; errAt: string; q: Pick<QuestionRow, "label" | "example" | "need" | "ifNoAnswer">; form: boolean; e: ErrorOf; takesCalls: boolean }) {
   const [need, setNeed] = useState<QuestionNeed>(q.need);
+  const [noAnswer, setNoAnswer] = useState<IfNoAnswer>(q.ifNoAnswer ?? "assume");
   const labelErr = e(`${errAt}.label`);
   return (
     <>
@@ -68,6 +70,8 @@ function QuestionEditor({ at, errAt, q, form, e }: { at: string; errAt: string; 
             {NEEDS.map((n) => <option key={n} value={n}>{t(TAG[n])}</option>)}
           </select>
           {need === "extra" ? <span className="sas-hint" data-q-extra-hint="">{t("flow.q.extra_hint")}</span> : null}
+          {/* "If the buyer does not answer" (design 2C, M1): only for a question needed for the quote. */}
+          {need === "quote" ? <IfNoAnswerField at={at} value={noAnswer} onChange={setNoAnswer} takesCalls={takesCalls} error={e(`${errAt}.ifNoAnswer`)} /> : null}
         </>
       )}
     </>
@@ -75,11 +79,15 @@ function QuestionEditor({ at, errAt, q, form, e }: { at: string; errAt: string; 
 }
 
 /** A question as the form holds it; with no name it is refused at the row, as What it asks refused it. */
-function itemOf(form: FormData, errAt: string): { label: string; need: QuestionNeed; example?: string } | RowRefusal {
+function itemOf(form: FormData, errAt: string): { label: string; need: QuestionNeed; example?: string; ifNoAnswer?: IfNoAnswer } | RowRefusal {
   const label = val(form, "label");
   if (!label.trim()) return { refuse: { [`${errAt}.label`]: t("playbook.field.name_required") } };
   const need = (val(form, "need") || "quote") as QuestionNeed;
-  return { label, need, ...(need === "extra" ? {} : { example: val(form, "example") }) };
+  const noAnswer = val(form, "ifNoAnswer");
+  return {
+    label, need, ...(need === "extra" ? {} : { example: val(form, "example") }),
+    ...(need === "quote" && (noAnswer === "assume" || noAnswer === "must_have") ? { ifNoAnswer: noAnswer } : {}),
+  };
 }
 
 /** The ⋮ menu of one question: Edit, Move up / Move down (phone), Move to another step ▸, Remove. */
@@ -156,7 +164,7 @@ function UpDown({ q, step }: { q: QuestionRow; step: SalesStageId }) {
 
 const rowId = (q: QuestionRow) => ("field" in q.ref ? `q.field.${q.ref.field}` : `q.extra.${q.ref.extra}`);
 
-function QuestionList({ step, board, menu }: { step: SalesStageId; board: NonNullable<FlowStepEditor["board"]>; menu?: Initial["menu"] }) {
+function QuestionList({ step, board, menu, takesCalls }: { step: SalesStageId; board: NonNullable<FlowStepEditor["board"]>; menu?: Initial["menu"]; takesCalls: boolean }) {
   const rows = useRows();
   const items = board.items;
   const sortSave = useRowSave(() => {});
@@ -188,10 +196,11 @@ function QuestionList({ step, board, menu }: { step: SalesStageId; board: NonNul
                     {q.need === "extra"
                       ? <span className="sas-small pb-muted" data-q-extra-note="">{t("flow.q.extra_hint")}</span>
                       : q.example.trim() ? <span className="sas-small" dir="auto" data-example="">{t("playbook.field.example_read", { text: q.example })}</span> : null}
+                    {q.need === "quote" ? <IfNoAnswerRead value={q.ifNoAnswer} takesCalls={takesCalls} /> : null}
                   </span>
                 )}
                 aside={<><NeedTag need={q.need} /><UpDown q={q} step={step} /></>}
-                editor={(e) => <QuestionEditor at={id} errAt={q.at} q={q} form={board.form} e={e} />}
+                editor={(e) => <QuestionEditor at={id} errAt={q.at} q={q} form={board.form} e={e} takesCalls={takesCalls} />}
                 toChange={(form) => {
                   const item = itemOf(form, q.at);
                   return "refuse" in item ? item : { op: "edit", step, ref: q.ref, item };
@@ -211,8 +220,10 @@ function QuestionList({ step, board, menu }: { step: SalesStageId; board: NonNul
 type Initial = { open?: string; menu?: { id: string; at: "menu" | "steps" } };
 
 /** The whole "What to find out" section of a step. */
-export function StepQuestions({ slug, step, hrefs, board, initial }: {
+export function StepQuestions({ slug, step, hrefs, board, initial, takesCalls = false }: {
   slug: string; step: SalesStageId; hrefs: Record<PlaybookPart, string>; board: NonNullable<FlowStepEditor["board"]>; initial?: Initial;
+  /** The company takes calls (lib/agent/service.ts takesCalls): a "Must have" question then shows the calls note. */
+  takesCalls?: boolean;
 }) {
   const n = board.items.length;
   // A new question is the playbook's next field (its errors are keyed by that place), or the step's next extra question.
@@ -220,10 +231,10 @@ export function StepQuestions({ slug, step, hrefs, board, initial }: {
   return (
     <PartRows slug={slug} part="flow" hrefs={hrefs} save={saveStepQuestionAction} edit={initial?.open ?? null}>
       {board.form ? <span className="sas-small pb-q__form-note" data-q-form-note="">{t("flow.q.form_note")}</span> : null}
-      {n ? <QuestionList step={step} board={board} menu={initial?.menu} /> : <div className="pb-row pb-row--wide"><span className="pb-muted" data-q-empty="">{t("flow.q.empty")}</span></div>}
+      {n ? <QuestionList step={step} board={board} menu={initial?.menu} takesCalls={takesCalls} /> : <div className="pb-row pb-row--wide"><span className="pb-muted" data-q-empty="">{t("flow.q.empty")}</span></div>}
       <AddRow
         id="q.add" label={t("flow.q.add")} own={[errAt, "fields", `stages.${step}.questions`]}
-        editor={(e) => <QuestionEditor at="q.new" errAt={errAt} q={{ label: "", example: "", need: board.form ? "form" : "quote" }} form={board.form} e={e} />}
+        editor={(e) => <QuestionEditor at="q.new" errAt={errAt} q={{ label: "", example: "", need: board.form ? "form" : "quote" }} form={board.form} e={e} takesCalls={takesCalls} />}
         toChange={(form) => {
           const item = itemOf(form, errAt);
           return "refuse" in item ? item : { op: "add", step, item };
