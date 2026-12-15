@@ -148,7 +148,7 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
     <div style={SEC}>
       <label style={LABEL} htmlFor={`pc-${at}.${part}`}>{t(label)}{hint ? <span className="sas-small" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}> · {t(hint)}</span> : null}</label>
       <textarea
-        className="sas-textarea" id={`pc-${at}.${part}`} name={`${at}.${part}`} rows={rows} maxLength={MAX[part]} value={own![part]}
+        className="sas-textarea" id={`pc-${at}.${part}`} name={`${at}.${part}`} rows={rows} maxLength={MAX[part]} value={own![part]} dir="auto"
         onChange={(ev) => setOwn((o) => (o ? { ...o, [part]: ev.target.value } : o))} {...invalid(`${at}.${part}`)}
       />
       {err(`${at}.${part}`)}
