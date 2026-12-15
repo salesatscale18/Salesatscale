@@ -63,9 +63,27 @@ describe("chat price next by unit_prices_when", () => {
 
   it("with_quote_only: the exact price comes with the quote; from the second ask also a call back or carry on", () => {
     const s = { ...DEFAULT_SALES_SETTINGS, unit_prices_when: "with_quote_only" as const };
-    expect(chatPriceNext(ask, true, s, 1)).toBe("say the exact price comes with the quote, and ask for Number of sites in your own words, so you can make it");
-    expect(chatPriceNext(ask, true, s, 2)).toBe(`say the exact price comes with the quote, and ask for Number of sites in your own words, so you can make it${CALLBACK}`);
+    expect(chatPriceNext(ask, true, s, 1)).toBe("say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Number of sites)");
+    expect(chatPriceNext(ask, true, s, 2)).toBe(`say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Number of sites)${CALLBACK}`);
     expect(chatPriceNext({ kind: "quote" }, true, s, 2)).toBe(CHAT_PRICE_NEXT.quote);
+  });
+
+  it("W2 to W4 (owner-approved wording, 15 Dec 2026): everything still missing, as a comma list; never \"A and B\" or \"one question\"", () => {
+    const two = ["Business type", "Number of sites"];
+    const tail = "(still missing for the quote: Business type, Number of sites)";
+    expect(CHAT_PRICE_NEXT.ask(two)).toBe(`ask for what the quote still needs, in your own words, saying it is so you can give the price ${tail}`);
+    expect(CHAT_PRICE_NEXT.unitPrices(two)).toBe(
+      `give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even "before VAT") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs ${tail}`,
+    );
+    expect(CHAT_PRICE_NEXT.withQuote(two)).toBe(`say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it ${tail}`);
+    expect(CHAT_PRICE_NEXT.withQuote(two, true)).toBe(`say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it ${tail}${CALLBACK}`);
+    const all = [CHAT_PRICE_NEXT.ask(two), CHAT_PRICE_NEXT.unitPrices(two), CHAT_PRICE_NEXT.withQuote(two), CHAT_PRICE_NEXT.withQuote(two, true)];
+    for (const t of all) {
+      expect(t).not.toContain("Business type and Number of sites");
+      expect(t).not.toMatch(/one (short )?question/);
+    }
+    // The assumption is no question: its sentence keeps "A and B" (unchanged).
+    expect(CHAT_PRICE_NEXT.assume(two)).toBe("make the quote now on a stated assumption for Business type and Number of sites (create_quote with assumed), and say the assumption in one short clause");
   });
 });
 
@@ -85,10 +103,10 @@ describe("the per-turn price block by unit_prices_when", () => {
   it("with_quote_only: no unit prices; the price comes with the quote, from the second ask the call back", () => {
     const s = { ...DEFAULT_SALES_SETTINGS, unit_prices_when: "with_quote_only" as const };
     const first = priceQuestionBlock(1, true, SITES, s);
-    expect(first).toContain("Now: say the exact price comes with the quote, and ask for Number of sites in your own words, so you can make it. ");
+    expect(first).toContain("Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Number of sites). ");
     expect(first).not.toContain("unit prices");
-    expect(priceQuestionBlock(1, false, SITES, s)).toContain(`If they ask again now: say the exact price comes with the quote, and ask for Number of sites in your own words, so you can make it${CALLBACK}. `);
-    expect(priceQuestionBlock(2, true, SITES, s)).toContain(`Now: say the exact price comes with the quote, and ask for Number of sites in your own words, so you can make it${CALLBACK}. `);
+    expect(priceQuestionBlock(1, false, SITES, s)).toContain(`If they ask again now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Number of sites)${CALLBACK}. `);
+    expect(priceQuestionBlock(2, true, SITES, s)).toContain(`Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Number of sites)${CALLBACK}. `);
   });
 });
 

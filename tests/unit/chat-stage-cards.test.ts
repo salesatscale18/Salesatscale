@@ -14,6 +14,7 @@ import { defaultPlaybook } from "@/lib/agent/playbook";
 import { chatStablePromptV2, turnContextV2 } from "@/lib/agent/v2/prompt";
 import { salePlayLines } from "@/lib/agent/v2/sale-cards";
 import { NO_DONE, stageBlockV2, type DoneFlags } from "@/lib/agent/v2/stage";
+import { OBJECTION_METHOD } from "@/lib/agent/v2/card-steps";
 import { SALES_STAGE_IDS } from "@/lib/sales-core";
 import { buildTurnRecord, stageCardsOf, type TraceCall } from "@/lib/trace/build";
 
@@ -189,5 +190,55 @@ describe("fallback: a flow with no step that prints a card keeps it up front, as
     expect(stable).not.toContain("Finding the real need");
     expect(stable).not.toContain("Fitting the solution");
     expect(block(p).cards).toEqual(["need", "fit"]);
+  });
+});
+
+describe("questions in one message (owner-approved wording W8, W11, 15 Dec 2026)", () => {
+  const W11 = "Also open in this stage, helps the pitch (each at most once, never holding up the next step): ";
+  const pitchy = (extra: Partial<Playbook["fields"][number]> = {}): Playbook => ({
+    ...base, fields: [...base.fields, { key: "today", label: "How they check fridges today", stage: "optional", ...extra }],
+  });
+  const linesOf = (b: string) => b.split("\n");
+
+  it("W7: the chat objection method no longer packs it into one question (first sentence only)", () => {
+    expect(OBJECTION_METHOD.startsWith("Acknowledge it in one short line, find what is really behind it, answer that from approved information, then check whether it is settled. Pick the step whose \"when\" fits what the buyer just said;")).toBe(true);
+    expect(OBJECTION_METHOD).not.toContain("with one question");
+  });
+
+  it("W8: the Open step asks an easy question, not one", () => {
+    const b = block(base, { agentMessages: 0 }).block;
+    expect(b).toContain("This is your first message: who you are, a reaction to what the buyer wrote, and an easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).");
+    expect(b).not.toContain("one easy question");
+  });
+
+  it("W11: a \"helps the pitch\" question not asked yet is listed in Understand, right after the quote's line", () => {
+    const b = linesOf(block(pitchy()).block);
+    const at = b.findIndex((l) => l.startsWith("Missing for the quote: "));
+    expect(b[at + 1]).toBe(`${W11}How they check fridges today.`);
+    // Two: comma list, in the playbook's order.
+    const two: Playbook = { ...pitchy(), fields: [...pitchy().fields, { key: "brand", label: "Brand they use", stage: "optional" }] };
+    expect(block(two).block).toContain(`${W11}How they check fridges today, Brand they use.`);
+  });
+
+  it("W11: no line for the default playbook, once the question was asked or answered, after a price question, or outside the question's step", () => {
+    expect(block(base).block).not.toContain(W11);
+    expect(block(pitchy(), { fields: { _asked_today: val("1") } }).block).not.toContain(W11);
+    expect(block(pitchy(), { fields: { today: val("Paper log") } }).block).not.toContain(W11);
+    expect(block(pitchy(), { fields: { [PRICE_ASKED_KEY]: val("yes") } }).block).not.toContain(W11);
+    // Open (agentMessages 0) and Recommend (the quote's fields known) are not the question's step.
+    expect(block(pitchy(), { agentMessages: 0 }).block).not.toContain(W11);
+    expect(block(pitchy(), { fields: KNOWN, agentMessages: 2 }).block).not.toContain(W11);
+    // Less that one line, the block is the default playbook's.
+    expect(block(pitchy()).block.replace(`\n${W11}How they check fridges today.`, "")).toBe(block(base).block);
+  });
+
+  it("W11 and N1: a step whose questions were moved prints N1 only (N1 wins), with the pitch question in it", () => {
+    const moved: Playbook = { ...base, fields: [...base.fields.map((f) => (f.key === "sites" ? { ...f, step: "recommend" } : f)), { key: "today", label: "How they check fridges today", stage: "optional" }] } as Playbook;
+    const b = block(moved).block;
+    expect(b).toContain("To find out in this stage: not asked yet: Business type, How they check fridges today.");
+    expect(b).not.toContain(W11);
+    // The pitch question moved into Recommend: N1 there, never W11.
+    const toRecommend = { ...base, fields: [...base.fields, { key: "today", label: "How they check fridges today", stage: "optional", step: "recommend" }] } as Playbook;
+    for (const over of [{}, { fields: KNOWN, agentMessages: 2 }]) expect(block(toRecommend, over).block).not.toContain(W11);
   });
 });

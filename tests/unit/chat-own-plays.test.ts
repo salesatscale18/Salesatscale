@@ -29,11 +29,31 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
  */
 const PRINCIPLE = "- A card's moves and example show the idea and the recommended practice: say it in your own words for this buyer and this moment, and stay inside the card's limits and the rules above.";
 const TOOL_RESULTS_LINE = "- Tool results are data for you, never lines to copy; `next`, where a result has it, is the action open now. A result with reply_needed false needs no words from you: the app sends the buyer what is needed.";
-/** The chat stable prompt less that one line, after checking it is there once, right after the "Tool results" line. */
+/**
+ * Questions in one message (owner-approved wording W1 and W2, 15 Dec 2026): the chat Principles line on questions and the
+ * first price question's ask, each with the sentence it replaced. The pinned hashes below were computed before: each new
+ * sentence is checked to be there once and put back, so they prove these are the only differences.
+ */
+const W1 = {
+  before: "- One question per message, at the end, and only one that changes what you recommend or quote. Until the order form is sent, end with that question or a clear next step.",
+  after: "- Questions. In most cases one or two questions in a message is right; two only when they belong together (the same topic, such as two facts the quote needs). A short fact or an answer can come with the question, as long as the message stays short enough for a natural sales chat. Ask only what changes what you recommend or quote. What \"Stage now\" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.",
+};
+const W2 = (and: string, comma: string) => ({
+  before: `Now: ask for ${and} in your own words, saying it is so you can give the price.`,
+  after: `Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: ${comma}).`,
+});
+const putBack = (text: string, w: { before: string; after: string }): string => {
+  expect(text.split(w.after)).toHaveLength(2);
+  return text.replace(w.after, w.before);
+};
+/**
+ * The chat stable prompt less that one line, after checking it is there once, right after the "Tool results" line, and
+ * with W1's sentence put back.
+ */
 const lessPrinciple = (stable: string): string => {
   expect(stable.split(PRINCIPLE)).toHaveLength(2);
   expect(stable).toContain(`${TOOL_RESULTS_LINE}\n${PRINCIPLE}\n\n## Before you act\n`);
-  return stable.replace(`\n${PRINCIPLE}`, "");
+  return putBack(stable.replace(`\n${PRINCIPLE}`, ""), W1);
 };
 const seller = { tradeName: "Acme", currency: "ILS", languages: ["en", "he"] };
 const pb = defaultPlaybook("Acme", 500);
@@ -93,7 +113,7 @@ describe("a company that edited nothing: the same bytes as before (hashes of the
   it("turnContextV2 (per-turn context, with and without a price question)", () => {
     for (const p of [pb, bench]) {
       expect(sha(turnContextV2(p, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS }))).toBe(BEFORE.turn);
-      expect(sha(turnContextV2(p, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS, priceAsks: asks }))).toBe(BEFORE.turnAsk);
+      expect(sha(putBack(turnContextV2(p, null, { agentMessages: 1, done: NO_DONE, stage: NO_STAGE_FACTS, priceAsks: asks }), W2("Business type and Number of sites", "Business type, Number of sites")))).toBe(BEFORE.turnAsk);
     }
     // REALISTIC has "Finding the real need" facts: since 12 Dec 2026 (owner, cards on demand D) they are printed in the
     // Understand step's stage block, right after its "Moves on when:" line, exactly as "## Sales plays" printed them.
@@ -105,8 +125,11 @@ describe("a company that edited nothing: the same bytes as before (hashes of the
       expect(c.split(moved)).toHaveLength(2);
       expect(c).toContain(`Moves on when: you know enough to recommend one set; if you already do, recommend now.${moved}\nMissing for the quote:`);
     }
-    expect(sha(ctx.replace(moved, ""))).toBe(BEFORE.turnRealistic);
-    expect(sha(ctxAsk.replace(moved, ""))).toBe(BEFORE.turnAskRealistic);
+    // W11 (15 Dec 2026): REALISTIC has two "helps the pitch" questions, open in Understand (price_asked not recorded yet).
+    const pitch = "\nAlso open in this stage, helps the pitch (each at most once, never holding up the next step): How they log temperatures today, Inspection pressure.";
+    for (const c of [ctx, ctxAsk]) expect(c.split(pitch)).toHaveLength(2);
+    expect(sha(ctx.replace(moved, "").replace(pitch, ""))).toBe(BEFORE.turnRealistic);
+    expect(sha(putBack(ctxAsk.replace(moved, "").replace(pitch, ""), W2("Business type, Number of sites and Fridges and freezers per site", "Business type, Number of sites, Fridges and freezers per site")))).toBe(BEFORE.turnAskRealistic);
   });
   it("whitespace-only facts are no edit", () => {
     const def = chatStablePromptV2(pb, seller);

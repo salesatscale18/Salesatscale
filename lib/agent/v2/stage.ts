@@ -10,10 +10,10 @@ import { withStageDefinitions, type UnitPricesWhen } from "@/lib/sales-core";
 import { askedCount, priceAsked, recommendationConfirmed } from "../core/facts";
 import { objectionTitle, openObjections } from "../core/objections";
 import { priceGateStep } from "../core/flow-engine";
-import { resolveFlow, resolveSteps, stepOn, type FlowStep, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
+import { resolveFlow, resolveSteps, stepOn, type Flow, type FlowStep, type StepId, type StepKind, type StepVariant } from "@/lib/sales-core/flow";
 import { askedNotAnswered, defaultLabelOf, deriveStage, questionBudgetOf, stageQuestionsAsked, type StageInput } from "../core/stage";
 import { salePlayLines } from "./sale-cards";
-import { questionSteps, stepCards, stepHomesDiffer, stepOpenQuestions } from "../step-content";
+import { questionSteps, stepCards, stepContent, stepHomesDiffer, stepOpenQuestions } from "../step-content";
 import { PRICES_ASKED_ONCE_LINE, pricesHeldByAsk } from "./price-ask";
 
 /** What the conversation already did, read from the deal state, the facts and the booking card (lib/agent/v2/prompt.ts). */
@@ -100,13 +100,25 @@ function stepQuestionsLine(open: { notAsked: string[]; askedOnce: string[] }): s
   return parts.length ? `To find out in this stage: ${parts.join("; ")}.` : "To find out in this stage: nothing.";
 }
 
+/**
+ * W11 (owner-approved wording, 15 Dec 2026): a step's "helps the pitch" questions not asked yet, in a step whose
+ * questions sit in their default homes (one that differs prints N1, stepQuestionsLine, which lists the same questions:
+ * N1 wins). Asked once, a pitch question is done here and shows under "Asked and not answered". None open: no line.
+ */
+function pitchOpenLine(d: Detail, flow: Flow, stepId: StepId): string | null {
+  const open = stepContent(d.playbook, flow, stepId)?.questions.fields
+    .filter((f) => f.need === "pitch" && !d.fields?.[f.key]?.value?.trim() && askedCount(d.fields, f.key) === 0)
+    .map((f) => f.label) ?? [];
+  return open.length ? `Also open in this stage, helps the pitch (each at most once, never holding up the next step): ${open.join(", ")}.` : null;
+}
+
 /** The step's lines, keyed on its kind (the six built-in kinds; a later kind has no wording yet: no lines). */
 function stepLines(d: Detail, kind: StepKind): string[] {
   const meetingOrHandOff = d.playbook.outcomes.meeting ? "offer a meeting" : "hand off to a person";
   switch (kind) {
     case "open":
       return [
-        "This is your first message: who you are, a reaction to what the buyer wrote, and one easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
+        "This is your first message: who you are, a reaction to what the buyer wrote, and an easy question about how they handle it today. If they already asked for a price or a quote, record price_asked and take the price step its result gives (no easy question then).",
         "Moves on when: the buyer answers.",
       ];
     case "understand":
@@ -230,11 +242,15 @@ export function stageBlockV2(input: StageInput & { done: DoneFlags; unitPricesWh
   }
   // A step before the quote whose questions were moved (WP4): its own open questions (N1), not the quote's list, unless
   // the buyer asked the price (then the price step gathers what the quote needs: "Missing for the quote").
-  const ownQuestions = !asked && questionSteps(flow).some((q) => q.id === s.step.id) && stepHomesDiffer(input.playbook.fields, flow, s.step.id);
+  const questionStep = !asked && questionSteps(flow).some((q) => q.id === s.step.id);
+  const ownQuestions = questionStep && stepHomesDiffer(input.playbook.fields, flow, s.step.id);
   if (kind !== "order_form" && kind !== "after" && !(kind === "quote_close" && input.quote !== "none")) {
     if (ownQuestions) lines.push(stepQuestionsLine(stepOpenQuestions(input.playbook.fields, flow, s.step.id, input.fields)));
     else if (s.missingForQuote.length) lines.push(missingLine(d));
     else lines.push("Missing for the quote: nothing.");
+    // W11: the step's open "helps the pitch" questions, where N1 is not printed (the same condition, homes unchanged).
+    const pitch = questionStep && !ownQuestions ? pitchOpenLine(d, flow, s.step.id) : null;
+    if (pitch) lines.push(pitch);
     const unanswered = askedNotAnswered(input.playbook, input.fields);
     if (unanswered.length) lines.push(`Asked and not answered: ${unanswered.join("; ")}.`);
   }

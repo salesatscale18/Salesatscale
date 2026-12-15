@@ -129,7 +129,7 @@ describe("price_early facts and the reply figure check (V2 chat)", () => {
     await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: "How much is a sensor?" });
     const v = toolView(llm.requests[1]);
     expect(v).not.toHaveProperty("price_card");
-    expect(String(v.next)).toBe("ask for Number of fridges in your own words, saying it is so you can give the price");
+    expect(String(v.next)).toBe("ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Number of fridges)");
   });
 
   it("second_ask (default): the first ask's 590 is caught; on the second ask, 590 from the tool's unit prices passes", async () => {

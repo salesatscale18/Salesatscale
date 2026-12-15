@@ -39,8 +39,9 @@ describe("chat lean: the V2 chat's stable prompt", () => {
     };
     console.log(`[chat-lean] stable prompt chars: ${JSON.stringify(sizes)}`);
     expect(sizes.chatLean).toBeLessThan(sizes.v2Before);
-    expect(sizes.chatLean).toBeLessThan(10_000);
-    expect(sizes.chatLeanDefault).toBeLessThan(8_000);
+    // +363 characters on 15 Dec 2026: the owner-approved "Questions" principle (W1) replaced the one-question line.
+    expect(sizes.chatLean).toBeLessThan(10_500);
+    expect(sizes.chatLeanDefault).toBeLessThan(8_500);
   });
 
   it("states the shared price and callback rules from lib/sales-core, word for word, once each", () => {
@@ -114,7 +115,7 @@ describe("chat lean: the price question, counted by the app", () => {
   it("the per-turn block says the count and the step; none while there is no question or there is a quote", () => {
     expect(priceQuestionBlock(0, false, [])).toBe("");
     expect(priceQuestionBlock(1, true, [{ label: "Number of sites", asked: 0 }]))
-      .toBe(`## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for Number of sites in your own words, saying it is so you can give the price. ${PRICE_VAT_LINE}`);
+      .toBe(`## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Number of sites). ${PRICE_VAT_LINE}`);
     expect(PRICE_VAT_LINE).toBe("Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.");
     expect(priceQuestionBlock(1, false, [{ label: "Number of sites", asked: 1 }])).toContain(PRICE_VAT_LINE);
     expect(priceQuestionBlock(2, true, [{ label: "Number of sites", asked: 1 }])).toContain("Now: give the unit prices (price_question.unit_prices)");
@@ -351,8 +352,22 @@ describe("chat lean: an objection is saved once per turn", () => {
 
 describe("chat lean: create_quote's next", () => {
   it("a refusal for missing fields: the ask; a ready quote: the close", () => {
-    expect(quoteNext({ rule: "Before-quote fields missing", not_asked_yet: ["Number of sites"] })).toBe("ask for Number of sites in one short question, and record it in update_deal_state asked");
-    expect(quoteNext({ rule: "Before-quote fields missing", asked_once: ["Number of sites"] })).toContain("ask once more for Number of sites, in other words");
+    // W5, W6 (owner-approved wording, 15 Dec 2026): what is missing, in full, by group; never "one short question".
+    expect(quoteNext({ rule: "Before-quote fields missing", not_asked_yet: ["Number of sites"] })).toBe("ask for what the quote still needs and record it in update_deal_state asked (still missing for the quote: not asked yet: Number of sites)");
+    expect(quoteNext({ rule: "Before-quote fields missing", not_asked_yet: ["Business type", "Number of sites"] }))
+      .toBe("ask for what the quote still needs and record it in update_deal_state asked (still missing for the quote: not asked yet: Business type, Number of sites)");
+    // Both groups: both named (before 15 Dec only the first group was).
+    expect(quoteNext({ rule: "Before-quote fields missing", not_asked_yet: ["Business type"], asked_once: ["Number of sites"] }))
+      .toBe("ask for what the quote still needs and record it in update_deal_state asked (still missing for the quote: not asked yet: Business type; asked once: Number of sites)");
+    expect(quoteNext({ rule: "Before-quote fields missing", asked_once: ["Number of sites"] }))
+      .toBe("ask once more, in other words, and record it in update_deal_state asked (still missing for the quote: asked once: Number of sites); not given after that: quote on a stated assumption");
+    expect(quoteNext({ rule: "Before-quote fields missing", asked_once: ["Business type", "Number of sites"] }))
+      .toBe("ask once more, in other words, and record it in update_deal_state asked (still missing for the quote: asked once: Business type, Number of sites); not given after that: quote on a stated assumption");
+    for (const r of [{ not_asked_yet: ["Business type", "Number of sites"] }, { asked_once: ["Business type", "Number of sites"] }, { not_asked_yet: ["Business type"], asked_once: ["Number of sites"] }]) {
+      const next = quoteNext({ rule: "Before-quote fields missing", ...r })!;
+      expect(next).not.toContain("Business type and Number of sites");
+      expect(next).not.toContain("one short question");
+    }
     expect(quoteNext({ status: "ready" })).toContain("offer the order form as the next step");
     // With the price logic: it leads, before VAT and with no VAT words; then the close.
     expect(quoteNext({ status: "ready", price_logic: {} })).toBe(
