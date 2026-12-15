@@ -53,7 +53,7 @@ describe("summaries from the saved draft", () => {
     expect(l.asks).toEqual({ summary: "2 questions · recommends after 4", short: "2 questions" });
     expect(l.plays).toEqual({ summary: "19 plays · 2 with your facts", short: "19 plays" });
     expect(l.objections).toEqual({ summary: "1 objection · 1 attempt each", short: "1 objection" });
-    expect(l.close.summary).toBe("Order form with card or bank transfer · or a booked call");
+    expect(l.close.summary).toBe("Order form with card or bank transfer · or a booked call · How we present a quote: the default");
     expect(l.close.short).toBe("3 ways");
     // Discounts are set per offer (Offers: the list derived from the 7.5% limit); Limits is the hand-over rules.
     expect(l.offers).toEqual({ summary: "A smaller first step · General discount 7.5%", short: "2 offers" });
@@ -68,7 +68,7 @@ describe("summaries from the saved draft", () => {
     expect(l.opening.short).toBe("No topics yet");
     expect(l.asks.summary).toBe("No questions yet · recommends after 3");
     expect(l.objections.summary).toBe("No objections yet · 2 attempts each");
-    expect(l.close).toEqual({ summary: "No way to close is on", short: "None on" });
+    expect(l.close).toEqual({ summary: "No way to close is on · How we present a quote: the default", short: "None on" });
     expect(l.limits.summary).toBe("Discounts set per offer");
     expect(l.offers.summary).toBe("A smaller first step · General discount 5%");
     expect(l.never.summary).toBe("No extra rules yet");
