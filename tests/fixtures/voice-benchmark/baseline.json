@@ -5,8 +5,8 @@
       "title": "Open, details, recommendation confirmed, create_quote, order form",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -158,7 +158,7 @@
               ]
             },
             "say": {
-              "order": "as present_price.how says",
+              "order": "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "six wireless fridge sensors: three thousand five hundred and forty shekels",
                 "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
@@ -177,7 +177,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -239,7 +239,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -252,8 +252,8 @@
       "title": "Price asked twice before the quantities: first what is missing, then unit prices; then the quantities and the quote",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -419,7 +419,7 @@
               ]
             },
             "say": {
-              "order": "as present_price.how says",
+              "order": "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "six wireless fridge sensors: three thousand five hundred and forty shekels",
                 "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
@@ -438,7 +438,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -474,7 +474,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -487,8 +487,8 @@
       "title": "Too expensive, then accepted: the objection saved, concessions closed until the understand and answer moves are done, settled, order form",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -644,7 +644,7 @@
               ]
             },
             "say": {
-              "order": "as present_price.how says",
+              "order": "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "six wireless fridge sensors: three thousand five hundred and forty shekels",
                 "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
@@ -663,7 +663,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -996,7 +996,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -1009,8 +1009,8 @@
       "title": "A stuck objection: the answers run out, check_offer, then a callback booked",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -1169,7 +1169,7 @@
               ]
             },
             "say": {
-              "order": "as present_price.how says",
+              "order": "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "six wireless fridge sensors: three thousand five hundred and forty shekels",
                 "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
@@ -1188,7 +1188,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -1514,7 +1514,7 @@
               "stage": "unchanged: 5 Order form"
             },
             "say": {
-              "order": "the offer's terms, then its price as present_price.how says",
+              "order": "the offer's terms, then only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "three wireless fridge sensors: one thousand seven hundred and seventy shekels",
                 "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
@@ -1533,7 +1533,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "offer it: its terms in a few words, then its price as present_price says",
@@ -1841,7 +1841,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -1854,8 +1854,8 @@
       "title": "A question with no approved answer: lookup_knowledge finds nothing, ask_team",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -1908,7 +1908,7 @@
       "say": [],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -1921,8 +1921,8 @@
       "title": "A Hebrew buyer call: Hebrew instructions, the language lock, a quote said in Hebrew words",
       "language": "he",
       "instructions": {
-        "chars": 12278,
-        "sha256": "19df42cb8caaadf4"
+        "chars": 12326,
+        "sha256": "45df96e9880ff1eb"
       },
       "opener": {
         "chars": 927,
@@ -2027,7 +2027,7 @@
               ]
             },
             "say": {
-              "order": "as present_price.how says",
+              "order": "only what present_price.how calls for, in its order, the total always; the rest unsaid unless the buyer asks",
               "lines": [
                 "שש יחידות wireless fridge sensor: שלושת אלפים חמש מאות וארבעים שקלים",
                 "שתי יחידות kitchen hub: אלף שלוש מאות ועשרים שקלים, ועוד מאה ושמונים שקלים לחודש",
@@ -2046,7 +2046,7 @@
             "present_price": {
               "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
               "from": "platform default",
-              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; say only what how calls for; the rest stays unsaid unless the buyer asks; the total is always said, whatever how says; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -2082,7 +2082,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12278",
+        "instructions: lean (V2) chars=12326",
         "languages: he (call), he,en (seller); switch_language only",
         "language lock: on (call he; changes only by switch_language; 11 product-name words ignored)"
       ],
@@ -2095,8 +2095,8 @@
       "title": "A stop request: record_opt_out with the exact reply, then end_call",
       "language": "en",
       "instructions": {
-        "chars": 12098,
-        "sha256": "68f7c5b9a3c085bd"
+        "chars": 12146,
+        "sha256": "02b3992726767d77"
       },
       "opener": {
         "chars": 951,
@@ -2149,7 +2149,7 @@
       ],
       "switches": [
         "sales settings: defaults",
-        "instructions: lean (V2) chars=12098",
+        "instructions: lean (V2) chars=12146",
         "languages: en (call), en,he (seller); switch_language only",
         "language lock: on (call en; changes only by switch_language; 11 product-name words ignored)"
       ],
