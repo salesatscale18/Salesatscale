@@ -63,7 +63,7 @@ const VAT_CHAT: Scenario = {
       ],
     },
     {
-      buyer: "A restaurant, one site.",
+      buyer: "A restaurant, one site. Start with 3 sensors.",
       rounds: (v2) => [
         () => ({ content: [use("vc-3a", "update_deal_state", deal(v2, { updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] }))] }),
         () => ({ content: [use("vc-3c", "check_fit", { lines: SMALL, sites: 1 })] }),

@@ -182,7 +182,8 @@ describe("take over, hand back and replies from a person", () => {
       step(use("d", "create_quote", { lines: [{ sku: "SNS-200", qty: 2 }, { sku: "GW-10", qty: 1 }], discount_percent: 15, offer: null, sites: 1 })),
       step(say("That price needs approval from our team. I'll come back to you today.")),
     ]);
-    expect((await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: s.opening })).status).toBe("replied");
+    // The buyer gives the number of sensors (a quote's quantities come from a source: design 2B).
+    expect((await runBuyerTurn(db, llm, { accountId: acc, conversationId: c.conversationId, text: `${s.opening} Two sensors.` })).status).toBe("replied");
     const check = await conversationScenarioCheck(db, acc, await convRow(c.conversationId));
     expect(check).toEqual({ result: "passed", reason: "Quote is awaiting your approval." });
 

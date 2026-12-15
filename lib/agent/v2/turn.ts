@@ -18,7 +18,7 @@ import { resolveFlow, stepOn } from "@/lib/sales-core/flow";
 import { callRoleOf } from "../core/call-role";
 import type { ConversationFacts } from "../conversation-facts";
 import { historyToolUseId, replayedResult, type StoredCall } from "../history";
-import { pricingOf, resultForModel, type ToolContext, type ToolResult } from "../tools";
+import { MUST_HAVE_MISSING, pricingOf, resultForModel, type ToolContext, type ToolResult } from "../tools";
 import { dealItemCounts } from "@/lib/leads/deal-estimate";
 import { catalogAutoAdd, type PricingContext } from "@/lib/quotes/pricing";
 import { latestBookingOffer } from "@/lib/team-calls/service";
@@ -26,7 +26,7 @@ import { chatCardForSave, latestQuoteOf, objectionArg, type LatestQuote } from "
 import { cardOrder, stepWhen, withMethod } from "./card-steps";
 import { DONE_KEYS, doneFlag, replyGaveRecommendation, stageBlockV2, type DoneFlags, type DoneKey } from "./stage";
 import { v2ResultForModel } from "./tools";
-import { chatPriceCard, chatPriceNext, chatPriceStep, missingFieldsOf, PRICE_CARD_NEXT, priceEarlyFiguresOpen, recordThisLine, type ChatPriceCard, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
+import { chatPriceCard, chatPriceNext, chatPriceStep, missingFieldsOf, mustHaveNext, PRICE_CARD_NEXT, priceEarlyFiguresOpen, recordThisLine, type ChatPriceCard, unitPricesOf, volumeTierFilter, type ChatUnitPrices, type ChatVolume, type PriceAsks, type VolumeAsk } from "./price-ask";
 import { quotePriceLogic, type QuotePriceLogic } from "./price-logic";
 import { pricePresentationOf } from "../quote-presentation";
 import { BEFORE_VAT_KEY, beforeVatFigures, INCLUDING_VAT_KEY, includingVatFigures, VOLUME_SHOWN_KEY, volumeShownOf } from "./vat-view";
@@ -162,7 +162,7 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
   if (!recorded) return step.kind === "quote" ? { next: chatPriceNext(step) } : null;
   const unit = step.kind === "unit_prices" ? await chatUnitPrices(ctx, asks.volume, deal?.fields) : null;
   r.result.price_question = { asks: Math.max(1, n), ...(step.kind === "quote" ? {} : { missing: step.missing }), ...(unit ? { unit_prices: unit } : {}) };
-  const next = chatPriceNext(step, !!unit, ctx.salesSettings, Math.max(1, n));
+  const next = chatPriceNext(step, !!unit, { ...(ctx.salesSettings ?? DEFAULT_SALES_SETTINGS), callWith: callRoleOf(ctx.playbook) }, Math.max(1, n));
   // No quote here (returned above): the card's amounts are open exactly when the figure gate opens them.
   const card = chatPriceCard(ctx.playbook, priceEarlyFiguresOpen(false, Math.max(1, n), missingFieldsOf(ctx.playbook, deal?.fields), ctx.salesSettings?.unit_prices_when));
   return card ? { next: `${next}; ${PRICE_CARD_NEXT}`, card } : { next };
@@ -179,8 +179,13 @@ export function quoteLogicVatWords(s?: VatSettings): string {
   return vatAlwaysMentioned(s) ? `every amount ${basis}, saying so once (its last part)` : `every amount ${basis}, with no VAT words unless the buyer asked about VAT`;
 }
 
-/** create_quote's next action, from its result (pure): the ask a refusal leaves open, or the close of a ready quote. */
-export function quoteNext(result: Record<string, unknown>, s?: VatSettings): string | null {
+/**
+ * create_quote's next action, from its result (pure): the ask a refusal leaves open, or the close of a ready quote.
+ * `callWith`: the seller's call role (a "Must have" refusal offers a call with it; absent: the default role).
+ */
+export function quoteNext(result: Record<string, unknown>, s?: VatSettings, callWith?: string): string | null {
+  // "If the buyer does not answer" (design 2C), M3: a "Must have" field still unknown after two asks.
+  if (result.rule === MUST_HAVE_MISSING) return mustHaveNext(listed(result.missing), callWith ?? callRoleOf(null));
   if (result.rule === "Before-quote fields missing") {
     const first = listed(result.not_asked_yet);
     const again = listed(result.asked_once);
@@ -220,7 +225,7 @@ export async function liveResult(
       const logic = await loadQuotePriceLogic(db, ctx.accountId, id, version, sales).catch(() => null);
       if (logic) r.result.price_logic = logic;
     }
-    const next = quoteNext(r.result, sales);
+    const next = quoteNext(r.result, sales, callRoleOf(ctx.playbook));
     if (next) extras.next = next;
   }
   if (name === "request_callback" && r.outcome === "ok") extras.call_with = callRoleOf(ctx.playbook);
