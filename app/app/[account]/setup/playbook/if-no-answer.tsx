@@ -2,6 +2,7 @@
 
 import { Icon } from "@/components/sas/icon";
 import { t } from "@/lib/i18n";
+import { OptionCard, SettingKindTag } from "./setting-cards";
 
 /** "If the buyer does not answer" (design 2C, M1): what a question needed for the quote does after two asks. */
 export type IfNoAnswer = "assume" | "must_have";
@@ -20,25 +21,33 @@ export function MustHaveCallsNote({ show }: { show: boolean }) {
 }
 
 /**
- * The question editor's choice (a closed list; the default first). Only for a question needed for the quote: the
- * caller shows it then. `takesCalls`: the company takes calls (lib/agent/service.ts takesCalls, worked out on the server).
+ * The question editor's choice, as the settings section's option cards (setting-cards.tsx; the default first, marked
+ * "(default)"), with the "The app enforces this" tag by its title. Only for a question needed for the quote: the caller
+ * shows it then. `takesCalls`: the company takes calls (lib/agent/service.ts takesCalls, worked out on the server).
  */
 export function IfNoAnswerField({ at, value, onChange, takesCalls, error }: {
   at: string; value: IfNoAnswer; onChange: (v: IfNoAnswer) => void; takesCalls: boolean; error?: string;
 }) {
   const id = `pb-${at}.ifNoAnswer`;
   return (
-    <>
-      <label className="sas-input-label" htmlFor={id}>{t("playbook.field.if_no_answer")}</label>
-      <select
-        className="sas-select pb-fit-name" id={id} name="ifNoAnswer" value={value} onChange={(ev) => onChange(ev.target.value as IfNoAnswer)} data-if-no-answer=""
-        aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
-      >
-        {OPTIONS.map((o) => <option key={o} value={o}>{t(`playbook.field.if_no_answer.${o}`)}</option>)}
-      </select>
+    <fieldset className="pb-prices__setting" id={id} data-if-no-answer="" aria-describedby={error ? `${id}-error` : undefined}>
+      <legend className="pb-prices__legend">
+        {t("playbook.field.if_no_answer")}{" "}
+        <SettingKindTag kind="enforced" />
+      </legend>
+      <div className="pb-prices__options">
+        {OPTIONS.map((o) => (
+          <OptionCard
+            key={o} name="ifNoAnswer" value={o} checked={value === o} onChange={() => onChange(o)}
+            label={t(`playbook.field.if_no_answer.${o}`)}
+            defaultMark={o === "assume" ? t("playbook.settings.default") : undefined}
+            description={o === "must_have" ? t("playbook.field.if_no_answer.must_have.description") : undefined}
+          />
+        ))}
+      </div>
       {error ? <span className="sas-error" id={`${id}-error`}>{error}</span> : null}
       <MustHaveCallsNote show={takesCalls && value === "must_have"} />
-    </>
+    </fieldset>
   );
 }
 
