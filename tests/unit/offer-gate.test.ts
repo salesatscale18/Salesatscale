@@ -10,7 +10,7 @@ import { defaultPlaybook, parsePlayCard, parsePlayRow, playbookRowsFromForm, typ
 import { cardHasOffer, offerMovePlay, offerOpen, OFFER_MOVE_PLAYS } from "@/lib/agent/core/offer-gate";
 import { cardActs, DEFAULT_PLAY_ACTS, DEFAULT_PLAYS, effectivePlay, OFFER_MOVE_DEFAULT } from "@/lib/agent/core/plays";
 import { OBJECTION_PLAYS, OBJECTION_STATUSES } from "@/lib/agent/core/objections";
-import { playsWithStoredActs, withStoredActs } from "@/lib/agent/core/offer-place";
+import { offerDiffersOnCalls, playsWithStoredActs, withStoredActs } from "@/lib/agent/core/offer-place";
 
 const base = defaultPlaybook("Polar", 700);
 const card = (moves: string[], acts?: PlayCard["acts"]): PlayCard => ({ when: "The buyer says it costs too much.", do: moves, example: "e", notThis: "n", ...(acts ? { acts } : {}) });
@@ -20,19 +20,35 @@ const OFFER = { kind: "offer" as const };
 const oldOpen = (objections: { play: string | null; status: string }[], which: "open" | "any") =>
   objections.some((o) => o.play === "too_expensive" && (which === "any" || o.status === "open"));
 
+describe("offerOpen without card moves (every call path, the old chat path): the old answer whatever is saved", () => {
+  const SAVED = { ...base, plays: { too_expensive: { own: card(["a", "b"], [null, null]) }, need_to_think: { own: card(["a", "b"], [null, OFFER]) } } } as Playbook;
+  it.each([...PLAY_KEYS, null].flatMap((play) => OBJECTION_STATUSES.flatMap((status) => (["open", "any"] as const).map((which) => [String(play), status, which] as const))))(
+    "%s %s (%s)", (play, status, which) => {
+      const o = [{ play: play === "null" ? null : play, status }];
+      expect(offerOpen(SAVED, o, which, false)).toBe(oldOpen(o, which));
+    },
+  );
+  it("offerDiffersOnCalls: an offer move off \"Too expensive\", or a \"Too expensive\" card with none", () => {
+    expect(offerDiffersOnCalls("too_expensive", true)).toBe(false);
+    expect(offerDiffersOnCalls("too_expensive", false)).toBe(true);
+    expect(offerDiffersOnCalls("competitor", true)).toBe(true);
+    expect(offerDiffersOnCalls("competitor", false)).toBe(false);
+  });
+});
+
 describe("offerOpen: default cards give the old answers", () => {
   const plays: (string | null)[] = [...PLAY_KEYS, null, "not_a_play"];
   it.each(plays.flatMap((play) => OBJECTION_STATUSES.flatMap((status) => (["open", "any"] as const).map((which) => [String(play), status, which] as const))))(
     "%s %s (%s)", (play, status, which) => {
       const o = [{ play: play === "null" ? null : play, status }];
-      expect(offerOpen(base, o, which)).toBe(oldOpen(o, which));
+      expect(offerOpen(base, o, which, true)).toBe(oldOpen(o, which));
     },
   );
   it("several objections: the same answer as the old test", () => {
     const o = [{ play: "competitor", status: "open" }, { play: "too_expensive", status: "settled" }];
-    expect(offerOpen(base, o, "open")).toBe(false);
-    expect(offerOpen(base, o, "any")).toBe(true);
-    expect(offerOpen(base, [], "any")).toBe(false);
+    expect(offerOpen(base, o, "open", true)).toBe(false);
+    expect(offerOpen(base, o, "any", true)).toBe(true);
+    expect(offerOpen(base, [], "any", true)).toBe(false);
   });
   it("only the default \"Too expensive\" card has an offer move: move 4 (DEFAULT_PLAY_ACTS, aligned with DEFAULT_PLAYS)", () => {
     expect(Object.keys(DEFAULT_PLAY_ACTS)).toEqual(["too_expensive"]);
@@ -48,26 +64,26 @@ describe("offerOpen: a company's own cards", () => {
   const open = (play: string) => [{ play, status: "open" }];
   it("an own \"Too expensive\" card saved before this change (no acts) is open, as today", () => {
     const pb = withOwn("too_expensive", card(["Ask what they compare it with.", "Offer what check_offer returns."]));
-    expect(offerOpen(pb, open("too_expensive"), "open")).toBe(true);
-    expect(offerOpen(pb, [{ play: "too_expensive", status: "settled" }], "any")).toBe(true);
+    expect(offerOpen(pb, open("too_expensive"), "open", true)).toBe(true);
+    expect(offerOpen(pb, [{ play: "too_expensive", status: "settled" }], "any", true)).toBe(true);
     expect(effectivePlay(pb, "too_expensive").acts).toEqual([null, null]);
   });
   it("an own card with the offer move FIRST is open at once (the order is guidance, never a gate)", () => {
     const pb = withOwn("too_expensive", card(["Make the offer.", "Ask what they compare it with.", "Set the price against a spoiled cold room."], [OFFER, null, null]));
-    expect(offerOpen(pb, open("too_expensive"), "open")).toBe(true);
+    expect(offerOpen(pb, open("too_expensive"), "open", true)).toBe(true);
   });
   it("an own \"Too expensive\" card saved with no offer move is closed", () => {
     const pb = withOwn("too_expensive", card(["Ask what they compare it with.", "Set the price against a spoiled cold room."], [null, null]));
-    expect(offerOpen(pb, open("too_expensive"), "open")).toBe(false);
-    expect(offerOpen(pb, [{ play: "too_expensive", status: "settled" }], "any")).toBe(false);
+    expect(offerOpen(pb, open("too_expensive"), "open", true)).toBe(false);
+    expect(offerOpen(pb, [{ play: "too_expensive", status: "settled" }], "any", true)).toBe(false);
   });
   it("another objection's own card with an offer move is open; without acts it is not (as today)", () => {
     const pb = withOwn("need_to_think", card(["Ask what is behind it.", "Make the offer."], [null, OFFER]));
-    expect(offerOpen(pb, open("need_to_think"), "open")).toBe(true);
-    expect(offerOpen(pb, [{ play: "need_to_think", status: "dropped" }], "open")).toBe(false);
-    expect(offerOpen(pb, [{ play: "need_to_think", status: "dropped" }], "any")).toBe(true);
+    expect(offerOpen(pb, open("need_to_think"), "open", true)).toBe(true);
+    expect(offerOpen(pb, [{ play: "need_to_think", status: "dropped" }], "open", true)).toBe(false);
+    expect(offerOpen(pb, [{ play: "need_to_think", status: "dropped" }], "any", true)).toBe(true);
     const old = withOwn("need_to_think", card(["Ask what is behind it.", "Agree a time."]));
-    expect(offerOpen(old, open("need_to_think"), "open")).toBe(false);
+    expect(offerOpen(old, open("need_to_think"), "open", true)).toBe(false);
   });
   it("acts out of line with the moves: only an offer on an existing move counts; junk reads as no offer", () => {
     expect(cardActs(card(["a", "b"], [null, null, OFFER]), true, "too_expensive")).toEqual({ acts: [null, null], offer: false });
@@ -76,8 +92,8 @@ describe("offerOpen: a company's own cards", () => {
   });
   it("the default card of a play the company did not edit keeps its answer next to an own card elsewhere", () => {
     const pb = withOwn("competitor", card(["a", "b"], [null, null]));
-    expect(offerOpen(pb, open("too_expensive"), "open")).toBe(true);
-    expect(offerOpen(pb, open("competitor"), "open")).toBe(false);
+    expect(offerOpen(pb, open("too_expensive"), "open", true)).toBe(true);
+    expect(offerOpen(pb, open("competitor"), "open", true)).toBe(false);
   });
 });
 

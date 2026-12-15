@@ -27,13 +27,16 @@ export function cardHasOffer(playbook: Pick<Playbook, "plays">, play: string | n
 
 /**
  * Whether an offer is open (pure). `open`: an objection still open (check_offer); `any`: any objection on record, open
- * or not (create_quote's discount without an offer id, "Rule C"). Open when such an objection's card has an offer
- * move. A step's card with an offer move (design three, 3.4, "lead with an offer") comes with WP5 of the steps design.
+ * or not (create_quote's discount without an offer id, "Rule C"). `cardMoves` (V2 chat turns only: ToolContext
+ * chatOfferMoves): open when such an objection's card has an offer move. Without it (every call path, the old chat
+ * path; Voice, 15 Dec 2026): the reading before offer moves, whatever the company saved: only a "too_expensive"
+ * objection opens offers. A step's card with an offer move (design three, 3.4) comes with WP5 of the steps design.
  */
 export function offerOpen(
   playbook: Pick<Playbook, "plays">,
   objections: readonly { play: string | null; status: string }[],
   which: "open" | "any",
+  cardMoves: boolean,
 ): boolean {
-  return objections.some((o) => (which === "any" || o.status === "open") && cardHasOffer(playbook, o.play));
+  return objections.some((o) => (which === "any" || o.status === "open") && (cardMoves ? cardHasOffer(playbook, o.play) : o.play === "too_expensive"));
 }

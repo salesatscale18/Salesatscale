@@ -6,7 +6,7 @@ import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
 import { MovesList, movesOf, movesText, type MoveItem } from "@/components/sas/moves-list";
 import { SettingKindTag } from "../../setting-cards";
-import { legacyOfferAt } from "@/lib/agent/core/offer-place";
+import { legacyOfferAt, offerDiffersOnCalls } from "@/lib/agent/core/offer-place";
 import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
@@ -113,7 +113,7 @@ export function CardView({ card, offer }: { card: PlayCard; offer?: { acts: read
  * first and saves (the facts stay). Inputs: `play.<key>.fact.<i>.text|source`,
  * `play.<key>.own` and the card parts; the server checks everything again.
  */
-export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "", locale = "en", offer }: {
+export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "", locale = "en", offer, takesCalls = false }: {
   slug: string; playKey: string; title: string; defaultCard: PlayCard; initialFacts: PlayFact[]; initialOwn: PlayCard | null;
   elsewhere: ElsewhereFact[]; labHref: string; suggestionNote: ReactNode;
   /** What the seller can add for this play (DefaultPlay.sellerContentHint): its parts are shown as named empty slots. */
@@ -128,6 +128,11 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
    * move (sale and safety plays).
    */
   offer?: { defaultActs: readonly (CardAct | null)[]; words: string; offersHref: string };
+  /**
+   * The company takes calls (lib/agent/service.ts takesCalls, worked out on the server): a card whose offer move reads
+   * differently from what calls use for now (offerDiffersOnCalls) gets the amber calls note (Voice, 15 Dec 2026).
+   */
+  takesCalls?: boolean;
 }) {
   const [state, action, pending] = useActionState<PlayFormState, FormData>(savePlayAction, { status: "idle" });
   const e = state.status === "error" ? state.errors : {};
@@ -205,6 +210,11 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
                 enforcedTag={<SettingKindTag kind="enforced" />}
                 error={e[`${at}.do`]} errorId={`pc-${at}.do-error`}
               />
+              {offer && takesCalls && offerDiffersOnCalls(playKey, moves.some((m) => m.offer)) ? (
+                <div className="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note="offer-move">
+                  <Icon name="alert-triangle" /><span dir="auto">{t("playbook.play.offer_calls")}</span>
+                </div>
+              ) : null}
             </div>
             {ownField("example", "playbook.play.example", 2)}
             {ownField("notThis", "playbook.play.not_this", 2)}

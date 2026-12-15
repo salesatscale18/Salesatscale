@@ -5,6 +5,7 @@ import { loadPlaybook } from "../../data";
 import { DraftBar } from "../../draft-bar";
 import { DEFAULT_PLAY_ACTS, DEFAULT_PLAYS, defaultPlayFor, OFFER_MOVE_DEFAULT, playFacts } from "@/lib/agent/core/plays";
 import { offerMovePlay } from "@/lib/agent/core/offer-gate";
+import { takesCalls } from "@/lib/agent/service";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { isPlayKey } from "@/lib/agent/playbook";
 import { playSuggestions } from "@/lib/pipeline/service";
@@ -80,6 +81,7 @@ export default async function PlayPage({ params, searchParams }: { params: Promi
           slug={account.slug} playKey={play} title={d.title} defaultCard={d} fromSuggestion={from ? fromId : null}
           initialFacts={playFacts(stored)} initialOwn={initialOwn} elsewhere={elsewhere}
           labHref={`${base}/setup/test-lab`} suggestionNote={suggestionNote} hint={d.sellerContentHint}
+          takesCalls={takesCalls(account)}
           offer={offerMovePlay(play) ? { defaultActs: DEFAULT_PLAY_ACTS[play] ?? d.do.map(() => null), words: OFFER_MOVE_DEFAULT, offersHref: data.hrefs.offers } : undefined}
         />
       </div>
