@@ -20,7 +20,7 @@ let run: ChatBenchRun;
 const SMALL = [{ sku: "SNS-200", qty: 3 }, { sku: "GW-10", qty: 1 }, { sku: "PLAN-M", qty: 1 }];
 type Unit = { items: { item: string; price?: string; fee?: string; volume?: string[] }[]; say_basis?: string; vat: Record<string, unknown> };
 const unitOf = (req: LlmRequest) => (lastResults(req).find((r) => r.price_question)!.price_question as { unit_prices: Unit }).unit_prices;
-const quoteOf = (req: LlmRequest) => allResults(req).reverse().find((r) => r.price_logic) as { totals: Record<string, string>; vat: Record<string, string>; price_logic: { parts: string[] } };
+const quoteOf = (req: LlmRequest) => allResults(req).reverse().find((r) => r.price_logic) as { totals: Record<string, string>; vat: Record<string, string>; price_logic: { totals: string[] } };
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -51,7 +51,7 @@ beforeAll(async () => {
           () => ({ content: [use("ia-3a", "update_deal_state", deal(true, { updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] }))] }),
           () => ({ content: [use("ia-3b", "check_fit", { lines: SMALL, sites: 1 })] }),
           () => ({ content: [use("ia-3c", "create_quote", { lines: SMALL, discount_percent: 0, offer: null, sites: 1, remove_auto_added: null, exception: null, headline: "Fridge monitoring", assumed: null })] }),
-          (req) => ({ content: [say(`That is ${quoteOf(req).totals.one_time} one time and ${quoteOf(req).totals.recurring}; ${quoteOf(req).price_logic.parts.at(-1)}. Shall I send the order form?`)] }),
+          (req) => ({ content: [say(`That is ${quoteOf(req).totals.one_time} one time and ${quoteOf(req).totals.recurring}; ${quoteOf(req).price_logic.totals.at(-1)}. Shall I send the order form?`)] }),
         ],
       },
       {
@@ -87,7 +87,7 @@ describe("chat VAT settings on a list before VAT: including VAT, always mentione
     expect(run.record.turns[1].reply).toBe("A fridge sensor is ₪696.20 each, from 10: ₪626.58; these prices include VAT. What kind of business is it?");
   });
 
-  it("check_fit and create_quote: lines and totals including VAT, the basis as the price logic's last part", () => {
+  it("check_fit and create_quote: lines and totals including VAT, the basis as the price logic's last total part", () => {
     const fit = results("check_fit")[0];
     expect((fit.lines as Record<string, unknown>[]).find((l) => l.sku === "SNS-200")).toMatchObject({ total: "₪2,088.60" });
     expect(fit.totals).toEqual({ one_time: "₪2,867.40", recurring: "₪106.20/month" });
@@ -96,10 +96,11 @@ describe("chat VAT settings on a list before VAT: including VAT, always mentione
     expect(q.totals).toEqual({ one_time: "₪2,867.40", recurring: "₪106.20/month" });
     expect(q.vat).toMatchObject({ amounts_in_totals: "including VAT", one_time_before_vat: "₪2,430.00", recurring_before_vat: "₪90.00/month" });
     expect(q.price_logic).toMatchObject({ amounts: "including VAT, the basis said once (the last part)" });
-    expect((q.price_logic as { parts: string[] }).parts).toEqual([
-      "each fridge sensor: ₪696.20", "each gateway: ₪778.80", "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
-      "the one-time total: ₪2,867.40", "the monthly total: ₪106.20 a month", "these prices include VAT",
-    ]);
+    expect(q.price_logic).toMatchObject({
+      lines: ["3 × fridge sensor: ₪2,088.60", "1 × gateway: ₪778.80", "monitoring plan: ₪106.20 a month", "Installation: included"],
+      unit_prices: ["each fridge sensor: ₪696.20", "each gateway: ₪778.80"],
+      totals: ["the one-time total: ₪2,867.40", "the monthly total: ₪106.20 a month", "these prices include VAT"],
+    });
     expect(q.next).toContain("every amount including VAT, saying so once (its last part)");
     expect(run.record.turns[3].reply).toBe("Before VAT it is ₪2,430.00 one time.");
   });

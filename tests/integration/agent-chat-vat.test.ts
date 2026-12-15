@@ -3,7 +3,8 @@
  * The owner's rule: amounts are said before VAT, and VAT is mentioned only if the buyer asks.
  * 1. The unit-prices result: plain amounts, the VAT a fact apart (only if asked), a `next` that forbids VAT words.
  * 2. create_quote as the model reads it: totals before VAT, every VAT figure under the only-if-asked fact, the price
- *    logic (each main product's unit price, the quantities, each total), and a `next` that leads with it. The stored
+ *    logic (each item's line price, the main products' unit prices, the totals), present_price (view only) and a `next`
+ *    that presents the price as present_price says. The stored
  *    result keeps the totals including VAT: a buyer who asks gets that figure past the figure check.
  * 3. The rule line and the per-turn price block carry "no VAT words unless the buyer asks".
  * 4. Volume prices only when relevant (the buyer's quantity reaches a tier, or they ask).
@@ -19,7 +20,8 @@ import { startTestLabChat } from "@/lib/chat/start";
 import { readDealState } from "@/lib/agent/service";
 import { CHAT_PRICE_NEXT, PRICE_VAT_LINE } from "@/lib/agent/v2/price-ask";
 import { CHAT_PRICES_LINE } from "@/lib/agent/v2/prompt";
-import { VAT_MENTION } from "@/lib/agent/v2/tools";
+import { PRESENT_PRICE_ALWAYS, VAT_MENTION } from "@/lib/agent/v2/tools";
+import { DEFAULT_PRICE_PRESENTATION } from "@/lib/agent/quote-presentation";
 import { OBJECTION_ALREADY_SAVED } from "@/lib/agent/v2/objection-once";
 import { createTestDb, type TestDb } from "../helpers/db";
 import { allResults, deal, lastResults, runScenario, say, seedLeanAccount, use, type Scenario, type ScenarioRun } from "../helpers/agent-lean";
@@ -34,7 +36,7 @@ const quoteArgs = { lines: SMALL, discount_percent: 0, offer: null, sites: 1, re
 
 const VAT_WORDS = /\bVAT\b|including/i;
 
-type Logic = { parts: string[] };
+type Logic = { lines: string[]; unit_prices: string[]; totals: string[] };
 const quoteOf = (req: LlmRequest) => lastResults(req).find((r) => r.price_logic) as { price_logic: Logic; totals: Record<string, string>; vat: Record<string, string> };
 const vatOfQuote = (req: LlmRequest) => (allResults(req).reverse().find((r) => r.price_logic)?.vat ?? {}) as Record<string, string>;
 
@@ -68,7 +70,7 @@ const VAT_CHAT: Scenario = {
         () => ({ content: [use("vc-3b", "create_quote", quoteArgs)] }),
         (req) => {
           const q = quoteOf(req);
-          return { content: [say(`${q.price_logic.parts.slice(0, 3).join("; ")}: ${q.totals.one_time} one time and ${q.totals.recurring}. Shall I send the order form?`)] };
+          return { content: [say(`${[...q.price_logic.unit_prices, q.price_logic.lines[0]].join("; ")}: ${q.totals.one_time} one time and ${q.totals.recurring}. Shall I send the order form?`)] };
         },
       ],
     },
@@ -180,23 +182,21 @@ describe("V2 chat VAT: create_quote", () => {
     const q = lastResults(req(vatRun, 3, 4))[0];
     expect(q.status).toBe("ready");
     expect(q).not.toHaveProperty("price_basis");
-    // 3 sensors at ₪500, a gateway at ₪559.32, installation (no price): ₪2,059.32 one time; the plan ₪76.27 a month.
+    // 3 sensors at ₪500, a gateway at ₪559.32, installation (₪0: included): ₪2,059.32 one time; the plan ₪76.27 a month.
     expect(q.totals).toEqual({ one_time: "₪2,059.32", recurring: "₪76.27/month" });
     expect(JSON.stringify(q.totals)).not.toMatch(VAT_WORDS);
     expect(q.vat).toMatchObject({ amounts_in_totals: "before VAT", rate: "18%", one_time_including_vat: "₪2,430.00", recurring_including_vat: "₪90.00/month", mention: VAT_MENTION });
     expect(q.price_logic).toEqual({
-      order: "the price logic: each main product's unit price, then the quantities, then each total",
       amounts: "before VAT, said with no VAT words",
-      parts: [
-        "each fridge sensor: ₪500.00",
-        "each gateway: ₪559.32",
-        "for 3 × fridge sensor, 1 × gateway, monitoring plan and Installation",
-        "the one-time total: ₪2,059.32",
-        "the monthly total: ₪76.27 a month",
-      ],
+      lines: ["3 × fridge sensor: ₪1,500.00", "1 × gateway: ₪559.32", "monitoring plan: ₪76.27 a month", "Installation: included"],
+      unit_prices: ["each fridge sensor: ₪500.00", "each gateway: ₪559.32"],
+      totals: ["the one-time total: ₪2,059.32", "the monthly total: ₪76.27 a month"],
     });
+    // How the agent presents the price (view only): the platform default here, right after price_logic.
+    expect(q.present_price).toEqual({ how: DEFAULT_PRICE_PRESENTATION, from: "platform default", always: PRESENT_PRICE_ALWAYS });
+    expect(Object.keys(q).indexOf("present_price")).toBe(Object.keys(q).indexOf("price_logic") + 1);
     expect(q.next).toBe(
-      "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
+      "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
     );
     expect(q.buyer_sees).toBe("the quote card above your reply: every line, the totals and the valid-until date");
     expect(vatRun.turns[2].text).not.toMatch(VAT_WORDS);
@@ -209,6 +209,8 @@ describe("V2 chat VAT: create_quote", () => {
     expect(stored.totals.total_today_including_vat).toBe("₪2,430.00");
     expect(stored.price_basis).toBe("Prices include VAT 18%.");
     expect(stored.price_logic).toBeDefined();
+    // present_price is never stored (so never an allowed figure).
+    expect(stored).not.toHaveProperty("present_price");
     expect(vatRun.turns[3].text).toBe("Those amounts are before VAT. Including VAT (18%) it is ₪2,430.00 one time; a sensor is ₪590.00 with VAT.");
     expect(rows.some((r) => r.name === "reply_figures")).toBe(false);
   });
