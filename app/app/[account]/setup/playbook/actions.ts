@@ -11,6 +11,7 @@ import { mergePricesQuoteSettings } from "@/lib/agent/sales-settings";
 import { autoNameModel } from "@/lib/agent/names-auto";
 import { cookies } from "next/headers";
 import { HANDOFF_NOTICE_COOKIE, HANDOFF_NOTICE_MAX_AGE, withDismissed } from "@/lib/agent/handoff-notice";
+import { resolveSourceFlag } from "@/lib/pipeline/source-flags";
 
 const playbookPath = (slug: string) => `/app/${slug}/setup/playbook`;
 
@@ -94,4 +95,17 @@ export async function saveSalesSettingsAction(slug: string, raw: unknown): Promi
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
   revalidatePath(playbookPath(a.account.slug), "layout");
   return { ok: true, version: current.version };
+}
+
+/**
+ * Playbook home › items from a source that changed or was deleted: Keep leaves
+ * the item as it is and closes its check. Checked on the server: only an open
+ * flag of this account (lib/pipeline/source-flags.ts). Changing or removing the
+ * item is done where it lives.
+ */
+export async function keepSourceFlagAction(form: FormData): Promise<void> {
+  const a = await requireAccount(String(form.get("slug") ?? ""));
+  const r = await resolveSourceFlag(appDb, actorOf(a), a.account.id, String(form.get("flagId") ?? ""), "keep");
+  revalidatePath(playbookPath(a.account.slug), "layout");
+  redirect(`${playbookPath(a.account.slug)}?${r.ok ? "done=flag_kept" : "error=flag_missing"}#pb-flags`);
 }

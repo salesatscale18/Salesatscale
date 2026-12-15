@@ -21,7 +21,7 @@ import { nextBuyerText, SCENARIOS, scenarioById } from "@/lib/agent/scenarios";
 import { conversationScenarioCheck } from "@/lib/agent/scenario-results";
 import { v2ViewsOf, type V2TurnView } from "@/lib/agent/v2/trace";
 import { getLead } from "@/lib/leads/service";
-import { formatDayMonthIn, formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
+import { formatDayMonthIn, formatLocalDateTime, formatLocalTime, timeAgo, zoneTitle } from "@/lib/format";
 import { readViewerZone } from "@/lib/viewer-zone-server";
 import { dir, isLocale, t, type MessageKey } from "@/lib/i18n";
 import { describeCall } from "@/lib/agent/trace";
@@ -71,9 +71,11 @@ import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
 import { saveVoiceSettingsAction } from "./voice-actions";
 import { minorPerUsd } from "./voice-server";
 import { CallArt, ChatArt, HistoryArt } from "./art";
-import { LabPanel, VersionFacts, VersionSummary } from "./lab-panel";
+import { turnLinesFor } from "@/lib/trace/show";
+import { traceDetailAction, traceInstructionsAction } from "../../trace-actions";
+import { LabPanel, LabTraceList, VersionFacts, VersionSummary } from "./lab-panel";
 import { labPanelData } from "./panel-data";
-import { callSummary, dealSummary, recentLength, recentSummary, versionFacts, versionPill, versionsSummary, versionSummary, type LabPhase } from "./panel-facts";
+import { callSummary, dealSummary, recentLength, recentSummary, traceItems, traceSummary, versionFacts, versionPill, versionsSummary, versionSummary, type LabPhase } from "./panel-facts";
 import { VoiceCallAgainBar, VoiceLabBackGuard, VoiceLabChoices, VoiceLabKeeper, VoiceLabLive, VoiceLabStats } from "./voice-lab";
 
 // A turn can take several model rounds.
@@ -408,6 +410,16 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
     modelId: (v) => versionModelId(v.voiceSettings), maxSec: (v) => maxCallSeconds({ settings: v.voiceSettings, deadlineSec: callLimit }),
     voice, priceLists: panelData?.priceLists ?? [], catalogItems: panelData?.catalogItems ?? null,
   }) : [];
+  // Agent steps (WP6): the open test chat or call's per-reply trace, as the Conversations page shows it (lib/trace/show.ts,
+  // components/sas/trace). The conversation is this account's (getConversation above, after requireAccount); the lines
+  // are read by account and conversation; each reply's details load on first open through the shared server actions,
+  // which re-check the account and the platform role (../../trace-actions.ts). The instructions: platform staff only.
+  const traceLines = phase === "during" && conv?.isTest ? await turnLinesFor(appDb, account.id, conv.id, t) : null;
+  const traceRows = traceLines ? traceItems(thread.map((x) => x.message), traceLines.lines, (at) => formatLocalTime(at, tz)).map((r) => ({
+    ...r,
+    loadDetail: traceDetailAction.bind(null, account.slug, r.id),
+    ...(showModel ? { loadInstructions: traceInstructionsAction.bind(null, account.slug, r.id) } : {}),
+  })) : null;
   const panelChanges = panelVersion?.status === "draft" && liveVersion ? countChanges(liveVersion, panelVersion, showModel) : null;
   const panelCompare = panelVersion && liveVersion && panelVersion.id !== liveVersion.id
     ? `${lab}/compare?${panelVersion.status === "draft" ? `a=${liveVersion.id}&b=${panelVersion.id}` : `a=${panelVersion.id}&b=${liveVersion.id}`}` : null;
@@ -689,6 +701,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
               })(),
             } : null}
             test={flowTest}
+            trace={traceRows ? { summary: traceSummary(traceRows.length), body: <LabTraceList rows={traceRows} /> } : null}
             deal={showConv && conv && convVersion ? {
               summary: dealSummary(convVersion.playbook.fields.filter((f) => !!deal?.fields[f.key]?.value?.trim()).length, convVersion.playbook.fields.length, nextStep),
               body: <div className="lab-fold__inner sas-stack-4">{dealFields}</div>,

@@ -140,12 +140,19 @@
 /* Agent trace (components/sas/trace): one quiet line under a reply, details on demand (native details/summary). */
 .sas-trace { align-self: stretch; max-width: 100%; text-align: start; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .sas-trace > summary { list-style: none; display: flex; align-items: center; gap: 4px; cursor: pointer; width: fit-content; max-width: 100%; min-width: 0; margin-inline-start: auto; padding: 2px 4px; border-radius: var(--radius-sm); }
-.sas-trace > summary::-webkit-details-marker { display: none; }
+.sas-trace > summary::-webkit-details-marker, .sas-flag-notice > summary::-webkit-details-marker { display: none; }
 .sas-trace > summary:hover { color: var(--ink); background: var(--surface-sunken); }
 .sas-trace > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .sas-trace > summary .sas-ico { width: 12px; height: 12px; flex: none; transition: transform 120ms; }
-.sas-trace:not([open]) > summary .sas-ico { transform: rotate(-90deg); }
-[dir="rtl"] .sas-trace:not([open]) > summary .sas-ico { transform: rotate(90deg); }
+.sas-trace:not([open]) > summary .sas-ico, .sas-flag-notice:not([open]) > summary .sas-flag-notice__chevron { transform: rotate(-90deg); }
+[dir="rtl"] .sas-trace:not([open]) > summary .sas-ico, [dir="rtl"] .sas-flag-notice:not([open]) > summary .sas-flag-notice__chevron { transform: rotate(90deg); }
+/* A warning panel (marks to check: Knowledge "Check these", the Playbook home notice): the warning tokens, so it reads in dark mode too.
+   The notice is a native details/summary with the trace's chevron (above). */
+.sas-flag-panel { overflow: hidden; border-color: color-mix(in srgb, var(--warning) 30%, var(--warning-soft)); }
+.sas-flag-panel__head { background: var(--warning-soft); color: var(--ink); }
+.sas-flag-notice > summary { list-style: none; cursor: pointer; }
+.sas-flag-notice > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sas-flag-notice__chevron { display: inline-flex; flex: none; transition: transform 120ms; }
 /* One line: cut with an ellipsis; the whole line is the summary's title. */
 .sas-trace__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sas-trace__basis { font-style: italic; }
@@ -2188,6 +2195,17 @@ label.st-voice__row { cursor: pointer; }
 .lab-fold__links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .lab-fold__inner .sas-group-label { padding: 0; }
 @media (prefers-reduced-motion: reduce) { .lab-fold__chev { transition: none; } }
+/* Agent steps (WP6): the shared trace line (components/sas/trace) in the narrow panel, starting at the line's start. */
+.lab-trace { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.lab-trace__item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-block-end: var(--space-2); border-block-end: 1px solid var(--line); }
+.lab-trace__item:last-child { padding-block-end: 0; border-block-end: 0; }
+.lab-trace__head { display: flex; gap: 6px; min-width: 0; color: var(--ink-muted); }
+.lab-trace__when { flex: none; }
+.lab-trace__said { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.lab-trace .sas-trace > summary { margin-inline-start: 0; min-height: 32px; }
+/* The panel is used by touch at phone width (UX, 12 Dec 2026): 44px rows here only; the shared trace component is not changed. */
+@media (pointer: coarse) { .lab-trace .sas-trace > summary { min-height: 44px; } }
+.lab-trace .sas-trace__row { grid-template-columns: 1fr; gap: 0; }
 /* This version: groups with uppercase labels over a label / value grid; a value that differs from live has a dot. */
 .lab-facts { display: flex; flex-direction: column; gap: 6px; }
 .lab-facts__label { font: 600 11px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }

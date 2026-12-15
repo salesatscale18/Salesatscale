@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { actorOf, appDb, requireAccount } from "@/lib/auth/account";
 import { writeAudit } from "@/lib/accounts/audit";
 import { isFactStatus, parseFactInput } from "@/lib/agent/knowledge";
-import { addFact, answerQuestion, removeFact, setFactStatus, updateFact } from "@/lib/agent/service";
+import { addFact, answerQuestion, getFact, removeFact, setFactStatus, updateFact } from "@/lib/agent/service";
 import { approveAllSuggestedFacts, resolveContradiction, resolveFactConflict } from "@/lib/pipeline/service";
 import { listQuery } from "@/lib/knowledge/facts-list";
+import { factEdited, resolveSourceFlag } from "@/lib/pipeline/source-flags";
 
 const str = (form: FormData, k: string) => String(form.get(k) ?? "");
 
@@ -42,9 +43,12 @@ export async function updateFactAction(form: FormData) {
   const id = str(form, "factId");
   const parsed = parseFactInput({ topic: str(form, "topic"), statement: str(form, "statement"), source: str(form, "source") });
   if (!parsed.ok) back(a.account.slug, form, { panel: id, error: Object.keys(parsed.errors)[0] });
+  const before = await getFact(appDb, a.account.id, id);
   const f = await updateFact(appDb, a.account.id, id, parsed.value);
   if (!f) back(a.account.slug, form, { error: "missing" });
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "knowledge.fact_edited", targetType: "knowledge_fact", targetId: f.id });
+  // A fact marked "Check" whose statement was changed: the check is done.
+  await factEdited(appDb, actorOf(a), a.account.id, f.id, before?.statement);
   back(a.account.slug, form, { done: "saved" });
 }
 
@@ -115,4 +119,17 @@ export async function resolveFactConflictAction(form: FormData) {
   if (choice !== "replace" && choice !== "keep") back(a.account.slug, form, { error: "missing" });
   const ok = await resolveFactConflict(appDb, actorOf(a), a.account.id, { factId: str(form, "factId"), choice: choice as "replace" | "keep" });
   back(a.account.slug, form, ok ? { done: choice === "replace" ? "replaced" : "kept" } : { error: "missing" });
+}
+
+/**
+ * "Check these" (a fact whose source changed or was deleted): Keep leaves it
+ * as it is, Remove rejects it (as Reject does). Checked on the server: only an
+ * open flag of this account.
+ */
+export async function sourceFlagAction(form: FormData) {
+  const a = await requireAccount(str(form, "slug"));
+  const choice = str(form, "choice");
+  if (choice !== "keep" && choice !== "remove") back(a.account.slug, form, { error: "missing" });
+  const r = await resolveSourceFlag(appDb, actorOf(a), a.account.id, str(form, "flagId"), choice as "keep" | "remove");
+  back(a.account.slug, form, r.ok ? { done: r.resolution === "kept" ? "flag_kept" : "flag_removed" } : { error: "missing" });
 }

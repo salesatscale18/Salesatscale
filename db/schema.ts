@@ -986,6 +986,15 @@ export const playbookSuggestions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /**
+     * Whether an accepted (or edited) suggestion is in the agent draft: false =
+     * accepted, waiting for "Save as agent draft"; true = merged by a save. Null
+     * = not tracked (an undecided or removed item, and every row from before
+     * this column: those keep the earlier rule, merged when their run is the
+     * latest). A merged item is not merged again, so a later save never puts an
+     * old accepted text over a hand edit; an unmerged one survives a new analysis.
+     */
+    inDraft: boolean("in_draft"),
   },
   (t) => [index("playbook_suggestions_account_status_idx").on(t.accountId, t.status)],
 );
@@ -1015,6 +1024,12 @@ export const knowledgeFacts = pgTable(
     sourceId: uuid("source_id").references(() => sources.id, { onDelete: "set null" }),
     /** Where in the source, e.g. "p.5" or "06:12". */
     sourceLocator: text("source_locator"),
+    /**
+     * The evidence quote the analysis found the fact in (≤ 200 chars), so a
+     * later change of the source can tell whether it is still there
+     * (lib/pipeline/source-flags.ts). Null for facts added by hand and older facts.
+     */
+    sourceQuote: text("source_quote"),
     language: text("language"),
     status: factStatus("status").notNull().default("approved"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -1026,6 +1041,50 @@ export const knowledgeFacts = pgTable(
     index("knowledge_facts_source_idx").on(t.sourceId),
   ],
 );
+
+export const sourceFlagTarget = pgEnum("source_flag_target", ["fact", "suggestion"]);
+export const sourceFlagReason = pgEnum("source_flag_reason", ["source_changed", "source_deleted"]);
+export const sourceFlagResolution = pgEnum("source_flag_resolution", ["kept", "removed", "edited", "superseded"]);
+
+/** What a flag keeps about the evidence that went missing (the quote, its locator). */
+export type SourceFlagDetail = { quote?: string; locator?: string };
+
+/**
+ * "Check this" marks (owner decision, 12 Dec 2026): an approved fact or a
+ * merged playbook item whose source changed (its evidence is gone) or was
+ * deleted. The item stays live until the owner decides (lib/pipeline/source-flags.ts).
+ * target_id and source_id have no foreign key: the flag keeps its history when
+ * the target or the source goes; every query is scoped by account_id. At most
+ * one open flag (resolved_at null) per target.
+ */
+export const sourceFlags = pgTable(
+  "source_flags",
+  {
+    id: uuid("id").primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => sellerAccounts.id, { onDelete: "cascade" }),
+    targetType: sourceFlagTarget("target_type").notNull(),
+    targetId: uuid("target_id").notNull(),
+    reason: sourceFlagReason("reason").notNull(),
+    sourceId: uuid("source_id"),
+    /** The source's title when the flag was opened (≤ 300). */
+    sourceTitle: text("source_title"),
+    detail: jsonb("detail").$type<SourceFlagDetail>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    resolution: sourceFlagResolution("resolution"),
+  },
+  (t) => [
+    index("source_flags_account_resolved_idx").on(t.accountId, t.resolvedAt),
+    index("source_flags_account_target_idx").on(t.accountId, t.targetType, t.targetId),
+    uniqueIndex("source_flags_one_open_uq").on(t.accountId, t.targetType, t.targetId).where(sql`${t.resolvedAt} is null`),
+  ],
+);
+
+export type SourceFlag = typeof sourceFlags.$inferSelect;
+export type SourceFlagReason = (typeof sourceFlagReason.enumValues)[number];
 
 export const conversationStatus = pgEnum("conversation_status", ["open", "human", "closed"]);
 

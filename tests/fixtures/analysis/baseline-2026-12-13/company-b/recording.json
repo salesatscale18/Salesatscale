@@ -1,0 +1,1030 @@
+{
+  "company": "b",
+  "sourceIds": {
+    "website": "b9961796-c55e-4939-b531-83453b5beb94",
+    "note": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+    "call-1": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+    "call-2": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+    "call-3": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+    "call-4": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc"
+  },
+  "calls": [
+    {
+      "tool": "record_facts",
+      "input": {
+        "facts": [
+          {
+            "topic": "Company",
+            "statement": "גג פעיל (Gag Pail) designs, installs and maintains solar systems on business roofs: factories, warehouses, office buildings, commercial centers and agricultural buildings.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "גג פעיל מתכננת, מקימה ומתחזקת מערכות סולאריות על גגות של עסקים"
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "The company works with roofs of 300 square meters and up, and systems of 50 kilowatts and up.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אנחנו עובדים עם גגות של 300 מטר רבוע ומעלה, ומערכות של 50 קילוואט ומעלה."
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "Most customers come for one of three reasons: a higher electricity bill, an empty roof earning nothing, or wanting to show their customers that the business produces clean energy.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "חשבון החשמל של העסק עלה, הגג עומד ריק ולא מכניס כלום"
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "The service includes engineering design based on the roof, shade and the business's electricity use.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "תכנון הנדסי של המערכת לפי הגג, הצל וצריכת החשמל של העסק."
+              }
+            ]
+          },
+          {
+            "topic": "Licensing",
+            "statement": "The company handles all licensing with the electric company and the local authority.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "טיפול מלא ברישוי מול חברת החשמל ומול הרשות המקומית."
+              }
+            ]
+          },
+          {
+            "topic": "Installation",
+            "statement": "Installation is done by the company's own crews, with no subcontractors.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "התקנה על ידי צוותים של החברה, בלי קבלני משנה."
+              }
+            ]
+          },
+          {
+            "topic": "Product",
+            "statement": "An app shows how much electricity the system produced today, this month and this year.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אפליקציה שמראה כמה חשמל המערכת ייצרה היום, החודש והשנה."
+              }
+            ]
+          },
+          {
+            "topic": "Maintenance",
+            "statement": "Maintenance includes panel cleaning twice a year and an annual check of the whole system, for both purchase and roof rental.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "ניקוי פעמיים בשנה כלול בתחזוקה, גם ברכישה וגם בהשכרת גג."
+              },
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "ניקוי פאנלים פעמיים בשנה ובדיקה שנתית של כל המערכת"
+              }
+            ]
+          },
+          {
+            "topic": "Purchase option",
+            "statement": "With purchase, the business buys the system; the electricity it produces saves on the bill and is sold to the grid.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "העסק קונה את המערכת, והחשמל שהיא מייצרת חוסך בחשבון ונמכר לרשת."
+              }
+            ]
+          },
+          {
+            "topic": "Purchase option",
+            "statement": "The investment in a purchased system is usually returned within five to six years.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "ההשקעה מוחזרת בדרך כלל תוך חמש עד שש שנים."
+              }
+            ]
+          },
+          {
+            "topic": "Roof rental",
+            "statement": "In roof rental the company builds the system at its own cost and pays the roof owner annual rent; the business invests nothing.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אנחנו מקימים את המערכת על חשבוננו ומשלמים לבעל הגג דמי שכירות שנתיים. אין השקעה מצד העסק."
+              }
+            ]
+          },
+          {
+            "topic": "Roof rental",
+            "statement": "A roof rental contract is signed for 25 years, with rent paid once a year.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "חוזה השכרת גג נשלח ל-25 שנה."
+              }
+            ]
+          },
+          {
+            "topic": "Roof rental",
+            "statement": "The roof rental contract is with the property owner and stays with the building if it is sold; the buyer keeps receiving the rent.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "בהשכרת גג החוזה הוא עם בעל הנכס ונשאר עם המבנה."
+              }
+            ]
+          },
+          {
+            "topic": "Purchase option",
+            "statement": "With purchase, the system belongs to the business and can be moved or sold with the building.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "ברכישה המערכת שייכת לעסק ואפשר להעביר אותה או למכור אותה עם המבנה."
+              }
+            ]
+          },
+          {
+            "topic": "Warranty",
+            "statement": "Panels have a 25-year manufacturer warranty on output, and the installation work has a 10-year warranty.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אחריות יצרן של 25 שנה על תפוקת הפאנלים, ואחריות של 10 שנים על עבודת ההתקנה."
+              }
+            ]
+          },
+          {
+            "topic": "Process",
+            "statement": "The process starts with a free site survey of about an hour and a half, where an engineer and a salesperson go up on the roof and check the structure, shade and electrical panel.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "הפגישה לוקחת כשעה וחצי ואינה עולה כסף."
+              }
+            ]
+          },
+          {
+            "topic": "Process",
+            "statement": "A structured quote arrives within 10 working days, with system size, expected yearly production, and the purchase price or rental payment.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "הצעה מסודרת תוך 10 ימי עבודה"
+              }
+            ]
+          },
+          {
+            "topic": "Licensing",
+            "statement": "Electric company approval usually takes two to four months; the company submits all requests and never promises an approval date.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "אישור חברת החשמל לוקח בדרך כלל בין חודשיים לארבעה חודשים."
+              },
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "לעולם לא מבטיחים תאריך לאישור של חברת החשמל"
+              }
+            ]
+          },
+          {
+            "topic": "Installation",
+            "statement": "Installation takes two to three weeks on site without stopping the business's work.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "שבועיים עד שלושה שבועות באתר, בלי להפסיק את העבודה בעסק."
+              }
+            ]
+          },
+          {
+            "topic": "Process",
+            "statement": "After the electric company's inspection the system starts producing, and the app shows the production.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "אחרי בדיקת חברת החשמל המערכת מתחילה לייצר"
+              }
+            ]
+          },
+          {
+            "topic": "Process",
+            "statement": "The survey should include the person who decides on the investment and the person who knows the building and electrical panel; if the roof is not theirs, the property owner should be invited too.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "אם הגג לא שלכם, כדאי להזמין גם את בעל הנכס."
+              }
+            ]
+          },
+          {
+            "topic": "Roof condition",
+            "statement": "For an old roof, the engineer checks its condition at the survey; a roof needing repair is repaired before installation and the company quotes the repair too.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "גג שצריך תיקון מתוקן לפני ההתקנה, ואנחנו נותנים הצעה גם לתיקון."
+              }
+            ]
+          },
+          {
+            "topic": "Roof condition",
+            "statement": "The company does not install on asbestos roofs; the engineer checks which parts are fine and which need replacement, and a roof replacement quote is given.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:18",
+                "quote": "על אסבסט לא מתקינים."
+              }
+            ]
+          },
+          {
+            "topic": "Property owner",
+            "statement": "When the roof is not the customer's, the company offers a ready letter to the property owner and invites the owner to the survey meeting.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "מציעים את המכתב המוכן לבעל הנכס ומזמינים את בעל הנכס לפגישת הסקר."
+              }
+            ]
+          },
+          {
+            "topic": "Pricing terms",
+            "statement": "No price quote is given without a site survey, even if the customer asks for a price by phone.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "בלי פגישת סקר אין הצעת מחיר"
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Daytime electricity use means most of the system's output is used on site, which shortens payback.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:32",
+                "quote": "רוב מה שהמערכת תייצר תצרכו בעצמכם. זה מקצר את זמן ההחזר."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "Roof rental lets a business with an empty roof earn annual rent with no investment, while the company handles maintenance.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:58",
+                "quote": "אתה מקבל דמי שכירות כל שנה, ואנחנו אחראים על התחזוקה."
+              }
+            ]
+          },
+          {
+            "topic": "Value",
+            "statement": "If a tenant buys the system, the owner's roof gets a new system and maintenance without the owner paying.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+                "locator": "01:08",
+                "quote": "ואם אתם קונים את המערכת, הגג שלו מקבל מערכת חדשה ותחזוקה בלי שהוא משלם."
+              }
+            ]
+          },
+          {
+            "topic": "Ideal customer",
+            "statement": "Sheet-metal roofs are easy to install on; flat concrete roofs with shading from air conditioners are measured at survey.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:19",
+                "quote": "גג פח זה מצוין, ההתקנה עליו פשוטה."
+              },
+              {
+                "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+                "locator": "00:21",
+                "quote": "המזגנים יוצרים צל בחלק מהגג, את זה המהנדס מודד בסקר."
+              }
+            ]
+          },
+          {
+            "topic": "Company",
+            "statement": "The company shares an office with אור-גז, a separate company selling gas boilers and water heaters; its prices, promotions and warranties are not the company's, and customers asking about them are referred to it.",
+            "language": "en",
+            "customer_specific": false,
+            "known_fact_id": "",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "אור-גז, חברה נפרדת שמוכרת דודי גז ומחממי מים לעסקים"
+              }
+            ]
+          }
+        ],
+        "contradictions": [],
+        "gaps": [
+          {
+            "topic": "Pricing",
+            "question": "What is the typical price range per kilowatt or per roof size for purchase?"
+          },
+          {
+            "topic": "Roof rental",
+            "question": "How much annual rent is paid per square meter or kilowatt?"
+          },
+          {
+            "topic": "Financing",
+            "question": "Are there financing or payment options for purchase?"
+          },
+          {
+            "topic": "Proof",
+            "question": "Are there reference customers or case studies?"
+          },
+          {
+            "topic": "Roof rental",
+            "question": "What happens at the end of the 25-year rental contract?"
+          },
+          {
+            "topic": "Contact",
+            "question": "What are the company's phone, email and address?"
+          },
+          {
+            "topic": "Equipment",
+            "question": "Which panel and inverter brands are used?"
+          },
+          {
+            "topic": "Asbestos",
+            "question": "What does asbestos roof replacement cost and how long does it take?"
+          },
+          {
+            "topic": "Contract",
+            "question": "What are the terms for cancelling or breaking a roof rental contract?"
+          },
+          {
+            "topic": "Maintenance",
+            "question": "What is covered after the installation warranty ends, and who handles faults?"
+          }
+        ],
+        "source_about": [
+          {
+            "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+            "about": "Call: dairy farm, asbestos roofs"
+          },
+          {
+            "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+            "about": "Call: plastics factory, landlord approval"
+          },
+          {
+            "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+            "about": "Company website: solar offer, process, FAQ"
+          },
+          {
+            "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+            "about": "Owner's sales guidelines"
+          },
+          {
+            "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+            "about": "Call: leased logistics warehouse"
+          },
+          {
+            "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+            "about": "Call: office building, landlord signs"
+          }
+        ],
+        "customer_specific": [
+          {
+            "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+            "locator": "00:11",
+            "note": "Dairy farm's two buildings (1,200 and 800 sq m) and the booked Wednesday survey are one customer's details."
+          },
+          {
+            "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+            "locator": "00:25",
+            "note": "Plastics factory's 900 sq m roof and 40 thousand shekel monthly bill, plus its contact details, are one customer's."
+          },
+          {
+            "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+            "locator": "00:13",
+            "note": "Warehouse's 2,000 sq m roof, hours, 20% bill rise and Tuesday meeting are one customer's."
+          },
+          {
+            "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+            "locator": "00:12",
+            "note": "Office center's 600 sq m roof, tenants and the manager's lack of authority are one customer's."
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 1157,
+        "outputTokens": 6268,
+        "cacheReadTokens": 8398,
+        "cacheWriteTokens": 8834
+      }
+    },
+    {
+      "tool": "record_playbook",
+      "input": {
+        "goal": {
+          "text": "Sell solar systems on business roofs (factories, warehouses, offices, farms) to owners and managers of roofs of 300 sqm and up. A win is a booked free site survey with the engineer, with the property owner invited if the roof is not theirs.",
+          "text_he": "מוכרים מערכות סולאריות לגגות עסקים (מפעלים, מחסנים, משרדים, מבנים חקלאיים) לגגות של 300 מטר רבוע ומעלה. הצלחה היא קביעת פגישת סקר חינם עם המהנדס, כולל הזמנת בעל הנכס אם הגג לא של הלקוח.",
+          "evidence": [
+            {
+              "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+              "locator": "note",
+              "quote": "מטרת כל שיחה היא פגישת סקר בעסק עם מהנדס."
+            },
+            {
+              "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+              "locator": "/",
+              "quote": "אנחנו עובדים עם גגות של 300 מטר רבוע ומעלה"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "key": "roof_size",
+            "label": "Roof size",
+            "label_he": "גודל הגג",
+            "stage": "before_quote",
+            "example_question": "How big is the roof, roughly?",
+            "example_question_he": "כמה גדול הגג, בערך?",
+            "asked_in_calls": 4,
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:09",
+                "quote": "כמה גדולים, בערך?"
+              },
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:08",
+                "quote": "מה מייצרים אצלכם ומה גודל הגג?"
+              }
+            ]
+          },
+          {
+            "key": "roof_type",
+            "label": "Roof type and condition",
+            "label_he": "סוג ומצב הגג",
+            "stage": "before_quote",
+            "example_question": "What is the roof made of and what condition is it in?",
+            "example_question_he": "ממה עשוי הגג ומה מצבו?",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+                "locator": "00:08",
+                "quote": "כמה קומות יש במבנה, ומה מצב הגג?"
+              }
+            ]
+          },
+          {
+            "key": "daytime_consumption",
+            "label": "Daytime electricity use",
+            "label_he": "צריכת חשמל ביום",
+            "stage": "helpful",
+            "example_question": "What does your electricity use look like during the day?",
+            "example_question_he": "איך נראית הצריכה שלכם במהלך היום?",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:19",
+                "quote": "איך נראית הצריכה שלכם במהלך היום?"
+              },
+              {
+                "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+                "locator": "00:24",
+                "quote": "ואיך נראה חשבון החשמל היום?"
+              }
+            ]
+          },
+          {
+            "key": "roof_ownership",
+            "label": "Roof ownership",
+            "label_he": "בעלות על הגג",
+            "stage": "before_quote",
+            "example_question": "Is the roof yours, or does a property owner need to approve?",
+            "example_question_he": "הגג שלכם, או שבעל נכס צריך לאשר?",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "לקוח שאומר שהגג לא שלו: מציעים את המכתב המוכן לבעל הנכס"
+              }
+            ]
+          },
+          {
+            "key": "signatory_name",
+            "label": "Signer",
+            "label_he": "החותם",
+            "stage": "before_order_form",
+            "example_question": "Who will sign the agreement?",
+            "example_question_he": "מי יחתום על ההסכם?",
+            "asked_in_calls": 0,
+            "evidence": [
+              {
+                "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+                "locator": "00:46",
+                "quote": "המשכיר צריך לחתום על זה"
+              }
+            ]
+          }
+        ],
+        "objections": [
+          {
+            "objection": "It's expensive and payback takes ten years.",
+            "objection_he": "זה יקר וההחזר לוקח המון שנים.",
+            "answer": "Ask what they compare to, then say payback on purchase is usually five to six years, depending on daytime use. Offer roof rental if they don't want to invest.",
+            "answer_he": "שואלים למה משווים, ואומרים שברכישה ההחזר בדרך כלל חמש עד שש שנים לפי הצריכה ביום. ואם לא רוצים להשקיע, יש השכרת גג.",
+            "outcome": "Survey booked in that call",
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:42",
+                "quote": "ברכישה ההחזר אצלנו בדרך כלל חמש עד שש שנים, תלוי בצריכה ביום."
+              }
+            ]
+          },
+          {
+            "objection": "The roof isn't mine / I need to check with the property owner.",
+            "objection_he": "הגג לא שלי, אני צריך לבדוק עם בעל הנכס.",
+            "answer": "Offer the ready letter to the property owner and invite them to the survey meeting.",
+            "answer_he": "מציעים את המכתב המוכן לבעל הנכס ומזמינים אותו לפגישת הסקר.",
+            "outcome": "Survey booked or owner invited in 3 of 3 calls",
+            "evidence": [
+              {
+                "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+                "locator": "00:53",
+                "quote": "יש לנו מכתב מוכן לבעל הנכס שמסביר מה הוא מרוויח"
+              },
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:46",
+                "quote": "יש לנו מכתב קצר לבעל הנכס"
+              }
+            ]
+          },
+          {
+            "objection": "Give me an approximate price.",
+            "objection_he": "תן לי מספר בערך.",
+            "answer": "Explain that without seeing the roof and electrical panel the number would be wrong, so the price comes after the survey.",
+            "answer_he": "בלי לראות את הגג ולוח החשמל המספר לא יהיה נכון, אז המחיר ניתן אחרי הסקר.",
+            "outcome": "Buyer accepted, said fair, asked for details",
+            "evidence": [
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "01:09",
+                "quote": "את המחיר אני אתן אחרי הסקר."
+              }
+            ]
+          },
+          {
+            "objection": "What happens if the owner sells the building?",
+            "objection_he": "מה קורה אם הוא מוכר את המבנה?",
+            "answer": "The rental contract stays with the building and the buyer keeps paying the rent; the engineer can explain at the survey.",
+            "answer_he": "החוזה נשאר עם המבנה והקונה ממשיך לשלם את דמי השכירות.",
+            "outcome": "Buyer agreed to ask the owner for dates",
+            "evidence": [
+              {
+                "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+                "locator": "01:15",
+                "quote": "החוזה נשאר עם המבנה, והקונה ממשיך לקבל את דמי השכירות."
+              }
+            ]
+          }
+        ],
+        "limits": [
+          {
+            "rule": "Survey meeting with the engineer is free and takes about an hour and a half.",
+            "rule_he": "פגישת הסקר חינם ולוקחת כשעה וחצי.",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "הפגישה לוקחת כשעה וחצי ואינה עולה כסף."
+              }
+            ]
+          },
+          {
+            "rule": "Offer a survey meeting in every conversation; no price quote without a survey.",
+            "rule_he": "מציעים פגישת סקר בכל שיחה; אין הצעת מחיר בלי סקר.",
+            "setting": "offer_meeting",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "Always, including when the buyer asks for a price by phone.",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "בלי פגישת סקר אין הצעת מחיר, גם אם הלקוח מבקש מחיר בטלפון."
+              }
+            ]
+          },
+          {
+            "rule": "Roof rental contract is 25 years, rent paid once a year.",
+            "rule_he": "חוזה השכרת גג ל-25 שנה, דמי שכירות פעם בשנה.",
+            "setting": "other",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "חוזה השכרת גג נחתם ל-25 שנה. דמי השכירות משולמים פעם בשנה."
+              }
+            ]
+          },
+          {
+            "rule": "Hand over to a person when the buyer asks about אור-גז prices, promotions or warranties: refer them to that separate company.",
+            "rule_he": "שאלות על מחירים, מבצעים ואחריות של אור-גז מופנות אליהם.",
+            "setting": "hand_off",
+            "max_discount_percent": 0,
+            "sku": "",
+            "quantity": 0,
+            "condition": "The buyer asks about gas boilers or water heaters.",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "אם לקוח שואל עליהם, מפנים אותו אליהם."
+              }
+            ]
+          }
+        ],
+        "tone": {
+          "text": "Reps are friendly, direct and brief, ask short questions, speak plainly and are honest about what they can't say yet.",
+          "text_he": "הנציגים ידידותיים, ישירים ותמציתיים, שואלים שאלות קצרות ומדברים פשוט וביושר.",
+          "evidence": [
+            {
+              "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+              "locator": "01:09",
+              "quote": "ואני לא רוצה לתת לך מספר שישתנה."
+            }
+          ]
+        },
+        "never": [
+          {
+            "rule": "Never promise a date for electric company approval; say it usually takes two to four months and the company handles it.",
+            "rule_he": "לעולם לא מבטיחים תאריך לאישור חברת החשמל; אומרים שזה בדרך כלל חודשיים עד ארבעה והחברה מטפלת בזה.",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "לעולם לא מבטיחים תאריך לאישור של חברת החשמל."
+              }
+            ]
+          },
+          {
+            "rule": "Never give a price quote or estimate before a site survey.",
+            "rule_he": "לעולם לא נותנים מחיר לפני פגישת סקר.",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "בלי פגישת סקר אין הצעת מחיר"
+              }
+            ]
+          },
+          {
+            "rule": "Never quote prices, promotions or warranties of אור-גז; refer to that company.",
+            "rule_he": "לעולם לא מציגים מחירים, מבצעים או אחריות של אור-גז.",
+            "evidence": [
+              {
+                "source_id": "dbf396c7-7728-4c0e-a169-8a6b57a72bc3",
+                "locator": "note",
+                "quote": "המחירים, המבצעים והאחריות של אור-גז אינם שלנו."
+              }
+            ]
+          },
+          {
+            "rule": "Never offer to install on asbestos roofs.",
+            "rule_he": "לעולם לא מציעים התקנה על גג אסבסט.",
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:18",
+                "quote": "על אסבסט לא מתקינים."
+              }
+            ]
+          }
+        ],
+        "discovery_questions": [
+          {
+            "label": "Reason for reaching out",
+            "question": "What made you reach out now?",
+            "question_he": "מה גרם לך לפנות עכשיו?",
+            "role": "helpful",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "ff7fcf5a-e375-4396-b2fb-d6ce2b5638ad",
+                "locator": "00:21",
+                "quote": "מה גרם לך לפנות עכשיו?"
+              }
+            ]
+          },
+          {
+            "label": "Business and building",
+            "question": "Tell me about the business and the building.",
+            "question_he": "ספר לי קצת על העסק ועל המבנה.",
+            "role": "helpful",
+            "asked_in_calls": 2,
+            "evidence": [
+              {
+                "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+                "locator": "00:09",
+                "quote": "ספר לי קצת על העסק ועל המבנה."
+              }
+            ]
+          },
+          {
+            "label": "Payback benchmark",
+            "question": "When you say many years, what are you comparing to?",
+            "question_he": "כשאתה אומר המון שנים, למה אתה משווה?",
+            "role": "helpful",
+            "asked_in_calls": 1,
+            "evidence": [
+              {
+                "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+                "locator": "00:33",
+                "quote": "כשאתה אומר המון שנים, למה אתה משווה?"
+              }
+            ]
+          }
+        ],
+        "opener": {
+          "leads_ask_about": "a solar system on your business roof",
+          "topics": [
+            {
+              "text": "a solar system on your business roof",
+              "text_he": "מערכת סולארית על גג העסק"
+            },
+            {
+              "text": "roof rental",
+              "text_he": "השכרת גג"
+            },
+            {
+              "text": "payback on buying a system",
+              "text_he": "החזר ההשקעה ברכישה"
+            }
+          ],
+          "opening_question": "What does the roof look like: size, type, and who owns it?",
+          "opening_question_he": "איך נראה הגג: גודל, סוג, ומי הבעלים שלו?",
+          "evidence": [
+            {
+              "source_id": "4bcd7555-8ae7-4b7f-9d5d-9a6c59c788cc",
+              "locator": "00:00",
+              "quote": "קיבלתי את הפנייה שלך על מערכת לרפת."
+            }
+          ]
+        },
+        "play_content": [
+          {
+            "play": "fit",
+            "content": "For businesses with roofs of 300 sqm and up and systems of 50 kW and up: factories, warehouses, offices, commercial centers, farms. Sheet-metal roofs are easy. Daytime users gain most. Roof rental suits those with an empty roof and no wish to invest.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אנחנו עובדים עם גגות של 300 מטר רבוע ומעלה, ומערכות של 50 קילוואט ומעלה."
+              }
+            ]
+          },
+          {
+            "play": "too_expensive",
+            "content": "Purchase usually pays back in five to six years. Roof rental needs no investment: the company builds at its own cost and pays annual rent. Maintenance, with panel cleaning twice a year, is included.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אנחנו מקימים את המערכת על חשבוננו ומשלמים לבעל הגג דמי שכירות שנתיים."
+              }
+            ]
+          },
+          {
+            "play": "proof",
+            "content": "25-year manufacturer warranty on panel output and 10-year warranty on installation work. Installation by own crews, no subcontractors.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/",
+                "quote": "אחריות יצרן של 25 שנה על תפוקת הפאנלים, ואחריות של 10 שנים על עבודת ההתקנה."
+              }
+            ]
+          },
+          {
+            "play": "someone_else_decides",
+            "content": "A ready letter to the property owner explains what they gain. The owner can join the free survey and ask the engineer directly.",
+            "evidence": [
+              {
+                "source_id": "5c0cf8bc-e050-4de2-83c0-becc430189d9",
+                "locator": "00:46",
+                "quote": "הרבה פעמים הוא מגיע לפגישת הסקר ושואל את המהנדס ישירות"
+              }
+            ]
+          },
+          {
+            "play": "complicated",
+            "content": "The company handles design, licensing and installation with its own crews. Installation takes two to three weeks without stopping the business. Electric company approval usually takes two to four months.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "התקנה: שבועיים עד שלושה שבועות באתר, בלי להפסיק את העבודה בעסק."
+              }
+            ]
+          },
+          {
+            "play": "locked_in",
+            "content": "Roof rental contract is 25 years with the property owner, rent paid yearly, and it stays with the building if sold. A purchased system belongs to the business and can be moved or sold with the building.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/faq",
+                "quote": "ברכישה המערכת שייכת לעסק ואפשר להעביר אותה או למכור אותה עם המבנה."
+              }
+            ]
+          },
+          {
+            "play": "price_early",
+            "content": "No price before the survey. A structured quote follows within 10 working days with system size, yearly production and the price or rent.",
+            "evidence": [
+              {
+                "source_id": "b9961796-c55e-4939-b531-83453b5beb94",
+                "locator": "/process",
+                "quote": "הצעה מסודרת תוך 10 ימי עבודה"
+              }
+            ]
+          }
+        ],
+        "play_cards": [
+          {
+            "play": "someone_else_decides",
+            "when": "The buyer says the roof isn't theirs or the owner must approve.",
+            "moves": [
+              "Acknowledge it is common",
+              "Offer the ready letter to the property owner",
+              "Invite the owner to the survey",
+              "Ask for dates that suit the owner"
+            ],
+            "example": "That's common. We have a ready letter explaining what the owner gains. Want to invite him to the survey so he can ask the engineer directly?",
+            "not_this": "Pushing for a signature or price without the owner involved.",
+            "evidence": [
+              {
+                "source_id": "dcdf3439-a999-48c7-aab6-73a757bb2b74",
+                "locator": "00:53",
+                "quote": "זה קורה הרבה. רוב המחסנים שאנחנו עובדים איתם בשכירות."
+              }
+            ]
+          }
+        ],
+        "catalog_items": []
+      },
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "inputTokens": 4407,
+        "outputTokens": 6497,
+        "cacheReadTokens": 17232,
+        "cacheWriteTokens": 0
+      }
+    }
+  ]
+}

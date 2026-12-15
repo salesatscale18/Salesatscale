@@ -1,0 +1,1 @@
+ALTER TABLE "playbook_suggestions" ADD COLUMN "in_draft" boolean;

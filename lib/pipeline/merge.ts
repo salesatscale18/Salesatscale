@@ -1,9 +1,15 @@
 /**
  * Merging accepted playbook suggestions into the agent's draft playbook
  * (pure; unit-tested). Existing items win: a field that already exists keeps
- * its key, label and stage (deal-state values are stored under the key), an
- * objection the seller already answered keeps the seller's answer. Merging
- * the same suggestions twice changes nothing.
+ * its key, label and stage (deal-state values are stored under the key).
+ * Merging the same suggestions twice changes nothing.
+ *
+ * Every item gets an outcome (`mergeSuggestionsReport`), so nothing is lost
+ * without a word: it was added, it is there already, it replaces text the
+ * company has (goal, tone, opening, an own card, the answer of an objection
+ * the playbook already has: the review page shows the current text and these
+ * are decided one by one), or it does not fit (a list is full, a play is at
+ * its size limit). The review page runs the same function as a preview.
  *
  * A discovery question becomes a "helpful" (optional) field with the question
  * as its example. Limits are never merged here: each one updates its setting
@@ -15,6 +21,7 @@ import { fieldKey, PLAY_FACTS_MAX } from "@/lib/agent/playbook";
 import { PLAY_CONTENT_MAX, PLAY_FACT_SOURCE_MAX, playCardChars, playCardProblem } from "@/lib/agent/play-limits";
 import { MAX_OPENER_TOPICS, readOpener } from "@/lib/agent/core/opener";
 import { playFacts } from "@/lib/agent/core/plays";
+import { nearDuplicate } from "./dedup";
 import { normalizeStatement, openerPayloadTopics, type SuggestionPayload } from "./validate";
 
 export const MAX_FIELDS = 30;
@@ -25,7 +32,43 @@ export type MergeItem = { payload: SuggestionPayload; source?: string };
 
 const same = (a: string, b: string) => normalizeStatement(a) === normalizeStatement(b);
 
-export function mergeSuggestions(p: Playbook, items: MergeItem[]): Playbook {
+/**
+ * What merging one item does (or would do):
+ * - added: new in the playbook;
+ * - same: the playbook already says it, nothing changes;
+ * - replaces: it takes the place of text the company has (`before`: that text; `target`: the objection it answers);
+ * - full: its list is at its limit (`limit`), not merged;
+ * - too_big: the play would pass its size limit, not merged;
+ * - elsewhere: applied where it lives when approved (limits, catalog item texts), never merged here;
+ * - empty: nothing to merge (an empty text).
+ */
+export type MergeOutcome =
+  | { result: "added" | "same" | "too_big" | "elsewhere" | "empty" }
+  | { result: "replaces"; before: string; target?: string }
+  | { result: "full"; limit: number };
+
+/** Outcomes that mean an accepted item is not in the draft after a save. */
+export const notMerged = (o: MergeOutcome) => o.result === "full" || o.result === "too_big";
+
+/**
+ * The texts a company starts with (lib/agent/playbook.ts defaultPlaybook):
+ * replacing one of these is not replacing the company's own words.
+ */
+export type MergeDefaults = { goal?: string; tone?: string };
+
+/** The objection of the playbook a suggested one is about: the same words, or nearly (same numbers and negation). */
+export function matchingObjection<T extends { objection: string }>(list: T[], objection: string): T | undefined {
+  return list.find((o) => same(o.objection, objection)) ?? list.find((o) => nearDuplicate(o.objection, objection));
+}
+
+const openerLine = (o: ReturnType<typeof readOpener>) =>
+  [o.topics.map((tp) => tp.en || tp.he || "").filter(Boolean).join(" · "), o.question ? o.question.en || o.question.he || "" : ""].filter(Boolean).join(" — ");
+
+export function mergeSuggestions(p: Playbook, items: MergeItem[], defaults: MergeDefaults = {}): Playbook {
+  return mergeSuggestionsReport(p, items, defaults).playbook;
+}
+
+export function mergeSuggestionsReport(p: Playbook, items: MergeItem[], defaults: MergeDefaults = {}): { playbook: Playbook; outcomes: MergeOutcome[] } {
   const out: Playbook = {
     ...p,
     fields: p.fields.map((f) => ({ ...f })),
@@ -38,46 +81,76 @@ export function mergeSuggestions(p: Playbook, items: MergeItem[]): Playbook {
     out.plays ??= {};
     return (out.plays[key] ??= {});
   };
-  const addField = (f: PlaybookField) => {
+  const addField = (f: PlaybookField): MergeOutcome => {
     const existing = out.fields.find((x) => x.key === f.key || same(x.label, f.label));
     if (existing) {
-      if (!existing.example && f.example) existing.example = f.example;
-      return;
+      if (!existing.example && f.example) {
+        existing.example = f.example;
+        return { result: "added" };
+      }
+      return { result: "same" };
     }
-    if (out.fields.length >= MAX_FIELDS) return;
+    if (out.fields.length >= MAX_FIELDS) return { result: "full", limit: MAX_FIELDS };
     let key = f.key;
     for (let n = 2; out.fields.some((x) => x.key === key); n++) key = `${f.key.slice(0, 36)}_${n}`;
     out.fields.push({ ...f, key });
+    return { result: "added" };
   };
-  const addNever = (rule: string) => {
+  const addNever = (rule: string): MergeOutcome => {
     const r = rule.trim().slice(0, 200);
-    if (r && out.neverDo.length < MAX_NEVER && !out.neverDo.some((x) => same(x, r))) out.neverDo.push(r);
+    if (!r) return { result: "empty" };
+    if (out.neverDo.some((x) => same(x, r))) return { result: "same" };
+    if (out.neverDo.length >= MAX_NEVER) return { result: "full", limit: MAX_NEVER };
+    out.neverDo.push(r);
+    return { result: "added" };
+  };
+  /** A single text (goal, tone): replaced; "replaces" when the company's own text was there. */
+  const setText = (now: string, next: string, max: number, initial: string | undefined, set: (v: string) => void): MergeOutcome => {
+    const text = next.trim().slice(0, max);
+    if (!text) return { result: "empty" };
+    if (same(now, text)) return { result: "same" };
+    set(text);
+    return now.trim() && !(initial !== undefined && same(now, initial)) ? { result: "replaces", before: now } : { result: "added" };
   };
 
+  const outcomes: MergeOutcome[] = [];
   for (const { payload: x, source } of items) {
+    let outcome: MergeOutcome = { result: "added" };
     switch (x.kind) {
       case "goal":
-        if (x.text.trim()) out.goal = x.text.trim().slice(0, 1000);
+        outcome = setText(out.goal, x.text, 1000, defaults.goal, (v) => { out.goal = v; });
         break;
       case "tone":
-        if (x.text.trim()) out.tone = x.text.trim().slice(0, 300);
+        outcome = setText(out.tone, x.text, 300, defaults.tone, (v) => { out.tone = v; });
         break;
       case "field":
-        addField({ key: x.key, label: x.label.slice(0, 60), stage: x.stage, ...(x.example ? { example: x.example.slice(0, 200) } : {}) });
+        outcome = addField({ key: x.key, label: x.label.slice(0, 60), stage: x.stage, ...(x.example ? { example: x.example.slice(0, 200) } : {}) });
         break;
       case "discovery_question":
-        addField({ key: fieldKey(x.label), label: x.label.slice(0, 60), stage: x.stage === "before_quote" ? "before_quote" : "optional", example: x.question.slice(0, 200) });
+        outcome = addField({ key: fieldKey(x.label), label: x.label.slice(0, 60), stage: x.stage === "before_quote" ? "before_quote" : "optional", example: x.question.slice(0, 200) });
         break;
-      case "objection":
-        if (out.objections.length < MAX_OBJECTIONS && !out.objections.some((o) => same(o.objection, x.objection))) {
-          out.objections.push({ objection: x.objection.slice(0, 200), answer: x.answer.slice(0, 600), ...(source ? { source: source.slice(0, 120) } : {}) });
+      // An objection the playbook already has keeps its wording (other parts key on it); an accepted new answer replaces the answer.
+      case "objection": {
+        const answer = x.answer.slice(0, 600);
+        const existing = matchingObjection(out.objections, x.objection);
+        if (existing) {
+          if (same(existing.answer, answer) || !answer.trim()) { outcome = { result: "same" }; break; }
+          outcome = { result: "replaces", before: existing.answer, target: existing.objection };
+          existing.answer = answer;
+          if (source) existing.source = source.slice(0, 120);
+          else delete existing.source;
+          break;
         }
+        if (out.objections.length >= MAX_OBJECTIONS) { outcome = { result: "full", limit: MAX_OBJECTIONS }; break; }
+        out.objections.push({ objection: x.objection.slice(0, 200), answer, ...(source ? { source: source.slice(0, 120) } : {}) });
         break;
+      }
       case "limit":
         // Applied on approval (lib/pipeline/limits.ts), never merged into neverDo.
+        outcome = { result: "elsewhere" };
         break;
       case "never":
-        addNever(x.rule);
+        outcome = addNever(x.rule);
         break;
       // P11: the seller approved these, so they replace what is there (an empty text keeps the current one).
       // The opener is written in the current shape (topics, default topic, question); an older one is read first.
@@ -91,32 +164,45 @@ export function mergeSuggestions(p: Playbook, items: MergeItem[]): Playbook {
         const question = x.openingQuestion.trim()
           ? { en: x.openingQuestion.trim().slice(0, 200), ...(x.openingQuestionHe?.trim() ? { he: x.openingQuestionHe.trim().slice(0, 200) } : {}) }
           : now.question;
-        if (nextTopics.length || question) out.opener = { topics: nextTopics, defaultTopic: keep >= 0 ? keep : 0, ...(question ? { question } : {}) };
+        if (!(nextTopics.length || question)) { outcome = { result: "empty" }; break; }
+        const next = { topics: nextTopics, defaultTopic: keep >= 0 ? keep : 0, ...(question ? { question } : {}) };
+        const before = openerLine(now);
+        outcome = JSON.stringify(now) === JSON.stringify(readOpener(next)) ? { result: "same" } : before ? { result: "replaces", before } : { result: "added" };
+        if (outcome.result !== "same") out.opener = next;
         break;
       }
       // A suggested fact is added to the play's facts (with where it came from), unless it is there already.
       case "play_content": {
         const text = x.content.trim().slice(0, PLAY_CONTENT_MAX);
-        if (!text) break;
+        if (!text) { outcome = { result: "empty" }; break; }
+        const now = playFacts(out.plays?.[x.play]);
+        if (now.some((f) => same(f.text, text))) { outcome = { result: "same" }; break; }
+        if (now.length >= PLAY_FACTS_MAX) { outcome = { result: "full", limit: PLAY_FACTS_MAX }; break; }
+        // Never past the size limit at save (lib/agent/play-limits.ts): a fact that would take the play over it is not added.
+        if (playCardProblem(playCardChars(out.plays?.[x.play]?.own, [...now, { text }]))) { outcome = { result: "too_big" }; break; }
         const p = play(x.play);
         const facts = playFacts(p);
-        // Never past the size limit at save (lib/agent/play-limits.ts): a fact that would take the play over it is not added.
-        if (!facts.some((f) => same(f.text, text)) && facts.length < PLAY_FACTS_MAX && !playCardProblem(playCardChars(p.own, [...facts, { text }]))) facts.push({ text, ...(source ? { source: source.slice(0, PLAY_FACT_SOURCE_MAX) } : {}) });
+        facts.push({ text, ...(source ? { source: source.slice(0, PLAY_FACT_SOURCE_MAX) } : {}) });
         delete p.content;
         p.facts = facts;
         break;
       }
       case "play_card": {
         const own = { when: x.when, do: [...x.do], example: x.example, notThis: x.notThis };
+        const now = out.plays?.[x.play]?.own;
+        if (now && JSON.stringify({ when: now.when, do: now.do, example: now.example, notThis: now.notThis }) === JSON.stringify(own)) { outcome = { result: "same" }; break; }
         // Never past the size limit at save (lib/agent/play-limits.ts): a card that would take the play over it is not merged.
-        if (playCardProblem(playCardChars(own, playFacts(out.plays?.[x.play])))) break;
+        if (playCardProblem(playCardChars(own, playFacts(out.plays?.[x.play])))) { outcome = { result: "too_big" }; break; }
+        if (now) outcome = { result: "replaces", before: [now.when, ...now.do].filter(Boolean).join(" · ") };
         play(x.play).own = own;
         break;
       }
       case "catalog_item":
         // Applied to the catalog draft on approval (lib/pipeline/service.ts), not part of the playbook.
+        outcome = { result: "elsewhere" };
         break;
     }
+    outcomes.push(outcome);
   }
-  return out;
+  return { playbook: out, outcomes };
 }

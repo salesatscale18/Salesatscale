@@ -76,6 +76,7 @@ export async function acceptLowRiskAction(form: FormData) {
 /** "Save as agent draft vN": merges the accepted suggestions into the agent's draft playbook. */
 export async function saveSuggestionsAction(form: FormData) {
   const a = await requireAccount(str(form, "slug"));
-  const { version, merged } = await saveSuggestionsToDraft(appDb, actorOf(a), a.account.id);
-  back(a.account.slug, "draft", merged ? { done: "saved", n: String(merged), v: String(version) } : { error: "none_accepted" });
+  const { version, merged, notMerged } = await saveSuggestionsToDraft(appDb, actorOf(a), a.account.id);
+  if (!merged) back(a.account.slug, "draft", { error: notMerged ? "none_fit" : "none_accepted" });
+  back(a.account.slug, "draft", notMerged ? { done: "saved_partly", n: String(merged), left: String(notMerged), v: String(version) } : { done: "saved", n: String(merged), v: String(version) });
 }

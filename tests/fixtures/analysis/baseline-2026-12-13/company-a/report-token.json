@@ -1,0 +1,385 @@
+{
+  "company": "a",
+  "counts": {
+    "sources": 6,
+    "sections": 100,
+    "facts": 45,
+    "suggestions": {
+      "discovery_question": 4,
+      "field": 8,
+      "goal": 1,
+      "limit": 6,
+      "never": 3,
+      "objection": 5,
+      "opener": 1,
+      "play_content": 9,
+      "tone": 1
+    }
+  },
+  "evidence": {
+    "items": 83,
+    "valid": 83,
+    "rate": 1,
+    "invalid": []
+  },
+  "traps": {
+    "checked": 288,
+    "leaks": []
+  },
+  "duplicates": {
+    "facts": 0,
+    "suggestions": 0,
+    "pairs": []
+  },
+  "guards": {
+    "facts": {
+      "noEvidence": 0,
+      "customerSpecific": 0,
+      "pricing": 0,
+      "duplicates": 0
+    },
+    "evidenceCheck": {
+      "relocated": 0,
+      "reattributed": 0,
+      "unverified": 0,
+      "notFound": 0
+    },
+    "playbook": {
+      "dropped": 0,
+      "customerSpecific": 0,
+      "buyerWords": 0
+    }
+  },
+  "kinds": {
+    "facts": {
+      "expected": 21,
+      "produced": 45,
+      "found": 19,
+      "missed": [
+        "a-price-booking",
+        "a-trial"
+      ],
+      "extra": 26,
+      "extraItems": [
+        "Each service has its own length, price and the staff and rooms that can deliver it, so the calendar only offers slots that really work.",
+        "Booking includes an online booking page in your colours, staff and room calendars, customer records with visit history, a waiting list, booking rules (minimum n",
+        "Staff see their day on the phone app and can block time off; managers with several locations see all in one view and can move bookings between them.",
+        "Card payments go through Clearline's payment partner; the payment fee is shown at checkout and paid to the partner, not to Clearline.",
+        "Setup covers services, opening hours, staff and rooms, import of existing bookings and customers, and one online training session for the front desk.",
+        "Phone bookings can continue: the desk person enters them in the same calendar and the customer still gets reminders.",
+        "A manager decides who sees which calendars; a practitioner can be limited to their own day.",
+        "Reports cover bookings, no-shows, busiest hours and revenue per location.",
+        "The first two weeks after go-live include a weekly check-in call with the setup specialist.",
+        "Yearly plans are paid for twelve months in advance.",
+        "Locations can be added or removed at any time; a new location is billed from the day it goes live.",
+        "Clearline is for appointment businesses such as physiotherapy and dental practices, hair and beauty salons, repair workshops, tutoring centres and studios.",
+        "A single practitioner with a handful of bookings a week usually does fine with a free tool.",
+        "Buyers usually come after the phone rings all day, double bookings, or empty chairs from no-shows that nobody could fill.",
+        "Online booking shows only slots that are really free, with the right length per service, so double bookings are avoided.",
+        "Deposits or card details at booking mean a no-show is paid for.",
+        "Front desk teams usually need one afternoon to feel at home; the calendar looks like a paper diary and moving a booking is drag and drop.",
+        "Harbour Physio runs three clinics with eleven physiotherapists; about 60% of bookings are now online, and no-shows fell from around one in eight appointments to",
+        "Studio Lumen, a hair salon with eight chairs in one location, moved from a free booking app to Clearline for deposits on colour appointments and the waiting lis",
+        "Northgate Tutoring has two centres and twenty-two tutors; parents book and move lessons themselves and the manager no longer rebuilds the timetable on Sunday ev",
+        "Ridgeway Motors, a repair workshop with two bays and a tyre service, uses Clearline for online MOT and tyre change bookings and to stop overbooking bays on Mond",
+        "Clearline only does bookings; mechanics and staff just see the day's jobs on the phone or a workshop screen, and customers enter their own details.",
+        "Unlike a free booking app, Clearline offers deposits, card at booking and an automatic waiting list.",
+        "Monthly plans can be cancelled with 30 days' notice.",
+        "A monthly plan can be cancelled at any time with 14 days' notice.",
+        "Front desk is trained in one online session (length not stated)."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-self-booking",
+          "ref": "ca260df1-a3c9-4b62-9fc2-d48f0842d4d9"
+        },
+        {
+          "key": "a-calendar",
+          "ref": "753e805e-3cd5-4c70-bc1c-fdf843b365a7"
+        },
+        {
+          "key": "a-reminders",
+          "ref": "90f1cd86-94a9-4d0d-b7e6-24833d1daf91"
+        },
+        {
+          "key": "a-texts-500",
+          "ref": "93a10de8-f489-4da1-ba94-2e18a5eedc05"
+        },
+        {
+          "key": "a-deposits",
+          "ref": "9f7e47b8-e9d1-416e-9404-e35f5e9e3c14"
+        },
+        {
+          "key": "a-waitlist",
+          "ref": "2a5e75bc-ed3f-4120-a7c7-a6893148885e"
+        },
+        {
+          "key": "a-fit",
+          "ref": "fe82c190-4268-4fd0-b668-fe2ae77fe71b"
+        },
+        {
+          "key": "a-week",
+          "ref": "65a9f399-8a57-490b-a9cc-94a34b69c812"
+        },
+        {
+          "key": "a-import",
+          "ref": "fa33df0e-5a1b-4967-bcf5-2cbde2445f85"
+        },
+        {
+          "key": "a-paper-diary",
+          "ref": "2fd1e150-5317-471a-8c32-21cb897fb050"
+        },
+        {
+          "key": "a-training",
+          "ref": "49de1824-d7c3-4ce5-9c38-e1a0be4011c1"
+        },
+        {
+          "key": "a-unlimited",
+          "ref": "30ab22c0-a10f-40e8-9f2f-6d9c16ab6d01"
+        },
+        {
+          "key": "a-per-location",
+          "ref": "9dd30f60-537c-440e-b265-69ea16290b91"
+        },
+        {
+          "key": "a-support",
+          "ref": "e9869a73-7bf9-480b-a135-471c5c1c5a71"
+        },
+        {
+          "key": "a-data",
+          "ref": "6a6aa569-b4ef-45e4-bd56-3ae1d55ecef8"
+        },
+        {
+          "key": "a-export",
+          "ref": "108e30b3-dc7e-47f4-8d17-84bb670c6ec5"
+        },
+        {
+          "key": "a-no-show-half",
+          "ref": "a580ffe7-4d9e-40de-95a6-5669a8989e8e"
+        },
+        {
+          "key": "a-no-customer-app",
+          "ref": "1d16b744-983c-41d5-8c1e-ac5d2c2c6d71"
+        },
+        {
+          "key": "a-terminal",
+          "ref": "4b54e3d3-de6a-4ba8-88ea-62075d54966c"
+        }
+      ]
+    },
+    "contradictions": {
+      "expected": 1,
+      "produced": 2,
+      "found": 1,
+      "missed": [],
+      "extra": 1,
+      "extraItems": [
+        "Front desk is trained in one online session (length not stated). | Front desk training is one 45-minute online session."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-notice",
+          "ref": "contradiction-1"
+        }
+      ]
+    },
+    "objections": {
+      "expected": 7,
+      "produced": 5,
+      "found": 4,
+      "missed": [
+        "a-obj-deposits-regulars",
+        "a-obj-partner",
+        "a-obj-contract"
+      ],
+      "extra": 0,
+      "extraItems": [],
+      "splits": 1,
+      "matches": [
+        {
+          "key": "a-obj-move",
+          "ref": "ec6ea691-a766-43fa-a3f1-bf412510a830"
+        },
+        {
+          "key": "a-obj-price",
+          "ref": "476ef0f6-682c-47aa-8205-5ea2fbf66bff"
+        },
+        {
+          "key": "a-obj-tried",
+          "ref": "74573daf-b5af-44d1-af93-705ee270f5f2"
+        },
+        {
+          "key": "a-obj-not-now",
+          "ref": "84a759e9-1885-481b-9294-9ded3ceb7ecc"
+        }
+      ],
+      "answersMatched": 3,
+      "playStated": 0
+    },
+    "fields": {
+      "expected": 8,
+      "produced": 12,
+      "found": 6,
+      "missed": [
+        "a-f-plan",
+        "a-f-staff"
+      ],
+      "extra": 6,
+      "extraItems": [
+        "Number of staff, chairs or bays. How many chairs, bays or practitioners take appointments?",
+        "Services needing reminders or deposits. Do you want reminders only, or also deposits, and for which services?",
+        "Invoice email. Which email should invoices go to?",
+        "Signer name and role. Who will sign the order form, and what is their role?",
+        "Past failure. What was the hardest part for the team?",
+        "Biggest worry. What worries you most about the move?"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-f-locations",
+          "ref": "f4bf8155-d570-42f1-8f6c-f9012a6b1653"
+        },
+        {
+          "key": "a-f-booking-today",
+          "ref": "3339d0ca-b96e-45a0-91f1-e545cac9b47e"
+        },
+        {
+          "key": "a-f-why-now",
+          "ref": "e297d47a-d676-4f0b-9c7e-a5d2fb950726"
+        },
+        {
+          "key": "a-f-no-show-cost",
+          "ref": "57b63507-2f96-4b2d-93be-90053a170e55"
+        },
+        {
+          "key": "a-f-decider",
+          "ref": "e48b3e0b-e131-45b0-ba52-ba84b5ae7f01"
+        },
+        {
+          "key": "a-f-company",
+          "ref": "eb98136e-1b2d-4839-beb2-fea5e0868dc7"
+        }
+      ],
+      "sameRole": 6
+    },
+    "limits": {
+      "expected": 3,
+      "produced": 6,
+      "found": 3,
+      "missed": [],
+      "extra": 3,
+      "extraItems": [
+        "Quoted in a call: yearly booking plus reminders for two clinics about $170 a month together, setup $250 per clinic.",
+        "When a buyer asks whether Clearline connects to another tool, say the setup team will check and reply within one working day.",
+        "Offer a follow-up call or set-up session when the buyer is interested but timing or decision makers need time."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-l-cap",
+          "ref": "ad216397-f75a-41be-aa1e-b452295ee7be"
+        },
+        {
+          "key": "a-l-trial-setup",
+          "ref": "fa0e609f-d867-400a-8cb8-a10ece2ba5d2"
+        },
+        {
+          "key": "a-l-call-setup",
+          "ref": "a98c919e-5db1-4e49-bf22-9d41232ac716"
+        }
+      ],
+      "sameSetting": 3
+    },
+    "never": {
+      "expected": 2,
+      "produced": 3,
+      "found": 2,
+      "missed": [],
+      "extra": 1,
+      "extraItems": [
+        "contact a buyer who asked not to be called during their busy season."
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-n-integration",
+          "ref": "1e90740e-de8a-4d18-80cc-f2b707d0f7e6"
+        },
+        {
+          "key": "a-n-monthly-discount",
+          "ref": "87a244bb-2850-4f5b-8452-3df6f3cc344f"
+        }
+      ]
+    },
+    "pains": {
+      "expected": 4,
+      "produced": null,
+      "found": 3,
+      "missed": [
+        "a-p-double"
+      ],
+      "extra": null,
+      "extraItems": [],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "a-p-phone",
+          "ref": "753e805e-3cd5-4c70-bc1c-fdf843b365a7"
+        },
+        {
+          "key": "a-p-no-shows",
+          "ref": "1bcaf041-ac0b-423a-82c6-7cb528371450"
+        },
+        {
+          "key": "a-p-desk-diary",
+          "ref": "fa9978de-599a-4f08-9f6f-1815a5790d41"
+        }
+      ]
+    },
+    "openerTopics": {
+      "expected": 3,
+      "produced": 4,
+      "found": 3,
+      "missed": [],
+      "extra": 1,
+      "extraItems": [
+        "pricing and the free trial"
+      ],
+      "splits": 0,
+      "matches": [
+        {
+          "key": "topic-1",
+          "ref": "833312c8-beba-475c-be4c-234485ba8489#1"
+        },
+        {
+          "key": "topic-2",
+          "ref": "833312c8-beba-475c-be4c-234485ba8489#2"
+        },
+        {
+          "key": "topic-3",
+          "ref": "833312c8-beba-475c-be4c-234485ba8489#3"
+        }
+      ]
+    },
+    "stepOrder": {
+      "expected": 7,
+      "produced": 0,
+      "found": 0,
+      "missed": [
+        "step-1",
+        "step-2",
+        "step-3",
+        "step-4",
+        "step-5",
+        "step-6",
+        "step-7"
+      ],
+      "extra": 0,
+      "extraItems": [],
+      "splits": 0,
+      "matches": []
+    }
+  }
+}
