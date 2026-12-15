@@ -530,15 +530,19 @@ export function chatObjectionCard(i: ObjectionCardInput & { stepWhen: (play: Pla
   const steps = moves
     .map((s) => withCallRole(s, role))
     .map((s) => (own ? s : describedStep(s)));
+  // The card's action moves (design three, 3.3; lib/agent/core/plays.ts cardActs): an offer move carries
+  // `action: "check_offer"`, and the price offer follows the card, not the play's name: a card that opens an offer
+  // gets the "Too expensive" texts (chatPriceOffer), one that does not gets "none on this card" (O3).
+  const { acts, offer } = effectivePlay(i.playbook, i.play);
   return {
     concern: DEFAULT_PLAYS[i.play].title,
     ...(own ? { when: withCallRole(raw.when, role) } : {}),
     buyer_words: i.words,
-    steps: steps.map((move, n) => ({ step: n + 1, move, when: i.stepWhen(i.play, n + 1, own), done: i.done.includes(n + 1) })),
+    steps: steps.map((move, n) => ({ step: n + 1, move, when: i.stepWhen(i.play, n + 1, own), ...(acts[n]?.kind === "offer" ? { action: "check_offer" as const } : {}), done: i.done.includes(n + 1) })),
     ...(own || !described ? { example: withCallRole(raw.example, role), not_this: withCallRole(raw.notThis, role) } : described),
     seller_facts: content || null,
     ...(answers.length ? { approved_answers: answers.map((a) => ({ buyer_says: a.objection, answer: a.answer })) } : {}),
-    price_offer: chatPriceOffer(i.play, i.quote),
+    price_offer: offer ? chatPriceOffer("too_expensive", i.quote) : "none on this card",
     answers_left: i.overLimit ? 0 : Math.max(0, max - i.attempts),
     after_last: `a time to come back (schedule_follow_up), then a call with ${role} (request_callback)`,
   };
