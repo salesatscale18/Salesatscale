@@ -1,17 +1,21 @@
 import { buttonClass } from "@/components/sas/primitives";
 import { Icon } from "@/components/sas/icon";
-import { requireAccount } from "@/lib/auth/account";
+import { appDb, requireAccount } from "@/lib/auth/account";
 import { flowEditEnabled } from "@/lib/agent/flow-edit";
 import { makeLiveCallsProblem, takesCalls } from "@/lib/agent/service";
 import {
   flowNotesByStep, flowReadable, flowStored, flowSwitchPreview, flowView, type FlowBelong, type FlowNote, type FlowViewStep,
 } from "@/lib/agent/flow-view";
 import { flowTestEnabled } from "@/lib/flow-test/config";
+import { flowViewParam, mapState, setupMapView } from "@/lib/agent/setup-map";
+import { analysisPieces, approvedFactCount } from "@/lib/agent/setup-map-pieces";
+import { setupMapEnabled } from "@/lib/agent/setup-map-switch";
 import { t, type MessageKey } from "@/lib/i18n";
 import { loadPlaybook, type PlaybookData } from "../data";
 import { PartShell } from "../shell";
 import { ResetFlow, StepSwitch, SwitchRow } from "./flow-edit";
 import { FlowNotes } from "./notes";
+import { SetupMap, ViewSwitch } from "./map/map";
 
 /** Where a "belongs to" item opens: the part that holds it. */
 function belongHref(b: FlowBelong, data: PlaybookData): string | null {
@@ -92,6 +96,10 @@ function StepRow({ s, data, edit, slug, preview }: { s: FlowViewStep; data: Play
  * changes, with Undo and Save), "Standard flow" becomes "Back to the standard flow" once something is stored, a flow
  * that cannot be read offers "Start again from the standard flow", and the check's notes show under their step. Off,
  * this page is WP1's read-only screen, with no control.
+ *
+ * With the server switch SETUP_MAP_ENABLED on (setup map M2): a switch Steps | Map at the top (URL `view`); Map shows
+ * the setup map (flow/map/map.tsx) full width, with the part menu folded away. Off: no switch, `view=map` is Steps,
+ * and the page is exactly the one above.
  */
 export default async function FlowPage({ params, searchParams }: { params: Promise<{ account: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { account: slug } = await params;
@@ -99,8 +107,9 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
   const data = await loadPlaybook(access);
   const p = data.draft.playbook;
   const editing = flowEditEnabled();
+  const mapOn = setupMapEnabled();
   const v = flowView(p, { questionsInSteps: editing });
-  const sp = editing ? await searchParams : {};
+  const sp = editing || mapOn ? await searchParams : {};
   const name = (id: string) => v.steps.find((s) => s.id === id)?.name ?? id;
   const readable = flowReadable(p);
   const notesAt = editing ? flowNotesByStep(p, { questions: true }) : [];
@@ -148,12 +157,23 @@ export default async function FlowPage({ params, searchParams }: { params: Promi
       </span>
     </div>
   ) : null;
+  if (flowViewParam(sp, mapOn) === "map") {
+    const [pieces, knowledge] = await Promise.all([analysisPieces(appDb, access.account.id, access.account.slug), approvedFactCount(appDb, access.account.id)]);
+    const mv = setupMapView(p, pieces, { knowledge });
+    return (
+      <PartShell data={data} part="flow" notice={checkAlert} wide>
+        <ViewSwitch flow={data.hrefs.flow} current="map" />
+        <SetupMap view={mv} state={mapState(mv, sp)} hrefs={{ flow: data.hrefs.flow, sources: `${data.base}/setup/sources`, knowledge: `${data.base}/setup/knowledge`, draft: `${data.home}/draft` }} />
+      </PartShell>
+    );
+  }
   const saved = editing && typeof sp.saved === "string" ? (
     <div className="sas-alert sas-alert--success" role="status" data-testid="flow-saved"><Icon name="check-circle" /><span>{t("playbook.saved")}</span></div>
   ) : null;
   const stored = flowStored(p);
   return (
     <PartShell data={data} part="flow" notice={<>{saved}{checkAlert}</>} preview={aside}>
+      {mapOn ? <ViewSwitch flow={data.hrefs.flow} current="steps" /> : null}
       <div className="pb-rows__note pb-flow__ending" data-testid="flow-ending">
         <span><strong>{t("flow.ending.label")}</strong> {t("flow.ending.paid_on_call")}</span>
         {editing ? (
