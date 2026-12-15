@@ -103,7 +103,7 @@ export function SettingsSection({ slug, keys, values, texts, standard = {}, labH
                     <span className="pb-prices__text">
                       <span className="pb-prices__label">
                         {words(key, `${o.value}.label`, o.label)}
-                        {o.value === def.default ? <span className="pb-muted" data-default=""> {t("playbook.prices.default")}</span> : null}
+                        {o.value === def.default ? <span className="pb-muted" data-default=""> {t(mark.prefix === "prices" ? "playbook.prices.default" : "playbook.settings.default")}</span> : null}
                       </span>
                       <span className="sas-small">{words(key, `${o.value}.description`, o.description)}</span>
                     </span>
@@ -173,7 +173,7 @@ function OwnText({ def, value, standard, invalid, disabled, labHref, onChange }:
       />
       <span className="pb-prices__own-meta">
         <span className="sas-hint" id={`${id}-hint`}>{t("playbook.settings.own_hint", { max })}</span>
-        <span className="sas-small pb-muted" id={`${id}-count`} data-own-count="">{t("playbook.settings.own_count", { n: value.length, max })}</span>
+        <span className="sas-small pb-muted" id={`${id}-count`} dir="ltr" data-own-count="">{t("playbook.settings.own_count", { n: value.length, max })}</span>
       </span>
       {!value.trim() && standard ? (
         <span><button type="button" className="pb-link" onClick={startFromStandard} data-own-start="">{t("playbook.settings.own_start")}</button></span>
