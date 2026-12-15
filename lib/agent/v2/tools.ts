@@ -393,6 +393,35 @@ function vatAsFact(name: string, r0: Record<string, unknown>, sales?: VatSetting
   return { ...rest, offer, ...(v ? { vat: v } : {}) };
 }
 
+/** The fixed line of present_price, which the company's text cannot remove (owner-approved P2, 15 Dec 2026). */
+export const PRESENT_PRICE_ALWAYS = "every amount you say comes from price_logic; a buyer who asks what one item costs gets it from there";
+
+/** How the agent presents the price (lib/agent/quote-presentation.ts pricePresentationOf). */
+export type PricePresentation = { how: string; own: boolean };
+
+/**
+ * A ready quote's price_logic in the view, with present_price right after it (owner, 15 Dec 2026, design 2A): the
+ * company's text or the platform default, read at view time (live and replayed: a replayed quote shows today's
+ * text). Never on the stored result, so never a source of allowed figures. A price_logic stored before 15 Dec has
+ * `order` and `parts`: its `order` is dropped from the view (the order now comes from present_price); its `parts`
+ * (the same figures) stay.
+ */
+function withPresentPrice(r: Record<string, unknown>, price?: PricePresentation): Record<string, unknown> {
+  const logic = r.price_logic;
+  if (!logic || typeof logic !== "object" || Array.isArray(logic)) return r;
+  const { order: _order, ...rest } = logic as Record<string, unknown>;
+  void _order;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (k === "present_price") continue;
+    out[k] = k === "price_logic" ? rest : v;
+    if (k === "price_logic" && price) {
+      out.present_price = { how: price.how, from: price.own ? "this seller" : "platform default", always: PRESENT_PRICE_ALWAYS };
+    }
+  }
+  return out;
+}
+
 /** Keys of today's results whose text is a line to say, dropped in V2 (their data stays in other keys). */
 const SCRIPT_KEYS = ["cannot_remove_message"];
 
@@ -400,9 +429,10 @@ const SCRIPT_KEYS = ["cannot_remove_message"];
  * A tool result as a V2 chat's model reads it (pure): messages as fields, scripts out, the old stage block out
  * (V2 gives its own: `stage` from extras), the reply text of record_opt_out out (the app sends it).
  * `extras`: what the live turn adds (the V2 stage block, the objection card, the call role). `sales`: the turn's VAT
- * settings (lib/sales-core/settings.ts; absent: the defaults), for the VAT in the view (vatAsFact).
+ * settings (lib/sales-core/settings.ts; absent: the defaults), for the VAT in the view (vatAsFact). `price`: how the
+ * agent presents the price (a ready create_quote: present_price after price_logic; withPresentPrice).
  */
-export function v2ResultForModel(name: string, result: Record<string, unknown>, extras: Record<string, unknown> = {}, sales?: VatSettings): Record<string, unknown> {
+export function v2ResultForModel(name: string, result: Record<string, unknown>, extras: Record<string, unknown> = {}, sales?: VatSettings, price?: PricePresentation): Record<string, unknown> {
   let r: Record<string, unknown> = messageAsFields(result);
   for (const k of SCRIPT_KEYS) if (k in r) r = Object.fromEntries(Object.entries(r).filter(([key]) => key !== k));
   if (name === "update_deal_state") {
@@ -420,6 +450,7 @@ export function v2ResultForModel(name: string, result: Record<string, unknown>, 
     void _reply;
     r = rest;
   }
+  if (name === "create_quote") r = withPresentPrice(r, price);
   if (name === "search_catalog" && Array.isArray(r.items)) {
     r = { ...r, items: r.items.map((i) => (i && typeof i === "object" && "note" in i && (i as { sold_here?: unknown }).sold_here === false ? Object.fromEntries(Object.entries(i).filter(([k]) => k !== "note")) : i)) };
   }

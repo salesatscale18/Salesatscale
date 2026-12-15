@@ -58,10 +58,12 @@ describe("renderConversationFactsChat: a list that includes VAT (the paid check'
       oneTimeTotalMinor: INCL.vat.oneTimeTotalMinor, oneTimeTaxMinor: INCL.vat.oneTimeTaxMinor, recurringTotalMinor: INCL.vat.recurringTotalMinor, recurringTaxMinor: INCL.vat.recurringTaxMinor,
     });
     const a = chatQuoteAmounts(INCL);
-    expect(logic.parts).toContain(`the one-time total: ${a.today}`);
-    expect(logic.parts).toContain(`the monthly total: ${a.recurring!.replace("/month", "")} a month`);
-    expect(logic.parts).toContain(`each fridge sensor: ${a.lines[0]}`);
-    expect(logic.parts).toContain(`each gateway: ${a.lines[1]}`);
+    expect(logic.totals).toContain(`the one-time total: ${a.today}`);
+    expect(logic.totals).toContain(`the monthly total: ${a.recurring!.replace("/month", "")} a month`);
+    expect(logic.unit_prices).toContain(`each fridge sensor: ${a.lines[0]}`);
+    expect(logic.unit_prices).toContain(`each gateway: ${a.lines[1]}`);
+    // The line prices: the facts block's, same conversion (the free installation is "included").
+    expect(logic.lines).toEqual([`1 × fridge sensor: ${a.lines[0]}`, `1 × gateway: ${a.lines[1]}`, `1 × monitoring plan: ${a.lines[2]!.replace("/month", "")} a month`, "Installation: included"]);
   });
 });
 

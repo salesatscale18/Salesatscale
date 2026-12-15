@@ -39,7 +39,7 @@ describe("the facts block after a quote (V2 chat, P3)", () => {
       () => ({ content: [say("If this looks right, I can send the order form.")] }),
     ]);
     await runBuyerTurn(db, quote, { accountId: acc, conversationId: c.conversationId, text: "It's a restaurant, one site. How much?" });
-    const logic = lastResults(quote.requests[2])[0].price_logic as { parts: string[] };
+    const logic = lastResults(quote.requests[2])[0].price_logic as { totals: string[] };
     const next = new ScriptedLlm([() => ({ content: [say("One-time it is ₪1,059.32, and ₪76.27 a month.")] })]);
     const r = await runBuyerTurn(db, next, { accountId: acc, conversationId: c.conversationId, text: "How much is it then?" });
     const block = next.requests[0].system[1].split("## Facts of this conversation\n")[1].split("\n## ")[0].split("\n").filter((l) => l.startsWith("  "));
@@ -55,8 +55,8 @@ describe("the facts block after a quote (V2 chat, P3)", () => {
       "  Including VAT 18% (only if the buyer asks about VAT): today ₪1,250.00; recurring ₪90.00/month.",
     ]);
     for (const l of amounts) expect(l).toMatch(/^ {2}(Lines \(before VAT\)|Totals \(before VAT\)|Including VAT 18% \(only if the buyer asks about VAT\)):/);
-    expect(logic.parts).toContain("the one-time total: ₪1,059.32");
-    expect(logic.parts).toContain("the monthly total: ₪76.27 a month");
+    expect(logic.totals).toContain("the one-time total: ₪1,059.32");
+    expect(logic.totals).toContain("the monthly total: ₪76.27 a month");
     expect(r).toMatchObject({ status: "replied" });
     expect(requests).toBe(1);
   });
