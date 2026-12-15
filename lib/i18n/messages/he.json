@@ -640,7 +640,6 @@
   "playbook.settings.questions_per_message.one_or_two.description": "בדרך כלל שאלה אחת או שתיים; שתיים רק כשהן על אותו נושא. אפשר לצרף לשאלה עובדה קצרה.",
   "playbook.settings.questions_per_message.custom.label": "לכתוב בעצמכם",
   "playbook.settings.questions_per_message.custom.description": "הסוכן פועל לפי המשפט שלכם.",
-  "playbook.quote_presentation.note": "הערה לסוכן",
   "playbook.default_value": "ברירת המחדל",
   "flow.standard": "מהלך רגיל",
   "flow.ending.label": "איך שיחה מסתיימת:",
