@@ -2346,3 +2346,20 @@ label.st-voice__row { cursor: pointer; }
 .sas-quality__caught > .sas-list { padding-inline-start: 26px; }
 .sas-quality__caught-name { margin: var(--space-2) 0 0; }
 .sas-quality__who { flex: 1 1 200px; min-width: 0; }
+
+/* A card's moves as an ordered list (components/sas/moves-list.tsx; design three, D3) */
+.sas-moves { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sas-moves__label { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.sas-moves__hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.sas-moves__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sas-moves__row { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-raised); min-width: 0; }
+.sas-moves__row[data-offer-move] { border-color: var(--primary); }
+.sas-moves__num { flex: none; width: 22px; height: 22px; margin-top: 7px; border-radius: 50%; background: var(--surface-sunken); color: var(--ink-muted); font: 600 12px/22px var(--font-sans); text-align: center; }
+.sas-moves__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.sas-moves__text { min-height: 56px; overflow-wrap: anywhere; }
+.sas-moves__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sas-moves__type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sas-moves__select { width: auto; max-width: 100%; height: 28px; font-size: 13px; }
+.sas-moves__order { display: inline-flex; gap: 2px; margin-inline-start: auto; }
+.sas-moves__order .sas-btn { padding-inline: 6px; }
+.sas-moves__offer { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

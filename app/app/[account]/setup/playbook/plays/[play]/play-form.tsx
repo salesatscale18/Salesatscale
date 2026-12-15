@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState, useRef, useState, type ReactNode } from "react";
-import type { PlayCard, PlayFact } from "@/db/schema";
+import type { CardAct, PlayCard, PlayFact } from "@/db/schema";
 import { Icon } from "@/components/sas/icon";
 import { buttonClass } from "@/components/sas/primitives";
+import { MovesList, movesOf, movesText, type MoveItem } from "@/components/sas/moves-list";
+import { SettingKindTag } from "../../setting-cards";
 import { t, type Locale, type MessageKey } from "@/lib/i18n";
 import { savePlayAction, type PlayFormState } from "./actions";
 import { exampleParts, missingSlots, slotTitle } from "../slots";
@@ -31,20 +33,61 @@ export const errorSummary = (count: number) => (count === 1 ? t("playbook.error_
 
 const cardText = (c: PlayCard): OwnText => ({ when: c.when, do: c.do.join("\n"), example: c.example, notThis: c.notThis });
 
+/** The 0-based place of a card's offer move (its `acts`), or null. */
+const offerIndex = (acts: readonly (CardAct | null)[] | undefined): number | null => {
+  const i = acts?.findIndex((a) => a?.kind === "offer") ?? -1;
+  return i < 0 ? null : i;
+};
+
+/**
+ * The rows of an own card in the editor. A "Too expensive" card saved before offer steps existed (no `acts`) opens an
+ * offer as before; the editor places its offer step for the company to check (design three, 3.3): on the first move
+ * that names check_offer or a discount, else a new move at the end with the platform's words (the last move when the
+ * card already has the most moves). `legacy`: the editor says so.
+ */
+export function ownMoves(card: PlayCard, playKey: string, offerWords: string, max: number): { moves: MoveItem[]; legacy: boolean } {
+  if (card.acts || playKey !== "too_expensive") return { moves: movesOf(card.do, offerIndex(card.acts)), legacy: false };
+  const named = card.do.findIndex((m) => /check_offer|discount/i.test(m));
+  if (named >= 0) return { moves: movesOf(card.do, named), legacy: true };
+  if (card.do.length < max) return { moves: movesOf([...card.do, offerWords], card.do.length), legacy: true };
+  return { moves: movesOf(card.do, card.do.length - 1), legacy: true };
+}
+
 /** A fact that lives in another setting (shown read-only, with a link there). */
 export type ElsewhereFact = { label: string; text: string; href: string; linkLabel: string };
 
 const LABEL = { fontSize: 11, lineHeight: "16px", fontWeight: 600, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--ink-muted)" } as const;
 const SEC = { display: "flex", flexDirection: "column", gap: 8, padding: "16px 20px", borderBlockEnd: "1px solid var(--line)" } as const;
 
-/** The default card, read-only: When, Do (numbered), Example (agent bubble), Not this (struck through). */
-export function CardView({ card }: { card: PlayCard }) {
+/**
+ * The default card, read-only: When, Do (numbered; its offer move marked, with what it does), Example (agent bubble),
+ * Not this (struck through). `offer`: the card is an objection card that can hold an offer move (`acts` aligned with
+ * its moves); absent: no offer lines.
+ */
+export function CardView({ card, offer }: { card: PlayCard; offer?: { acts: readonly (CardAct | null)[]; offersHref?: string } }) {
+  const at = offer ? offerIndex(offer.acts) : null;
   return (
     <>
       <div style={SEC}><span style={LABEL}>{t("playbook.play.when")}</span><span style={{ overflowWrap: "anywhere" }}>{card.when}</span></div>
       <div style={SEC}>
         <span style={LABEL}>{t("playbook.play.do")}</span>
-        <ol style={{ margin: 0, paddingInlineStart: 20, display: "flex", flexDirection: "column", gap: 4 }}>{card.do.map((m, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{m}</li>)}</ol>
+        <ol style={{ margin: 0, paddingInlineStart: 20, display: "flex", flexDirection: "column", gap: 4 }}>
+          {card.do.map((m, i) => (
+            <li key={i} style={{ overflowWrap: "anywhere" }} data-offer-move={i === at ? "" : undefined}>
+              {m}
+              {i === at ? (
+                <span className="sas-stack-2" style={{ gap: 4, marginTop: 4, alignItems: "flex-start" }} data-offer-help="">
+                  <span className="sas-pill sas-pill--info"><Icon name="tags" />{t("playbook.play.offer_move")}</span>
+                  <span className="sas-small">
+                    {t("playbook.play.offer_move_help")} <SettingKindTag kind="enforced" />
+                    {offer?.offersHref ? <> <a href={offer.offersHref}>{t("playbook.play.edit_in_offers")}</a></> : null}
+                  </span>
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+        {offer && at === null ? <span className="sas-small" data-no-offer-move="">{t("playbook.play.no_offer_move")}</span> : null}
       </div>
       <div style={SEC}>
         <span style={LABEL}>{t("playbook.play.example")}</span>
@@ -69,7 +112,7 @@ export function CardView({ card }: { card: PlayCard }) {
  * first and saves (the facts stay). Inputs: `play.<key>.fact.<i>.text|source`,
  * `play.<key>.own` and the card parts; the server checks everything again.
  */
-export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "", locale = "en" }: {
+export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, initialOwn, elsewhere, labHref, suggestionNote, fromSuggestion, hint = "", locale = "en", offer }: {
   slug: string; playKey: string; title: string; defaultCard: PlayCard; initialFacts: PlayFact[]; initialOwn: PlayCard | null;
   elsewhere: ElsewhereFact[]; labHref: string; suggestionNote: ReactNode;
   /** What the seller can add for this play (DefaultPlay.sellerContentHint): its parts are shown as named empty slots. */
@@ -78,11 +121,24 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
   fromSuggestion?: string | null;
   /** The page's locale: the size counter's numbers. */
   locale?: Locale;
+  /**
+   * An objection card that can hold the action "Make an offer" (design three, D3): the default card's action moves
+   * (aligned with `defaultCard.do`), the offer move's words when left empty, and the Offers screen. Absent: no offer
+   * move (sale and safety plays).
+   */
+  offer?: { defaultActs: readonly (CardAct | null)[]; words: string; offersHref: string };
 }) {
   const [state, action, pending] = useActionState<PlayFormState, FormData>(savePlayAction, { status: "idle" });
   const e = state.status === "error" ? state.errors : {};
   const lastId = useRef(100);
   const [own, setOwn] = useState<OwnText | null>(() => (initialOwn ? cardText(initialOwn) : null));
+  // The own card's moves as rows (MovesList); a stored card without `acts` is placed by ownMoves.
+  const initialMoves = initialOwn ? ownMoves(initialOwn, offer ? playKey : "", offer?.words ?? "", PLAY_MOVES.max) : null;
+  const [moves, setMoves] = useState<MoveItem[]>(() => initialMoves?.moves ?? []);
+  const legacy = !!initialMoves?.legacy;
+  const useOwn = () => { setOwn(cardText(defaultCard)); setMoves(movesOf(defaultCard.do, offer ? offerIndex(offer.defaultActs) : null)); };
+  // The card as the save counts it and the amount hint reads it: the moves from the rows.
+  const ownNow: OwnText | null = own ? { ...own, do: movesText(moves) } : null;
   const [facts, setFacts] = useState<FactRow[]>(() => initialFacts.map((f, i) => ({ id: i, text: f.text, source: f.source ?? "" })));
   const [confirming, setConfirming] = useState(false);
   const at = `play.${playKey}`;
@@ -103,7 +159,7 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
   // Named facts the play asks for that no fact covers yet (a row added from a slot covers it).
   const emptySlots = missingSlots(hint, facts).filter((s) => !facts.some((f) => f.slot === s));
   // The play's size as the save counts it (lib/agent/play-limits.ts): shown once there is content; the save refuses it past the limit.
-  const chars = playCardChars(own, facts.map((f) => f.text));
+  const chars = playCardChars(ownNow, facts.map((f) => f.text));
   const over = chars > PLAY_CARD_MAX_CHARS;
   const addFact = (slot?: string) => setFacts((rs) => [...rs, { id: ++lastId.current, text: "", source: "", slot }]);
 
@@ -122,7 +178,7 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
           {own ? (
             <button type="button" className={buttonClass("ghost", "sm")} onClick={() => setConfirming(true)} aria-haspopup="dialog"><Icon name="rotate-ccw" />{t("playbook.play.restore")}</button>
           ) : (
-            <button type="button" className={buttonClass("secondary", "sm")} onClick={() => setOwn(cardText(defaultCard))}><Icon name="pencil" />{t("playbook.play.use_own")}</button>
+            <button type="button" className={buttonClass("secondary", "sm")} onClick={useOwn}><Icon name="pencil" />{t("playbook.play.use_own")}</button>
           )}
         </div>
         {confirming && own ? (
@@ -139,19 +195,28 @@ export function PlayForm({ slug, playKey, title, defaultCard, initialFacts, init
           <>
             <input type="hidden" name={`${at}.own`} value="1" />
             {ownField("when", "playbook.play.when", 2)}
-            {ownField("do", "playbook.play.do", 4, "playbook.play.do_hint")}
+            <div style={SEC}>
+              {legacy ? <div className="sas-alert sas-alert--warning sas-small" role="status" data-offer-legacy=""><Icon name="info" /><span>{t("playbook.play.offer_legacy")}</span></div> : null}
+              <MovesList
+                idPrefix={`pc-${at}`} name={at} label={t("playbook.play.do")} hint={t("playbook.play.moves_hint")}
+                moves={moves} onChange={setMoves} min={PLAY_MOVES.min} max={PLAY_MOVES.max} maxChars={PLAY_CARD_FIELD_MAX.move}
+                offerMoves={!!offer} offerWords={offer?.words} offersHref={offer?.offersHref} offersLinkLabel={t("playbook.play.edit_in_offers")}
+                enforcedTag={<SettingKindTag kind="enforced" />}
+                error={e[`${at}.do`]} errorId={`pc-${at}.do-error`}
+              />
+            </div>
             {ownField("example", "playbook.play.example", 2)}
             {ownField("notThis", "playbook.play.not_this", 2)}
             <div style={{ ...SEC, gap: 10 }}>
               {/* Once for the whole card (owner, 13 Dec 2026); a hint only, never a block on the save. */}
-              {AMOUNT_HINT_PARTS.some((part) => statesAmount(own[part])) ? <span className="sas-small" data-amount-hint="">{t("playbook.play.amount_hint")}</span> : null}
+              {AMOUNT_HINT_PARTS.some((part) => statesAmount(ownNow![part])) ? <span className="sas-small" data-amount-hint="">{t("playbook.play.amount_hint")}</span> : null}
               <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "10px 12px", borderRadius: 10, background: "var(--surface)", fontSize: 13, lineHeight: "18px" }}>
                 <Icon name="info" /><span>{t("playbook.play.own_note")}</span>
               </div>
               {suggestionNote}
             </div>
           </>
-        ) : <CardView card={defaultCard} />}
+        ) : <CardView card={defaultCard} offer={offer ? { acts: offer.defaultActs, offersHref: offer.offersHref } : undefined} />}
 
         <div style={{ ...SEC, background: "var(--surface)", gap: 12 }} role="group" aria-labelledby="pc-facts-h">
           <div className="sas-stack-2" style={{ gap: 2 }}>
