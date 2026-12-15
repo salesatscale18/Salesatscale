@@ -68,7 +68,7 @@ describe("How we present a quote", () => {
   }, 120_000);
   afterAll(async () => t.close());
 
-  it("absent: the row reads the platform default, marked as the default; home says the default", async () => {
+  it("absent: the row reads the platform default, marked as the default; home does not mention it", async () => {
     await saveDraftPlaybook(db, acc.id, defaultPlaybook("Quoty", 500));
     expect("quotePresentation" in (await draftOf())).toBe(false);
     const html = await render(PartPage, { part: "close" });
@@ -89,7 +89,7 @@ describe("How we present a quote", () => {
     expect(row).not.toContain('name="quotePresentation.order"');
     const home = await render(HomePage, {});
     const close = home.match(/data-part="close">[\s\S]*?<\/a>/)?.[0] ?? "";
-    expect(close).toContain(" · How we present a quote: the default");
+    expect(close).not.toContain("How we present a quote");
     expect(close).not.toContain("first");
   });
 
@@ -106,7 +106,7 @@ describe("How we present a quote", () => {
     expect(row).toContain('<button type="button" class="pb-link" data-quote-guidance-start="">Start from the standard text</button>');
   });
 
-  it("a stored order and note: neither the read state nor home shows them; home shows the company's text", async () => {
+  it("a stored order and note: neither the read state nor home shows them; home names only the company's own text", async () => {
     await saveDraftPlaybook(db, acc.id, { ...defaultPlaybook("Quoty", 500), quotePresentation: { order: "totals_then_items", note: "Round to whole shekels." } } as Playbook);
     const row = quoteRow(await render(PartPage, { part: "close" }));
     expect(row).not.toContain("Totals first, then items");
@@ -115,7 +115,7 @@ describe("How we present a quote", () => {
     const home = await render(HomePage, {});
     const close = home.match(/data-part="close">[\s\S]*?<\/a>/)?.[0] ?? "";
     expect(close).not.toContain("Totals first");
-    expect(close).toContain(" · How we present a quote: the default");
+    expect(close).not.toContain("How we present a quote");
     await saveDraftPlaybook(db, acc.id, { ...defaultPlaybook("Quoty", 500), quotePresentation: { order: "totals_then_items", guidance: "Total first,\nthen each line." } } as Playbook);
     const own = (await render(HomePage, {})).match(/data-part="close">[\s\S]*?<\/a>/)?.[0] ?? "";
     expect(own).toContain(" · How we present a quote: “Total first, then each line.”");
