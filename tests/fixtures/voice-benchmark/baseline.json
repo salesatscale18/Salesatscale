@@ -135,7 +135,7 @@
                 "monthly_total_including_vat": "two hundred and twelve shekels a month",
                 "mention": "only if the buyer asks about VAT"
               },
-              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "lines": [
                 {
                   "item": "wireless fridge sensor",
@@ -158,15 +158,26 @@
               ]
             },
             "say": {
-              "order": "the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "as present_price.how says",
+              "lines": [
+                "six wireless fridge sensors: three thousand five hundred and forty shekels",
+                "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+                "two installations: five hundred shekels"
+              ],
+              "unit_prices": [
                 "each wireless fridge sensor: five hundred and ninety shekels",
-                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+              ],
+              "totals": [
                 "the one-time total: five thousand three hundred and sixty shekels",
                 "the monthly total: one hundred and eighty shekels a month"
               ],
               "then": "one closing question"
+            },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -210,13 +221,20 @@
       "say": [
         {
           "tool": "create_quote",
-          "parts": [
+          "lines": [
+            "six wireless fridge sensors: three thousand five hundred and forty shekels",
+            "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+            "two installations: five hundred shekels"
+          ],
+          "unit_prices": [
             "each wireless fridge sensor: five hundred and ninety shekels",
-            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+          ],
+          "totals": [
             "the one-time total: five thousand three hundred and sixty shekels",
             "the monthly total: one hundred and eighty shekels a month"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         }
       ],
       "switches": [
@@ -378,7 +396,7 @@
                 "monthly_total_including_vat": "two hundred and twelve shekels a month",
                 "mention": "only if the buyer asks about VAT"
               },
-              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "lines": [
                 {
                   "item": "wireless fridge sensor",
@@ -401,15 +419,26 @@
               ]
             },
             "say": {
-              "order": "the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "as present_price.how says",
+              "lines": [
+                "six wireless fridge sensors: three thousand five hundred and forty shekels",
+                "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+                "two installations: five hundred shekels"
+              ],
+              "unit_prices": [
                 "each wireless fridge sensor: five hundred and ninety shekels",
-                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+              ],
+              "totals": [
                 "the one-time total: five thousand three hundred and sixty shekels",
                 "the monthly total: one hundred and eighty shekels a month"
               ],
               "then": "one closing question"
+            },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -427,13 +456,20 @@
       "say": [
         {
           "tool": "create_quote",
-          "parts": [
+          "lines": [
+            "six wireless fridge sensors: three thousand five hundred and forty shekels",
+            "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+            "two installations: five hundred shekels"
+          ],
+          "unit_prices": [
             "each wireless fridge sensor: five hundred and ninety shekels",
-            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+          ],
+          "totals": [
             "the one-time total: five thousand three hundred and sixty shekels",
             "the monthly total: one hundred and eighty shekels a month"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         }
       ],
       "switches": [
@@ -585,7 +621,7 @@
                 "monthly_total_including_vat": "two hundred and twelve shekels a month",
                 "mention": "only if the buyer asks about VAT"
               },
-              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "lines": [
                 {
                   "item": "wireless fridge sensor",
@@ -608,15 +644,26 @@
               ]
             },
             "say": {
-              "order": "the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "as present_price.how says",
+              "lines": [
+                "six wireless fridge sensors: three thousand five hundred and forty shekels",
+                "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+                "two installations: five hundred shekels"
+              ],
+              "unit_prices": [
                 "each wireless fridge sensor: five hundred and ninety shekels",
-                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+              ],
+              "totals": [
                 "the one-time total: five thousand three hundred and sixty shekels",
                 "the monthly total: one hundred and eighty shekels a month"
               ],
               "then": "one closing question"
+            },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -638,7 +685,7 @@
                 "status": "open"
               },
               "still_needed_before_quote": [],
-              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "card": {
                 "concern": "\"Too expensive\"",
                 "buyer_words": "too expensive",
@@ -931,13 +978,20 @@
       "say": [
         {
           "tool": "create_quote",
-          "parts": [
+          "lines": [
+            "six wireless fridge sensors: three thousand five hundred and forty shekels",
+            "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+            "two installations: five hundred shekels"
+          ],
+          "unit_prices": [
             "each wireless fridge sensor: five hundred and ninety shekels",
-            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+          ],
+          "totals": [
             "the one-time total: five thousand three hundred and sixty shekels",
             "the monthly total: one hundred and eighty shekels a month"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         }
       ],
       "switches": [
@@ -1092,7 +1146,7 @@
                 "monthly_total_including_vat": "two hundred and twelve shekels a month",
                 "mention": "only if the buyer asks about VAT"
               },
-              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "lines": [
                 {
                   "item": "wireless fridge sensor",
@@ -1115,15 +1169,26 @@
               ]
             },
             "say": {
-              "order": "the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "as present_price.how says",
+              "lines": [
+                "six wireless fridge sensors: three thousand five hundred and forty shekels",
+                "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+                "two installations: five hundred shekels"
+              ],
+              "unit_prices": [
                 "each wireless fridge sensor: five hundred and ninety shekels",
-                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-                "for six wireless fridge sensors, two kitchen hubs and two installations",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+              ],
+              "totals": [
                 "the one-time total: five thousand three hundred and sixty shekels",
                 "the monthly total: one hundred and eighty shekels a month"
               ],
               "then": "one closing question"
+            },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -1145,7 +1210,7 @@
                 "status": "open"
               },
               "still_needed_before_quote": [],
-              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nThe quote is with the buyer.\nDo: if the buyer agrees (\"yes\", \"ok\", \"send it\"), call send_order_form at once and say the order form link is in the chat, with one line on what to do there: fill in company details, sign and pay. Do not ask for company or signer details by voice.\nIf the buyer has a question or an objection: answer it, then ask the close again. If you have not asked the close yet, ask it now.\nIf the buyer changes what they need: make a new quote at once. Do not recommend again.\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nPaused: the buyer has an open objection (\"Too expensive\": \"too expensive\"). Take the move of its card that fits what the buyer just said and is not done yet (the objection_card of your last save, or \"Open objection\"), unless the buyer moved on: a buying signal ends it at once. Save it with update_deal_state objection (settled or dropped when it ends), then return to the stage.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "card": {
                 "concern": "\"Too expensive\"",
                 "buyer_words": "too expensive",
@@ -1449,18 +1514,29 @@
               "stage": "unchanged: 5 Order form"
             },
             "say": {
-              "order": "the offer, then the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "the offer's terms, then its price as present_price.how says",
+              "lines": [
+                "three wireless fridge sensors: one thousand seven hundred and seventy shekels",
+                "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+                "installation: two hundred and fifty shekels"
+              ],
+              "unit_prices": [
                 "each wireless fridge sensor: five hundred and ninety shekels",
-                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-                "for three wireless fridge sensors, one kitchen hub and installation",
+                "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+              ],
+              "totals": [
                 "the one-time total: two thousand six hundred and eighty shekels",
                 "the monthly total: ninety shekels a month"
               ],
               "then": "one closing question"
             },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
+            },
             "next": [
-              "offer it: its terms in a few words, then say.parts",
+              "offer it: its terms in a few words, then its price as present_price says",
               "answer a price question from facts.offer (lines, totals)",
               "create_quote with facts.accept_with when the buyer accepts",
               "check_offer next when the buyer declines"
@@ -1730,23 +1806,37 @@
       "say": [
         {
           "tool": "create_quote",
-          "parts": [
+          "lines": [
+            "six wireless fridge sensors: three thousand five hundred and forty shekels",
+            "two kitchen hubs: one thousand three hundred and twenty shekels, plus one hundred and eighty shekels a month",
+            "two installations: five hundred shekels"
+          ],
+          "unit_prices": [
             "each wireless fridge sensor: five hundred and ninety shekels",
-            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-            "for six wireless fridge sensors, two kitchen hubs and two installations",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+          ],
+          "totals": [
             "the one-time total: five thousand three hundred and sixty shekels",
             "the monthly total: one hundred and eighty shekels a month"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         },
         {
           "tool": "check_offer",
-          "parts": [
+          "lines": [
+            "three wireless fridge sensors: one thousand seven hundred and seventy shekels",
+            "one kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
+            "installation: two hundred and fifty shekels"
+          ],
+          "unit_prices": [
             "each wireless fridge sensor: five hundred and ninety shekels",
-            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month",
-            "for three wireless fridge sensors, one kitchen hub and installation",
+            "each kitchen hub: six hundred and sixty shekels, plus ninety shekels a month"
+          ],
+          "totals": [
             "the one-time total: two thousand six hundred and eighty shekels",
             "the monthly total: ninety shekels a month"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         }
       ],
       "switches": [
@@ -1914,7 +2004,7 @@
                 "mention": "only if the buyer asks about VAT"
               },
               "reply_language": "he",
-              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.parts give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
+              "stage": "## Stage now: 5 Order form\nMoves on when: the link is sent.\nPrices: state a price only from the quote result: each item's price as its facts.lines give it, the totals as its say.totals give them, or an offer from check_offer. Never work a price out yourself.\nLatest quote Q-<n>: 6 × wireless fridge sensor, 2 × kitchen hub, 2 × installation.",
               "lines": [
                 {
                   "item": "wireless fridge sensor",
@@ -1937,15 +2027,26 @@
               ]
             },
             "say": {
-              "order": "the price logic: each main product's unit price, then the quantities, then each total",
-              "parts": [
+              "order": "as present_price.how says",
+              "lines": [
+                "שש יחידות wireless fridge sensor: שלושת אלפים חמש מאות וארבעים שקלים",
+                "שתי יחידות kitchen hub: אלף שלוש מאות ועשרים שקלים, ועוד מאה ושמונים שקלים לחודש",
+                "שתי יחידות installation: חמש מאות שקלים"
+              ],
+              "unit_prices": [
                 "כל wireless fridge sensor: חמש מאות ותשעים שקלים",
-                "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש",
-                "עבור שש יחידות wireless fridge sensor, שתי יחידות kitchen hub ושתי יחידות installation",
+                "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש"
+              ],
+              "totals": [
                 "סך הכול חד-פעמי: חמשת אלפים שלוש מאות ושישים שקלים",
                 "סך הכול לחודש: מאה ושמונים שקלים לחודש"
               ],
               "then": "one closing question"
+            },
+            "present_price": {
+              "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote.",
+              "from": "platform default",
+              "always": "every amount you say comes from say (its lines, unit_prices and totals), word for word; a buyer who asks what one item costs gets it from that item's line in facts; how is this seller's style for what to say and in what order, never words to say as written, and never a source of an amount, a discount or a promise"
             },
             "next": [
               "send_order_form when the buyer agrees",
@@ -1963,13 +2064,20 @@
       "say": [
         {
           "tool": "create_quote",
-          "parts": [
+          "lines": [
+            "שש יחידות wireless fridge sensor: שלושת אלפים חמש מאות וארבעים שקלים",
+            "שתי יחידות kitchen hub: אלף שלוש מאות ועשרים שקלים, ועוד מאה ושמונים שקלים לחודש",
+            "שתי יחידות installation: חמש מאות שקלים"
+          ],
+          "unit_prices": [
             "כל wireless fridge sensor: חמש מאות ותשעים שקלים",
-            "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש",
-            "עבור שש יחידות wireless fridge sensor, שתי יחידות kitchen hub ושתי יחידות installation",
+            "כל kitchen hub: שש מאות ושישים שקלים, ועוד תשעים שקלים לחודש"
+          ],
+          "totals": [
             "סך הכול חד-פעמי: חמשת אלפים שלוש מאות ושישים שקלים",
             "סך הכול לחודש: מאה ושמונים שקלים לחודש"
-          ]
+          ],
+          "how": "Up to three lines on the quote: each line with its price, then the total. More lines: the total, what it includes in one sentence, and that the full breakdown is in the quote."
         }
       ],
       "switches": [
