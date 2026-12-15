@@ -40,6 +40,8 @@ export function fieldKey(label: string): string {
 
 export const STAGES = ["before_quote", "before_order_form", "optional"] as const;
 const KEY_RE = /^[a-z0-9_]{1,40}$/;
+/** "How we present a quote": the form inputs read, each only when sent (`quotePresentation.<key>`). */
+const QUOTE_FORM_KEYS = ["order", "note", "guidance"] as const;
 
 /** What the structured playbook editor submits (tests build it directly). */
 export type PlaybookRowsInput = {
@@ -93,8 +95,8 @@ export type PlaybookRowsInput = {
   /** "Signed, not paid yet" (After the order). Undefined when the form did not show the card (the stored settings are kept). */
   unpaidReminders?: UnpaidRowsInput;
   /**
-   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note|guidance`
-   * (`guidance` only when the form showed it: absent, the stored text is kept).
+   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note|guidance`, each only when
+   * the form sent it (absent: the stored value is kept; the Playbook row sends only `guidance` since 15 Dec 2026).
    * Undefined when the form did not show it (the stored one is kept).
    */
   quotePresentation?: QuotePresentationInput;
@@ -243,7 +245,9 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
     neverDo: ordered(never),
     ...(opener ? { opener } : {}),
     ...(unpaidRowsFromForm(scalar) ? { unpaidReminders: unpaidRowsFromForm(scalar) } : {}),
-    ...("quotePresentation.order" in scalar ? { quotePresentation: { order: scalar["quotePresentation.order"], note: scalar["quotePresentation.note"] ?? "", ...("quotePresentation.guidance" in scalar ? { guidance: scalar["quotePresentation.guidance"] } : {}) } } : {}),
+    ...(QUOTE_FORM_KEYS.some((k) => `quotePresentation.${k}` in scalar) ? {
+      quotePresentation: Object.fromEntries(QUOTE_FORM_KEYS.filter((k) => `quotePresentation.${k}` in scalar).map((k) => [k, scalar[`quotePresentation.${k}`]])) as QuotePresentationInput,
+    } : {}),
     ...(plays.size ? {
       plays: Object.fromEntries([...plays].map(([k, r]) => [k, {
         ...(facts.has(k) || r.factsShown ? { facts: facts.has(k) ? ordered(facts.get(k)!) : [] } : { content: r.content ?? "" }),

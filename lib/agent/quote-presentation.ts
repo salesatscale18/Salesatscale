@@ -81,10 +81,11 @@ export function pricePresentationOf(p: object | null | undefined): { how: string
 export const isDefaultQuotePresentation = (q: StoredQuotePresentation): boolean => q.order === DEFAULT_QUOTE_ORDER && !q.note && !q.guidance;
 
 /**
- * What the editor sends, as typed. `guidance` absent: a writer that does not show the field (the stored text is kept
- * by the save, lib/agent/playbook-save.ts).
+ * What a writer sends, as typed. A field absent: a writer that does not show it (the stored value is kept by the
+ * save, lib/agent/playbook-save.ts). Since 15 Dec 2026 the Playbook row sends only `guidance` (calls follow it too);
+ * `order` and `note` stay stored for the voice rollback path and are still accepted from a change that sends them.
  */
-export type QuotePresentationInput = { order: string; note: string; guidance?: string };
+export type QuotePresentationInput = { order?: string; note?: string; guidance?: string };
 
 /** A text that states an amount or a percentage (the card editor's detector, lib/agent/figure-check.ts). */
 export const guidanceStatesAmount = (text: string): boolean => extractFigures(text).length > 0;
@@ -95,8 +96,9 @@ export const guidanceStatesAmount = (text: string): boolean => extractFigures(te
  * to store, or undefined for the default (the key is then left out).
  */
 export function parseQuotePresentation(input: QuotePresentationInput, errors: Record<string, string>): StoredQuotePresentation | undefined {
-  const order = input.order.trim();
-  const note = input.note.replace(/\s+/g, " ").trim();
+  // Not sent: read as the default here; the save keeps the stored value (lib/agent/playbook-save.ts).
+  const order = input.order === undefined ? DEFAULT_QUOTE_ORDER : input.order.trim();
+  const note = (input.note ?? "").replace(/\s+/g, " ").trim();
   const guidance = plainGuidance(input.guidance ?? "");
   if (!isQuoteOrder(order)) errors["quotePresentation.order"] = "Choose how the agent presents a quote.";
   if (note.length > QUOTE_NOTE_MAX) errors["quotePresentation.note"] = `Use ${QUOTE_NOTE_MAX} characters or fewer.`;
