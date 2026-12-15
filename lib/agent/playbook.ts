@@ -92,7 +92,8 @@ export type PlaybookRowsInput = {
   /** "Signed, not paid yet" (After the order). Undefined when the form did not show the card (the stored settings are kept). */
   unpaidReminders?: UnpaidRowsInput;
   /**
-   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note`.
+   * "How we present a quote" (How a deal closes), from `quotePresentation.order|note|guidance`
+   * (`guidance` only when the form showed it: absent, the stored text is kept).
    * Undefined when the form did not show it (the stored one is kept).
    */
   quotePresentation?: QuotePresentationInput;
@@ -241,7 +242,7 @@ export function playbookRowsFromForm(entries: Iterable<[string, string]>): Playb
     neverDo: ordered(never),
     ...(opener ? { opener } : {}),
     ...(unpaidRowsFromForm(scalar) ? { unpaidReminders: unpaidRowsFromForm(scalar) } : {}),
-    ...("quotePresentation.order" in scalar ? { quotePresentation: { order: scalar["quotePresentation.order"], note: scalar["quotePresentation.note"] ?? "" } } : {}),
+    ...("quotePresentation.order" in scalar ? { quotePresentation: { order: scalar["quotePresentation.order"], note: scalar["quotePresentation.note"] ?? "", ...("quotePresentation.guidance" in scalar ? { guidance: scalar["quotePresentation.guidance"] } : {}) } } : {}),
     ...(plays.size ? {
       plays: Object.fromEntries([...plays].map(([k, r]) => [k, {
         ...(facts.has(k) || r.factsShown ? { facts: facts.has(k) ? ordered(facts.get(k)!) : [] } : { content: r.content ?? "" }),

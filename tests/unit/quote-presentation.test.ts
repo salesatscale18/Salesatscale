@@ -4,7 +4,7 @@ import { defaultPlaybook, parsePlaybookRows, playbookRowsFromForm } from "@/lib/
 import { readPlaybookChange, storedRowsInput } from "@/lib/agent/playbook-save";
 import { partOfKey } from "@/lib/agent/playbook-parts";
 import { diffVersions, type Seg, type VersionContent } from "@/lib/agent/version-diff";
-import { DEFAULT_QUOTE_ORDER, QUOTE_ORDERS, parseQuotePresentation, quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { DEFAULT_QUOTE_ORDER, QUOTE_GUIDANCE_AMOUNT_ERROR, QUOTE_GUIDANCE_MAX, QUOTE_ORDERS, parseQuotePresentation, quoteGuidanceOf, quotePresentationOf } from "@/lib/agent/quote-presentation";
 
 const base = () => defaultPlaybook("Acme", 500);
 const withQuote = (q: unknown): Playbook => ({ ...base(), quotePresentation: q } as Playbook);
@@ -67,6 +67,46 @@ describe("parser", () => {
   });
 });
 
+describe("How the agent presents the price (guidance; owner, 15 Dec 2026, design 2A)", () => {
+  const errs = () => ({} as Record<string, string>);
+  it("parsed, trimmed (line breaks kept), limited to 400 characters; empty is not stored", () => {
+    let e = errs();
+    expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: "  Total  first.\n\n  Then the  monthly fee. " }, e))
+      .toEqual({ order: "items_then_totals", guidance: "Total first.\nThen the monthly fee." });
+    expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: "   " }, e)).toBeUndefined();
+    expect(parseQuotePresentation({ order: "monthly_first", note: "n", guidance: "x".repeat(QUOTE_GUIDANCE_MAX) }, e)).toEqual({ order: "monthly_first", note: "n", guidance: "x".repeat(400) });
+    expect(e).toEqual({});
+    e = errs();
+    expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: "x".repeat(401) }, e)).toBeUndefined();
+    expect(e).toEqual({ "quotePresentation.guidance": "Use 400 characters or fewer." });
+  });
+  it("a text with an amount or a percentage is refused (P5); a plain count is not an amount", () => {
+    expect(QUOTE_GUIDANCE_AMOUNT_ERROR).toBe("Write how to present the price, not the price. Amounts come from the quote.");
+    for (const g of ["Say the sensor is 590 ILS.", "Mention ₪500 per sensor.", "Offer 10% off when they hesitate.", "The total is about 1,200."]) {
+      const e = errs();
+      expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: g }, e)).toBeUndefined();
+      expect(e).toEqual({ "quotePresentation.guidance": QUOTE_GUIDANCE_AMOUNT_ERROR });
+    }
+    const e = errs();
+    expect(parseQuotePresentation({ order: "items_then_totals", note: "", guidance: "Up to 3 lines, then the total." }, e)).toEqual({ order: "items_then_totals", guidance: "Up to 3 lines, then the total." });
+    expect(e).toEqual({});
+  });
+  it("what calls read (order and note) is the same with or without a stored guidance", () => {
+    expect(quotePresentationOf(withQuote({ order: "monthly_first", note: "n", guidance: "Total first." }))).toEqual({ order: "monthly_first", note: "n" });
+    expect(quotePresentationOf(withQuote({ guidance: "Total first." }))).toEqual({ order: "items_then_totals" });
+    expect(quoteGuidanceOf(withQuote({ guidance: " Total  first. " }))).toBe("Total first.");
+    expect(quoteGuidanceOf(base())).toBe("");
+  });
+  it("the form and the browser's change carry it; absent when not sent", () => {
+    expect(playbookRowsFromForm([["quotePresentation.order", "items_then_totals"], ["quotePresentation.note", ""], ["quotePresentation.guidance", "g"]]).quotePresentation)
+      .toEqual({ order: "items_then_totals", note: "", guidance: "g" });
+    expect(playbookRowsFromForm([["quotePresentation.order", "items_then_totals"], ["quotePresentation.note", ""]]).quotePresentation).toEqual({ order: "items_then_totals", note: "" });
+    expect(readPlaybookChange({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "g" })).toEqual({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: "g" });
+    expect(readPlaybookChange({ kind: "quotePresentation", order: "items_then_totals", note: "", guidance: 3 })).toEqual({ kind: "quotePresentation", order: "items_then_totals", note: "" });
+    expect(partOfKey("quotePresentation.guidance")).toBe("close");
+  });
+});
+
 describe("Compare versions (in words)", () => {
   const opts = { platformDetails: false, voiceModel: { before: "m", after: "m" } };
   const version = (playbook: Playbook): VersionContent => ({ playbook, model: "claude-x", effort: "medium", voiceSettings: null });
@@ -83,6 +123,9 @@ describe("Compare versions (in words)", () => {
     ]);
     expect(rows(withQuote({ order: "monthly_first" }), base())).toEqual([
       ["close", "How we present a quote", "changed", "Monthly price first", "Items first, then totals"],
+    ]);
+    expect(rows(base(), withQuote({ order: "items_then_totals", guidance: "Total first." }))).toEqual([
+      ["close", "How we present a quote · How the agent presents the price", "added", "", "Total first."],
     ]);
   });
 });

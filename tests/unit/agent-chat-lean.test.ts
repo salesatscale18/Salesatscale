@@ -309,28 +309,34 @@ describe("chat lean: a ready quote's price logic (as the lean voice call gives i
     oneTimeTotalMinor: 316_240, oneTimeTaxMinor: 48_240, recurringTotalMinor: 10_620, recurringTaxMinor: 1_620,
   };
 
-  it("each main product's unit price, then the quantities, then each total (lib/sales-core quoteWords, chat's figures); before VAT, no VAT words", () => {
+  it("labelled figures with no order (design 2A): each item's line price, the main products' unit prices, the totals; before VAT, no VAT words", () => {
     const l = quotePriceLogic(polar);
     expect(l).toEqual({
-      order: "the price logic: each main product's unit price, then the quantities, then each total",
       amounts: "before VAT, said with no VAT words",
-      parts: [
-        "each wireless fridge sensor: ₪590.00",
-        "each kitchen hub: ₪660.00, plus ₪90.00 a month",
-        "for 3 × wireless fridge sensor, 1 × kitchen hub and installation",
-        "the one-time total: ₪2,680.00",
-        "the monthly total: ₪90.00 a month",
-      ],
+      lines: ["3 × wireless fridge sensor: ₪1,770.00", "1 × kitchen hub: ₪660.00, plus ₪90.00 a month", "installation: ₪250.00"],
+      unit_prices: ["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00 a month"],
+      totals: ["the one-time total: ₪2,680.00", "the monthly total: ₪90.00 a month"],
     });
-    expect(JSON.stringify(l.parts)).not.toMatch(/VAT|3,162|106\.20/);
+    expect(Object.keys(l)).not.toContain("order");
+    expect(Object.keys(l)).not.toContain("parts");
+    expect(JSON.stringify([l.lines, l.unit_prices, l.totals])).not.toMatch(/VAT|3,162|106\.20/);
   });
 
-  it("lines that include VAT: the unit prices with the VAT taken out; the seller's order is followed", () => {
-    const inc = { ...polar, pricesIncludeTax: true, lines: polar.lines.map((x) => ({ ...x, unitMinor: Math.round(x.unitMinor * 1.18) })) };
-    expect(quotePriceLogic(inc).parts.slice(0, 2)).toEqual(["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00 a month"]);
-    const totalsFirst = quotePriceLogic({ ...polar, order: "totals_then_items" });
-    expect(totalsFirst.order).toBe("the totals, then the price logic: each main product's unit price, then the quantities");
-    expect(totalsFirst.parts[0]).toBe("the one-time total: ₪2,680.00");
+  it("lines that include VAT: every figure with the VAT taken out (unit prices, line prices, totals)", () => {
+    const inc = { ...polar, pricesIncludeTax: true, lines: polar.lines.map((x) => ({ ...x, unitMinor: Math.round(x.unitMinor * 1.18), totalMinor: Math.round(x.totalMinor * 1.18) })) };
+    const l = quotePriceLogic(inc);
+    expect(l.unit_prices).toEqual(["each wireless fridge sensor: ₪590.00", "each kitchen hub: ₪660.00, plus ₪90.00 a month"]);
+    expect(l.lines).toEqual(["3 × wireless fridge sensor: ₪1,770.00", "1 × kitchen hub: ₪660.00, plus ₪90.00 a month", "installation: ₪250.00"]);
+    expect(l.totals).toEqual(["the one-time total: ₪2,680.00", "the monthly total: ₪90.00 a month"]);
+  });
+
+  it("a free item is included, an unpriced one is priced by the seller; a discount is worded on the first total", () => {
+    const l = quotePriceLogic({
+      ...polar, discountBp: 1000, oneTimeTotalMinor: 241_200 + 43_416, oneTimeTaxMinor: 43_416,
+      lines: [...polar.lines.slice(0, 3), { ...polar.lines[3], unitMinor: 0, totalMinor: 0 }, { sku: "X-1", name: "Custom", qty: 2, recurring: false, unitMinor: null, totalMinor: null }],
+    });
+    expect(l.lines.slice(2)).toEqual(["installation: included", "2 × Custom: priced by the seller"]);
+    expect(l.totals[0]).toBe("with the discount, the one-time total: ₪2,412.00");
   });
 });
 
@@ -369,9 +375,10 @@ describe("chat lean: create_quote's next", () => {
       expect(next).not.toContain("one short question");
     }
     expect(quoteNext({ status: "ready" })).toContain("offer the order form as the next step");
-    // With the price logic: it leads, before VAT and with no VAT words; then the close.
+    // With the price logic: the price as present_price says (owner-approved P3, 15 Dec 2026), before VAT and with no VAT
+    // words; then the close.
     expect(quoteNext({ status: "ready", price_logic: {} })).toBe(
-      "lead with the price logic (price_logic, in its order and in your own words), every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
+      "present the price as present_price says, in your own words, every amount before VAT, with no VAT words unless the buyer asked about VAT; then your reply is the close: offer the order form as the next step, with the delivery from delivery_by; the quote card gives every line",
     );
     expect(quoteNext({ status: "ready", quoted_on_assumption: [{ field: "Number of sites", value: "1" }] })).toContain("what you assumed");
     expect(quoteNext({ status: "awaiting_seller_approval" })).toBeNull();
