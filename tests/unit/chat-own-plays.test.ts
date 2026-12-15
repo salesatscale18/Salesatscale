@@ -258,7 +258,7 @@ describe("design three (owner, 15 Dec 2026): the offer move, the company's order
   const OFFER_FIRST: PlayCard = { when: "The buyer says it costs too much.", do: ["Make the offer check_offer returns.", "Ask what they compare it with.", "Set the price against one spoiled cold room."], example: "e", notThis: "n", acts: [{ kind: "offer" }, null, null] };
   const NO_OFFER: PlayCard = { ...OFFER_FIRST, do: ["Ask what they compare it with.", "Set the price against one spoiled cold room."], acts: [null, null] };
   const LEGACY: PlayCard = { when: "The buyer says it costs too much.", do: ["Ask what they compare it with.", "Offer what check_offer returns."], example: "e", notThis: "n" };
-  const quote = { number: 1, isTest: false, status: "sent" } as never;
+  const quote = { number: "T-1", status: "ready" } as const;
   const cardOf = (playbook: Playbook, play = "too_expensive", q: unknown = quote, steps: number[] = []) => {
     const result = { objection_recorded: { play, status: "open", steps_used: steps, attempts: 0 } };
     const card = chatCardForSave(result, { step: null, words: "that's a lot" }, playbook, q as never, stepWhen)!;
