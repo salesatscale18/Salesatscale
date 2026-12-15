@@ -199,7 +199,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   // "calls": Voice's reason text for the version refused (`lv`; Save and make live: the draft), worked out again here.
   const refused = isUuid(one(sp.lv)) ? versions.find((v) => v.id === one(sp.lv)) : versions.find((v) => v.status === "draft");
   const liveCallsReason = liveProblems.includes("calls") && refused
-    ? makeLiveCallsProblem({ flow: (refused.playbook as { flow?: unknown }).flow, voiceSettings: refused.voiceSettings, takesCalls: takesCalls(account) }) : null;
+    ? makeLiveCallsProblem({ flow: (refused.playbook as { flow?: unknown }).flow, fields: (refused.playbook as { fields?: unknown }).fields, voiceSettings: refused.voiceSettings, takesCalls: takesCalls(account) }) : null;
   // Make live of a version not tested in its current state, or with open blockers (./actions.ts; FLOW_TEST_ENABLED):
   // a warning with "Make live anyway". It never blocks.
   const liveWarn = flowTestEnabled() && (one(sp.live_warn) === "untested" || one(sp.live_warn) === "blockers") && isUuid(one(sp.lv))
