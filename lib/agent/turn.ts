@@ -281,7 +281,7 @@ export async function runBuyerTurn(
   const memo: TurnMemo = { account, catalog: catalogRead };
   const ctx = (callId: string): ToolContext => ({
     db, accountId: args.accountId, conversationId: conv.id, leadId: lead.id, playbook: version.playbook, currency: account.currency,
-    callId, language: lang, memo, agentMessages, salesSettings,
+    callId, language: lang, memo, agentMessages, salesSettings, ...(v2 ? { stepQuestions: true } : {}),
     // V2 chat only: the lookups' prices follow the price step (lib/agent/tools.ts pricesOpen; P1, 14 Dec 2026).
     ...(priceAsks ? { chatPriceAsks: priceAsks } : {}),
   });
@@ -365,7 +365,7 @@ export async function runBuyerTurn(
   // What the turn did, for its trace record (built after the reply is stored; nothing here reaches the model).
   const traceOf = (): Omit<TurnInputs, "channel" | "version" | "build" | "kind" | "flags"> => ({
     promptCode, system, tools,
-    stage: { ...stageFacts, playbook: version.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages },
+    stage: { ...stageFacts, playbook: version.playbook, fields: deal?.fields ?? {}, objections: deal?.objections, agentMessages, ...(v2 ? { stepQuestions: true } : {}) },
     objectionsAtStart: deal?.objections,
     calls: pending.map((p): TraceCall => ({ name: p.name, input: p.input, outcome: p.r.outcome, rule: p.r.rule ?? null, result: p.r.result, view: p.v2View ?? p.read ?? null })),
     factHits: memo.factHits, usage, rounds: modelRounds,
