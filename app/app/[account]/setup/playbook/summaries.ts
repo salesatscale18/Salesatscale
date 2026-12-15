@@ -78,9 +78,9 @@ export function partLines(p: Playbook, ctx: { plays: PlaysSummary }): Record<Pla
   const objections = p.objections.length;
   const ways = [p.outcomes.orderForm, p.outcomes.bankTransfer, p.outcomes.meeting].filter(Boolean).length;
   const handOff = oneLine(p.handOffWhen);
-  // "How we present a quote": the company's text on one line (the line clips it), or "the default".
+  // "How we present a quote" is named on home only when the company wrote its own text (on one line; the line clips it).
   const guidance = quoteGuidanceOf(p);
-  const quoteNote = ` · ${t("playbook.quote_presentation")}: ${guidance ? t("playbook.sum.quote", { text: oneLine(guidance) }) : t("playbook.default_value")}`;
+  const quoteNote = guidance ? ` · ${t("playbook.quote_presentation")}: ${t("playbook.sum.quote", { text: oneLine(guidance) })}` : "";
   return {
     agent: { summary: [p.agentName, t(`playbook.sum.speaks.${gender}` as MessageKey), tone].filter(Boolean).join(" · "), short: p.agentName },
     opening: { summary: opener, short: count(o.topics.length, "playbook.sum.topics_one", "playbook.sum.topics", "playbook.sum.topics_none") },
