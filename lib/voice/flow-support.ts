@@ -365,7 +365,7 @@ export function movedQuestionProblems(moved: readonly MovedQuestion[] | null | u
  * One `must_have_not_on_calls` problem per question marked "Must have" (`questions`: their labels, in the order given):
  * calls have no wording for a quote refused for a missing must-have answer yet, so a version that marks one is refused
  * for a company that takes calls. The label clipped as elsewhere in this file; an empty or unreadable label (the gate
- * could not read the question): "a question". Pure, never throws.
+ * could not read the question): the sentence without a label. Pure, never throws.
  */
 export function mustHaveProblems(questions: readonly string[] | null | undefined): CallFlowProblem[] {
   const out: CallFlowProblem[] = [];
@@ -375,8 +375,8 @@ export function mustHaveProblems(questions: readonly string[] | null | undefined
       out.push({
         code: "must_have_not_on_calls", field: "questions",
         ...(label
-          ? { message: `Calls cannot treat "${label}" as a must-have question yet.`, key: "voice.flow.must_have_not_on_calls" as MessageKey, params: { question: label } }
-          : { message: "Calls cannot treat a question as must-have yet.", key: "voice.flow.must_have_not_on_calls_other" as MessageKey, params: {} }),
+          ? { message: `Calls cannot use "Must have" for the question "${label}" yet.`, key: "voice.flow.must_have_not_on_calls" as MessageKey, params: { question: label } }
+          : { message: 'Calls cannot use "Must have" questions yet.', key: "voice.flow.must_have_not_on_calls_other" as MessageKey, params: {} }),
       });
     }
   } catch {

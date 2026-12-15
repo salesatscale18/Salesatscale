@@ -100,7 +100,7 @@ export function movedQuestionsOf(fields: unknown, flow: unknown): MovedQuestion[
  * The labels of the playbook questions (`playbook.fields`, as stored) marked "Must have", for Voice's gates: the same
  * definition as Make live (lib/agent/service.ts mustHaveQuestions / usesMustHave): a field (an object) whose `stage`
  * is "before_quote" and `ifNoAnswer` is "must_have", by its trimmed label, else its key (a string), else "" (the
- * problem then reads "a question"); in the playbook's order. tests/unit/voice-flow-must-have.test.ts pins that both
+ * problem then has no label); in the playbook's order. tests/unit/voice-flow-must-have.test.ts pins that both
  * give the same list on a table of fields.
  *
  * The same predicate, not an import: lib/agent/service.ts reaches lib/voice/buyer.ts at load (service.ts →

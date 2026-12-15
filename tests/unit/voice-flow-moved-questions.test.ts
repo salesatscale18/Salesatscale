@@ -165,7 +165,7 @@ describe("movedQuestionsOf (Make live's definition: movedFields; fails closed wh
     expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: hostile })?.map((p) => p.message)).toEqual([
       'Calls cannot ask "question" outside its usual step yet.',
       // The "Must have" read fails closed on it too (lib/voice/flow-gate.ts mustHaveQuestionsOf).
-      "Calls cannot treat a question as must-have yet.",
+      'Calls cannot use "Must have" questions yet.',
     ]);
   });
 

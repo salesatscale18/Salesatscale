@@ -18,7 +18,7 @@ import { defaultPlaybook } from "@/lib/agent/playbook";
 const EN = translator("en");
 const HE = translator("he");
 const steps = () => SALES_STAGE_IDS.map((id) => ({ id, kind: id }));
-const SITES = 'Calls cannot treat "Number of sites" as a must-have question yet.';
+const SITES = 'Calls cannot use "Must have" for the question "Number of sites" yet.';
 
 describe("mustHaveProblems", () => {
   it("a label: the sentence with it, by key, in English and Hebrew", () => {
@@ -28,17 +28,17 @@ describe("mustHaveProblems", () => {
       code: "must_have_not_on_calls", field: "questions", message: SITES,
       key: "voice.flow.must_have_not_on_calls", params: { question: "Number of sites" },
     });
-    expect(en["voice.flow.must_have_not_on_calls"]).toBe('Calls cannot treat "{question}" as a must-have question yet.');
+    expect(en["voice.flow.must_have_not_on_calls"]).toBe('Calls cannot use "Must have" for the question "{question}" yet.');
     expect(callFlowProblemText(p, EN)).toBe(p.message);
-    expect(callFlowProblemText(p, HE)).toBe('שיחות קוליות עדיין לא יכולות להתייחס לשאלה "Number of sites" כשאלת חובה.');
+    expect(callFlowProblemText(p, HE)).toBe('שיחות קוליות עדיין לא יכולות להשתמש ב"חובה" לשאלה "Number of sites".');
   });
 
   it("no label (empty, blank or not a string): the sentence without one", () => {
     for (const q of ["", "  ", 3, null] as unknown as string[]) {
       const [p] = mustHaveProblems([q]);
-      expect(p).toEqual({ code: "must_have_not_on_calls", field: "questions", message: "Calls cannot treat a question as must-have yet.", key: "voice.flow.must_have_not_on_calls_other", params: {} });
+      expect(p).toEqual({ code: "must_have_not_on_calls", field: "questions", message: 'Calls cannot use "Must have" questions yet.', key: "voice.flow.must_have_not_on_calls_other", params: {} });
       expect(callFlowProblemText(p, EN)).toBe(p.message);
-      expect(callFlowProblemText(p, HE)).toBe("שיחות קוליות עדיין לא יכולות להתייחס לשאלה כשאלת חובה.");
+      expect(callFlowProblemText(p, HE)).toBe('שיחות קוליות עדיין לא יכולות להשתמש בשאלות "חובה".');
       expect(he["voice.flow.must_have_not_on_calls_other"]).toBe(callFlowProblemText(p, HE));
     }
   });
@@ -47,7 +47,7 @@ describe("mustHaveProblems", () => {
     const long = "x".repeat(50);
     const ps = mustHaveProblems([" Budget ", "Seats", long]);
     expect(ps.map((p) => p.params.question)).toEqual(["Budget", "Seats", `${"x".repeat(39)}…`]);
-    expect(ps[2].message).toBe(`Calls cannot treat "${"x".repeat(39)}…" as a must-have question yet.`);
+    expect(ps[2].message).toBe(`Calls cannot use "Must have" for the question "${"x".repeat(39)}…" yet.`);
     expect(callFlowProblemText(ps[2], EN)).toBe(ps[2].message);
     expect(mustHaveProblems(["x".repeat(40)])[0].params.question).toBe("x".repeat(40));
   });
@@ -145,13 +145,13 @@ describe("mustHaveQuestionsOf (Make live's definition, lib/agent/service.ts must
     expect(mustHaveQuestions(one)).toEqual([]); // Make live: open
     expect(mustHaveQuestionsOf(one)).toEqual(["Seats"]);
     expect(mustHaveQuestionsOf({ key: "k", ifNoAnswer: "must_have" })).toEqual(["k"]);
-    expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: one })?.map((p) => p.message)).toEqual(['Calls cannot treat "Seats" as a must-have question yet.']);
+    expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: one })?.map((p) => p.message)).toEqual(['Calls cannot use "Must have" for the question "Seats" yet.']);
     const hostile = new Proxy({}, { get() { throw new Error("boom"); } });
     expect(() => mustHaveQuestionsOf([hostile])).not.toThrow();
     expect(mustHaveQuestionsOf([one, hostile])).toEqual(["Seats", ""]);
     // Both reads fail closed on it: the moved-question read first (its order), then the "Must have" one.
     expect(callFlowProblems({ voiceSettings: null, flow: undefined, fields: [hostile] })?.map((p) => p.message)).toEqual([
-      'Calls cannot ask "question" outside its usual step yet.', "Calls cannot treat a question as must-have yet.",
+      'Calls cannot ask "question" outside its usual step yet.', 'Calls cannot use "Must have" questions yet.',
     ]);
     // A list whose iteration throws: what was read so far, then one unlabelled question.
     const list = [one];

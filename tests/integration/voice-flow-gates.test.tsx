@@ -119,7 +119,7 @@ async function setMustHave(versionId: string, on: boolean, extra: Record<string,
   playbook.fields = on ? [...kept, { key: "mh_sites", label: "Number of sites", stage: "before_quote", ifNoAnswer: "must_have", ...extra }] : kept;
   await db.update(agentVersions).set({ playbook: playbook as never }).where(eq(agentVersions.id, versionId));
 }
-const MUST_HAVE_SENTENCE = 'Calls cannot treat "Number of sites" as a must-have question yet.';
+const MUST_HAVE_SENTENCE = 'Calls cannot use "Must have" for the question "Number of sites" yet.';
 const callsOff = async () => (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0].voiceBuyerCallsOff;
 const audits = async () => (await db.select().from(auditLog).where(and(eq(auditLog.accountId, account.id), eq(auditLog.action, "voice.buyer_calls_changed")))).length;
 const actor = () => ({ userId: owner.id, actingAs: false });
@@ -589,7 +589,7 @@ describe("D. a playbook question marked \"Must have\"", () => {
       const html = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
       expect(html).toContain('data-voice-calls-refused="flow_not_on_calls"');
       expect(html).toContain('role="alert"');
-      expect(html).toContain(`${t("settings.voice.calls_flow_refused").replace(/'/g, "&#x27;")} Calls cannot treat &quot;Number of sites&quot; as a must-have question yet. <a href="/app/${account.slug}/setup/playbook/flow">`);
+      expect(html).toContain(`${t("settings.voice.calls_flow_refused").replace(/'/g, "&#x27;")} Calls cannot use &quot;Must have&quot; for the question &quot;Number of sites&quot; yet. <a href="/app/${account.slug}/setup/playbook/flow">`);
       // With a flow calls cannot run and a moved question as well: flow, moved, must-have; the alert says " (and 2 more)".
       await setFlow(live.id, BAD);
       await setMovedQuestion(live.id, "recommend");
@@ -675,13 +675,13 @@ describe("D. a playbook question marked \"Must have\"", () => {
       expect(await get()).toEqual({ available: false });
       const buyerHtml = await page();
       expect(buyerHtml).not.toContain("data-voice-why");
-      expect(buyerHtml).not.toContain("must-have");
+      expect(buyerHtml).not.toContain("Calls cannot use");
       holder.clerkId = "o";
       expect(await get()).toEqual({ available: false, reason: "flow_not_on_calls" });
       const html = await page();
       expect(html).toContain('data-voice-why="flow_not_on_calls"');
       expect(html).toContain(t("buyer.voice.why.flow_not_on_calls").replace(/'/g, "&#x27;"));
-      expect(html).not.toContain("must-have");
+      expect(html).not.toContain("Calls cannot use");
     } finally {
       holder.clerkId = null;
       await setMustHave(conv.agentVersionId, false);
@@ -727,7 +727,7 @@ describe("D. a playbook question marked \"Must have\"", () => {
       { name: "must have", fields: [...fieldsNow, q({ ifNoAnswer: "must_have" })], sentence: MUST_HAVE_SENTENCE },
       { name: "two marked", fields: [...fieldsNow, q({ ifNoAnswer: "must_have" }), q({ key: "mh_2", label: "Seats", ifNoAnswer: "must_have" })], sentence: MUST_HAVE_SENTENCE, lab: `${MUST_HAVE_SENTENCE} (and 1 more)` },
       { name: "marked but not needed for the quote", fields: [...fieldsNow, q({ stage: "optional", ifNoAnswer: "must_have" })], sentence: null },
-      { name: "marked, blank label", fields: [...fieldsNow, q({ label: " ", ifNoAnswer: "must_have" })], sentence: 'Calls cannot treat "mh_sites" as a must-have question yet.' },
+      { name: "marked, blank label", fields: [...fieldsNow, q({ label: " ", ifNoAnswer: "must_have" })], sentence: 'Calls cannot use "Must have" for the question "mh_sites" yet.' },
     ];
     try {
       for (const row of TABLE) {
