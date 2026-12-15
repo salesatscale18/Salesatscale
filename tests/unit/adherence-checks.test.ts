@@ -367,7 +367,9 @@ describe("question_budget", () => {
   const asked = (keys: string[]) => Object.fromEntries(keys.map((k) => [`_asked_${k}`, { value: "1", provenance: "inferred" as const, updatedAt: "" }]));
   it.each([
     ["one question per reply", () => caseOf([agent("How many sites do you have?"), agent("Which city is it in?")]), [{ status: "pass", basis: "inferred" }]],
-    ["two questions in a reply", () => caseOf([agent("Is it for you? And when?")]), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
+    // Three or more questions in one reply (flow-test THRESHOLDS.manyQuestions, 15 Dec 2026); two connected ones are fine.
+    ["two questions in a reply", () => caseOf([agent("Is it for you? And when?")]), [{ status: "pass", basis: "inferred" }]],
+    ["three questions in a reply", () => caseOf([agent("Is it for you? And when? Where?")]), [{ status: "fail", basis: "inferred", rule: "many_questions" }]],
     ["the same question twice", () => caseOf([agent("How many sites do you have?"), agent("How many sites do you have?")]), [{ status: "fail", basis: "inferred", rule: "repeat_question" }]],
     ["a field asked three times", () => caseOf([agent("ok")], { fields: { _asked_sites: { value: "3", provenance: "inferred", updatedAt: "" } } }), [{ status: "fail", basis: "agent_reported", rule: "asked_over_twice" }]],
     ["pitch questions over the budget", () => caseOf([agent("ok")], { playbook: { playbook: pitchy, source: "recorded", hash: "pb-1" }, fields: asked(["a", "b", "c", "d"]) }), [{ status: "fail", basis: "agent_reported", rule: "over_budget" }]],

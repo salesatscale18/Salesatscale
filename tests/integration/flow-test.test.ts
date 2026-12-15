@@ -69,7 +69,7 @@ const GOOD: Rounds[] = [
   ],
 ];
 /** An agent that never moves the sale on. */
-const NOWHERE: Rounds[] = Array.from({ length: 20 }, () => [() => [say("Thanks for your message. Is it for you? And when do you need it?")]]);
+const NOWHERE: Rounds[] = Array.from({ length: 20 }, () => [() => [say("Thanks for your message. Is it for you? When do you need it? For how many sites?")]]);
 
 /** The agent: a script per chat, picked by `pick` from the buyer's first line. */
 function agentLlm(pick: (firstBuyerLine: string) => Rounds[], hook?: (req: LlmRequest) => void) {
@@ -195,8 +195,8 @@ describe("Test this agent (scripted agent and buyer)", () => {
     // The other buyers: Warnings. Steps no chat reached: Warnings.
     expect(by("outcome_other:price_first:paid_on_call")?.severity).toBe("warning");
     expect(report.findings.some((f) => f.check === "step_never" && f.severity === "warning")).toBe(true);
-    // Two questions in one reply: a chat-only Suggestion.
-    expect(by("many_questions:reply")).toMatchObject({ severity: "suggestion", chatOnly: true });
+    // Three questions in one reply (THRESHOLDS.manyQuestions, 15 Dec 2026): a chat-only Suggestion, with the count.
+    expect(by("many_questions:reply")).toMatchObject({ severity: "suggestion", chatOnly: true, params: { questions: 3 } });
     expect(report.counts.blocker).toBe(1);
     // Every finding about a chat links to its moment.
     expect(by("outcome_straight:straight:paid_on_call")?.moment?.messageId).toBeTruthy();

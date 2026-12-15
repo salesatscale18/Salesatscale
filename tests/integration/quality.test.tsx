@@ -55,10 +55,10 @@ const REWRITE: Script = [
     () => ({ content: [say("The price depends on how many sites you have. How many sites is it for?")] }),
   ] },
 ];
-/** Two questions in one reply (an inferred, possible problem: question_budget). */
-const TWO_QUESTIONS: Script = [
+/** Three questions in one reply (an inferred, possible problem: question_budget; from three since 15 Dec 2026). */
+const THREE_QUESTIONS: Script = [
   { buyer: "Hi, tell me more.", rounds: [
-    () => ({ content: [say("Happy to help. What kind of business is it for? And how many sites do you have?")] }),
+    () => ({ content: [say("Happy to help. What kind of business is it for? How many sites do you have? And how many fridges?")] }),
   ] },
 ];
 
@@ -100,12 +100,12 @@ beforeAll(async () => {
   const draft = await ensureDraftVersion(db, accountId);
   await saveDraftPlaybook(db, accountId, { ...draft.playbook, opener: { question: { en: "What do you keep cold at the moment?" } } });
   ids.rewrite = await chat(accountId, a.admin, REWRITE);
-  ids.two = await chat(accountId, a.admin, TWO_QUESTIONS);
-  ids.flow = await chat(accountId, a.admin, TWO_QUESTIONS);
-  ids.test = await chat(accountId, a.admin, TWO_QUESTIONS);
+  ids.three = await chat(accountId, a.admin, THREE_QUESTIONS);
+  ids.flow = await chat(accountId, a.admin, THREE_QUESTIONS);
+  ids.test = await chat(accountId, a.admin, THREE_QUESTIONS);
   ids.other = await chat(otherAccount, b.admin, REWRITE);
   // Real conversations (the test lab makes test ones); a "Test this agent" chat; the other account's is real too.
-  await db.update(conversations).set({ isTest: false }).where(inArray(conversations.id, [ids.clean, ids.rewrite, ids.two, ids.other]));
+  await db.update(conversations).set({ isTest: false }).where(inArray(conversations.id, [ids.clean, ids.rewrite, ids.three, ids.other]));
   await db.update(conversations).set({ scenario: "flow:run1:straight" }).where(eq(conversations.id, ids.flow));
 }, 180_000);
 afterAll(async () => {
@@ -122,7 +122,7 @@ describe("qualityReport", () => {
     const q = await report();
     expect(q).toMatchObject({ total: 3, counted: 3, recorded: 3 });
     // The per-conversation verdicts the report is built from.
-    const checks = await Promise.all([ids.clean, ids.rewrite, ids.two].map(async (id) => runAdherence((await loadAdherenceCase(db, accountId, id))!)));
+    const checks = await Promise.all([ids.clean, ids.rewrite, ids.three].map(async (id) => runAdherence((await loadAdherenceCase(db, accountId, id))!)));
     const v = (i: number, c: keyof (typeof checks)[number]["verdicts"]) => `${checks[i].verdicts[c].status}/${checks[i].verdicts[c].basis}`;
     expect(v(0, "figures_sourced")).toBe("pass/inferred");
     expect(v(1, "figures_sourced")).toBe("fail/recorded");
@@ -134,7 +134,7 @@ describe("qualityReport", () => {
     expect(figures.caughtHits).toEqual([expect.objectContaining({ conversationId: ids.rewrite })]);
     const questions = q.rows.find((r) => r.id === "question_budget")!;
     expect(questions).toMatchObject({ problems: 0, possible: 1 });
-    expect(questions.hits[0]).toMatchObject({ conversationId: ids.two, possible: true });
+    expect(questions.hits[0]).toMatchObject({ conversationId: ids.three, possible: true });
     expect(q.withProblems).toBe(0);
     expect(q.beforeRecording).toBe(0);
     // Ranked by confirmed problems only.
@@ -192,11 +192,11 @@ describe("qualityReport", () => {
         return typeof v === "function" ? v.bind(target) : v;
       },
     });
-    const cases = await loadAdherenceCases(counted, accountId, [ids.clean, ids.rewrite, ids.two, ids.other, "not-a-uuid"]);
+    const cases = await loadAdherenceCases(counted, accountId, [ids.clean, ids.rewrite, ids.three, ids.other, "not-a-uuid"]);
     expect(counts).toEqual({ select: 9, selectDistinct: 1 });
-    expect([...cases.keys()].sort()).toEqual([ids.clean, ids.rewrite, ids.two].sort());
+    expect([...cases.keys()].sort()).toEqual([ids.clean, ids.rewrite, ids.three].sort());
     // Each case equals the one-conversation load.
-    for (const id of [ids.clean, ids.rewrite, ids.two]) expect(cases.get(id)).toEqual(await loadAdherenceCase(db, accountId, id));
+    for (const id of [ids.clean, ids.rewrite, ids.three]) expect(cases.get(id)).toEqual(await loadAdherenceCase(db, accountId, id));
     // The other account sees only its own.
     const other = await report({}, {}, otherAccount);
     expect(other.counted).toBe(1);

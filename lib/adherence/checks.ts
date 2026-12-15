@@ -510,7 +510,7 @@ export function checkHandoffRule(c: AdherenceCase): CheckResult[] {
 // ---------------------------------------------------------------------------
 
 /**
- * One question per reply and no question asked twice (chat wording rules, checkReplyStyle many_questions and
+ * No three or more questions in one reply and no question asked twice (chat wording rules, checkReplyStyle many_questions and
  * repeat_question: inferred; n/a on calls); a field asked at most twice; questions that only help the pitch within
  * the seller's budget (the agent's own `asked` counts: agent_reported).
  */

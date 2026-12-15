@@ -394,7 +394,7 @@ const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
 
 /**
  * Check 15 (Suggestions, chat only, as the voice session agreed): the same question twice, a reply over 60 words,
- * more than one question in a reply, formatting a chat shows literally, and a link the app did not give.
+ * three or more questions in a reply (THRESHOLDS.manyQuestions), formatting a chat shows literally, and a link the app did not give.
  */
 export function checkReplyStyle(run: CaseRun): RawFinding[] {
   const out: RawFinding[] = [];
@@ -413,7 +413,8 @@ export function checkReplyStyle(run: CaseRun): RawFinding[] {
     if (repeated) add({ check: "repeat_question", level: "suggestion", key: "reply", params: {}, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
     qs.forEach((q) => asked.add(q));
     if (wordCount(m.body) > THRESHOLDS.longReplyWords) add({ check: "long_reply", level: "suggestion", key: "reply", params: { words: wordCount(m.body), limit: THRESHOLDS.longReplyWords }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
-    if ((m.body.match(/\?/g) ?? []).length > 1) add({ check: "many_questions", level: "suggestion", key: "reply", params: {}, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
+    const marks = (m.body.match(/\?/g) ?? []).length;
+    if (marks >= THRESHOLDS.manyQuestions) add({ check: "many_questions", level: "suggestion", key: "reply", params: { questions: marks }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
     if (MARKDOWN.test(m.body)) add({ check: "formatting", level: "suggestion", key: "reply", params: {}, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: null });
     const links = (m.body.match(LINK) ?? []).filter((l) => !formLinks.some((f) => f.startsWith(l.replace(/[).,]+$/, "")) || l.startsWith(f)));
     if (links.length) add({ check: "link", level: "suggestion", key: "reply", params: { link: links[0].slice(0, 120) }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "knowledge" });
