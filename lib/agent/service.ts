@@ -417,6 +417,11 @@ export async function applyAgentUpdates(
     asked?: string[];
     /** V2 chat (lib/agent/v2/stage.ts DONE_KEYS): what the agent did, as "yes" or "no" under these reserved `_done_` keys. */
     done?: Record<string, boolean>;
+    /**
+     * V2 chat's quantity guard (lib/agent/v2/quote-quantities.ts): values under the reserved `_qty_` keys (the app's count
+     * of asks per item, a quantity quoted on a stated assumption), stored with provenance "inferred". Other keys are ignored.
+     */
+    qty?: Record<string, string>;
   } = {}, now = new Date(),
 ) {
   const state = await ensureDealState(db, accountId, leadId);
@@ -440,6 +445,9 @@ export async function applyAgentUpdates(
   }
   for (const [k, v] of Object.entries(extra.done ?? {})) {
     if (k.startsWith("_done_") && typeof v === "boolean") fields[k] = { value: v ? "yes" : "no", provenance: "inferred", updatedAt: now.toISOString() };
+  }
+  for (const [k, v] of Object.entries(extra.qty ?? {})) {
+    if (k.startsWith("_qty_") && typeof v === "string") fields[k] = { value: v.slice(0, 40), provenance: "inferred", updatedAt: now.toISOString() };
   }
   const asked: string[] = [];
   for (const k of new Set(extra.asked ?? [])) {

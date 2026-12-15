@@ -162,7 +162,8 @@ function stepLines(d: Detail, kind: StepKind): string[] {
       return [
         d.missing.length
           ? `${quoteReason(d)}. Make the quote as soon as nothing is left to ask.`
-          : `${quoteReason(d)}. Make the quote now (check_fit, then create_quote), in this turn.`,
+          // Q6 (owner-approved wording, 15 Dec 2026).
+          : `${quoteReason(d)}. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.`,
         "Moves on when: the quote is in the chat.",
       ];
     case "order_form":
