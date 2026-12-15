@@ -4971,6 +4971,7 @@
   "playbook.quote_presentation.guidance": "How the agent presents the price",
   "playbook.quote_presentation.guidance_hint": "Write it the way you would brief a new salesperson. Amounts always come from the quote. Empty: the standard text.",
   "playbook.quote_presentation.guidance_start": "Start from the standard text",
+  "playbook.quote_presentation.standard": "standard",
   "playbook.prices.title": "Prices and quote",
   "playbook.prices.sub": "How the agent gives prices and VAT to buyers.",
   "playbook.prices.default": "(default)",
