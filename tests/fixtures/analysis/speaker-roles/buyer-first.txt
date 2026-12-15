@@ -1,0 +1,5 @@
+00:00 Rep: Hello?
+00:02 Buyer: Hi, this is Omer from Brightpath. You asked us to call you about the booking app.
+00:09 Rep: Yes. We have three clinics and the phones never stop ringing in the morning.
+00:16 Buyer: With Brightpath patients book online at any hour, so the phones ring less in the morning.
+00:24 Rep: That sounds good. Send me something I can show my partner.

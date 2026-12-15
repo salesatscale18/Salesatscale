@@ -123,8 +123,8 @@ async function rollup(db: Db, accountId: string | null, now: Date, parts: Readon
     .from(assistantMessages)
     .where(and(isNotNull(au), gte(assistantMessages.createdAt, from), accountId ? eq(assistantMessages.accountId, accountId) : undefined))
     .groupBy(sql`1`);
-  // Automatic agent-name versions (one audit entry per model call) and the analysis's same-meaning check (one per
-  // analysis): tokens in details.usage, priced by details.model (setup spend).
+  // Automatic agent-name versions (one audit entry per model call) and the analysis's same-meaning and speaker-roles
+  // checks (one per analysis each): tokens in details.usage, priced by details.model (setup spend).
   const nu = sql`(${auditLog.details}->'usage')`;
   const nameRows = !parts.has("names") ? [] : await db
     .select({
@@ -136,7 +136,7 @@ async function rollup(db: Db, accountId: string | null, now: Date, parts: Readon
       cacheWrite: sql<string>`coalesce(sum((${nu}->>'cacheWriteTokens')::bigint), 0)`,
     })
     .from(auditLog)
-    .where(and(inArray(auditLog.action, [NAMES_USAGE_ACTION, SAME_MEANING_USAGE_ACTION]), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
+    .where(and(inArray(auditLog.action, [NAMES_USAGE_ACTION, SAME_MEANING_USAGE_ACTION, SPEAKER_ROLES_USAGE_ACTION]), gte(auditLog.createdAt, from), accountId ? eq(auditLog.accountId, accountId) : undefined))
     .groupBy(sql`1`);
   const merged = new Map<string, { model: string; calls: number; input: number; output: number; cacheRead: number; cacheWrite: number }>();
   for (const r of [...rows, ...runRows, ...assistantRows, ...nameRows]) {
@@ -204,6 +204,8 @@ export const NAMES_USAGE_ACTION = "agent.names_generated";
  * its light-model votes, priced at that model's rates (the playbook run's own row is priced at the main model's).
  */
 export const SAME_MEANING_USAGE_ACTION = "pipeline.same_meaning_checked";
+/** The audit action that holds the usage of the analysis's speaker-roles check (lib/pipeline/speaker-roles.ts), priced like the one above. */
+export const SPEAKER_ROLES_USAGE_ACTION = "pipeline.speaker_roles_checked";
 
 /** Call-recording transcriptions since `from`, per model: no tokens, the stored cost (audio seconds x price). */
 async function transcriptionRollup(db: Db, accountId: string | null, from: Date): Promise<ModelUsage[]> {

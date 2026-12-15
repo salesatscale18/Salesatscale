@@ -14,6 +14,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { formatLocalDateTime, timeAgo, zoneTitle } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
 import { analysisSummary, runData, runPillState, type AnalysisPlan } from "@/lib/pipeline/service";
+import { mainRequestCount } from "@/lib/pipeline/corpus";
 import { analyzeAction } from "./pipeline-actions";
 import { RefreshWhileProcessing, StartAnalysisButton } from "./forms";
 
@@ -120,7 +121,7 @@ function ConfirmForm({ s, cancelHref, reuseAll }: { s: AnalyzeState & { plan: An
       <input type="hidden" name="back" value={s.back} />
       <Icon name="alert-triangle" />
       <span style={{ flex: "1 1 260px" }}>
-        {reuseAll ? t("pipeline.confirm.reuse") : t("pipeline.confirm.spend", { cost: costText(est.costMicros, s.currency), calls: est.stages.filter((st) => st.stage !== "same_meaning").reduce((x, st) => x + st.calls, 0) })}
+        {reuseAll ? t("pipeline.confirm.reuse") : t("pipeline.confirm.spend", { cost: costText(est.costMicros, s.currency), calls: mainRequestCount(est) })}
       </span>
       <StartAnalysisButton label={t("pipeline.confirm.start")} />
       <a className={buttonClass("ghost", "sm")} href={cancelHref}>{t("pipeline.confirm.cancel")}</a>

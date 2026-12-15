@@ -86,7 +86,7 @@ stands. Every prompt change so far has been judged by reading.
 | # | Gap |
 |---|---|
 | F1 | **Discount conditions are lost.** A discount limit keeps only the percentage; "yearly plans, first year only" becomes a cap on every deal. The same holds for the rule text of meeting, hand-over and custom-pricing limits. |
-| F2 | **Hebrew speaker labels.** Only English labels map to Rep / Buyer, so the rep's own words in a Hebrew call count as a buyer's and play facts drawn from them are dropped. |
+| F2 | **Hebrew speaker labels.** Only English labels map to Rep / Buyer, so the rep's own words in a Hebrew call count as a buyer's and play facts drawn from them are dropped. *Covered (15 Dec): speaker roles per call (`lib/sources/speaker-roles.ts`): Hebrew and English labels and the rep's name by code, other labels (names, "Speaker N", a recording's first-speaker guess) by a small model once per call at analysis time (2 of 3 votes), the seller can set each speaker on the call's page; the corpus heads turns "Rep" / "Rep 2" / "Buyer" / "Buyer 2". Speakers still unknown, or calls with no labels, stay treated as the buyer.* |
 | F3 | **"Price asked early" never reaches a chat.** Its facts only feed the figure check; its own card is not shown. An objection's own card also loses its "when". |
 | F4 | **Same-meaning questions duplicate at merge** (deduplicated only by key or identical label). |
 | F5 | **Bulk approval is keyword-based**: an innocent word that matches a money or legal pattern keeps an item out of "approve all low-risk". |

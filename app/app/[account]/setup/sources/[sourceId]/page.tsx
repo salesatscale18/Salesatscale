@@ -17,12 +17,13 @@ import { transcriptToText } from "@/lib/sources/transcript";
 import { formatClock } from "@/lib/sources/text";
 import { customerNotes, latestSuggestions, limitPreviews, locateEvidence, runData, sourceDisplayStatus, sourceReopenReason, suggestionsForSource, type PlaybookRunResult, type Suggestion } from "@/lib/pipeline/service";
 import { SuggestionItem } from "../../playbook/draft/suggestion";
-import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction } from "../actions";
+import { deleteSourceAction, rereadWebsiteAction, retryTranscriptionAction, setRepSpeakerAction, setSpeakerRoleAction } from "../actions";
 import { CallEditForm, FileEditForm, InfoNote, NoteForm, PanelSubmit, RefreshWhileProcessing, RenameForm, SeekLinks, WebsiteEditForm } from "../forms";
 import { recordingOf } from "@/lib/sources/recording-service";
 import { estimateText, speakerName } from "@/lib/sources/recording";
 import { storedFileOf } from "@/lib/sources/blob";
 import { playsInBrowser } from "@/lib/sources/recording-types";
+import { callRoles, rolesComplete, SPEAKER_SIDES } from "@/lib/sources/speaker-roles";
 import { parseClock } from "@/lib/sources/transcript";
 import { transcriptionModel, transcriptionUsdPerSecond } from "@/lib/ai/models";
 import { usdText } from "@/lib/ai/usage";
@@ -274,6 +275,53 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
     </section>
   ) : null;
 
+  // Who is on which side (lib/sources/speaker-roles.ts): each label, its side and who decided; the seller can change it.
+  const speakers = isCall && sections.length && source.status !== "processing" ? callRoles({ sections, origin: o }) : null;
+  const speakersCard = speakers ? (
+    <section className="sas-panel" aria-labelledby="sr-h" data-speaker-roles="">
+      <div className="sas-panel__body sas-stack-4">
+        <div className="sas-stack-2" style={{ gap: 4 }}>
+          <h2 id="sr-h" className="sas-heading">{t("sources.speakers.title")}</h2>
+          {speakers.labels.length ? <span className="sas-small">{t("sources.speakers.hint")}</span> : null}
+        </div>
+        {speakers.labels.length ? (
+          <ul className="sas-stack-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {speakers.labels.slice(0, 20).map((label) => {
+              const role = speakers.roles[label];
+              return (
+                <li key={label} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }} data-speaker-label={label} data-speaker-side={role?.side ?? ""} data-speaker-by={role?.by ?? ""}>
+                  <span className="sas-stack-2" style={{ gap: 2, minWidth: 0, flex: "1 1 140px" }}>
+                    <strong dir="auto" style={{ overflowWrap: "anywhere" }}>{label}</strong>
+                    <span className="sas-small">{role ? t(`sources.speakers.by.${role.by}`) : t("sources.speakers.by.none")}</span>
+                  </span>
+                  <form action={setSpeakerRoleAction} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    <input type="hidden" name="slug" value={account.slug} />
+                    <input type="hidden" name="sourceId" value={source.id} />
+                    <input type="hidden" name="label" value={label} />
+                    {SPEAKER_SIDES.map((side) => {
+                      const on = role?.side === side;
+                      return (
+                        <button
+                          key={side} type="submit" name="side" value={side} aria-pressed={on}
+                          className={buttonClass(on ? "secondary" : "ghost", "sm")}
+                          style={on ? { background: "var(--primary-soft)", borderColor: "var(--primary)", color: "var(--primary)" } : undefined}
+                        >
+                          {t(`sources.speakers.side.${side}`)}
+                        </button>
+                      );
+                    })}
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {!speakers.labels.length ? <span className="sas-small" data-speakers-note="none">{t("sources.speakers.none_note")}</span>
+          : !rolesComplete(speakers) ? <span className="sas-small" data-speakers-note="unknown">{t("sources.speakers.unknown_note")}</span> : null}
+      </div>
+    </section>
+  ) : null;
+
   const search = (
     <form action={here} method="get" role="search" aria-label={t("sources.detail.search")} style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 220px", maxWidth: 320 }}>
       <label className="sas-search" style={{ flex: 1, minWidth: 0 }}>
@@ -360,6 +408,7 @@ export default async function SourcePage({ params, searchParams }: { params: Pro
       <div className="sas-split">
         <div className="sas-split__main sas-stack-6">
           {recordingCard}
+          {speakersCard}
           {isCall ? (
             <section className="sas-panel" aria-labelledby="tr-h" style={{ overflow: "hidden" }}>
               <div className="sas-panel__head" style={{ flexWrap: "wrap", gap: 12 }}>

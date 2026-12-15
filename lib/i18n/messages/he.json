@@ -762,5 +762,17 @@
   "flow.edit.err.form_only": "בשלב טופס ההזמנה יש רק שדות של טופס ההזמנה.",
   "flow.edit.err.changed": "השאלה הזו השתנתה בינתיים. יש לטעון מחדש את הדף ולנסות שוב.",
   "flow.edit.err.five_questions": "בשלב יכולות להיות עד 5 שאלות שלא נשמרות כנתון.",
-  "flow.edit.err.questions_elsewhere": "את השאלות עורכים במהלך השיחה, בכל שלב."
+  "flow.edit.err.questions_elsewhere": "את השאלות עורכים במהלך השיחה, בכל שלב.",
+  "sources.speakers.title": "דוברים",
+  "sources.speakers.hint": "באיזה צד כל דובר? הניתוח משתמש רק בדברי הנציג כטיעונים של החברה שלכם.",
+  "sources.speakers.side.rep": "נציג",
+  "sources.speakers.side.buyer": "לקוח",
+  "sources.speakers.side.unknown": "לא בטוח",
+  "sources.speakers.by.label": "לפי התווית",
+  "sources.speakers.by.model": "הצעה של הניתוח",
+  "sources.speakers.by.seller": "נקבע ידנית",
+  "sources.speakers.by.guess": "ניחוש: הדובר הראשון הוא הנציג",
+  "sources.speakers.by.none": "עוד לא נקבע",
+  "sources.speakers.unknown_note": "עד שכל דובר יסומן כנציג או כלקוח, הניתוח לא יכול להשתמש במה שנאמר בשיחה הזו כטיעונים של החברה שלכם.",
+  "sources.speakers.none_note": "בתמליל הזה אין תוויות דוברים, ולכן הניתוח לא יכול להשתמש במה שנאמר בשיחה כטיעונים של החברה שלכם עד שהדוברים יסומנו. ערכו את התמליל והתחילו כל שורה ב־נציג: או לקוח:."
 }

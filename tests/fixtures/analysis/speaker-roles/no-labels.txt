@@ -1,0 +1,4 @@
+00:00 Hello, thanks for taking the call.
+00:04 Sure, what is this about?
+00:08 Brightpath sends every customer a reminder the day before the appointment.
+00:15 We have that problem on Mondays.

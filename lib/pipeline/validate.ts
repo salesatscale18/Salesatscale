@@ -24,7 +24,7 @@ export type Evidence = SuggestionEvidence & { unverified?: true };
  */
 export type CorpusIndex = Map<string, {
   kind: string; title: string; locators: Set<string>;
-  /** heading: a call turn's speaker ("Rep" for the seller's rep: lib/sources/transcript.ts). */
+  /** heading: a call turn's speaker as the corpus heads it ("Rep" / "Rep 2" for the seller's reps: lib/sources/speaker-roles.ts). */
   sections?: { locator: string; text: string; heading?: string | null }[];
   document?: boolean;
 }>;
@@ -664,12 +664,15 @@ export type CustomerGuardDrop = {
   locator: string;
 };
 
-/** A call turn not spoken by the seller's rep (the buyer, or a speaker the transcript did not mark as Rep). */
-function buyerTurn(e: Evidence, index: CorpusIndex): boolean {
+/** A call turn's heading for a rep speaker: "Rep", or "Rep 2", "Rep 3" when a call has more than one (lib/sources/speaker-roles.ts). */
+export const isRepHeading = (heading: string | null | undefined): boolean => !!heading && /^Rep(?: [1-9]\d*)?$/.test(heading);
+
+/** A call turn not spoken by the seller's rep (a buyer, or a speaker whose side is unknown, or a turn with no speaker). */
+export function buyerTurn(e: Evidence, index: CorpusIndex): boolean {
   const src = index.get(e.sourceId);
   if (src?.kind !== "call" || !src.sections) return false;
   const turn = src.sections.find((x) => x.locator === e.locator);
-  return !!turn && turn.heading !== "Rep";
+  return !!turn && !isRepHeading(turn.heading);
 }
 
 /**

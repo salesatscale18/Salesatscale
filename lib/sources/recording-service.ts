@@ -37,6 +37,7 @@ import {
   type RecordingInfo, type RecordingLimits,
 } from "./recording";
 import { getSource, listSections, NOT_REVIEWED, saveParse, SourceInputError } from "./service";
+import { afterRepChosen, speakerLabels, storedRolesOf } from "./speaker-roles";
 import { parseClock, parseTranscript } from "./transcript";
 import type { Transcriber } from "./transcriber";
 
@@ -380,7 +381,8 @@ export async function transcribeRecording(db: Db, accountId: string, sourceId: s
 
 /**
  * Sets which speaker is the rep (0-based) on a transcribed recording and
- * relabels the transcript ("Rep" / "Buyer" for two speakers). The text goes
+ * relabels the transcript ("Rep" / "Buyer" for two speakers), recorded as the
+ * seller's choice of speaker roles (lib/sources/speaker-roles.ts). The text goes
  * through parseTranscript again and needs analysis again. Null when not this
  * account's transcribed recording or the speaker does not exist.
  */
@@ -394,6 +396,9 @@ export async function setRepSpeaker(db: Db, accountId: string, sourceId: string,
   const turns = sections.map((s, i) => ({ at: parseClock(s.locator) ?? 0, speaker: who[i] ?? null, text: s.text }));
   const parsed = parseTranscript(turnsToText(turns, rec.speakers, rep));
   await setRecording(db, accountId, src, { rep });
-  await db.update(sources).set({ textHash: null, ...NOT_REVIEWED }).where(where(accountId, sourceId));
+  // The seller's choice: "Rep" (and "Buyer") are no guess any more, and the analysis never overrides them (speaker-roles.ts).
+  const fresh = (await getSource(db, accountId, sourceId))!;
+  const speakerRoles = afterRepChosen(storedRolesOf(fresh.origin), speakerLabels(parsed.sections), rec.speakers);
+  await db.update(sources).set({ origin: { ...fresh.origin, speakerRoles } as SourceOrigin, textHash: null, ...NOT_REVIEWED }).where(where(accountId, sourceId));
   return saveParse(db, accountId, sourceId, parsed, { language: src.language });
 }
