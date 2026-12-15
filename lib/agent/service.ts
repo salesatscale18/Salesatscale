@@ -159,6 +159,7 @@ export function takesCalls(account: { voiceBuyerCallsOff: boolean }, env: Record
  * MovedQuestion): `movedFields(fields, resolveFlow(flow))` (lib/agent/step-content.ts), each with the step it now lives
  * in: its id, kind and own stored title (when the flow step has one). `fields` and `flow` as stored (read defensively:
  * anything that is not a playbook field is skipped). Pure and total.
+ * On a thrown read it returns [] (fails open at Make live); Voice's own gates at the calls switch and at call start still refuse.
  */
 export function callsMovedQuestions(fields: unknown, flow: unknown): MovedQuestion[] {
   try {
