@@ -281,7 +281,7 @@ export function turnContextV2(p: Playbook, deal: Pick<DealState, "fields" | "obj
     .join("\n") || "- nothing yet";
   const { block, cards } = stageBlockV2({
     ...(extra.stage ?? NO_STAGE_FACTS), playbook: p, fields, objections: deal?.objections, agentMessages: extra.agentMessages ?? 0, done: extra.done ?? NO_DONE,
-    unitPricesWhen: salesSettingsOf(p).unit_prices_when, ...(extra.priceAsks ? { priceAsks: extra.priceAsks.counter.count } : {}),
+    unitPricesWhen: salesSettingsOf(p).unit_prices_when,
   });
   for (const k of cards) extra.stageCards?.add(k);
   const plain = (extra.catalog ?? []).filter((i) => i.plainName?.trim()).slice(0, MAX_PLAIN_ITEMS);

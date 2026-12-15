@@ -66,6 +66,10 @@
  *    recommendation-bound price and question-budget lines (:130-137). That is what makes on/off steps safe on the
  *    lean path; the older guarded instructions are refused by voiceRunsFlows itself (engine check).
  *
+ * 9. Questions. A call asks every playbook question in its usual step (Understand); a question a company moved to another
+ *    step (`playbook.fields[].step`) would be asked there by chat only. Refused (owner rule): movedQuestionProblems,
+ *    passed by voiceRunsFlows' `movedQuestions` (lib/voice/flow-gate.ts movedQuestionsOf reads them).
+ *
  * In short: a flow is ok on calls when it is absent, or it is the six built-in steps (ids equal to their kinds), Open,
  * Quote and close, Order form and After on, Understand and/or Recommend possibly off, the steps that are on in the
  * default order, the ending "paid on the call", only the params above, and it passes the flow check (validateFlow).
@@ -91,7 +95,8 @@ export type CallFlowProblemCode =
   | "step_field_not_on_calls" // texts or other fields written on a step
   | "step_param_not_on_calls" // a param calls do not use (or a non-default value of one)
   | "step_needed_on_calls" // Open, Quote and close, Order form or After is off or missing
-  | "order_not_on_calls"; // the steps that are on are not in the standard order
+  | "order_not_on_calls" // the steps that are on are not in the standard order
+  | "question_home_not_on_calls"; // a playbook question moved out of its usual step (chat asks it there, calls would not)
 
 export type CallFlowProblem = {
   code: CallFlowProblemCode;
@@ -309,6 +314,44 @@ function problemsOf(flow: unknown): CallFlowProblem[] {
     }];
   }
   return [];
+}
+
+/**
+ * A playbook question (`playbook.fields[]`) a company moved out of its usual step: chat asks it in that step, calls
+ * still ask it in the usual place. `label`: the question's label; `stepId`: the step it was moved to (as stored);
+ * `stepKind` / `stepTitle`: that step's kind and own title, when the flow has the step (lib/voice/flow-gate.ts
+ * movedQuestionsOf resolves them).
+ */
+export type MovedQuestion = { label: string; stepId?: string; stepKind?: string; stepTitle?: string };
+
+/**
+ * One `question_home_not_on_calls` problem per moved question, in the order given: calls ask every question in its
+ * usual step, so a version where chat would ask one elsewhere is refused for a company that takes calls (owner rule).
+ * The step is named as elsewhere in this file (a built-in step's title by its key, else the step's own title, else a
+ * later kind's name; never an id); with no step a seller would know: "outside its usual step". Pure, never throws.
+ */
+export function movedQuestionProblems(moved: readonly MovedQuestion[] | null | undefined): CallFlowProblem[] {
+  const out: CallFlowProblem[] = [];
+  try {
+    for (const m of moved ?? []) {
+      if (!isObj(m)) continue;
+      const label = typeof m.label === "string" && m.label.trim() ? clip(m.label.trim()) : "question";
+      const stepId = typeof m.stepId === "string" && m.stepId.trim() ? m.stepId : undefined;
+      const kind = typeof m.stepKind === "string" && m.stepKind.trim() ? m.stepKind : undefined;
+      const title = typeof m.stepTitle === "string" && m.stepTitle.trim() ? m.stepTitle : undefined;
+      const name = stepId || kind || title ? nameOf({ id: stepId, kind, title }) : null;
+      out.push({
+        code: "question_home_not_on_calls", field: "questions",
+        ...(stepId ? { stepId: clip(stepId) } : {}), ...(kind ? { kind: clip(kind) } : {}),
+        ...(name
+          ? { message: `Calls cannot ask "${label}" in the step "${name.text}" yet.`, key: "voice.flow.question_home_not_on_calls" as MessageKey, params: { question: label, step: name.param } }
+          : { message: `Calls cannot ask "${label}" outside its usual step yet.`, key: "voice.flow.question_home_not_on_calls_other" as MessageKey, params: { question: label } }),
+      });
+    }
+  } catch {
+    // Malformed input: what was read so far.
+  }
+  return out;
 }
 
 /** A translator: lib/i18n `translator(locale)` (or `t` for English). */

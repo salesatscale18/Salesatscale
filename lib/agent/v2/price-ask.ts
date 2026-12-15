@@ -29,7 +29,7 @@ import { formatMoney } from "@/lib/domain/money";
 import { askedCount, PRICE_ASKED_KEY, priceAsked } from "../core/facts";
 import { effectivePlay } from "../core/plays";
 import { callRoleOf, withCallRole } from "../core/call-role";
-import { deriveStage, missingForQuote, type StageInput } from "../core/stage";
+import { missingForQuote } from "../core/stage";
 
 /** The buyer's price questions of this chat: the server's count, and whether this turn's buyer line is in it. */
 export type PriceAsks = {
@@ -103,30 +103,6 @@ export function chatPriceStep(asks: number, missing: readonly MissingField[], wh
 }
 
 /**
- * One price gate for a V2 chat (owner, 14 Dec 2026, P1 of the paid check): a recorded price question alone (no quote,
- * no other reason the flow opens prices) opens the unit prices only when the price step does (chatPriceStep, by
- * `unit_prices_when`). While the step is still "ask for what the quote needs" (the default `second_ask`, the buyer
- * asked once, something missing), the stage line says PRICES_ASKED_ONCE_LINE and the lookups (lib/agent/tools.ts
- * pricesOpen, through ToolContext.chatPriceAsks) withhold prices with PRICES_WITHHELD_ASKED_ONCE. `up_front` opens on
- * the first ask; `with_quote_only` keeps its own rule. Calls and the old chat path never read this. Pure.
- * `asks`: the buyer's price questions counted by the app (lib/agent/v2/price-ask.ts chatPriceAsks; at least one once
- * price_asked is recorded).
- */
-export function pricesHeldByAsk(input: StageInput, asks: number, when?: UnitPricesWhen): boolean {
-  if (!priceAsked(input.fields) || when === "with_quote_only") return false;
-  if (chatPriceStep(Math.max(1, asks), missingFieldsOf(input.playbook, input.fields), when).kind !== "ask_missing") return false;
-  // Held only when the recorded question is the one reason prices are open (no quote, no confirmation, no step done).
-  const { [PRICE_ASKED_KEY]: _asked, ...rest } = input.fields ?? {};
-  void _asked;
-  return !deriveStage({ ...input, fields: rest }).pricesAllowed;
-}
-
-/** The stage block's price line while pricesHeldByAsk (owner-approved wording, 14 Dec 2026). */
-export const PRICES_ASKED_ONCE_LINE = "Prices: not yet (the buyer asked once: ask for what the quote needs first; lookups give unit prices if they ask again, and the quote gives the exact price).";
-/** search_catalog's and check_fit's `prices` while pricesHeldByAsk (owner-approved wording, 14 Dec 2026). */
-export const PRICES_WITHHELD_ASKED_ONCE = "withheld until the buyer asks the price again or the quote is made";
-
-/**
  * Whether a V2 chat reply may state the figures of the seller's "Price asked early" facts (owner, 10 Dec 2026: an
  * amount written there is said only when the unit-price setting allows): once a quote exists, or when the buyer's price
  * question opens the unit prices (chatPriceStep "unit_prices", by `unit_prices_when`). Otherwise the reply figure
@@ -142,15 +118,11 @@ export function priceEarlyFiguresOpen(quoteExists: boolean, asks: number, missin
  * recorded price question, in the live view of update_deal_state's result only (`price_card`, lib/agent/v2/turn.ts
  * liveResult; never on the stored result, so its amounts are not allowed figures and it is not replayed). The company's
  * own card (as the "Sales plays" lines write it: withCallRole on when, moves and example) and its facts, as written;
- * `card_amounts`: whether the amounts written on this card may be said now (priceEarlyFiguresOpen, the figure gate of
- * lib/agent/turn.ts); about this card only (owner, 14 Dec 2026: was `amounts`, read as the stage's price state). Null
- * when the company wrote neither: a company with no own card and no facts gets nothing new.
+ * `amounts`: whether the facts' amounts may be said now (priceEarlyFiguresOpen, the figure gate of lib/agent/turn.ts),
+ * in the stage block's words ("Prices: allowed" / "Prices: not yet"). Null when the company wrote neither: a company
+ * with no own card and no facts gets nothing new.
  */
-export type ChatPriceCard = { when?: string; do?: string[]; example?: string; not_this?: string; seller_facts?: string; card_amounts: typeof CARD_AMOUNTS_OPEN | typeof CARD_AMOUNTS_NOT_YET };
-
-/** The price card's `card_amounts` (owner-approved wording, 14 Dec 2026). */
-export const CARD_AMOUNTS_OPEN = "allowed";
-export const CARD_AMOUNTS_NOT_YET = "not yet: say no amount written on this card";
+export type ChatPriceCard = { when?: string; do?: string[]; example?: string; not_this?: string; seller_facts?: string; amounts: "allowed" | "not yet" };
 
 export function chatPriceCard(playbook: Pick<Playbook, "plays" | "callRole">, open: boolean): ChatPriceCard | null {
   const { card, own, content } = effectivePlay(playbook, "price_early");
@@ -159,7 +131,7 @@ export function chatPriceCard(playbook: Pick<Playbook, "plays" | "callRole">, op
   return {
     ...(own ? { when: withCallRole(card.when, role), do: card.do.map((s) => withCallRole(s, role)), example: withCallRole(card.example, role), not_this: card.notThis } : {}),
     ...(content ? { seller_facts: content } : {}),
-    card_amounts: open ? CARD_AMOUNTS_OPEN : CARD_AMOUNTS_NOT_YET,
+    amounts: open ? "allowed" : "not yet",
   };
 }
 

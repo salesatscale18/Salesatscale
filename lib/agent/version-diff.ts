@@ -21,6 +21,9 @@ import { quotePresentationOf } from "@/lib/agent/quote-presentation";
 import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { stagesOf } from "@/lib/agent/stage-definitions";
 import { storedFlowSteps } from "@/lib/agent/flow-definitions";
+import { fieldStepOf } from "@/lib/agent/step-content";
+import { resolveFlow } from "@/lib/sales-core/flow";
+import { SALES_STAGE_IDS } from "@/lib/sales-core/stages";
 import { DEFAULT_STEP_PARAMS, FLOW_OUTCOMES, SALES_SETTINGS, STEP_DEFAULTS, type SalesSettingDef } from "@/lib/sales-core";
 import { t, type MessageKey } from "@/lib/i18n";
 import { callLimitShort } from "@/lib/voice/lab";
@@ -305,8 +308,16 @@ function diffQuestions(r: Rows, a: Playbook, b: Playbook) {
       r.text(`${name} · ${L("playbook.field.needed")}`, stageText(s.a.stage), stageText(s.b.stage));
       r.text(`${name} · ${L("playbook.field.example")}`, s.a.example, s.b.example);
       r.text(`${name} · ${L("compare.item.hint")}`, s.a.hint, s.b.hint);
+      // The step it belongs to (steps manager WP4; lib/agent/step-content.ts fieldStepOf): a row only when it moved.
+      r.text(`${name} · ${L("compare.item.field_step")}`, fieldStepName(a, s.a), fieldStepName(b, s.b));
     }
   }
+}
+
+/** The name of the step a question belongs to in a version (the screen's step name; "" for an unknown step). */
+function fieldStepName(p: Playbook, f: PlaybookField): string {
+  const id = fieldStepOf(f, resolveFlow((p as { flow?: unknown }).flow));
+  return id && (SALES_STAGE_IDS as readonly string[]).includes(id) ? L(`flow.step.${id}.name` as MessageKey) : String(id ?? "");
 }
 
 /** An offer row as Compare shows it: "On · 5% off at most" (a playbook without a list reads as the one derived from its limit). */

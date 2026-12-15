@@ -17,7 +17,7 @@ import { usdRate } from "@/lib/ai/models";
 import { createVoiceSession, endUserTestVoiceSessions, runningTestVoiceSession, saveDraftVoiceSettings, startVoiceTestConversation } from "@/lib/voice/service";
 import { isOpenAiVoiceModel, maxCallSeconds, resolveVoiceSettings, sentCallVoice, storedSpeech, versionModelId, type CallVoiceInfo, voiceCapabilities, voiceFormExtras, voiceMode, voiceModelLabel } from "@/lib/voice/settings";
 import { voiceLabAccess } from "@/lib/voice/lab";
-import { callFlowProblems, versionFlowFacts } from "@/lib/voice/flow-gate";
+import { callFlowProblems, playbookFlowFacts, versionFlowFacts } from "@/lib/voice/flow-gate";
 import { callFlowProblemsText } from "@/lib/voice/flow-support";
 import { translator } from "@/lib/i18n";
 import { deploymentCallLimitSec } from "@/lib/voice/socket-limits";
@@ -96,7 +96,7 @@ export async function startVoiceCallAction(input: { slug: string; versionId?: st
   // with Voice's sentence. An engine that follows only the standard steps keeps its path (lib/voice/flow-gate.ts).
   const target = versionId ? await versionFlowFacts(appDb, a.account.id, { id: versionId }) : await ensureDraftVersion(appDb, a.account.id);
   const flowProblems = target
-    ? callFlowProblems({ voiceSettings: target.voiceSettings, flow: "flow" in target ? target.flow : (target.playbook as { flow?: unknown } | null)?.flow }, engine)
+    ? callFlowProblems({ voiceSettings: target.voiceSettings, ...("flow" in target ? { flow: target.flow, fields: target.fields } : playbookFlowFacts(target.playbook)) }, engine)
     : null;
   if (flowProblems) return { ok: false, reason: "flow_not_on_calls", detail: callFlowProblemsText(flowProblems, translator("en")) };
   const conv = await startVoiceTestConversation(appDb, a.account.id, a.user.id, {

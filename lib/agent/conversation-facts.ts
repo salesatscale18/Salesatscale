@@ -22,7 +22,6 @@ import { marketTimezone } from "@/lib/markets/settings";
 import { sentDraftQuoteIds } from "@/lib/quotes/service";
 import { quoteNumberLabel, quoteRefLabel } from "@/lib/quotes/numbers";
 import { leadOfferCalls, offerHistory } from "./offer-records";
-import { amountsIncludeVat, beforeVat, includingVat, vatAlwaysMentioned, type VatSettings } from "@/lib/sales-core";
 import type { OfferOutcome } from "./offers";
 
 /** At most this many live quotes in the facts, newest first. */
@@ -35,9 +34,6 @@ export type FactQuoteLine = {
   charge: "one-time" | "monthly" | "yearly";
   /** The line's price as the quote states it (its total for the quantity), or null while the seller has to price it. */
   price: string | null;
-  /** The same in minor units, on the quote's list basis (`FactQuote.vat`), and its period (recurring lines). */
-  minor: number | null;
-  period: "month" | "year" | null;
 };
 
 export type FactQuote = {
@@ -60,14 +56,6 @@ export type FactQuote = {
   };
   /** "YYYY-MM-DD" in the quote market's time zone. */
   validUntil: string;
-  /**
-   * The quote version's VAT basis and totals in minor units (the totals include VAT; `*TaxMinor` is the VAT in each),
-   * for the V2 chat rendering (renderConversationFactsChat). The default rendering does not read it.
-   */
-  vat: {
-    pricesIncludeTax: boolean; taxRateBp: number; period: "month" | "year";
-    oneTimeTotalMinor: number; oneTimeTaxMinor: number; recurringTotalMinor: number; recurringTaxMinor: number;
-  };
 };
 
 export type FactOffer = {
@@ -159,17 +147,13 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
   const quoteFacts: FactQuote[] = [];
   for (const { q, v } of live) {
     const money = (m: number, period?: "month" | "year") => formatMoney(m, v.currency, period ? { period } : {});
-    const lines = lineRows.filter((l) => l.quoteVersionId === v.id).map((l): FactQuoteLine => {
-      const period = l.chargeType === "one_time" ? null : l.period === "year" ? "year" : "month";
-      return {
-        code: l.sku,
-        name: (l.catalogItemId ? plain.get(l.catalogItemId) : null) ?? l.name,
-        qty: l.qty,
-        charge: chargeOf(l.chargeType, l.period),
-        price: l.lineTotalMinor === null ? null : money(l.lineTotalMinor, period ?? undefined),
-        minor: l.lineTotalMinor, period,
-      };
-    });
+    const lines = lineRows.filter((l) => l.quoteVersionId === v.id).map((l): FactQuoteLine => ({
+      code: l.sku,
+      name: (l.catalogItemId ? plain.get(l.catalogItemId) : null) ?? l.name,
+      qty: l.qty,
+      charge: chargeOf(l.chargeType, l.period),
+      price: l.lineTotalMinor === null ? null : money(l.lineTotalMinor, l.chargeType === "one_time" ? undefined : l.period === "year" ? "year" : "month"),
+    }));
     const held = q.status === "awaiting_approval";
     const complete = lines.every((l) => l.price !== null);
     quoteFacts.push({
@@ -182,10 +166,6 @@ export async function leadFacts(db: Db, accountId: string, leadId: string): Prom
         discountPercent: v.discountBp / 100,
       },
       validUntil: localDateIso(v.validUntil, await tz(v.marketId)),
-      vat: {
-        pricesIncludeTax: v.pricesIncludeTax, taxRateBp: v.taxRateBp, period: v.recurringPeriod === "year" ? "year" : "month",
-        oneTimeTotalMinor: v.oneTimeTotalMinor, oneTimeTaxMinor: v.oneTimeTaxMinor, recurringTotalMinor: v.recurringTotalMinor, recurringTaxMinor: v.recurringTaxMinor,
-      },
     });
   }
 
@@ -230,28 +210,21 @@ const FORM_TEXT: Record<FactOrderForm["status"], string> = {
  * offer, no order form). A quote held for approval shows its lines without prices and no totals.
  */
 export function renderConversationFacts(f: ConversationFacts): string {
-  return renderFacts(f, (q, out) => {
-    out.push(`  Lines: ${q.lines.map((l) => `${l.qty} × ${l.code} (${l.name}), ${l.charge}: ${l.price ?? "priced by the seller"}`).join("; ")}.`);
-    const t = [
-      `today ${q.totals.todayIncludingVat ?? "to be priced by the seller"} including VAT`,
-      q.totals.recurringIncludingVat ? `recurring ${q.totals.recurringIncludingVat} including VAT` : "",
-      q.totals.discountPercent > 0 ? `discount ${q.totals.discountPercent}% off the one-time charges` : "",
-    ].filter(Boolean);
-    out.push(`  Totals: ${t.join("; ")}.`);
-  });
-}
-
-/** The facts block; `amounts` writes a quote's lines and totals when it is not held (a held quote: no amounts). */
-function renderFacts(f: ConversationFacts, amounts: (q: FactQuote, out: string[]) => void): string {
   const out: string[] = [];
   if (f.quotes.length) {
     out.push("Quotes (newest first):");
     for (const q of f.quotes) {
       out.push(`- ${q.number} v${q.version}. Status: ${STATUS_TEXT[q.status]}.${q.held ? "" : ` Valid until: ${q.validUntil}.`}`);
-      if (q.held) {
-        out.push(`  Lines: ${q.lines.map((l) => `${l.qty} × ${l.code} (${l.name}), ${l.charge}`).join("; ")}.`);
-        out.push("  Totals: not final until the seller approves.");
-      } else amounts(q, out);
+      out.push(`  Lines: ${q.lines.map((l) => `${l.qty} × ${l.code} (${l.name}), ${l.charge}${q.held ? "" : `: ${l.price ?? "priced by the seller"}`}`).join("; ")}.`);
+      if (q.held) out.push("  Totals: not final until the seller approves.");
+      else {
+        const t = [
+          `today ${q.totals.todayIncludingVat ?? "to be priced by the seller"} including VAT`,
+          q.totals.recurringIncludingVat ? `recurring ${q.totals.recurringIncludingVat} including VAT` : "",
+          q.totals.discountPercent > 0 ? `discount ${q.totals.discountPercent}% off the one-time charges` : "",
+        ].filter(Boolean);
+        out.push(`  Totals: ${t.join("; ")}.`);
+      }
     }
   }
   if (f.offers.length) {
@@ -263,74 +236,6 @@ function renderFacts(f: ConversationFacts, amounts: (q: FactQuote, out: string[]
     out.push(`Order form: for ${o.quote}, ${FORM_TEXT[o.status]}${o.outdated ? "; for an earlier quote or version" : ""}.${o.signed ? ` Order: signed, ${o.paid ? "paid" : "not paid yet"}.` : ""}`);
   }
   return out.length ? `## Facts of this conversation\n${out.join("\n")}` : "";
-}
-
-/**
- * One quote's amounts as the V2 chat says them (owner, 14 Dec 2026; P3 of the paid check), pure: the main basis is
- * the setting `amounts_said` (before VAT, the default; or including VAT), with the same conversion the chat's tool
- * results use (lib/sales-core beforeVat / includingVat on the line totals: never applied twice, a list on the other
- * basis is converted, a list already on it is taken as it is; the totals as price_logic has them: before VAT is the
- * stored total less its VAT, including VAT the stored total). `other`: the totals on the other basis (none with no VAT).
- */
-export function chatQuoteAmounts(q: FactQuote, s?: VatSettings): {
-  basis: "before VAT" | "including VAT" | null; lines: (string | null)[]; today: string | null; recurring: string | null;
-  other: { basis: "before VAT" | "including VAT"; today: string | null; recurring: string | null } | null;
-} {
-  const v = q.vat;
-  const money = (m: number, period?: "month" | "year") => formatMoney(m, q.currency, period ? { period } : {});
-  const complete = q.lines.every((l) => l.minor !== null);
-  if (v.taxRateBp <= 0) {
-    return {
-      basis: null, lines: q.lines.map((l) => l.price), other: null,
-      today: complete ? money(v.oneTimeTotalMinor) : null,
-      recurring: v.recurringTotalMinor > 0 ? money(v.recurringTotalMinor, v.period) : null,
-    };
-  }
-  const incl = amountsIncludeVat(s);
-  const totals = (including: boolean) => ({
-    today: complete ? money(including ? v.oneTimeTotalMinor : v.oneTimeTotalMinor - v.oneTimeTaxMinor) : null,
-    recurring: v.recurringTotalMinor > 0 ? money(including ? v.recurringTotalMinor : v.recurringTotalMinor - v.recurringTaxMinor, v.period) : null,
-  });
-  return {
-    basis: incl ? "including VAT" : "before VAT",
-    lines: q.lines.map((l) => (l.minor === null ? null : money(incl ? includingVat(l.minor, v) : beforeVat(l.minor, v), l.period ?? undefined))),
-    ...totals(incl),
-    other: { basis: incl ? "before VAT" : "including VAT", ...totals(!incl) },
-  };
-}
-
-/**
- * The facts as the V2 chat turn reads them (pure; owner, 14 Dec 2026, P3): as renderConversationFacts, except a quote's
- * amounts, which are in the basis the agent says (`amounts_said`), each labelled, with the other basis as one labelled
- * line ("(only if the buyer asks about VAT)" with `mention_vat` only_if_asked, the default; no bracket with always).
- * A quote with no VAT: its amounts as stored, with no VAT label. A held quote: as before (no amounts). Calls read the
- * default rendering (renderConversationFacts), unchanged.
- */
-export function renderConversationFactsChat(f: ConversationFacts, s?: VatSettings): string {
-  return renderFacts(f, (q, out) => {
-    const a = chatQuoteAmounts(q, s);
-    const label = a.basis ? ` (${a.basis})` : "";
-    out.push(`  Lines${label}: ${q.lines.map((l, i) => `${l.qty} × ${l.code} (${l.name}), ${l.charge}: ${a.lines[i] ?? "priced by the seller"}`).join("; ")}.`);
-    const t = [
-      `today ${a.today ?? "to be priced by the seller"}`,
-      a.recurring ? `recurring ${a.recurring}` : "",
-      q.totals.discountPercent > 0 ? `discount ${q.totals.discountPercent}% off the one-time charges` : "",
-    ].filter(Boolean);
-    out.push(`  Totals${label}: ${t.join("; ")}.`);
-    if (a.other) {
-      const o = [`today ${a.other.today ?? "to be priced by the seller"}`, a.other.recurring ? `recurring ${a.other.recurring}` : ""].filter(Boolean);
-      const head = `${a.other.basis === "including VAT" ? "Including VAT" : "Before VAT"} ${q.vat.taxRateBp / 100}%`;
-      out.push(`  ${head}${vatAlwaysMentioned(s) ? "" : " (only if the buyer asks about VAT)"}: ${o.join("; ")}.`);
-    }
-  });
-}
-
-/**
- * The chat rendering's figures for the reply figure check (pure): the amounts of quotes not held, in the block's bases
- * (renderConversationFactsChat), so a reply may restate what the block shows.
- */
-export function conversationFactsChatFigures(f: ConversationFacts, s?: VatSettings): unknown[] {
-  return f.quotes.filter((q) => !q.held).map((q) => chatQuoteAmounts(q, s));
 }
 
 /**
