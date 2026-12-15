@@ -46,7 +46,7 @@ beforeAll(async () => {
         ],
       },
       {
-        buyer: "A restaurant, one site.",
+        buyer: "A restaurant, one site. Start with 3 sensors.",
         rounds: [
           () => ({ content: [use("ia-3a", "update_deal_state", deal(true, { updates: [{ key: "business_type", value: "Restaurant", provenance: "buyer" }, { key: "sites", value: "1", provenance: "buyer" }] }))] }),
           () => ({ content: [use("ia-3b", "check_fit", { lines: SMALL, sites: 1 })] }),

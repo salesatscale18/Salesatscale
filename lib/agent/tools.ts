@@ -37,6 +37,10 @@ import { applyAgentUpdates, approvedFacts, rankFacts, readDealState } from "./se
 import { deriveStage } from "./core/stage";
 import { loadStageFacts } from "./core/stage-facts";
 import { PRICES_WITHHELD_ASKED_ONCE, pricesHeldByAsk, type PriceAsks } from "./v2/price-ask";
+import { QTY_ASSUMED_KEY, QUANTITY_NOT_GIVEN, quantityNext, qtyAskedKey, qtyAssumedKey, ungroundedQuantities, type QtyItem } from "./v2/quote-quantities";
+import { quoteQtySourceOf } from "@/lib/catalog/quote-qty";
+import { dealItemCounts } from "@/lib/leads/deal-estimate";
+import type { BuyerLine, QuantityLine } from "@/lib/voice/quote-quantities";
 import { priceGateStep } from "./core/flow-engine";
 import { resolveFlow } from "@/lib/sales-core/flow";
 import { DEFAULT_PLAYS } from "./core/plays";
@@ -319,6 +323,12 @@ export type ToolContext = {
   chatPriceAsks?: PriceAsks;
   /** A chat turn on V2 (lib/agent/v2/switch.ts): the stage counts each step's own questions (core/stage.ts `stepQuestions`). Never on a call. */
   stepQuestions?: boolean;
+  /**
+   * V2 chat turns only (lib/agent/turn.ts; never a call turn, never the old chat path): create_quote checks that every
+   * line's quantity has a source (lib/agent/v2/quote-quantities.ts; design 2B). Absent: create_quote as before, byte for
+   * byte (calls keep their own guard, lib/voice/quote-quantities.ts).
+   */
+  chatQuantities?: boolean;
 };
 
 /** Data read once per turn. Create one per turn (never share across turns). */
@@ -526,6 +536,9 @@ function factsOf(ctx: ToolContext) {
 }
 
 export type ToolResult = { outcome: "ok" | "refused" | "failed"; rule?: string; result: Record<string, unknown> };
+
+/** create_quote's refusal for a "Must have" field still unknown after two asks (design 2C). */
+export const MUST_HAVE_MISSING = "Must-have field missing";
 
 const refuse = (rule: string, extra: Record<string, unknown> = {}): ToolResult => ({
   outcome: "refused",
@@ -772,6 +785,82 @@ export function resultForModel(result: Record<string, unknown>): Record<string, 
   void _r;
   void _t;
   return rest;
+}
+
+/**
+ * The chat's quantity guard (ctx.chatQuantities only): the lines whose quantity has no source refuse the quote, with
+ * every such item and the next action (lib/agent/v2/quote-quantities.ts), and the app counts one ask per item and per
+ * real chance to answer (`_qty_asked_<SKU>`, as update_deal_state's `asked`: core/facts.ts repeatAskCounts). Passing:
+ * the quantities quoted on a stated assumption (`assumed` "quantity:<SKU>", after two asks), kept under
+ * `_qty_assumed_<SKU>`.
+ */
+async function chatQuantityCheck(ctx: ToolContext, lines: readonly Line[], assumedArg: unknown): Promise<{ refusal: ToolResult } | { assumed: { field: string; value: string }[] }> {
+  const [deal, pricing, rows] = await Promise.all([
+    readDealState(ctx.db, ctx.accountId, ctx.leadId),
+    pricingOf(ctx),
+    ctx.db.select({ body: messages.body, actor: messages.actor, createdAt: messages.createdAt }).from(messages)
+      .where(and(eq(messages.accountId, ctx.accountId), eq(messages.conversationId, ctx.conversationId), inArray(messages.actor, ["buyer", "agent"])))
+      .orderBy(asc(messages.createdAt)),
+  ]);
+  const catalog = pricing.catalog;
+  if (!catalog) return { assumed: [] };
+  const fields = deal?.fields ?? {};
+  const recurring = new Set((pricing.priceList?.entries ?? []).filter((e) => e.recurringCharged).map((e) => e.sku));
+  const items = new Map<string, QtyItem>(catalog.items.map((i) => [i.sku, {
+    name: i.plainName?.trim() || i.name,
+    source: quoteQtySourceOf({ sku: i.sku, quoteQty: i.quoteQty, kind: i.kind, recurring: recurring.has(i.sku) || i.chargeType === "recurring" }, catalog.rules, catalog.autoAdd),
+  }]));
+  // A deal field that counts an item (dealItemCounts). An item charged per site is not counted from the site count
+  // there: "one per site" is the item's own setting, never read from its unit.
+  const counts = dealItemCounts({
+    fields: ctx.playbook.fields, values: fields, autoAdd: catalog.autoAdd, sold: new Set(catalog.items.map((i) => i.sku)),
+    items: catalog.items.map((i) => (i.unit === "site" ? { ...i, unit: "" } : i)),
+  });
+  const conv: QuantityLine[] = rows.map((r) => ({ role: r.actor, text: r.body ?? "" }));
+  const buyerLines: BuyerLine[] = conv.flatMap((l, i) => (l.role === "buyer" ? [{ text: l.text, after: i > 0 && conv[i - 1].role === "agent" ? conv[i - 1].text : null }] : []));
+  const num = (v: string | undefined) => {
+    const n = Number(String(v ?? "").trim());
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  const asked = new Map(lines.map((l) => [l.sku, num(fields[qtyAskedKey(l.sku)]?.value) ?? 0]));
+  // This call's declared quantities, and the ones quoted on an assumption before.
+  const declared = new Map<string, number>();
+  if (Array.isArray(assumedArg)) {
+    for (const a of assumedArg) {
+      const { key, value } = (a && typeof a === "object" ? a : {}) as Record<string, unknown>;
+      if (typeof key !== "string" || !key.trim().startsWith(QTY_ASSUMED_KEY)) continue;
+      const n = num(typeof value === "string" ? value : String(value ?? ""));
+      if (n !== null) declared.set(key.trim().slice(QTY_ASSUMED_KEY.length).trim().toUpperCase(), n);
+    }
+  }
+  const assumed = new Map<string, number>();
+  for (const l of lines) {
+    const before = num(fields[qtyAssumedKey(l.sku)]?.value);
+    const now = declared.get(l.sku.toUpperCase());
+    if (now !== undefined) assumed.set(l.sku, now);
+    else if (before !== null) assumed.set(l.sku, before);
+  }
+  const check = { lines, items, buyerLines, convLines: conv, sites: counts.sites ?? null, fieldCounts: counts.counts, assumed, asked };
+  const open = ungroundedQuantities(check);
+  if (open.length) {
+    // One counted ask per item and per real chance to answer since the last one (no buyer line since: the same ask).
+    const write: Record<string, string> = {};
+    for (const x of open) {
+      const was = asked.get(x.sku) ?? 0;
+      const at = Date.parse(fields[qtyAskedKey(x.sku)]?.updatedAt ?? "");
+      const since = Number.isFinite(at) ? rows.filter((r) => r.actor === "buyer" && r.createdAt.getTime() > at).map((r) => r.body ?? "") : [];
+      if (was === 0 || repeatAskCounts(since)) write[qtyAskedKey(x.sku)] = String(was + 1);
+    }
+    if (Object.keys(write).length) await applyAgentUpdates(ctx.db, ctx.accountId, ctx.leadId, ctx.playbook, [], { qty: write });
+    return { refusal: refuse(QUANTITY_NOT_GIVEN, { items: [...new Set(open.map((x) => x.name))], next: quantityNext(open) }) };
+  }
+  // Passed: the lines that passed only on an assumption are quoted on it (kept for a later quote with the same number).
+  const onAssumption = lines.filter((l) => assumed.has(l.sku) && (asked.get(l.sku) ?? 0) >= 2
+    && ungroundedQuantities({ ...check, lines: [l], assumed: new Map() }).length > 0);
+  if (onAssumption.length) {
+    await applyAgentUpdates(ctx.db, ctx.accountId, ctx.leadId, ctx.playbook, [], { qty: Object.fromEntries(onAssumption.map((l) => [qtyAssumedKey(l.sku), String(l.qty)])) });
+  }
+  return { assumed: onAssumption.map((l) => ({ field: `quantity: ${items.get(l.sku)?.name ?? l.sku}`, value: String(l.qty) })) };
 }
 
 export async function runTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolResult> {
@@ -1118,6 +1207,10 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
             : "Ask once more, in different words, in one short question, and record it with update_deal_state asked. If the buyer still does not say, quote on an assumption.",
         });
       }
+      // "If the buyer does not answer" (design 2C): a field the company marked "Must have" is never quoted on an
+      // assumption. Data only (no sentence: the call's wording is Voice's); a playbook with no field marked never gets here.
+      const mustHave = missing.filter((f) => f.ifNoAnswer === "must_have");
+      if (mustHave.length) return refuse(MUST_HAVE_MISSING, { missing: mustHave.map((f) => f.label) });
       const given = new Map<string, string>();
       if (Array.isArray(args.assumed)) {
         for (const a of args.assumed) {
@@ -1139,6 +1232,19 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       }
       assumedNow = missing.map((f) => ({ field: f.label, value: given.get(f.key)! }));
     }
+    // V2 chat only: every line's quantity has a source (design 2B); calls and the old chat path never run this.
+    if (ctx.chatQuantities && !(typeof args.offer === "string" && args.offer.trim())) {
+      const q = await chatQuantityCheck(ctx, lines, args.assumed);
+      if ("refusal" in q) return q.refusal;
+      assumedNow = [...assumedNow, ...q.assumed];
+    }
+    // V2 chat only: an `assumed` entry that is neither a missing field nor a quantity was not used: say so (P7b).
+    const ignoredAssumed = ctx.chatQuantities && Array.isArray(args.assumed)
+      ? args.assumed.flatMap((a) => {
+        const key = a && typeof a === "object" && typeof (a as { key?: unknown }).key === "string" ? (a as { key: string }).key.trim() : "";
+        return key && !key.startsWith(QTY_ASSUMED_KEY) && !missing.some((f) => f.key === key) ? [key] : [];
+      })
+      : [];
     const pct = typeof args.discount_percent === "number" ? args.discount_percent : 0;
     let sites = typeof args.sites === "number" ? args.sites : undefined;
     let removeAsked = Array.isArray(args.remove_auto_added)
@@ -1298,6 +1404,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
         ...(bound && offer ? { offer_bound: { offer_id: offer.id, lines: bound.lines, sites: offer.sites ?? null, restored_lines: bound.restored } } : {}),
         ...(headline ? { headline } : {}),
         ...(assumedNow.length ? { quoted_on_assumption: assumedNow } : {}),
+        ...(ignoredAssumed.length ? { ignored_assumed: ignoredAssumed } : {}),
         ...(tierNext ?? {}),
         message: (awaiting
           ? exception

@@ -64,7 +64,8 @@ export type PlaybookRowsInput = {
    * `step`: the question's home step (steps manager WP4), sent only by the step editor's save and by storedRowsInput;
    * absent: the save keeps the stored home of the row with that key (lib/agent/playbook-save.ts buildRowsDraft).
    */
-  fields: { key?: string; label: string; stage: string; example?: string; hint?: string; step?: string }[];
+  /** `ifNoAnswer`: "If the buyer does not answer" (design 2C); absent: the save keeps the stored value of the row with that key. */
+  fields: { key?: string; label: string; stage: string; example?: string; hint?: string; step?: string; ifNoAnswer?: string }[];
   objections: { objection: string; answer: string; source?: string }[];
   /** The older single limit ("Discount without approval"); used only when the form sent no offers rows. */
   maxDiscount: string;
@@ -385,7 +386,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
   else if (goal.length > 1000) errors.goal = "Use 1,000 characters or fewer.";
 
   const fieldRows = input.fields
-    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "", step: typeof r.step === "string" ? r.step.trim().slice(0, 40) : "" }))
+    .map((r, i) => ({ i, key: r.key?.trim() ?? "", label: r.label.trim(), stage: r.stage.trim(), example: r.example?.trim() ?? "", hint: r.hint?.trim() ?? "", step: typeof r.step === "string" ? r.step.trim().slice(0, 40) : "", ifNoAnswer: typeof r.ifNoAnswer === "string" ? r.ifNoAnswer.trim() : "" }))
     .filter((r) => r.label || r.example);
   // Existing keys first, so a new row never takes the key of a row below it.
   const used = new Set<string>();
@@ -403,6 +404,7 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
     labels.add(sameText(r.label));
     if (!(STAGES as readonly string[]).includes(r.stage)) { errors[`${at}.stage`] = "Choose when this is needed."; continue; }
     if (r.example.length > 200) { errors[`${at}.example`] = "Use 200 characters or fewer."; continue; }
+    if (r.ifNoAnswer && r.ifNoAnswer !== "assume" && r.ifNoAnswer !== "must_have") { errors[`${at}.ifNoAnswer`] = "Choose what happens from the list."; continue; }
     let key = r.key;
     if (!key) {
       const base = fieldKey(r.label).slice(0, 36);
@@ -416,6 +418,8 @@ export function parsePlaybookRows(input: PlaybookRowsInput): { ok: true; value: 
       ...(r.example ? { example: r.example } : {}),
       // A home step (WP4): never on an order-form field (its home is the Order form step).
       ...(r.step && r.stage !== "before_order_form" ? { step: r.step } : {}),
+      // "If the buyer does not answer" (2C): only on a field needed for the quote; the default ("assume") is not stored.
+      ...(r.ifNoAnswer === "must_have" && r.stage === "before_quote" ? { ifNoAnswer: "must_have" as const } : {}),
     });
   }
   if (fields.length > 30) errors.fields = "Use 30 fields or fewer.";
