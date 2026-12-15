@@ -264,8 +264,8 @@ export type SameMeaningResult = {
   stats: SameMeaningStats;
 };
 
-/** Runs `tasks` at most `limit` at a time. */
-async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
+/** Runs `tasks` at most `limit` at a time (also used by the speaker-roles check). */
+export async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
   const out: T[] = new Array(tasks.length);
   let next = 0;
   const worker = async () => {
@@ -278,9 +278,9 @@ async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]>
   return out;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, what = "same-meaning check"): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([p, new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error("same-meaning check: timeout")), ms); })])
+  return Promise.race([p, new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what}: timeout`)), ms); })])
     .finally(() => clearTimeout(timer));
 }
 

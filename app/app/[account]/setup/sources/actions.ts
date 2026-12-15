@@ -13,7 +13,8 @@ import {
   addCall, addFile, addNote, addWebsite, deleteSource, markWebsiteForReread, readWebsite, renameSource, SourceInputError, updateCall, updateFile, updateNote, updateWebsite,
   type UploadedFile,
 } from "@/lib/sources/service";
-import { finishCallRecording, retryRecording, setRepSpeaker, SetupBudgetExceeded, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
+import { finishCallRecording, retryRecording, setCallSpeakerSide, SetupBudgetExceeded, startCallRecording, transcribeRecording } from "@/lib/sources/recording-service";
+import { SPEAKER_SIDES, type SpeakerSide } from "@/lib/sources/speaker-roles";
 import { gatewayTranscriber } from "@/lib/sources/transcriber";
 import { approveSource } from "@/lib/pipeline/service";
 
@@ -247,13 +248,18 @@ export async function renameSourceAction(_prev: FormState, form: FormData): Prom
   back(a.account.slug, { done: "renamed" }, `${page(a.account.slug)}/${id}`);
 }
 
-/** Who is the rep in a transcribed recording (the other speaker becomes the buyer). */
-export async function setRepSpeakerAction(form: FormData) {
+/**
+ * One speaker's side in any call, pasted or recorded (rep, buyer, or "unknown" for not sure). The analysis never
+ * overrides it. On a recording, a rep (or a buyer of two) relabels the transcript as "Who is the rep?" did (setCallSpeakerSide).
+ */
+export async function setSpeakerRoleAction(form: FormData) {
   const a = await requireAccount(str(form, "slug"));
   const id = str(form, "sourceId");
-  const rep = Number(str(form, "rep"));
-  if (!isUuid(id) || !(await setRepSpeaker(appDb, a.account.id, id, rep))) back(a.account.slug, { error: "missing" });
-  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.edited", targetType: "source", targetId: id, details: { kind: "call", rep } });
+  const side = str(form, "side") as SpeakerSide;
+  const r = isUuid(id) && SPEAKER_SIDES.includes(side) ? await setCallSpeakerSide(appDb, a.account.id, id, str(form, "label"), side) : null;
+  if (!r) back(a.account.slug, { error: "missing" });
+  // The speaker by number, not its label (a label can be a person's name).
+  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "source.edited", targetType: "source", targetId: id, details: { kind: "call", speaker: r.index + 1, side } });
   back(a.account.slug, { done: "saved" }, `${page(a.account.slug)}/${id}`);
 }
 

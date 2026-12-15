@@ -38,15 +38,6 @@ const W1 = {
   before: "- One question per message, at the end, and only one that changes what you recommend or quote. Until the order form is sent, end with that question or a clear next step.",
   after: "- Questions. In most cases one or two questions in a message is right; two only when they belong together (the same topic, such as two facts the quote needs). A short fact or an answer can come with the question, as long as the message stays short enough for a natural sales chat. Ask only what changes what you recommend or quote. What \"Stage now\" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.",
 };
-/**
- * Questions in one message as a setting ("Write your own", owner-approved wording, 15 Dec 2026): the default
- * questions_per_message "one" replaces W1's packing sentences with its own (lib/agent/v2/said-settings.ts); put back
- * before W1, so the hashes below still prove these are the only differences.
- */
-const W12 = {
-  before: W1.after,
-  after: "- Questions. One question in a message, at the end; anything else that is open waits for a later message. A short fact or an answer can come before the question, as long as the message stays short enough for a natural sales chat. Ask only what changes what you recommend or quote. What \"Stage now\" or a result lists as open is the whole picture, not an order to ask it all at once: you choose what to ask now. Until the order form is sent, end with a question or a clear next step.",
-};
 const W2 = (and: string, comma: string) => ({
   before: `Now: ask for ${and} in your own words, saying it is so you can give the price.`,
   after: `Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: ${comma}).`,
@@ -62,7 +53,7 @@ const putBack = (text: string, w: { before: string; after: string }): string => 
 const lessPrinciple = (stable: string): string => {
   expect(stable.split(PRINCIPLE)).toHaveLength(2);
   expect(stable).toContain(`${TOOL_RESULTS_LINE}\n${PRINCIPLE}\n\n## Before you act\n`);
-  return putBack(putBack(stable.replace(`\n${PRINCIPLE}`, ""), W12), W1);
+  return putBack(stable.replace(`\n${PRINCIPLE}`, ""), W1);
 };
 const seller = { tradeName: "Acme", currency: "ILS", languages: ["en", "he"] };
 const pb = defaultPlaybook("Acme", 500);

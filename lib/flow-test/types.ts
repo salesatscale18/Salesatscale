@@ -65,7 +65,7 @@ export type FlowTestProgress = {
 export type FlowTestSeverity = "blocker" | "warning" | "suggestion";
 
 /** Where the admin fixes a finding ("Fix it there"). `null` target: nothing for the company to change. */
-export type FlowTestFixTarget = "knowledge" | "flow" | "asks" | "prices_quote" | "agent" | "catalog" | "price_lists" | "offers" | "order_form" | null;
+export type FlowTestFixTarget = "knowledge" | "flow" | "asks" | "prices_quote" | "catalog" | "price_lists" | "offers" | "order_form" | null;
 
 /** The objective checks of the design (section D2), by number. */
 export type FlowTestCheckId =
@@ -134,8 +134,6 @@ export type FlowTestReport = {
   partial: boolean;
   /** voiceRunsFlows(voiceSettings) was ok: calls follow the same rules. */
   callsCovered: boolean;
-  /** Settings the checks did not judge because the company wrote its own text ("your own text, not checked"); absent: none. */
-  notChecked?: { setting: string; reason: "own_text" }[];
 };
 
 export type FlowTestStatus = "queued" | "running" | "done" | "failed" | "cancelled";

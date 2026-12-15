@@ -42,7 +42,6 @@ export function fixHref(base: string, target: FlowTestFixTarget): string | null 
     case "flow": return `${base}/setup/playbook`;
     case "asks": return `${base}/setup/playbook/asks`;
     case "prices_quote": return `${base}/setup/playbook/close`;
-    case "agent": return `${base}/setup/playbook/agent`;
     case "offers": return `${base}/setup/playbook/offers`;
     case "catalog": return `${base}/setup/catalog`;
     case "price_lists": return `${base}/setup/price-lists`;

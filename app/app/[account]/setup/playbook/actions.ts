@@ -13,7 +13,7 @@ import { flowEditEnabled } from "@/lib/agent/flow-edit";
 import { flowCheckText, questionNoteText, stepSaveErrorText } from "@/lib/agent/flow-view";
 import { t } from "@/lib/i18n";
 import { ensureDraftVersion } from "@/lib/agent/service";
-import { AGENT_SETTINGS, mergePricesQuoteSettings, mergeSalesSettings, settingTextsOf } from "@/lib/agent/sales-settings";
+import { mergePricesQuoteSettings } from "@/lib/agent/sales-settings";
 import { autoNameModel } from "@/lib/agent/names-auto";
 import { cookies } from "next/headers";
 import { HANDOFF_NOTICE_COOKIE, HANDOFF_NOTICE_MAX_AGE, withDismissed } from "@/lib/agent/handoff-notice";
@@ -113,27 +113,6 @@ export async function saveSalesSettingsAction(slug: string, raw: unknown): Promi
   await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
   revalidatePath(playbookPath(a.account.slug), "layout");
   return { ok: true, version: current.version };
-}
-
-/** The Agent screen's settings save: done (with the draft's version number and the own texts as stored), or refused with errors keyed `settings.<key>`. */
-export type AgentSettingsSaveResult = { ok: true; version: number; texts: Record<string, string> } | { ok: false; errors: PlaybookErrors };
-
-/**
- * Saves the Agent screen's settings (AGENT_SETTINGS: questions_per_message) and their own texts ("Write your own")
- * into the draft through saveDraftSalesSettings (mergeSalesSettings first: only these keys, a ready option drops its
- * text, an own text is checked: required, at most its max, one line, no amount or percentage). Settings and texts the
- * section does not show, and the rest of the playbook, are left as stored. Same access check and audit as the row save.
- */
-export async function saveAgentSettingsAction(slug: string, raw: unknown, rawTexts: unknown): Promise<AgentSettingsSaveResult> {
-  const a = await requireAccount(String(slug ?? ""));
-  const current = await ensureDraftVersion(appDb, a.account.id);
-  const merged = mergeSalesSettings((current.playbook as { settings?: unknown }).settings, settingTextsOf(current.playbook), raw, rawTexts, AGENT_SETTINGS);
-  if (!merged.ok) return { ok: false, errors: merged.errors };
-  const r = await saveDraftSalesSettings(appDb, a.account.id, merged.value, merged.texts);
-  if (!r.ok) return { ok: false, errors: r.errors };
-  await writeAudit(appDb, actorOf(a), { accountId: a.account.id, action: "agent.playbook_saved" });
-  revalidatePath(playbookPath(a.account.slug), "layout");
-  return { ok: true, version: current.version, texts: Object.fromEntries(AGENT_SETTINGS.filter((k) => merged.texts[k] !== undefined).map((k) => [k, merged.texts[k]])) };
 }
 
 /** A step's save from Conversation flow: done (with the flow check's notes), or refused with errors keyed by field. */

@@ -16,7 +16,6 @@ import { mayDeleteRecordings } from "@/lib/voice/recording-playback";
 import { seesPlatformDetails } from "@/lib/auth/display";
 import { llmConfigured } from "@/lib/agent/llm";
 import { getConversation, getDealState, listTestConversations, listVersions, makeLiveCallsProblem, takesCalls } from "@/lib/agent/service";
-import { ownTextSettingTitles } from "@/lib/agent/sales-settings";
 import { conversationView } from "@/lib/agent/conversation";
 import { nextBuyerText, SCENARIOS, scenarioById } from "@/lib/agent/scenarios";
 import { conversationScenarioCheck } from "@/lib/agent/scenario-results";
@@ -136,11 +135,6 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
   const usageHref = `${base}/settings`;
   const waWindow = onWhatsapp && conv && conv.status !== "closed" ? await conversationWindow(appDb, account.id, conv.id) : null;
   const draft = versions.find((v) => v.status === "draft");
-  // A version that says a setting in the company's own words: a reminder at Make live to try it here first (no lock).
-  const ownTextNote = (id: string) => {
-    const titles = ownTextSettingTitles(versions.find((x) => x.id === id)?.playbook);
-    return titles.length ? t("lab.own_text_reminder", { settings: titles.join(", ") }) : null;
-  };
   const scenario = conv?.isTest ? scenarioById(conv.scenario) : null;
   // V2 (every chat since 4 Dec 2026; lib/agent/v2/switch.ts): what the model actually read each turn (the per-turn
   // context and each result's V2 view; lib/agent/v2/trace.ts), shown next to the stored results. Turns without a
@@ -442,7 +436,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
         <span className="lab-badge"><Icon name="flask-conical" />{t("lab.badge")}</span>
         <div className="sas-page-head__actions">
           <a className={buttonClass("secondary")} href={`${base}/setup/playbook`}><Icon name="scroll-text" />{t("lab.edit_playbook")}</a>
-          {draft ? <SaveVersionDialog slug={account.slug} draftVersion={draft.version} name={draft.changeNote} blocked={draftVsLive === 0 ? t("lab.save_off") : null} ownTextNote={ownTextNote(draft.id)} /> : null}
+          {draft ? <SaveVersionDialog slug={account.slug} draftVersion={draft.version} name={draft.changeNote} blocked={draftVsLive === 0 ? t("lab.save_off") : null} /> : null}
         </div>
       </header>
       <nav className="lab-modes" aria-label={t("lab.modes")}>
@@ -758,7 +752,7 @@ export default async function TestLabPage({ params, searchParams }: { params: Pr
             <div className="lab-fold__inner sas-stack-4">
               {versions.length === 0 ? <span className="sas-small">{t("lab.no_draft")}</span> : null}
               <VersionsList
-                slug={account.slug} versions={versions} lab={lab} day={day} changesFromLive={draftVsLive} unsaved={unsavedChanges} ownTextNote={(v) => ownTextNote(v.id)}
+                slug={account.slug} versions={versions} lab={lab} day={day} changesFromLive={draftVsLive} unsaved={unsavedChanges}
                 // Model and effort for platform admins only (live review 7.1.3).
                 detail={showModel || badges ? (v) => {
                   const row = versions.find((x) => x.id === v.id)!;

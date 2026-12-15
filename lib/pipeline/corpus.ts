@@ -124,9 +124,16 @@ export const PLAYBOOK_OUTPUT_TOKENS = THINKING_TOKENS + 6_500;
  */
 export const PLAYBOOK_INSTRUCTION_TOKENS = 2_850;
 
-/** "same_meaning": the check after stage 2 on the light model (same-meaning.ts), at its most pairs. */
-export type StageEstimate = { stage: "facts" | "playbook" | "same_meaning"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };
+/**
+ * "same_meaning": the check after stage 2 on the light model (same-meaning.ts), at its most pairs. "speaker_roles": the
+ * check before stage 1 on the light model (speaker-roles.ts), every vote at its max_tokens.
+ */
+export type StageEstimate = { stage: "speaker_roles" | "facts" | "playbook" | "same_meaning"; model: string; calls: number; usage: Required<TokenUsage>; costMicros: number };
 export type AnalysisEstimate = { stages: StageEstimate[]; tokens: number; costMicros: number };
+
+/** The confirm screen's "It makes N AI requests": the main model's requests only (the light model's small checks are left out; their cost is in the total). */
+export const mainRequestCount = (e: Pick<AnalysisEstimate, "stages">) =>
+  e.stages.filter((st) => st.stage !== "same_meaning" && st.stage !== "speaker_roles").reduce((x, st) => x + st.calls, 0);
 
 const zero = (): Required<TokenUsage> => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 });
 const total = (u: Required<TokenUsage>) => u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.cacheWrite1hTokens;
@@ -163,6 +170,8 @@ export function estimateAnalysis(p: {
   model: string;
   /** The light model of the same-meaning check after stage 2; left out: the check is not estimated. */
   lightModel?: string;
+  /** The speaker-roles check before stage 1 (on lightModel, only when stage 1 runs): its votes and their tokens at most. */
+  speakerRoles?: { calls: number; inputTokens: number; outputTokens: number };
   prices?: Record<string, ModelPrice>;
 }): AnalysisEstimate {
   const factsTokens = p.factsCorpusTokens ?? p.corpusTokens;
@@ -173,6 +182,10 @@ export function estimateAnalysis(p: {
   const cacheCorpus = shared && p.runFacts && p.runPlaybook && !large && !factsLarge;
   const stages: StageEstimate[] = [];
   let newFactTokens = 0;
+  if (p.runFacts && p.lightModel && p.speakerRoles && p.speakerRoles.calls > 0) {
+    const r = { ...zero(), inputTokens: p.speakerRoles.inputTokens, outputTokens: p.speakerRoles.outputTokens };
+    stages.push({ stage: "speaker_roles", model: p.lightModel, calls: p.speakerRoles.calls, usage: r, costMicros: estimateCostMicros(p.lightModel, r, p.prices) ?? 0 });
+  }
   if (p.runFacts) {
     const u = zero();
     if (factsLarge) {

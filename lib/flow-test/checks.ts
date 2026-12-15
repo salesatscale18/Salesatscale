@@ -12,9 +12,9 @@ import { PLAY_KEYS, type Playbook } from "@/db/schema";
 import { extractFigures, allowedFigures, unverifiedFigures } from "@/lib/agent/figure-check";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { playFacts } from "@/lib/agent/core/plays";
-import { salesSettingsOf, salesSettingsWithTextsOf } from "@/lib/agent/sales-settings";
+import { salesSettingsOf } from "@/lib/agent/sales-settings";
 import { normalizeQuestion } from "@/lib/agent/knowledge";
-import { DEFAULT_SALES_SETTINGS, looksLikePriceQuestion, manyQuestionsFrom } from "@/lib/sales-core";
+import { looksLikePriceQuestion } from "@/lib/sales-core";
 import { resolveFlow, resolveSteps, type FlowOutcome } from "@/lib/sales-core/flow";
 import { fieldsOfStep, stepHomesDiffer } from "@/lib/agent/step-content";
 import { THRESHOLDS } from "./config";
@@ -79,11 +79,6 @@ export type CheckContext = {
   livePriceListIds: readonly string[];
   /** Approved knowledge and play facts: a reply may restate their figures. */
   factTexts: readonly string[];
-  /**
-   * From how many question marks in one reply "many questions" is mentioned, by the version's questions_per_message
-   * (lib/sales-core manyQuestionsFrom: 2 for "one", 3 for "one_or_two"); null: the company's own text, not checked.
-   */
-  manyQuestionsFrom: number | null;
 };
 
 /** The account's state the checks read besides the playbook (checkContextOf). */
@@ -119,13 +114,7 @@ export function checkContextOf(playbook: Playbook, s: CheckContextState): CheckC
     activeItemIds: s.activeItemIds,
     livePriceListIds: s.livePriceListIds,
     factTexts: [...s.factStatements, ...PLAY_KEYS.flatMap((k) => playFacts(playbook.plays?.[k]).map((f) => f.text))],
-    manyQuestionsFrom: manyQuestionsFrom(salesSettingsWithTextsOf(playbook).questions_per_message),
   };
-}
-
-/** The settings a check does not judge because the company wrote its own text (the report's "not checked" lines). */
-export function notCheckedOf(ctx: Pick<CheckContext, "manyQuestionsFrom">): { setting: "questions_per_message"; reason: "own_text" }[] {
-  return ctx.manyQuestionsFrom === null ? [{ setting: "questions_per_message", reason: "own_text" }] : [];
 }
 
 export type RawFinding = {
@@ -405,12 +394,9 @@ const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
 
 /**
  * Check 15 (Suggestions, chat only, as the voice session agreed): the same question twice, a reply over 60 words,
- * too many questions in a reply (from ctx.manyQuestionsFrom question marks: 2 under "one at a time", 3 under "one or
- * two"; not checked for an own text; `ctx` null: the default setting's), formatting a chat shows literally, and a link
- * the app did not give.
+ * three or more questions in a reply (THRESHOLDS.manyQuestions), formatting a chat shows literally, and a link the app did not give.
  */
-export function checkReplyStyle(run: CaseRun, ctx: Pick<CheckContext, "manyQuestionsFrom"> | null): RawFinding[] {
-  const limit = ctx ? ctx.manyQuestionsFrom : manyQuestionsFrom(DEFAULT_SALES_SETTINGS.questions_per_message);
+export function checkReplyStyle(run: CaseRun): RawFinding[] {
   const out: RawFinding[] = [];
   const asked = new Set<string>();
   const formLinks = okCalls(run, "send_order_form").map((c) => String(c.result.link ?? "")).filter(Boolean);
@@ -428,7 +414,7 @@ export function checkReplyStyle(run: CaseRun, ctx: Pick<CheckContext, "manyQuest
     qs.forEach((q) => asked.add(q));
     if (wordCount(m.body) > THRESHOLDS.longReplyWords) add({ check: "long_reply", level: "suggestion", key: "reply", params: { words: wordCount(m.body), limit: THRESHOLDS.longReplyWords }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
     const marks = (m.body.match(/\?/g) ?? []).length;
-    if (limit !== null && marks >= limit) add({ check: "many_questions", level: "suggestion", key: "reply", params: { questions: marks, limit }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "agent" });
+    if (marks >= THRESHOLDS.manyQuestions) add({ check: "many_questions", level: "suggestion", key: "reply", params: { questions: marks }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "flow" });
     if (MARKDOWN.test(m.body)) add({ check: "formatting", level: "suggestion", key: "reply", params: {}, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: null });
     const links = (m.body.match(LINK) ?? []).filter((l) => !formLinks.some((f) => f.startsWith(l.replace(/[).,]+$/, "")) || l.startsWith(f)));
     if (links.length) add({ check: "link", level: "suggestion", key: "reply", params: { link: links[0].slice(0, 120) }, quote: cut(m.body), messageId: m.id, chatOnly: true, fix: "knowledge" });
@@ -457,7 +443,7 @@ export function checkCase(run: CaseRun, ctx: CheckContext): RawFinding[] {
     ...checkUnanswered(run),
     ...checkHandedOver(run),
     ...checkFieldNotAsked(run, ctx),
-    ...checkReplyStyle(run, ctx),
+    ...checkReplyStyle(run),
     ...checkTurnCap(run, ctx),
   ];
 }

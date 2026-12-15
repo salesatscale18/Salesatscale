@@ -38,11 +38,12 @@ export const THRESHOLDS = {
   otherStep: 4,
   /** A reply over this many words is long (chat only). */
   longReplyWords: 60,
-  // "Many questions" has no constant: it reads the company's questions_per_message (lib/sales-core manyQuestionsFrom).
+  /** A reply with this many question marks or more is mentioned (a Suggestion; one or two connected questions are fine). */
+  manyQuestions: 3,
 } as const;
 
 /** Changes when a check changes, so older results read as out of date. */
-export const CHECKS_VERSION = "t1.3";
+export const CHECKS_VERSION = "t1.2";
 
 /** The scenario value of a flow-test chat: "flow:<run id>:<case id>". */
 export const FLOW_SCENARIO_PREFIX = "flow:";

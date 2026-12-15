@@ -4,8 +4,8 @@
     "normal_path": {
       "title": "Details, recommendation confirmed, check_fit, create_quote, order form sent",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -22,9 +22,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "e7045c32b63e14d8",
-            "1ebe253eb33f04ec"
+            "c8e77c8d8a5b4673",
+            "2826b6fffc3c4d8a",
+            "5b5c40f958d6123c"
           ],
           "calls": [
             "update_deal_state",
@@ -108,10 +108,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "92d6c83ab386cd0f",
-            "02cfab061198d105",
-            "29d12fbd8aa4c128"
+            "2d7a3caf28c3ab03",
+            "06c0d0001d99aa6b",
+            "57840e74ee0ae040",
+            "cc7c165758451585"
           ],
           "calls": [
             "update_deal_state",
@@ -289,8 +289,8 @@
           },
           "price_block": null,
           "requests": [
-            "9c17b5f0a5f12d74",
-            "64afa911e9b4092c"
+            "3c247bc209b683a6",
+            "d5eb79dc317f0c40"
           ],
           "calls": [
             "send_order_form"
@@ -313,8 +313,8 @@
     "price_twice": {
       "title": "Price asked twice before the details: first what is missing, then the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -331,8 +331,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "4e24e96557b35b16",
-            "b4394e2ab1890f64"
+            "9054d15730a98d15",
+            "a3055dcd57b610bf"
           ],
           "calls": [
             "update_deal_state"
@@ -379,8 +379,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "f7bf063eacc0e32b",
-            "adca9a0a7fc537a1"
+            "131f884ac5d2ed6d",
+            "9e4c9f669df18479"
           ],
           "calls": [
             "update_deal_state"
@@ -448,9 +448,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "dcb3ca28b081ef61",
-            "196595439be5c6e9",
-            "701d1e0bba82ee52"
+            "c3cd2e03b67b4266",
+            "71325a69ee11bd77",
+            "2989ca51485d989a"
           ],
           "calls": [
             "update_deal_state",
@@ -533,8 +533,8 @@
     "too_expensive_twice": {
       "title": "\"Too expensive\" twice after the quote: the objection saved, its card, then check_offer on the second",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -551,9 +551,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "d8f44953a3ae2ad4",
-            "74f3fb2abe5cd429"
+            "c8e77c8d8a5b4673",
+            "b694132c0a37b64b",
+            "ebbf5d150408ebc9"
           ],
           "calls": [
             "update_deal_state",
@@ -637,10 +637,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "22b31523b8d452d7",
-            "c657da609dd800a4",
-            "45ca1907ac0bc04d"
+            "2d7a3caf28c3ab03",
+            "82e88cc14926c612",
+            "3bcc8e35893b7daa",
+            "4335280d301a48b6"
           ],
           "calls": [
             "update_deal_state",
@@ -818,8 +818,8 @@
           },
           "price_block": null,
           "requests": [
-            "a97149b364702576",
-            "c6fe11b9c8283db0"
+            "245cc3ce8b48cf22",
+            "75ecb1b2dc8bea6d"
           ],
           "calls": [
             "update_deal_state"
@@ -901,9 +901,9 @@
           },
           "price_block": null,
           "requests": [
-            "8eff4666f4d38a5d",
-            "bd6c8edace690447",
-            "3dc6de881ac29629"
+            "135a84ed35968276",
+            "4c5624ea4b48b804",
+            "a3285864da95dd8d"
           ],
           "calls": [
             "update_deal_state",
@@ -1052,8 +1052,8 @@
     "vat_question": {
       "title": "The buyer asks whether the quote includes VAT: the catalog's figures with the VAT apart",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1070,9 +1070,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "b0c7ae978228b9df",
-            "0a00a23f91655a1e"
+            "c8e77c8d8a5b4673",
+            "f20a8ec4f82a2d0a",
+            "2bacf4f3f5bfa7bd"
           ],
           "calls": [
             "update_deal_state",
@@ -1156,10 +1156,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "d1c5aca85f476ffb",
-            "470276f14db3ac90",
-            "bca5fda774fe743e"
+            "2d7a3caf28c3ab03",
+            "63621a91243884e2",
+            "cad4d9f476cea122",
+            "3e061085780cfe7b"
           ],
           "calls": [
             "update_deal_state",
@@ -1337,8 +1337,8 @@
           },
           "price_block": null,
           "requests": [
-            "a324825e18ab475c",
-            "90ff614e1c0cb369"
+            "125517deafa85417",
+            "b083045421f428ee"
           ],
           "calls": [
             "search_catalog"
@@ -1420,8 +1420,8 @@
     "volume_near_tier": {
       "title": "A quantity that reaches a volume price (12 sensors, a price from 10), price asked twice: the unit prices with that tier",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1438,8 +1438,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d025018563b4f599",
-            "af81d83ae255915d"
+            "5613a1b174c1fa32",
+            "75e6122a0d9b7973"
           ],
           "calls": [
             "update_deal_state"
@@ -1486,8 +1486,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "83ed234d0d120b23",
-            "209003811c68c27e"
+            "1e15af46ac9ce9ff",
+            "5172835632cecc20"
           ],
           "calls": [
             "update_deal_state"
@@ -1553,8 +1553,8 @@
     "callback_when_stuck": {
       "title": "Stuck on price after the quote: the answers run out, the buyer cannot decide, a call back is requested",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -1571,9 +1571,9 @@
           },
           "price_block": null,
           "requests": [
-            "b55eed864f3371cf",
-            "e1e4fadb124ce4fd",
-            "ec8ded74dcc02025"
+            "c8e77c8d8a5b4673",
+            "f2791fe0164788d4",
+            "a7af793cc0762ee2"
           ],
           "calls": [
             "update_deal_state",
@@ -1657,10 +1657,10 @@
           },
           "price_block": null,
           "requests": [
-            "124043c9901b00a6",
-            "984ea9accaa55610",
-            "a1b36eb2639ff6b3",
-            "9511d57537f8fbf6"
+            "2d7a3caf28c3ab03",
+            "dd282d890b6147fe",
+            "6716f8b27cabcedb",
+            "b0440660eb935b67"
           ],
           "calls": [
             "update_deal_state",
@@ -1838,8 +1838,8 @@
           },
           "price_block": null,
           "requests": [
-            "31dad09437083986",
-            "7bfc8421e1c5c6a6"
+            "c5d3a41a3b5c4165",
+            "702668c873b71d1e"
           ],
           "calls": [
             "update_deal_state"
@@ -1921,8 +1921,8 @@
           },
           "price_block": null,
           "requests": [
-            "63da703f1787b26a",
-            "c198b73c47f50b56"
+            "ac123ee46a7a3813",
+            "5cbdf18746cbf3ef"
           ],
           "calls": [
             "update_deal_state"
@@ -2004,8 +2004,8 @@
           },
           "price_block": null,
           "requests": [
-            "c2e36917c4d67f6c",
-            "ae86bca2393a7221"
+            "7155b73e73d132d1",
+            "badae204cea03c87"
           ],
           "calls": [
             "request_callback"
@@ -2026,8 +2026,8 @@
     "volume_near_tier_80": {
       "title": "A quantity just under a volume price (9 sensors, a price from 10: within 20%), price asked twice: the unit prices and the catalog show that tier only",
       "prompt": {
-        "chars": 8323,
-        "sha256": "83cec6238e45aada"
+        "chars": 8374,
+        "sha256": "d41f7ff8e33e2814"
       },
       "tools": {
         "count": 13,
@@ -2044,8 +2044,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "a7b5587bd04c8966",
-            "527a8741742a7524"
+            "770f24e949b02777",
+            "75ab64a41529b812"
           ],
           "calls": [
             "update_deal_state"
@@ -2092,8 +2092,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "bbec20c85373fbb3",
-            "4eaaf233458d9309"
+            "2316e5ffd67d21a8",
+            "0e0c551a51f1712e"
           ],
           "calls": [
             "update_deal_state",
@@ -2197,8 +2197,8 @@
     "including_vat": {
       "title": "Sales setting amounts_said including_vat: the unit prices and the quote's totals said including VAT, the before-VAT figures under vat",
       "prompt": {
-        "chars": 8318,
-        "sha256": "4741b294c28d0853"
+        "chars": 8369,
+        "sha256": "8372d08c791cf624"
       },
       "tools": {
         "count": 13,
@@ -2215,8 +2215,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "fa914ad000a53a8b",
-            "cce35887bda6f4f0"
+            "d243c49a1f8bfd0d",
+            "8ff0f0f82ca5f746"
           ],
           "calls": [
             "update_deal_state"
@@ -2263,8 +2263,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "0d61053927e7ff28",
-            "f45baa6bb2b6d65b"
+            "4f112912d76e1090",
+            "f559abf08a7e2d81"
           ],
           "calls": [
             "update_deal_state"
@@ -2346,9 +2346,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"including VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said including VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "db10369f617cd624",
-            "95b45f5def8f41b6",
-            "330096af50c83e33"
+            "d3ccdf6503789fcc",
+            "361cde993e601faf",
+            "771b9f524298836d"
           ],
           "calls": [
             "update_deal_state",
@@ -2436,7 +2436,7 @@
           },
           "price_block": null,
           "requests": [
-            "a60d02d182b26ef2"
+            "3e04b52157ef3b0a"
           ],
           "calls": [],
           "results": []
@@ -2446,8 +2446,8 @@
     "vat_always": {
       "title": "Sales setting mention_vat always: amounts before VAT, the basis said once with the unit prices and the quote",
       "prompt": {
-        "chars": 8307,
-        "sha256": "a4ad901f47bfe974"
+        "chars": 8358,
+        "sha256": "78a2188d7eb2dba2"
       },
       "tools": {
         "count": 13,
@@ -2464,8 +2464,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: ask for what the quote still needs, in your own words, saying it is so you can give the price (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "8d051fbddec669de",
-            "23a8384831a90363"
+            "2f0dad01d01c4e83",
+            "3ff5da33c767ebd1"
           ],
           "calls": [
             "update_deal_state"
@@ -2512,8 +2512,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "50638e435907c660",
-            "64448d29842dd969"
+            "3edd1792c00a04a8",
+            "da701c8be0638bfd"
           ],
           "calls": [
             "update_deal_state"
@@ -2582,9 +2582,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with their say_basis said once, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT; say so once with the amounts.",
           "requests": [
-            "0e66e31d147d06d7",
-            "64adc5e73f60ce3e",
-            "54db4725afc7417a"
+            "00837b6c3e13aa5a",
+            "13ad7e98843eee02",
+            "ee2a479dc722c2c8"
           ],
           "calls": [
             "update_deal_state",
@@ -2673,7 +2673,7 @@
           },
           "price_block": null,
           "requests": [
-            "13b56245e9176fc0"
+            "817414bcd94bec2e"
           ],
           "calls": [],
           "results": []
@@ -2683,8 +2683,8 @@
     "unit_prices_up_front": {
       "title": "Sales setting unit_prices_when up_front: the first price question gets the unit prices; then the details and the quote",
       "prompt": {
-        "chars": 8745,
-        "sha256": "ebc3c06256412a0d"
+        "chars": 8796,
+        "sha256": "5a5f13168d4bcca3"
       },
       "tools": {
         "count": 13,
@@ -2701,8 +2701,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites) (record price_asked with update_deal_state: its result gives them). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "ba2bdae2eb71232d",
-            "9d3b5f1bab1dbc08"
+            "7000646452bf7582",
+            "581fdff82340ae92"
           ],
           "calls": [
             "update_deal_state"
@@ -2774,9 +2774,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time before this message (counted by the app). If they ask again now: give the unit prices (price_question.unit_prices) as plain amounts, with no VAT words (not even \"before VAT\") unless the buyer asked about VAT, and briefly how a total is built from them, then ask for what the quote still needs (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "301d9825242137f9",
-            "f1a5ef3090f78bde",
-            "ff40e5cae935d293"
+            "143cd79d7999f8b2",
+            "d4a94bfd04caada6",
+            "4659ddf0e9b810f0"
           ],
           "calls": [
             "update_deal_state",
@@ -2859,8 +2859,8 @@
     "unit_prices_with_quote_only": {
       "title": "Sales setting unit_prices_when with_quote_only: price asked twice, no unit prices (the call back offered on the second); lookups show no price; then the quote",
       "prompt": {
-        "chars": 8479,
-        "sha256": "a012fcea5fed6979"
+        "chars": 8530,
+        "sha256": "1ce4c4471ab079e3"
       },
       "tools": {
         "count": 13,
@@ -2877,8 +2877,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 1 time, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites). Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "5974dcc421c1dc95",
-            "33007999d76728ce"
+            "a17217e9f0cd142f",
+            "7407d9f69a0ece03"
           ],
           "calls": [
             "update_deal_state",
@@ -2965,8 +2965,8 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times, this message included (counted by the app). Now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "b9fb241af3f5ac75",
-            "5b3ffa8f1f485adc"
+            "b8b7e27f7dc8f49b",
+            "a7108ffe093402fd"
           ],
           "calls": [
             "update_deal_state"
@@ -3009,9 +3009,9 @@
           },
           "price_block": "## Price question\nThe buyer asked the price 2 times before this message (counted by the app). If they ask again now: say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it (still missing for the quote: Business type, Number of sites); if they would rather not say now, offer a call back from the team or carry on with what they want to know. Every amount is said before VAT, with no VAT words unless the buyer asks about VAT.",
           "requests": [
-            "d7036d540c582530",
-            "b130c1310ad2993c",
-            "b98117bf75f38c81"
+            "80496ef43290497d",
+            "4d01d22eb6547d67",
+            "96acffae38575a34"
           ],
           "calls": [
             "update_deal_state",

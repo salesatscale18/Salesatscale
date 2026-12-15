@@ -4,7 +4,7 @@
  * shows up in two chats (another chat, or the automatic second try of the same buyer); seen once, it is a Warning
  * ("Happened once in two tries" when the second try ran).
  */
-import { checkCase, checkStepsNeverEntered, notCheckedOf, outcomeReached, type CaseRun, type CheckContext, type RawFinding } from "./checks";
+import { checkCase, checkStepsNeverEntered, outcomeReached, type CaseRun, type CheckContext, type RawFinding } from "./checks";
 import type { FlowTestCase, FlowTestCaseProgress, FlowTestFinding, FlowTestReport, FlowTestSeverity } from "./types";
 
 const SEVERITY_ORDER: Record<FlowTestSeverity, number> = { blocker: 0, warning: 1, suggestion: 2 };
@@ -111,8 +111,7 @@ export function buildReport(input: ReportInput): FlowTestReport {
     };
   });
   const partial = cases.some((c) => c.end === null || c.end === "cancelled" || c.end === "out_of_time" || c.end === "budget");
-  const notChecked = input.ctx && runs.length ? notCheckedOf(input.ctx) : [];
-  return { v: 1, flowCheck: input.flowCheck, findings, cases, counts, partial, callsCovered: input.callsCovered, ...(notChecked.length ? { notChecked } : {}) };
+  return { v: 1, flowCheck: input.flowCheck, findings, cases, counts, partial, callsCovered: input.callsCovered };
 }
 
 /**

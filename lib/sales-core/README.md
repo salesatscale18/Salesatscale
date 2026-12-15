@@ -129,23 +129,6 @@ helper and keeps a generated fallback line).
 | `quote_style` | **`price_logic`**, `totals_only`, `line_by_line` | create_quote, check_offer | yes | defined, no effect yet |
 | `volume_prices` | `never`, **`when_relevant`**, `always` | unit prices (price asked again), search_catalog (chat, when prices are open) | yes | voice: on (lean calls); chat: on (V2) |
 | `callback_when_stuck` | **`on`**, `off` | instructions (callback when stuck), request_callback | no | defined, no effect yet |
-| `questions_per_message` | **`one`**, `one_or_two`, `custom` (Write your own) | instructions (Principles: Questions), quality check (many questions) | no | voice: not read (chat only for now); chat: on (V2) |
-
-**Enforced or said, and "Write your own"** (design of 15 Dec 2026). Every definition says its `kind`: `enforced`
-(code refuses, computes or gates by it: the four money settings, and `quote_style`) or `said` (it only changes a
-sentence the agent reads: `callback_when_stuck`, `questions_per_message`), and `callsRead` (calls read it today). A
-said setting with `ownText` (never with `money`) has one more option, `custom` ("Write your own"): the company's own
-sentence is stored next to `settings` in the playbook's `settingTexts` under the same key (jsonb, no migration),
-cleaned to one line (`cleanOwnText`), at most `ownText.max` characters, refused at save when it holds an amount or a
-percentage (`validateSalesSettings(input, texts, { hasAmount })`, the caller supplies the amount test).
-`resolveSalesSettings(input, texts?)`: `custom` with no text that can be read resolves to the default, so a caller that
-passes no texts (calls: `lib/voice/engine.ts`, `lib/voice-guarded/lean.ts` through `salesSettingsOf`) never sees it.
-`settingTextOf` gives the text; `ownTextFrame` (`said.ts`) wraps it in the one frame sentence every channel prints in
-place of the ready option's sentence, with the platform's fixed part of the rule after it. `manyQuestionsFrom(value)`:
-the quality check's threshold for `questions_per_message` (2, 3, or null for an own text: not checked).
-
-`questions_per_message`'s default `one` is the owner's ("one at a time as default for chat and calls", 15 Dec 2026),
-not chat's text of 13 to 15 Dec (`one_or_two`); calls keep their own one-question sentences.
 
 Why each default is today's behaviour (all but `volume_prices`, below): `amounts_said` and `mention_vat` follow `quoteWords`/`beforeVat` and
 `price_asked_again` (amounts before VAT, VAT only for a buyer who asks); `unit_prices_when` is `UNIT_PRICES_FROM_ASK`

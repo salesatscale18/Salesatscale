@@ -460,13 +460,6 @@
 .sas-app .pb-prices__status .pb-link { white-space: normal; }
 .pb-prices__status .sas-ico { color: var(--success); }
 @media (max-width: 767px) { .pb-prices { padding-inline: 16px; } }
-/* The shared settings section (settings-section.tsx): the kind tag, "Write your own" (box, counter, fixed lines), the calls note. */
-.pb-prices__kind { height: 20px; padding-inline: 8px; font-weight: 500; vertical-align: 1px; margin-inline-start: 4px; }
-.pb-prices__own { padding: 4px 0 0; }
-.pb-prices__own .sas-textarea { width: 100%; min-height: 64px; }
-.pb-prices__own-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.pb-prices__own-lines { margin: 2px 0 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; color: var(--ink-muted); }
-.sas-app .pb-prices__own-lines .pb-link { white-space: normal; }
 
 /* Conversation flow (steps manager WP1, read only): the ending line, the steps in order (number when on, name, goal,
    when it ends, what belongs to it, state), "At any time", the flow check, testing on the side. */

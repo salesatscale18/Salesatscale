@@ -12,7 +12,6 @@ import { Icon } from "@/components/sas/icon";
 import { InfoTip } from "@/components/sas/info-tip";
 import { buttonClass } from "@/components/sas/primitives";
 import { t, type MessageKey } from "@/lib/i18n";
-import { salesSettingDef } from "@/lib/sales-core";
 import type { FlowTestFinding, FlowTestReport, FlowTestSeverity, FlowTestStatus } from "@/lib/flow-test/types";
 import { fixHref, momentHref, type ProgressView } from "@/lib/flow-test/view";
 import { FlowTestProgress, FlowTestRunButton } from "./flow-test-client";
@@ -85,7 +84,7 @@ function Finding({ f, base, slug, runId, canRun }: { f: FlowTestFinding; base: s
       </span>
       {f.quote && f.check !== "unanswered" ? <q className="sas-small" dir="auto">{f.quote}</q> : null}
       {/* Nothing for the company to change (no fix screen): the platform was told when the report was stored (lib/flow-test/service.ts). */}
-      <span className="sas-small" data-platform-finding={!fix && f.check !== "unanswered" ? "" : undefined}>→ {!fix && f.check !== "unanswered" ? t("flowtest.no_fix") : t(f.check === "many_questions" && f.params.limit === 2 ? "flowtest.check.many_questions.fix_one" : `flowtest.check.${f.check}.fix` as MessageKey)}</span>
+      <span className="sas-small" data-platform-finding={!fix && f.check !== "unanswered" ? "" : undefined}>→ {!fix && f.check !== "unanswered" ? t("flowtest.no_fix") : t(`flowtest.check.${f.check}.fix` as MessageKey)}</span>
       <span style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         {f.moment ? <a className="sas-small" href={momentHref(base, f.moment)} data-see-moment="">{t("flowtest.see_moment")}</a> : null}
         {f.check === "unanswered" && f.questionKey && canRun ? (
@@ -192,9 +191,6 @@ export function FlowTestPanel(p: FlowTestPanelProps) {
               {r.progress.cases.length ? <Chats progress={r.progress} base={p.base} /> : null}
               <div className="sas-stack-2 sas-small" data-flow-limits="">
                 {report.callsCovered ? null : <p style={{ margin: 0 }} data-flow-calls="">{t("flowtest.calls_not_covered")}</p>}
-                {(report.notChecked ?? []).map((n) => (
-                  <p key={n.setting} style={{ margin: 0 }} data-flow-not-checked={n.setting}>{t("flowtest.not_checked", { title: salesSettingDef(n.setting)?.title ?? n.setting })}</p>
-                ))}
                 <p style={{ margin: 0 }}>
                   <span>{t("flowtest.limits_line")}</span>{"\u2060"}
                   <InfoTip label={t("flowtest.limits_line")} wide>

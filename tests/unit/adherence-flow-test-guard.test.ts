@@ -26,8 +26,6 @@ const ctx: CheckContext = {
   activeItemIds: ["item-1"],
   livePriceListIds: ["pl-1"],
   factTexts: ["Sensors have a 24-month warranty."],
-  // "One or two that belong together" (questions_per_message one_or_two): the threshold the fixture was pinned with.
-  manyQuestionsFrom: 3,
 };
 
 let n = 0;
@@ -98,15 +96,11 @@ describe("flow-test output is unchanged by the adherence refactor", () => {
 // change (many_questions from three questions, THRESHOLDS.manyQuestions, with params.questions): the fixture's reply got a
 // third question ("Where?") so the check still fires; checked against origin/main 2d80be1b with the same fixture, the
 // findings and the report differ only by many_questions' `params: { questions: 3 }` (twice); never/confirm unchanged.
-// Re-pinned again on 15 Dec 2026 for "Write your own" (questions_per_message, B5): the threshold now comes from the
-// context (manyQuestionsFrom; this fixture: 3, "one or two"), the finding's params carry it (`limit: 3`) and its fix
-// screen is Agent (`fix: "agent"`). Checked against origin/main 5b9de8fc with the same fixture: findings and report
-// differ only by those two values of many_questions (undone, byte for byte equal); never/confirm unchanged.
 const PINNED = {
   counts: [14, 4, 0],
-  findings: "00ec9ebe81fd9204a1b93361b221663041c2162fb9c3d4c1d8b3d23afa0aced5",
+  findings: "a412d0766236259625b13e2645790a84eb1c19cce1ccb9ad0d4af1b74bf062d9",
   never: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   confirm: "a7357f7be0578ce2dd3b2cb721633e44c7715a055ebef6b456325d22874a1643",
   reportCounts: { blocker: 1, warning: 11, suggestion: 5 },
-  report: "45715fdab70174dbbc9009b7b06ece9a7d6b5146127a8aca145e66e54d0573a6",
+  report: "6fc8b53f75bf3de3cdee5372002f277d197bf7ac8832795e34e464ea05a71f13",
 };

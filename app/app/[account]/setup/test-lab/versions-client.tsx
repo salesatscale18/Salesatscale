@@ -45,16 +45,8 @@ function NameCount({ n, id }: { n: number; id: string }) {
   return n >= COUNT_FROM ? <span className="sas-small lab-ver-count" id={id} aria-live="polite">{t("lab.version_name_count", { n, max: VERSION_NAME_MAX })}</span> : null;
 }
 
-/** A version's own wording, before Make live (owner, 15 Dec 2026: a reminder to try it in the test lab, never a lock). */
-export function OwnTextReminder({ note }: { note: string | null | undefined }) {
-  return note ? <span className="sas-small" data-own-text-reminder="">{note}</span> : null;
-}
-
-/**
- * Page head: Save version. `blocked`: the reason it is off (the draft is the same as live). `ownTextNote`: the reminder
- * shown with Make live when the draft says a setting in the company's own words.
- */
-export function SaveVersionDialog({ slug, draftVersion, name, blocked, ownTextNote = null }: { slug: string; draftVersion: number; name: string | null; blocked: string | null; ownTextNote?: string | null }) {
+/** Page head: Save version. `blocked`: the reason it is off (the draft is the same as live). */
+export function SaveVersionDialog({ slug, draftVersion, name, blocked }: { slug: string; draftVersion: number; name: string | null; blocked: string | null }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [value, setValue] = useState(name ?? "");
@@ -95,7 +87,6 @@ export function SaveVersionDialog({ slug, draftVersion, name, blocked, ownTextNo
           {asking ? (
             <div className="sas-stack-2" data-make-live-confirm="">
               <span>{t("lab.make_live_ask", { version: draftVersion })}</span>
-              <OwnTextReminder note={ownTextNote} />
               <div className="lab-ver-pop__actions">
                 <Button type="submit" variant="primary" size="sm" formAction={publishAction} autoFocus>{t("lab.make_live")}</Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setAsking(false)}>{t("common.cancel")}</Button>
@@ -111,7 +102,7 @@ export function SaveVersionDialog({ slug, draftVersion, name, blocked, ownTextNo
 type Ask = "live" | "start" | null;
 
 /** One version row. `pill`, `detail` and the label are rendered by the server; the menu and its steps live here. */
-export function VersionRow({ slug, id, version, status, label, name, pill, detail, compareHref, live, draftVersion, unsaved, rowCompare, ownTextNote = null }: {
+export function VersionRow({ slug, id, version, status, label, name, pill, detail, compareHref, live, draftVersion, unsaved, rowCompare }: {
   slug: string;
   id: string;
   version: number;
@@ -128,8 +119,6 @@ export function VersionRow({ slug, id, version, status, label, name, pill, detai
   /** The draft that Start from replaces (its number), and its changes since the last saved version. */
   draftVersion: number;
   unsaved: number;
-  /** The Make live reminder for a version that says a setting in the company's own words. */
-  ownTextNote?: string | null;
 }) {
   const [menu, setMenu] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
@@ -189,7 +178,6 @@ export function VersionRow({ slug, id, version, status, label, name, pill, detai
       {ask === "live" ? (
         <div className="lab-ver-ask" role="dialog" aria-label={t("lab.make_live")} data-make-live-confirm="">
           <span>{t("lab.make_live_ask", { version })}</span>
-          <OwnTextReminder note={ownTextNote} />
           <form action={makeLiveAction} className="lab-ver-pop__actions">
             <Hidden slug={slug} versionId={id} />
             <Button type="submit" variant="primary" size="sm" autoFocus>{t("lab.make_live")}</Button>
