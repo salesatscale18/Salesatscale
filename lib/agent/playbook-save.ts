@@ -12,6 +12,7 @@ import { refreshAgentNameAuto } from "./names-auto";
 import { UNPAID_DEFAULTS, UNPAID_STEPS, unpaidRemindersOf, type PlaybookWithUnpaid, type UnpaidRowsInput } from "@/lib/orders/unpaid-reminders";
 import { readOpener } from "./core/opener";
 import { QUESTION_BUDGET, questionBudgetOf } from "./core/stage";
+import { defaultPlayFor } from "./core/plays";
 import { objectionAttemptsOf } from "./core/objections";
 import { applyOfferChange, hasStoredOffers, isOfferType, offersOf, type OfferChange, type PlaybookWithOffers } from "./offer-settings";
 import { DEFAULT_QUOTE_ORDER, isDefaultQuotePresentation, quoteGuidanceOf, quotePresentationOf, type PlaybookWithQuotePresentation, type QuotePresentationInput, type StoredQuotePresentation } from "./quote-presentation";
@@ -43,9 +44,11 @@ export async function savePlayForm(db: Db, accountId: string, key: string, entri
   const sent = playbookRowsFromForm(entries.filter(([k]) => k.startsWith(prefix))).plays?.[key] ?? { facts: [] };
   const row: PlayRowInput = { ...sent, ...(opts.restore ? { own: null } : {}) };
   const errors: PlaybookErrors = {};
-  const play = parsePlayRow(key, row, errors);
-  if (Object.keys(errors).length) return { ok: false, errors, values: row };
   const current = (await ensureDraftVersion(db, accountId)).playbook;
+  // Moves the company did not touch (the stored own card's, or the default card's it copied) keep their length.
+  const untouched = [...(current.plays?.[key]?.own?.do ?? []), ...defaultPlayFor(key, questionBudgetOf(current)).do];
+  const play = parsePlayRow(key, row, errors, { untouched });
+  if (Object.keys(errors).length) return { ok: false, errors, values: row };
   const plays: NonNullable<Playbook["plays"]> = { ...(current.plays ?? {}) };
   if (play) plays[key] = play;
   else delete plays[key];

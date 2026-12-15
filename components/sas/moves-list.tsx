@@ -11,11 +11,12 @@ import { t } from "@/lib/i18n";
  * (Playbook › Sales plays › one play) mounts it now, the setup map later; so it takes everything it shows as props and
  * imports nothing page-specific (the "The app enforces this" tag comes in as `enforcedTag`).
  *
- * Each row: its number, its words (one line of up to `maxChars`, free text: dir="auto"), its type when `offerMoves`
- * ("Say or ask" or "Make an offer": one offer move per card, so choosing it on a row moves it there), Move up / Move
- * down (aria-disabled at the ends, focus kept on the moved row's button) and Remove (aria-disabled at `min`). "Add a
- * move" is aria-disabled at `max`. The offer move shows what it does (O7) with the enforced tag and a link to Offers; a
- * card with no offer move says so (O7). Controlled: `moves` and `onChange`. With `name`, the form fields the save reads
+ * Each row: its number, its words (one line of up to `maxChars`, free text: dir="auto"), Move up / Move down
+ * (aria-disabled at the ends, focus kept on the moved row's button) and Remove (aria-disabled at `min`). An ordinary
+ * row shows no type. Under the list: "Add a move" (aria-disabled at `max`) and, with `offerMoves`, "Make an offer",
+ * which adds the offer row at the end (with `offerWords`) and is aria-disabled while the card has one (one offer move
+ * per card) or is at `max`. The offer row is labelled "Make an offer" and shows what it does (O7) with the enforced tag
+ * and a link to Offers; turning it back into words is Remove. A card with no offer move says so (O7). Controlled: `moves` and `onChange`. With `name`, the form fields the save reads
  * (lib/agent/playbook.ts parsePlayCard): `<name>.do` (the moves, one per line) and, with `offerMoves`, `<name>.offerAt`
  * (the offer move's 1-based place, "0" for none).
  */
@@ -63,7 +64,6 @@ export function MovesList({ idPrefix, name, label, hint, moves, onChange, min, m
   const ref = (key: string) => (el: HTMLElement | null) => { if (el) refs.current.set(key, el); else refs.current.delete(key); };
   const nextId = () => moves.reduce((n, m) => Math.max(n, m.id), 0) + 1;
   const set = (id: number, patch: Partial<MoveItem>) => onChange(moves.map((m) => (m.id === id ? { ...m, ...patch } : m)));
-  const setOffer = (id: number, offer: boolean) => onChange(moves.map((m) => (m.id === id ? { ...m, offer, text: offer && !m.text.trim() && offerWords ? offerWords : m.text } : offer ? { ...m, offer: false } : m)));
   const move = (from: number, to: number, key: string) => {
     if (to < 0 || to >= moves.length) return;
     const next = [...moves];
@@ -95,15 +95,7 @@ export function MovesList({ idPrefix, name, label, hint, moves, onChange, min, m
                   onChange={(ev) => set(m.id, { text: ev.target.value.replace(/\r?\n/g, " ") })}
                 />
                 <div className="sas-moves__tools">
-                  {offerMoves ? (
-                    <span className="sas-moves__type">
-                      <label className="sas-small" htmlFor={`${at}.type`}>{t("moves.type")}</label>
-                      <select className="sas-select sas-moves__select" id={`${at}.type`} value={m.offer ? "offer" : "words"} onChange={(ev) => setOffer(m.id, ev.target.value === "offer")} data-move-type="">
-                        <option value="words">{t("moves.type.words")}</option>
-                        <option value="offer">{t("playbook.play.offer_move")}</option>
-                      </select>
-                    </span>
-                  ) : null}
+                  {m.offer ? <span className="sas-pill sas-pill--info" data-offer-label=""><Icon name="tags" />{t("playbook.play.offer_move")}</span> : null}
                   <span className="sas-moves__order">
                     <button
                       type="button" className={buttonClass("ghost", "sm")} ref={ref(`up.${m.id}`)} aria-disabled={first ? true : undefined}
@@ -134,11 +126,23 @@ export function MovesList({ idPrefix, name, label, hint, moves, onChange, min, m
         })}
       </ol>
       {offerMoves && !hasOffer ? <span className="sas-small" data-no-offer-move="">{t("playbook.play.no_offer_move")}</span> : null}
-      <div>
+      <div className="sas-moves__add">
         <button
           type="button" className={buttonClass("ghost", "sm")} aria-disabled={moves.length >= max ? true : undefined}
           onClick={() => { if (moves.length < max) { const id = nextId(); onChange([...moves, { id, text: "", offer: false }]); setFocus(`text.${id}`); } }}
         ><Icon name="plus" />{t("moves.add")}</button>
+        {offerMoves ? (
+          <button
+            type="button" className={buttonClass("ghost", "sm")} aria-disabled={hasOffer || moves.length >= max ? true : undefined} data-add-offer=""
+            onClick={() => {
+              if (hasOffer || moves.length >= max) return;
+              const id = nextId();
+              onChange([...moves, { id, text: offerWords ?? "", offer: true }]);
+              setFocus(`text.${id}`);
+              setAnnounce(t("moves.offer_added", { n: moves.length + 1 }));
+            }}
+          ><Icon name="tags" />{t("playbook.play.offer_move")}</button>
+        ) : null}
       </div>
       {error ? <span className="sas-error" id={errorId}>{error}</span> : null}
       {name ? (
