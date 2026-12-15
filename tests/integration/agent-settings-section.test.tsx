@@ -1,7 +1,9 @@
 /**
  * Playbook › Agent › "How the agent writes" (design "Write your own", 15 Dec 2026, A7, WP1-WP2): the shared settings
- * section with questions_per_message, its tag "Said to the agent", "Write your own" with one text box and its fixed
- * lines, and the "chat only for now" note; saved into the DRAFT by saveAgentSettingsAction (mergeSalesSettings, then
+ * section with questions_per_message, its tag "Said to the agent" (speech icon; the prices section's "The app enforces
+ * this" has a lock), "Write your own" with one text box in the standard folded layout (hint and counter; one line with
+ * the quiet "What always applies"; the test lab line), and the amber "chat only for now" note (only for a non-default
+ * option at a company that takes calls; UX review, 15 Dec 2026); saved into the DRAFT by saveAgentSettingsAction (mergeSalesSettings, then
  * saveDraftSalesSettings) with the same access check as the other playbook saves. The prices section keeps its own
  * settings, now tagged "The app enforces this". At Make live, a version with an own text shows a reminder (no lock).
  * Against the database; no model is called.
@@ -92,27 +94,30 @@ describe("Playbook › Agent › How the agent writes (questions_per_message on 
   }, 120_000);
   afterAll(async () => tdb?.close());
 
-  it("the Agent part shows the section after the rows: title, the said tag, the options, the default checked, the calls note; no box", async () => {
+  it("the Agent part shows the section after the rows: title, the said tag, the options, the default checked; no box, no calls note", async () => {
     const html = await page("agent");
     expect(html).toContain("data-agent-settings");
     const s = text(section(html));
     expect(s).toContain("How the agent writes");
     expect(s).toContain("Questions in one message");
-    expect(section(html)).toMatch(/data-kind="said"[^>]*>Said to the agent</);
+    expect(section(html)).toMatch(/data-kind="said"[^>]*><svg[^>]*lucide-message-circle[^>]*>.*?<\/svg>Said to the agent</);
     for (const line of [
       "One at a time (default) One question in a message. What else is open waits for the next message.",
       "One or two that belong together Usually one or two questions; two only when they are about the same thing. A short fact can come with the question.",
       "Write your own The agent follows your own sentence.",
-      "Chat only for now. On calls the agent asks one question at a time.",
     ]) expect(s).toContain(line);
     expect(checked(html, "questions_per_message")).toBe("one");
     expect(html).not.toContain("data-own-text");
+    // The default is chosen (and calls are off in this test): no calls note.
+    expect(html).not.toContain("data-calls-note");
+    expect(s).not.toContain("Chat only for now");
     // The prices section is not on the Agent part, and the Agent section is not on How a deal closes.
     expect(html).not.toContain("data-prices-quote");
     const close = await page("close");
     expect(close).not.toContain("data-agent-settings");
-    expect(close).toMatch(/data-kind="enforced"[^>]*>The app enforces this</);
+    expect(close).toMatch(/data-kind="enforced"[^>]*><svg[^>]*lucide-lock[^>]*>.*?<\/svg>The app enforces this</);
     expect(close.match(/data-kind="enforced"/g)).toHaveLength(4);
+    expect(close.match(/data-kind="enforced"[^>]*><svg[^>]*lucide-lock/g)).toHaveLength(4);
   });
 
   it("saves one_or_two to the draft only; the live version and the rest of the playbook untouched", async () => {
@@ -131,7 +136,7 @@ describe("Playbook › Agent › How the agent writes (questions_per_message on 
     expect(checked(await page("agent"), "questions_per_message")).toBe("one_or_two");
   });
 
-  it("Write your own: the text is cleaned and stored next to settings; the page shows the box, counter and fixed lines", async () => {
+  it("Write your own: the text is cleaned and stored next to settings; the page shows the box, counter and the folded lines", async () => {
     expect(await saveAgentSettingsAction(acc.slug, { questions_per_message: "custom" }, { questions_per_message: ` ${OWN}\n` })).toMatchObject({ ok: true, texts: { questions_per_message: OWN } });
     const d = await draftOf();
     expect(d.settings).toEqual({ questions_per_message: "custom" });
@@ -140,17 +145,29 @@ describe("Playbook › Agent › How the agent writes (questions_per_message on 
     const s = section(html);
     expect(checked(html, "questions_per_message")).toBe("custom");
     expect(s).toContain('data-own-text="questions_per_message"');
-    expect(s).toMatch(/<textarea[^>]*name="settingTexts\.questions_per_message"[^>]*maxLength="240"[^>]*dir="auto"/);
+    expect(s).toMatch(/<textarea[^>]*name="settingTexts\.questions_per_message" rows="2" maxLength="240"[^>]*dir="auto"/);
     expect(s).toContain(`>${OWN}</textarea>`);
     expect(text(s)).toContain(`${OWN.length} / 240`);
-    for (const line of [
-      "Up to 240 characters, on one line. No amounts or percentages.",
-      "The agent reads your sentence as a style choice for how many questions go in one message.",
-      "Always, whatever you write: the agent gets the full list of what is still open, asks only what changes what it recommends or quotes, and ends with a question or a next step. These win over your text.",
-      "Your text cannot set a price or a discount, and cannot make the agent do something the app does not allow.",
-      "The quality check does not check a text you wrote yourself.",
-      "Try it in the test lab before you make this version live. Open the test lab",
-    ]) expect(text(s)).toContain(line);
+    const lines = s.slice(s.indexOf("data-own-lines"), s.indexOf("</fieldset>"));
+    expect(text(s)).toContain("Up to 240 characters. No amounts or percentages.");
+    // The standard layout: no bullets; one line with the quiet disclosure, closed; the test lab line.
+    expect(lines).not.toMatch(/<(ul|li)\b/);
+    expect(text(lines.slice(0, lines.indexOf("data-own-always=")))).toContain(
+      "The agent reads this as a style choice. The rules that always apply win over it, and the quality check does not check it. What always applies",
+    );
+    expect(lines).toMatch(/<button type="button" class="pb-link pb-link--muted pb-prices__own-toggle" aria-expanded="false" aria-controls="([^"]+)"[^>]*>What always applies<svg/);
+    const controls = lines.match(/aria-controls="([^"]+)"/)![1];
+    const disclosure = lines.match(/<div class="pb-prices__own-always" id="([^"]+)" hidden="" data-own-always="">(.*?)<\/div>/)!;
+    expect(disclosure[1]).toBe(controls);
+    expect(text(disclosure[2]).trim()).toBe(
+      "Always, whatever you write: the agent gets the full list of what is still open, asks only what changes what it recommends or quotes, and ends with a question or a next step. These win over your text. "
+        + "Your text cannot set a price or a discount, and cannot make the agent do something the app does not allow.",
+    );
+    expect(text(lines.slice(lines.indexOf("data-own-try")))).toContain("Try it in the test lab before you make it live. Open the test lab");
+    expect(text(s)).not.toContain("on one line");
+    expect(text(s)).not.toContain("The quality check does not check a text you wrote yourself.");
+    // Not the default, but calls are off in this test: no calls note.
+    expect(s).not.toContain("data-calls-note");
     // A text is there: no "Start from the standard text".
     expect(s).not.toContain("data-own-start");
   });
@@ -197,6 +214,38 @@ describe("Playbook › Agent › How the agent writes (questions_per_message on 
     const own = { ...BASE(), settings: { questions_per_message: "custom" }, settingTexts: { questions_per_message: OWN } };
     expect(t("lab.own_text_reminder", { settings: ownTextSettingTitles(own).join(", ") })).toBe(note);
     expect(ownTextSettingTitles(BASE())).toEqual([]);
+  });
+
+  it("the calls note: amber, only for a non-default option at a company that takes calls", () => {
+    const render = (value: string, takesCalls: boolean) => renderToStaticMarkup(
+      <AgentSettingsSection slug="s" values={{ questions_per_message: value }} texts={{}} standard={{ questions_per_message: STANDARD }} labHref="/lab" takesCalls={takesCalls} />,
+    );
+    const NOTE = /<div class="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note=""><svg[^>]*lucide-triangle-alert[^>]*>.*?<\/svg><span dir="auto">Chat only for now\. On calls the agent asks one question at a time\.<\/span><\/div>/;
+    for (const value of ["one_or_two", "custom"]) {
+      expect(render(value, true)).toMatch(NOTE);
+      expect(render(value, false)).not.toContain("data-calls-note");
+    }
+    expect(render("one", true)).not.toContain("data-calls-note");
+    expect(render("one", false)).not.toContain("data-calls-note");
+    // It stays where it was: after the options and the box, inside the setting.
+    const html = render("custom", true);
+    expect(html.indexOf("data-own-text")).toBeLessThan(html.indexOf("data-calls-note"));
+    expect(html.indexOf("data-calls-note")).toBeLessThan(html.indexOf("</fieldset>"));
+  });
+
+  it("the page passes takesCalls (lib/agent/service.ts): with calls on and one_or_two saved, the amber note shows", async () => {
+    const before = process.env.VOICE_REALTIME;
+    process.env.VOICE_REALTIME = "scripted";
+    try {
+      expect(await page("agent")).not.toContain("data-calls-note");
+      expect(await saveAgentSettingsAction(acc.slug, { questions_per_message: "one_or_two" }, {})).toMatchObject({ ok: true });
+      const html = section(await page("agent"));
+      expect(html).toContain('class="sas-alert sas-alert--warning sas-small pb-prices__calls" role="status" data-calls-note=""');
+      expect(text(html)).toContain("Chat only for now. On calls the agent asks one question at a time.");
+    } finally {
+      if (before === undefined) delete process.env.VOICE_REALTIME; else process.env.VOICE_REALTIME = before;
+      await saveAgentSettingsAction(acc.slug, { questions_per_message: "one" }, {});
+    }
   });
 
   it("Write your own with an empty box: the quiet 'Start from the standard text' (chat's default sentence)", () => {
