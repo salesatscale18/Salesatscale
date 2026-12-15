@@ -143,13 +143,23 @@ export function quoteFlowInstructions(instructions: string, steps?: CallSteps): 
  */
 export const BEFORE_QUOTE_KINDS: readonly StepKind[] = ["understand", "recommend", "quote_close"];
 
+/**
+ * The step kinds whose stage block takes the before-quote prices line (beforeQuotePrices): BEFORE_QUOTE_KINDS and the
+ * Open step. Open's block has "Prices: allowed" only when the buyer asked the price before any agent line (owner, 15
+ * Dec 2026: it contradicted update_deal_state's "ask for …"), and never with a quote: every valid flow has the Quote,
+ * Order form and After steps on (lib/sales-core/flow.ts, the paid_on_call outcome), so a ready quote puts the
+ * conversation in Order form and a held one in Quote and close. Prices only, not what a quote needs (stage-hints.ts
+ * reads BEFORE_QUOTE_KINDS).
+ */
+const PRICES_FROM_QUOTE_KINDS: readonly StepKind[] = ["open", ...BEFORE_QUOTE_KINDS];
+
 const HELD = /waits for the seller's approval/;
 
 /** Whether a stage block (its own text) is for a step before a quote exists, by its kind, and no quote waits for approval. */
-const beforeQuoteStep = (stage: string, kind: StepKind | null) => kind !== null && BEFORE_QUOTE_KINDS.includes(kind) && !HELD.test(stage);
+const beforeQuoteStep = (stage: string, kind: StepKind | null) => kind !== null && PRICES_FROM_QUOTE_KINDS.includes(kind) && !HELD.test(stage);
 
 /**
- * Before a quote exists (the Understand, Recommend and Quote and close steps, not while one waits for approval): the
+ * Before a quote exists (the Open, Understand, Recommend and Quote and close steps, not while one waits for approval): the
  * stage block's "Prices: allowed" line becomes PRICES_FROM_QUOTE_LINE (pure). The one source of that line for both a
  * tool result's stage block (quoteFlowStage) and the up-front instructions' (quoteFlowInstructions; only inside the
  * stage block, read by its header through `at.steps`), so the two say the same; a lean call then words it for the
@@ -160,7 +170,7 @@ export function beforeQuotePrices(text: string, at: StepAt = {}): string {
 }
 
 /**
- * A call-worded stage block on a tool result (call wiring v2): the stage swaps; before a quote exists (the Understand,
+ * A call-worded stage block on a tool result (call wiring v2): the stage swaps; before a quote exists (the Open, Understand,
  * Recommend and Quote and close steps, not while one waits for approval) prices only from the quote; Recommend: present
  * one set, no prices; Quote and close: straight to create_quote. Returns the block and the lines to add after it.
  *

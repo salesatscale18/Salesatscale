@@ -7,9 +7,11 @@
  *  B. The buyer call gate refuses on the version the call runs on (the conversation's own; the live one for a chat not
  *     started yet), the chat page shows the reason to staff only; the test lab's Start call refuses with the sentence
  *     before creating anything, and starts as before on a flow calls can run.
- *  C. A playbook question moved out of its usual step (a field with a `step` key; lib/voice/flow-gate.ts
- *     movedQuestionsOf): refused at the calls switch, the Settings › Voice alert, the buyer gate and the test lab's
- *     Start call, with Voice's sentence; a playbook without one starts as today.
+ *  C. A playbook question moved out of its usual step (lib/voice/flow-gate.ts movedQuestionsOf: Make live's definition,
+ *     lib/agent/step-content.ts movedFields): refused at the calls switch, the Settings › Voice alert, the buyer gate
+ *     and the test lab's Start call, with the same sentence Make live gives; a `step` that is the default home or an id
+ *     the flow does not have is not a move (allowed, as at Make live); a field with a `step` the gates cannot read is
+ *     refused (fails closed, where Make live fails open); a playbook without one starts as today.
  * Every version in these tests stores its flow by writing the version's playbook directly (no UI writes one yet).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -46,7 +48,7 @@ vi.mock("next/navigation", () => ({
 
 const { parseCreateAccount } = await import("@/lib/accounts/rules");
 const { createAccount } = await import("@/lib/accounts/service");
-const { ensureDraftVersion, publishDraftVersion } = await import("@/lib/agent/service");
+const { ensureDraftVersion, makeLiveCallsProblem, publishDraftVersion } = await import("@/lib/agent/service");
 const { createSimulatedBuyer, startSimulatorConversation, resolveChatLink } = await import("@/lib/simulator/service");
 const { buyerVoiceGate, buyerVoiceState, setVoiceBuyerCalls, startBuyerVoiceCall, SHOWN_BLOCKS } = await import("@/lib/voice/buyer");
 const { callRunsFlow } = await import("@/lib/voice/flow-support");
@@ -89,18 +91,20 @@ async function setFlow(versionId: string, flow: unknown) {
   await db.update(agentVersions).set({ playbook: playbook as never }).where(eq(agentVersions.id, versionId));
 }
 /**
- * Adds a playbook question moved to `step` (raw JSON: PlaybookField has no `step` key on main yet), or removes the
- * added questions again (undefined).
+ * Adds a playbook question with home `step` (raw JSON; `extra` overrides its keys, an undefined value drops one), or
+ * removes the added question again (undefined).
  */
-async function setMovedQuestion(versionId: string, step: string | undefined) {
+async function setMovedQuestion(versionId: string, step: string | undefined, extra: Record<string, unknown> = {}) {
   const [v] = await db.select().from(agentVersions).where(eq(agentVersions.id, versionId));
   const playbook = { ...(v.playbook as Record<string, unknown>) };
   const fields = (Array.isArray(playbook.fields) ? playbook.fields : []) as Record<string, unknown>[];
   const kept = fields.filter((f) => f.key !== "moved_budget");
-  playbook.fields = step === undefined ? kept : [...kept, { key: "moved_budget", label: "Budget", stage: "optional", step }];
+  playbook.fields = step === undefined ? kept : [...kept, { key: "moved_budget", label: "Budget", stage: "optional", step, ...extra }];
   await db.update(agentVersions).set({ playbook: playbook as never }).where(eq(agentVersions.id, versionId));
 }
 const MOVED_SENTENCE = 'Calls cannot ask "Budget" in the step "Recommend" yet.';
+const OPEN_SENTENCE = 'Calls cannot ask "Budget" in the step "Open" yet.';
+const UNREADABLE_SENTENCE = 'Calls cannot ask "Budget" outside its usual step yet.';
 const callsOff = async () => (await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id)))[0].voiceBuyerCallsOff;
 const audits = async () => (await db.select().from(auditLog).where(and(eq(auditLog.accountId, account.id), eq(auditLog.action, "voice.buyer_calls_changed")))).length;
 const actor = () => ({ userId: owner.id, actingAs: false });
@@ -420,7 +424,7 @@ describe("C. a playbook question moved out of its usual step", () => {
       const [conv] = await db.select().from(conversations).where(eq(conversations.id, started.conversationId));
       expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toMatchObject({ ok: true });
       // Pinned: the conversation's own version.
-      await setMovedQuestion(conv.agentVersionId, "nowhere");
+      await setMovedQuestion(conv.agentVersionId, "open");
       expect(await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "flow_not_on_calls" });
       expect(await startBuyerVoiceCall(db, link!.ctx, made.token, { deadlineSec: 270, env: SCRIPTED, now: NOW })).toEqual({ ok: false, reason: "unavailable", gate: "flow_not_on_calls" });
       expect(await db.select().from(voiceSessions).where(eq(voiceSessions.conversationId, conv.id))).toHaveLength(0);
@@ -438,12 +442,12 @@ describe("C. a playbook question moved out of its usual step", () => {
     const live = await liveVersion();
     const testConvs = async () => (await db.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.accountId, account.id), eq(conversations.isTest, true)))).length;
     await setMovedQuestion(draft.id, "recommend");
-    await setMovedQuestion(live.id, "nowhere");
+    await setMovedQuestion(live.id, "open");
     try {
       const before = await testConvs();
       expect(await startVoiceCallAction({ slug: account.slug })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: MOVED_SENTENCE });
       expect(await startVoiceCallAction({ slug: account.slug, versionId: draft.id })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: MOVED_SENTENCE });
-      expect(await startVoiceCallAction({ slug: account.slug, versionId: live.id })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: 'Calls cannot ask "Budget" outside its usual step yet.' });
+      expect(await startVoiceCallAction({ slug: account.slug, versionId: live.id })).toEqual({ ok: false, reason: "flow_not_on_calls", detail: OPEN_SENTENCE });
       expect(await testConvs()).toBe(before);
       await setMovedQuestion(draft.id, undefined);
       const r = await startVoiceCallAction({ slug: account.slug });
@@ -453,6 +457,102 @@ describe("C. a playbook question moved out of its usual step", () => {
       await setMovedQuestion(draft.id, undefined);
       await setMovedQuestion(live.id, undefined);
       holder.access = { account, user: owner, actingAs: false, role: "seller_admin" };
+    }
+  });
+});
+
+describe("C2. the gates agree with Make live on which questions are moved (and fail closed where it fails open)", () => {
+  const asAdmin = () => { holder.access = { account, user: admin, actingAs: true, role: "platform_admin" }; };
+  const asOwner = () => { holder.access = { account, user: owner, actingAs: false, role: "seller_admin" }; };
+  /** Make live's reason for the live version's stored playbook (a company that takes calls). */
+  const makeLiveSays = async () => {
+    const live = await liveVersion();
+    const p = live.playbook as { flow?: unknown; fields?: unknown };
+    return makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: live.voiceSettings, takesCalls: true });
+  };
+  /** The three gates on the live version: the calls switch, the buyer gate (a chat not started yet), the test lab's Start call. */
+  async function gates(): Promise<{ calls: { ok: boolean; sentence?: string }; buyer: boolean; lab: { ok: boolean; detail?: string } }> {
+    vi.stubEnv("VOICE_REALTIME", "scripted");
+    const live = await liveVersion();
+    await setAccount({ voiceBuyerCallsOff: true });
+    const sw = await setVoiceBuyerCalls(db, actor(), account.id, true);
+    await setAccount({ voiceBuyerCallsOff: false });
+    const made = await createSimulatedBuyer(db, actor(), { ...account, allowSimulatedBuyers: true }, { fullName: `Gate ${Math.random()}`, company: "Shop", language: "en", country: "IL" });
+    if (!made.ok) throw new Error("buyer");
+    const link = await resolveChatLink(db, made.token, NOW);
+    const gate = await buyerVoiceGate(db, link!.ctx, { env: SCRIPTED, now: NOW });
+    asAdmin();
+    try {
+      const r = await startVoiceCallAction({ slug: account.slug, versionId: live.id });
+      if (r.ok) await endMyVoiceCallAction({ slug: account.slug });
+      return {
+        calls: sw.ok ? { ok: true } : { ok: false, sentence: "problems" in sw ? sw.problems[0]?.message : undefined },
+        buyer: gate.ok,
+        lab: r.ok ? { ok: true } : { ok: false, detail: "detail" in r ? r.detail : undefined },
+      };
+    } finally {
+      asOwner();
+    }
+  }
+
+  it("a `step` that is the question's default home (Understand): not moved; allowed at all three gates and at Make live", async () => {
+    const live = await liveVersion();
+    await setMovedQuestion(live.id, "understand");
+    try {
+      expect(await makeLiveSays()).toBeNull();
+      expect(await gates()).toEqual({ calls: { ok: true }, buyer: true, lab: { ok: true } });
+    } finally {
+      await setMovedQuestion(live.id, undefined);
+    }
+  });
+
+  it("a `step` the flow has no step for: not moved; allowed at all three gates and at Make live", async () => {
+    const live = await liveVersion();
+    await setMovedQuestion(live.id, "nowhere");
+    try {
+      expect(await makeLiveSays()).toBeNull();
+      expect(await gates()).toEqual({ calls: { ok: true }, buyer: true, lab: { ok: true } });
+    } finally {
+      await setMovedQuestion(live.id, undefined);
+    }
+  });
+
+  it("a truly moved question: refused at all three gates with exactly Make live's sentence", async () => {
+    const live = await liveVersion();
+    try {
+      for (const [step, sentence] of [["recommend", MOVED_SENTENCE], ["open", OPEN_SENTENCE]] as const) {
+        await setMovedQuestion(live.id, step);
+        const said = await makeLiveSays();
+        expect(said).toBe(sentence);
+        expect(await gates()).toEqual({ calls: { ok: false, sentence: said }, buyer: false, lab: { ok: false, detail: said } });
+      }
+    } finally {
+      await setMovedQuestion(live.id, undefined);
+    }
+  });
+
+  it("a field with a `step` the gates cannot read (no stage): refused at all three gates (fails closed) while Make live allows it", async () => {
+    const live = await liveVersion();
+    await setMovedQuestion(live.id, "recommend", { stage: undefined });
+    try {
+      expect(await makeLiveSays()).toBeNull();
+      expect(await gates()).toEqual({ calls: { ok: false, sentence: UNREADABLE_SENTENCE }, buyer: false, lab: { ok: false, detail: UNREADABLE_SENTENCE } });
+    } finally {
+      await setMovedQuestion(live.id, undefined);
+    }
+  });
+
+  it("stored `fields` that is not a list but carries a `step`: the buyer gate's cheap read and the full read both refuse", async () => {
+    const live = await liveVersion();
+    const before = live.playbook;
+    await db.update(agentVersions).set({ playbook: { ...(before as Record<string, unknown>), fields: { key: "b", label: "Budget", stage: "optional", step: "recommend" } } as never }).where(eq(agentVersions.id, live.id));
+    try {
+      expect(await gates()).toEqual({ calls: { ok: false, sentence: UNREADABLE_SENTENCE }, buyer: false, lab: { ok: false, detail: UNREADABLE_SENTENCE } });
+      const [acc] = await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, account.id));
+      const html = renderToStaticMarkup(await VoiceSection({ account: acc, saved: false, error: "flow_not_on_calls" }));
+      expect(html).toContain("Calls cannot ask &quot;Budget&quot; outside its usual step yet.");
+    } finally {
+      await db.update(agentVersions).set({ playbook: before as never }).where(eq(agentVersions.id, live.id));
     }
   });
 });
