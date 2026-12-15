@@ -433,6 +433,13 @@ export type VolumeTier = { minQty: number; priceMinor: number };
 export const itemKind = pgEnum("item_kind", ["product", "service"]);
 /** A custom unit's singular ("one") and plural ("other") per language, e.g. { en: { one: "crate", other: "crates" } }. */
 export type UnitCustom = Record<string, { one: string; other: string }>;
+/**
+ * "Quantity on a quote": where a quote line's quantity for this item comes from.
+ * buyer = the buyer says how many; one_per_order = one per quote; one_per_site = one per site.
+ * Null on an item = the default for its kind (lib/catalog/quote-qty.ts).
+ */
+export const quoteQtySource = pgEnum("quote_qty_source", ["buyer", "one_per_order", "one_per_site"]);
+export type QuoteQtySource = (typeof quoteQtySource.enumValues)[number];
 
 export const catalogItems = pgTable(
   "catalog_items",
@@ -468,6 +475,8 @@ export const catalogItems = pgTable(
     plainName: text("plain_name"),
     /** One sentence on what the buyer gets from the item. Null = the agent uses `description`. */
     valueLine: text("value_line"),
+    /** "Quantity on a quote" (quoteQtySource). Null = the default for this item (lib/catalog/quote-qty.ts). */
+    quoteQty: quoteQtySource("quote_qty"),
   },
   (t) => [
     uniqueIndex("catalog_items_version_sku_uq").on(t.catalogVersionId, t.sku),
