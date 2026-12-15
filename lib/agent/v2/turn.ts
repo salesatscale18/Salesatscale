@@ -170,7 +170,6 @@ export async function priceQuestionV2(db: Db, ctx: ToolContext, input: unknown, 
 }
 
 const listed = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
-const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /**
  * How a ready quote's price logic is said about VAT, by the VAT settings (the defaults: today's words): every amount
@@ -186,8 +185,10 @@ export function quoteNext(result: Record<string, unknown>, s?: VatSettings): str
   if (result.rule === "Before-quote fields missing") {
     const first = listed(result.not_asked_yet);
     const again = listed(result.asked_once);
-    if (first.length) return `ask for ${andList(first)} in one short question, and record it in update_deal_state asked`;
-    if (again.length) return `ask once more for ${andList(again)}, in other words, in one short question (update_deal_state asked); not given after that: quote on a stated assumption`;
+    // The whole list, both groups (owner-approved wording W5, W6, 15 Dec 2026): never "A and B" as one ask.
+    const groups = [first.length ? `not asked yet: ${first.join(", ")}` : "", again.length ? `asked once: ${again.join(", ")}` : ""].filter(Boolean).join("; ");
+    if (first.length) return `ask for what the quote still needs and record it in update_deal_state asked (still missing for the quote: ${groups})`;
+    if (again.length) return `ask once more, in other words, and record it in update_deal_state asked (still missing for the quote: ${groups}); not given after that: quote on a stated assumption`;
     return null;
   }
   if (result.status === "ready") {

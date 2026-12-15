@@ -167,6 +167,11 @@ export function chatPriceCard(playbook: Pick<Playbook, "plays" | "callRole">, op
 export const PRICE_CARD_NEXT = "this seller's card for a price question: price_card";
 
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+/**
+ * What a price step's ask still needs, in full (owner-approved wording W2 to W4, 15 Dec 2026): a plain comma list,
+ * never "A and B" as one ask. How many to ask in one message is the agent's judgement (the chat prompt's "Questions").
+ */
+const stillMissing = (xs: readonly string[]) => `(still missing for the quote: ${xs.join(", ")})`;
 
 /**
  * How the unit prices are said about VAT, by the VAT settings (lib/sales-core/vat-words.ts; defaults: today's words):
@@ -180,9 +185,9 @@ export function unitPricesVatWords(s?: VatSettings): string {
 /** The one action a price step leaves open, as a result's `next` and the per-turn "Price question" line say it. */
 export const CHAT_PRICE_NEXT = {
   quote: "say you will give the exact price now, then make the quote in this turn (check_fit, then create_quote)",
-  ask: (missing: readonly string[]) => `ask for ${list(missing)} in your own words, saying it is so you can give the price`,
+  ask: (missing: readonly string[]) => `ask for what the quote still needs, in your own words, saying it is so you can give the price ${stillMissing(missing)}`,
   unitPrices: (missing: readonly string[], s?: VatSettings) =>
-    `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for ${list(missing)}`,
+    `give the unit prices (price_question.unit_prices) as plain amounts, ${unitPricesVatWords(s)}, and briefly how a total is built from them, then ask for what the quote still needs ${stillMissing(missing)}`,
   assume: (missing: readonly string[]) => `make the quote now on a stated assumption for ${list(missing)} (create_quote with assumed), and say the assumption in one short clause`,
   /**
    * unit_prices_when with_quote_only (the voice call's PRICE_NEXT.withQuote, lib/voice-guarded/price-question.ts): no
@@ -190,7 +195,7 @@ export const CHAT_PRICE_NEXT = {
    * or to carry on (never a stall).
    */
   withQuote: (missing: readonly string[], again = false) =>
-    `say the exact price comes with the quote, and ask for ${list(missing)} in your own words, so you can make it${again ? "; if they would rather not say now, offer a call back from the team or carry on with what they want to know" : ""}`,
+    `say the exact price comes with the quote, and ask for what it still needs, in your own words, so you can make it ${stillMissing(missing)}${again ? "; if they would rather not say now, offer a call back from the team or carry on with what they want to know" : ""}`,
 } as const;
 
 /** The settings a chat price step reads: the VAT settings and `unit_prices_when` (absent: the defaults). */
