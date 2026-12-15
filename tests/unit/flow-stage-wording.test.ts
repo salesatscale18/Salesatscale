@@ -33,7 +33,7 @@ const lines = (text: string) => text.split("\n");
 const W1_MOVES = "Moves on when: nothing is missing for a quote, or the questions are used up.";
 const W2_MOVES = "Moves on when: nothing is missing for a quote, or the questions are used up. Then go on to the quote.";
 const W3_CALLS = "The questions are done.";
-const W3_CHAT = "The questions are done. Make the quote now (check_fit, then create_quote), in this turn. A quantity the buyer has not given: ask for it first.";
+const W3_CHAT = "The questions are done. Make the quote now (check_fit, then create_quote), in this turn.";
 const W4_CHAT = "Prices: not yet (lookups withhold them until the quote step or a price question).";
 
 describe("Recommend off: Understand (W1, W2) and the price state (W4)", () => {

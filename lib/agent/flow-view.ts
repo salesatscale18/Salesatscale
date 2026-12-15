@@ -374,8 +374,6 @@ export type QuestionRow = {
   /** Its error keys' prefix: `field.<i>` (its place in the playbook's fields) or `stages.<id>.questions.<n>`. */
   at: string;
   label: string; need: QuestionNeed; example: string; hint: string;
-  /** "If the buyer does not answer" (design 2C); only on a question needed for the quote. */
-  ifNoAnswer?: "assume" | "must_have";
   /** Its place among the step's questions of its kind (facts, or extra questions), for "Move up" / "Move down". */
   pos: number; of: number;
 };
@@ -435,7 +433,6 @@ export function stepBoard(p: FlowViewSource, id: SalesStageId): FlowStepEditor["
     return {
       ref: { field: f.key }, at: `field.${index.get(f.key)}`, label: field.label.trim(), need: isOrderFormField(field) ? "form" : f.need,
       example: field.example ?? "", hint: field.hint ?? "", pos, of: facts.length,
-      ...(field.stage === "before_quote" ? { ifNoAnswer: field.ifNoAnswer === "must_have" ? "must_have" as const : "assume" as const } : {}),
     };
   });
   if (!form) {

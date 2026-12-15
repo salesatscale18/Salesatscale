@@ -15,7 +15,6 @@ import { usePreview } from "./preview";
 import { focusAfterDelete } from "./focus";
 import { InfoTip } from "@/components/sas/info-tip";
 import { enterSaves, growProps } from "./parts";
-import { IfNoAnswerField, IfNoAnswerRead, type IfNoAnswer } from "./if-no-answer";
 import "./playbook.css";
 
 /** `edit`: the row opened first (from `?edit=`). */
@@ -317,13 +316,7 @@ function RoleTag({ stage }: { stage: string }) {
   );
 }
 
-function FieldEditor({ at, label, example, stage, stages, e, errAt, ifNoAnswer, takesCalls = false }: {
-  at: string; label: string; example: string; stage: string; stages: PlaybookField["stage"][]; e: ErrorOf; errAt: string;
-  /** "If the buyer does not answer" (design 2C), shown for a question needed for the quote. */
-  ifNoAnswer?: IfNoAnswer; takesCalls?: boolean;
-}) {
-  const [role, setRole] = useState(stage);
-  const [noAnswer, setNoAnswer] = useState<IfNoAnswer>(ifNoAnswer ?? "assume");
+function FieldEditor({ at, label, example, stage, stages, e, errAt }: { at: string; label: string; example: string; stage: string; stages: PlaybookField["stage"][]; e: ErrorOf; errAt: string }) {
   return (
     <>
       <label className="sas-input-label" htmlFor={`pb-${at}.label`}>{t("playbook.field.label")}</label>
@@ -336,11 +329,10 @@ function FieldEditor({ at, label, example, stage, stages, e, errAt, ifNoAnswer, 
       />
       <Err id={`pb-${at}.example`} msg={e(`${errAt}.example`)} />
       <label className="sas-input-label" htmlFor={`pb-${at}.stage`}>{t("playbook.field.where_used")}</label>
-      <select className="sas-select pb-fit-name" id={`pb-${at}.stage`} name="stage" defaultValue={stage} onChange={(ev) => setRole(ev.target.value)} {...aria(`pb-${at}.stage`, e(`${errAt}.stage`))}>
+      <select className="sas-select pb-fit-name" id={`pb-${at}.stage`} name="stage" defaultValue={stage} {...aria(`pb-${at}.stage`, e(`${errAt}.stage`))}>
         {[...new Set([...stages, ...(stage in STAGE_LABEL ? [stage as PlaybookField["stage"]] : [])])].map((s) => <option key={s} value={s}>{t(STAGE_LABEL[s])}</option>)}
       </select>
       <Err id={`pb-${at}.stage`} msg={e(`${errAt}.stage`)} />
-      {role === "before_quote" ? <IfNoAnswerField at={at} value={noAnswer} onChange={setNoAnswer} takesCalls={takesCalls} error={e(`${errAt}.ifNoAnswer`)} /> : null}
     </>
   );
 }
@@ -348,11 +340,8 @@ function FieldEditor({ at, label, example, stage, stages, e, errAt, ifNoAnswer, 
 type FieldAt = { f: Playbook["fields"][number]; i: number };
 
 /** An added question; with no name it is refused at the row with the message an emptied question gets. */
-/** "If the buyer does not answer" as the row sends it: only for a question needed for the quote. */
-const noAnswerOf = (f: FormData) => (val(f, "stage") === "before_quote" && val(f, "ifNoAnswer") ? { ifNoAnswer: val(f, "ifNoAnswer") } : {});
-
 const addField = (f: FormData, n: number): PlaybookChange | RowRefusal => (val(f, "label").trim()
-  ? { kind: "add", list: "fields", item: { label: val(f, "label"), stage: val(f, "stage"), example: val(f, "example"), ...noAnswerOf(f) } }
+  ? { kind: "add", list: "fields", item: { label: val(f, "label"), stage: val(f, "stage"), example: val(f, "example") } }
   : { refuse: { [`field.${n}.label`]: t("playbook.field.name_required") } });
 
 /** One group of questions (asked in chat, or filled in the order form) as sortable rows with a column header. */
@@ -370,7 +359,7 @@ function FieldHead({ info }: { info?: ReactNode }) {
   );
 }
 
-function FieldList({ rows, stages, helpId, headId, addId, head = true, takesCalls = false }: { rows: FieldAt[]; stages: PlaybookField["stage"][]; helpId: string; headId: string; addId: string; head?: boolean; takesCalls?: boolean }) {
+function FieldList({ rows, stages, helpId, headId, addId, head = true }: { rows: FieldAt[]; stages: PlaybookField["stage"][]; helpId: string; headId: string; addId: string; head?: boolean }) {
   const keys = rowKeys(rows.map((r) => r.f.key || r.f.label));
   const m = useMoves({ rows, keys, list: "fields", serverIndex: (pos) => rows[pos].i, what: (r) => r.f.label, helpId });
   return (
@@ -392,12 +381,11 @@ function FieldList({ rows, stages, helpId, headId, addId, head = true, takesCall
                     {r.f.example?.trim()
                       ? <span className="sas-small" dir="auto" data-example="">{t("playbook.field.example_read", { text: r.f.example })}</span>
                       : <span className="sas-small pb-warn-text" data-example-missing="">{t("playbook.field.no_example")}</span>}
-                    {r.f.stage === "before_quote" ? <IfNoAnswerRead value={r.f.ifNoAnswer} takesCalls={takesCalls} /> : null}
                   </span>
                 )}
                 aside={<span className="pb-item__tag"><RoleTag stage={r.f.stage} /></span>}
-                editor={(e) => <FieldEditor at={at} label={r.f.label} example={r.f.example ?? ""} stage={r.f.stage} stages={stages} e={e} errAt={at} ifNoAnswer={r.f.ifNoAnswer} takesCalls={takesCalls} />}
-                toChange={(form) => ({ kind: "edit", list: "fields", index: r.i, item: { key: r.f.key || undefined, label: val(form, "label"), stage: val(form, "stage"), example: val(form, "example"), hint: r.f.hint || undefined, ...noAnswerOf(form) } })}
+                editor={(e) => <FieldEditor at={at} label={r.f.label} example={r.f.example ?? ""} stage={r.f.stage} stages={stages} e={e} errAt={at} />}
+                toChange={(form) => ({ kind: "edit", list: "fields", index: r.i, item: { key: r.f.key || undefined, label: val(form, "label"), stage: val(form, "stage"), example: val(form, "example"), hint: r.f.hint || undefined } })}
                 remove={{ kind: "delete", list: "fields", index: r.i }}
                 nextFocus={focusAfterDelete(m.order.map((o) => rows[o].i), pos, (j) => `field.${j}`, addId)}
                 status={m.status(k)}
@@ -452,10 +440,8 @@ function QuestionCounting({ max }: { max: number }) {
  * count works is behind the stepper's (i), what each role means behind the (i)
  * on "Where the answer is used".
  */
-export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref, takesCalls = false }: Base & {
+export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref }: Base & {
   p: Pick<Playbook, "fields" | "questionBudget">; orderFormHref: string;
-  /** The company takes calls (lib/agent/service.ts takesCalls): a "Must have" question then shows the calls note. */
-  takesCalls?: boolean;
   /** Conversation flow edits on (server switch): the number of questions is edited in the Understand step (this link); shown here read only. */
   budgetHref?: string | null;
 }) {
@@ -495,10 +481,10 @@ export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref, take
           </ul>
         </span>
       )} />
-      {main.length === 0 ? <div className="pb-row pb-row--wide"><span className="pb-muted">{t("playbook.fields_empty")}</span></div> : <FieldList rows={main} stages={MAIN_STAGES} helpId="pb-sort-help-asks" headId="pb-asks-h" addId="field.add" head={false} takesCalls={takesCalls} />}
+      {main.length === 0 ? <div className="pb-row pb-row--wide"><span className="pb-muted">{t("playbook.fields_empty")}</span></div> : <FieldList rows={main} stages={MAIN_STAGES} helpId="pb-sort-help-asks" headId="pb-asks-h" addId="field.add" head={false} />}
       <AddRow
         id="field.add" label={t("playbook.field.add")} own={[`field.${n}`, "fields"]}
-        editor={(e) => <FieldEditor at="field.new" label="" example="" stage="before_quote" stages={MAIN_STAGES} e={e} errAt={`field.${n}`} takesCalls={takesCalls} />}
+        editor={(e) => <FieldEditor at="field.new" label="" example="" stage="before_quote" stages={MAIN_STAGES} e={e} errAt={`field.${n}`} />}
         newId={`field.${n}`} toChange={(f) => addField(f, n)}
       />
       <div className="pb-rows__note sas-stack-2" data-testid="order-form-fields">
@@ -510,7 +496,7 @@ export function AsksRows({ slug, hrefs, edit, p, orderFormHref, budgetHref, take
           <summary className="sas-small" style={{ cursor: "pointer" }} id="pb-form-fields-h" data-own-fields={form.length}>{t("playbook.fields.order_form_count", { n: form.length })}</summary>
           <span className="sas-hint" style={{ display: "block", paddingBlock: 8 }}>{t("playbook.fields.order_form_own_hint")}</span>
           <div className="pb-rows pb-rows--inset">
-            {form.length ? <FieldList rows={form} stages={FORM_STAGES} helpId="pb-sort-help-form" headId="pb-form-fields-h" addId="field.add_form" takesCalls={takesCalls} /> : null}
+            {form.length ? <FieldList rows={form} stages={FORM_STAGES} helpId="pb-sort-help-form" headId="pb-form-fields-h" addId="field.add_form" /> : null}
             <AddRow
               id="field.add_form" label={t("playbook.fields.order_form_add")} own={[`field.${n}`, "fields"]}
               editor={(e) => <FieldEditor at="field.new_form" label="" example="" stage="before_order_form" stages={FORM_STAGES} e={e} errAt={`field.${n}`} />}

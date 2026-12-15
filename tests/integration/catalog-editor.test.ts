@@ -156,31 +156,6 @@ describe("catalog editor without prices", () => {
     expect(item).toMatchObject({ plainName: "wireless fridge sensor", valueLine: "An alert the moment a fridge warms up." });
   });
 
-  it("\"Quantity on a quote\" (design 2B): saved, kept by an edit that does not send it, counted as a draft change, carried into the published catalog and the next draft", async () => {
-    const r = await save(accA, { sku: "QQ-1", name: "Probe", kind: "product", unit: "device", quoteQty: "one_per_order" });
-    expect(r).toMatchObject({ redirect: expect.stringMatching(/\?saved=/) });
-    const item = (await catalogState(db, accA.id)).items.find((i) => i.sku === "QQ-1")!;
-    expect(item.quoteQty).toBe("one_per_order");
-    // An edit that does not show the field (an older form, the assistant) keeps it.
-    await save(accA, { itemId: item.id, sku: "QQ-1", name: "Probe 2", kind: "product", unit: "device" });
-    expect((await catalogState(db, accA.id)).items.find((i) => i.sku === "QQ-1")!.quoteQty).toBe("one_per_order");
-    // Published, then a new draft (a copy): the column travels.
-    as(accA);
-    await expect(publishAction(form({ slug: accA.slug }))).rejects.toMatchObject({ url: expect.stringMatching(/published=\d/) });
-    expect((await publishedCatalog(db, accA.id))!.items.find((i) => i.sku === "QQ-1")!.quoteQty).toBe("one_per_order");
-    await ensureDraft(db, accA.id);
-    const copy = (await catalogState(db, accA.id)).items.find((i) => i.sku === "QQ-1")!;
-    expect(copy.quoteQty).toBe("one_per_order");
-    expect((await catalogState(db, accA.id)).draftChanges).toBe(0);
-    // Back to the default (empty): stored as null, and the draft counts one change.
-    await save(accA, { itemId: copy.id, sku: "QQ-1", name: "Probe 2", kind: "product", unit: "device", quoteQty: "" });
-    const after = await catalogState(db, accA.id);
-    expect(after.items.find((i) => i.sku === "QQ-1")!.quoteQty).toBeNull();
-    expect(after.draftChanges).toBe(1);
-    // A value outside the list is refused at save.
-    expect(await save(accA, { itemId: copy.id, sku: "QQ-1", name: "Probe 2", kind: "product", unit: "device", quoteQty: "per_fridge" })).toMatchObject({ status: "error", errors: { quoteQty: expect.any(String) } });
-  });
-
   it("never touches another account's catalog", async () => {
     expect(await db.select().from(catalogItems).where(eq(catalogItems.accountId, accB.id))).toEqual([]);
     expect((await db.select().from(sellerAccounts).where(eq(sellerAccounts.id, accB.id)))[0].slug).toBe("beta");

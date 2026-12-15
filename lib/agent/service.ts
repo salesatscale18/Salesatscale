@@ -186,34 +186,6 @@ export function callsMovedQuestions(fields: unknown, flow: unknown): MovedQuesti
 }
 
 /**
- * The Make live reason for a version with a "Must have" question while the company takes calls (UX review, 15 Dec
- * 2026): one plain sentence naming the first such question (`questions`, in the playbook's order), with " (and {n}
- * more)" when there are several.
- */
-export function mustHaveCallsReason(questions: readonly string[]): string {
-  const [first = "", ...rest] = questions;
-  const more = rest.length ? ` (and ${rest.length} more)` : "";
-  return `The question "${first}"${more} is set to "Must have", which works in chat only for now. Change it to "Quote on a stated assumption after two asks", or turn off buyer calls in Settings > Voice, to make this version live.`;
-}
-
-/** The questions (their labels, in order) a version's fields (as stored, read defensively) mark "Must have" (design 2C). */
-export function mustHaveQuestions(fields: unknown): string[] {
-  if (!Array.isArray(fields)) return [];
-  return fields.flatMap((f) => {
-    if (!f || typeof f !== "object") return [];
-    const r = f as { key?: unknown; label?: unknown; stage?: unknown; ifNoAnswer?: unknown };
-    if (r.stage !== "before_quote" || r.ifNoAnswer !== "must_have") return [];
-    const label = typeof r.label === "string" ? r.label.trim() : "";
-    return [label || (typeof r.key === "string" ? r.key : "")];
-  });
-}
-
-/** Whether a version's fields (as stored, read defensively) mark a question "Must have" (design 2C). */
-export function usesMustHave(fields: unknown): boolean {
-  return mustHaveQuestions(fields).length > 0;
-}
-
-/**
  * Why a version cannot go live because of calls (owner, 14 Dec 2026: "a version that uses something calls cannot run
  * yet cannot be made live for a company that takes calls, with a plain message"), or null. Asked only for a company
  * that takes calls, and only when a flow other than the standard one is stored (absent, or a stored flow equal to the
@@ -226,10 +198,6 @@ export function usesMustHave(fields: unknown): boolean {
  */
 export function makeLiveCallsProblem(o: { flow: unknown; fields?: unknown; voiceSettings: unknown; takesCalls: boolean }): string | null {
   if (!o.takesCalls) return null;
-  // "If the buyer does not answer" (design 2C): "Must have" reaches the shared create_quote gate, and calls have no
-  // wording for it yet (Voice words the call side), so a version that uses it is not made live while calls are taken.
-  const mustHave = mustHaveQuestions(o.fields);
-  if (mustHave.length) return mustHaveCallsReason(mustHave);
   const movedQuestions = callsMovedQuestions(o.fields, o.flow);
   const stored = o.flow === undefined || o.flow === null ? null : validateFlow(o.flow);
   const standard = !stored || (stored.ok && stored.value === undefined);
@@ -269,7 +237,7 @@ export async function makeLiveChecks(
   // Calls: asked only for a stored flow other than the standard one, or a moved question (the account is read only then).
   let callsReason: string | null = null;
   const stored = p && p.flow !== undefined && p.flow !== null ? validateFlow(p.flow) : null;
-  if (p && ((stored && !(stored.ok && stored.value === undefined)) || callsMovedQuestions(p.fields, p.flow).length || usesMustHave(p.fields))) {
+  if (p && ((stored && !(stored.ok && stored.value === undefined)) || callsMovedQuestions(p.fields, p.flow).length)) {
     const [account] = await db.select({ voiceBuyerCallsOff: sellerAccounts.voiceBuyerCallsOff }).from(sellerAccounts).where(eq(sellerAccounts.id, accountId));
     callsReason = makeLiveCallsProblem({ flow: p.flow, fields: p.fields, voiceSettings: version.voiceSettings, takesCalls: !!account && takesCalls(account, version.env) });
   }
@@ -449,11 +417,6 @@ export async function applyAgentUpdates(
     asked?: string[];
     /** V2 chat (lib/agent/v2/stage.ts DONE_KEYS): what the agent did, as "yes" or "no" under these reserved `_done_` keys. */
     done?: Record<string, boolean>;
-    /**
-     * V2 chat's quantity guard (lib/agent/v2/quote-quantities.ts): values under the reserved `_qty_` keys (the app's count
-     * of asks per item, a quantity quoted on a stated assumption), stored with provenance "inferred". Other keys are ignored.
-     */
-    qty?: Record<string, string>;
   } = {}, now = new Date(),
 ) {
   const state = await ensureDealState(db, accountId, leadId);
@@ -477,9 +440,6 @@ export async function applyAgentUpdates(
   }
   for (const [k, v] of Object.entries(extra.done ?? {})) {
     if (k.startsWith("_done_") && typeof v === "boolean") fields[k] = { value: v ? "yes" : "no", provenance: "inferred", updatedAt: now.toISOString() };
-  }
-  for (const [k, v] of Object.entries(extra.qty ?? {})) {
-    if (k.startsWith("_qty_") && typeof v === "string") fields[k] = { value: v.slice(0, 40), provenance: "inferred", updatedAt: now.toISOString() };
   }
   const asked: string[] = [];
   for (const k of new Set(extra.asked ?? [])) {

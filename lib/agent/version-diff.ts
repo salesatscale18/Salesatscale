@@ -17,7 +17,7 @@ import { objectionAttemptsOf } from "@/lib/agent/core/objections";
 import { questionBudgetOf } from "@/lib/agent/core/stage";
 import { UNPAID_STEPS, unpaidRemindersOf } from "@/lib/orders/unpaid-reminders";
 import { activeOffers, offersOf, type OfferType, type StoredOffer } from "@/lib/agent/offer-settings";
-import { quoteGuidanceOf, quotePresentationOf } from "@/lib/agent/quote-presentation";
+import { quoteGuidanceOf } from "@/lib/agent/quote-presentation";
 import { salesSettingsWithTextsOf, settingTextsOf } from "@/lib/agent/sales-settings";
 import { stagesOf } from "@/lib/agent/stage-definitions";
 import { storedFlowSteps } from "@/lib/agent/flow-definitions";
@@ -310,16 +310,8 @@ function diffQuestions(r: Rows, a: Playbook, b: Playbook) {
       r.text(`${name} · ${L("compare.item.hint")}`, s.a.hint, s.b.hint);
       // The step it belongs to (steps manager WP4; lib/agent/step-content.ts fieldStepOf): a row only when it moved.
       r.text(`${name} · ${L("compare.item.field_step")}`, fieldStepName(a, s.a), fieldStepName(b, s.b));
-      // "If the buyer does not answer" (design 2C): a row only when one side is "Must have" and they differ.
-      if (s.a.ifNoAnswer === "must_have" || s.b.ifNoAnswer === "must_have") r.text(`${name} · ${L("playbook.field.if_no_answer")}`, ifNoAnswerText(s.a), ifNoAnswerText(s.b));
     }
   }
-}
-
-/** A question's "If the buyer does not answer" as the screen names it; "" for a question not needed for the quote. */
-function ifNoAnswerText(f: PlaybookField): string {
-  if (f.stage !== "before_quote") return "";
-  return L(f.ifNoAnswer === "must_have" ? "playbook.field.if_no_answer.must_have" : "playbook.field.if_no_answer.assume");
 }
 
 /** The name of the step a question belongs to in a version (the screen's step name; "" for an unknown step). */
@@ -382,7 +374,7 @@ function diffLimits(r: Rows, a: Playbook, b: Playbook) {
   }
 }
 
-/** How a deal closes: the sales goal, the ways a sale can end, how the agent presents the price (missing = the platform default) and how a quote is presented on a call (missing = the default order). */
+/** How a deal closes: the sales goal, the ways a sale can end, and how the agent presents the price (missing = the platform default). */
 function diffClose(r: Rows, a: Playbook, b: Playbook) {
   r.in("close");
   r.text(L("playbook.goal"), a.goal, b.goal);
@@ -393,10 +385,7 @@ function diffClose(r: Rows, a: Playbook, b: Playbook) {
     if (!!a.outcomes?.[k] !== !!b.outcomes?.[k]) r.text(`${L("playbook.outcomes")} · ${L(label)}`, yesNo(a.outcomes?.[k]), yesNo(b.outcomes?.[k]));
   }
   r.text(`${L("playbook.quote_presentation")} · ${L("playbook.quote_presentation.guidance")}`, quoteGuidanceOf(a), quoteGuidanceOf(b));
-  const qa = quotePresentationOf(a);
-  const qb = quotePresentationOf(b);
-  r.text(L("playbook.quote_presentation"), L(`playbook.quote_presentation.order.${qa.order}` as MessageKey), L(`playbook.quote_presentation.order.${qb.order}` as MessageKey));
-  r.text(`${L("playbook.quote_presentation")} · ${L("playbook.quote_presentation.note")}`, qa.note, qb.note);
+  // The older calls-only order and note are no longer compared (calls follow the text above since 15 Dec 2026).
 }
 
 const LANG_NAME: Record<string, string> = { en: "English", he: "Hebrew" };

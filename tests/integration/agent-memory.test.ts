@@ -200,7 +200,7 @@ describe("agent memory", () => {
         return say("Let me check.")();
       },
     ]);
-    const r = await turn(c.id, llm, "Two sensors, or three, but it is too expensive.");
+    const r = await turn(c.id, llm, "Two sensors, but it is too expensive.");
     expect(r.status).toBe("replied");
     expect(llm.requests).toHaveLength(7);
   });

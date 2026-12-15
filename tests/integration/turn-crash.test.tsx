@@ -122,7 +122,7 @@ describe("A turn that fails after its tools ran", () => {
     // Offers (part 2): a first quote without a discount, a price objection and check_offer, stored as an earlier turn; the 10% quote is then held.
     const primed = await primeOffers(db, ctx, { lines: [{ sku: "SNS-200", qty: 2 }, { sku: "GW-10", qty: 1 }], sites: 1 });
     const chatCtx = (await resolveChatToken(db, made.token))!;
-    const turn = (llm: InstanceType<typeof AnthropicLlm>, text = "Can I get 10% off the 2 sensors?") => runBuyerTurn(db, llm, { accountId: acc.id, conversationId: started.conversationId, text, trigger: "test" });
+    const turn = (llm: InstanceType<typeof AnthropicLlm>, text = "Can I get 10% off?") => runBuyerTurn(db, llm, { accountId: acc.id, conversationId: started.conversationId, text, trigger: "test" });
     const calls = async () => (await db.select().from(toolCalls).where(and(eq(toolCalls.accountId, acc.id), eq(toolCalls.conversationId, started.conversationId))).orderBy(asc(toolCalls.createdAt))).filter((c) => c.sequence < 900);
     const thread = () => db.select().from(messages).where(eq(messages.conversationId, started.conversationId)).orderBy(asc(messages.createdAt), asc(messages.id));
     const quoteCount = async () => (await db.select().from(quotes).where(and(eq(quotes.accountId, acc.id), eq(quotes.leadId, made.lead.id)))).filter((q) => `Q-${q.number}` !== primed.quote).length;

@@ -12,8 +12,6 @@ import type { TestDb } from "./db";
 export type SeedItem = {
   sku: string; name: string; unit?: string; kind?: "product" | "service"; unitCustom?: UnitCustom | null; active?: boolean;
   plainName?: string | null; valueLine?: string | null; description?: string | null;
-  /** "Quantity on a quote" (lib/catalog/quote-qty.ts); absent: null, the default for the item. */
-  quoteQty?: "buyer" | "one_per_order" | "one_per_site" | null;
 };
 
 /** Publishes a catalog version with these items and rules (raw jsonb), archiving the previous one. */
@@ -27,7 +25,6 @@ export async function seedCatalog(db: TestDb, accountId: string, items: SeedItem
       id: randomUUID(), accountId, catalogVersionId: id, sku: it.sku, name: it.name, unit: it.unit ?? "item", kind: it.kind ?? "product",
       unitCustom: it.unitCustom ?? null, active: it.active ?? true, chargeType: "one_time", sortOrder: i,
       plainName: it.plainName ?? null, valueLine: it.valueLine ?? null, description: it.description ?? null,
-      ...(it.quoteQty ? { quoteQty: it.quoteQty } : {}),
     });
   }
   for (const [i, rule] of rules.entries()) await db.insert(fitRules).values({ id: randomUUID(), accountId, catalogVersionId: id, rule, sortOrder: i });
