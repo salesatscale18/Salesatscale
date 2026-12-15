@@ -6,7 +6,10 @@
 import { describe, expect, it } from "vitest";
 import type { Playbook } from "@/db/schema";
 import { defaultPlaybook, parsePlaybookRows, type PlaybookRowsInput } from "@/lib/agent/playbook";
-import { parsePlaybookSettings, salesSettingsOf, withPlaybookSettings } from "@/lib/agent/sales-settings";
+import {
+  AGENT_SETTINGS, keptSettingTexts, mergePricesQuoteSettings, mergeSalesSettings, ownTextSettingTitles, parsePlaybookSettings, parsePlaybookSettingTexts, salesSettingsOf,
+  salesSettingsWithTextsOf, settingTextsOf, withPlaybookSettings, withPlaybookSettingTexts,
+} from "@/lib/agent/sales-settings";
 import { chatVolumeQty, unitPricesOf, volumeTierFilter } from "@/lib/agent/v2/price-ask";
 import { chatVolumeOf } from "@/lib/agent/v2/turn";
 import { volumeShownOf } from "@/lib/agent/v2/vat-view";
@@ -84,6 +87,76 @@ describe("playbook settings: Compare", () => {
   it("absent and the defaults stored explicitly compare equal; nothing shows under Other", () => {
     expect(diff(base, withPlaybookSettings(base, { ...DEFAULT_SALES_SETTINGS }))).toEqual([]);
     expect(diff(withPlaybookSettings(base, { quote_style: "line_by_line" }), withPlaybookSettings(base, { quote_style: "line_by_line" }))).toEqual([]);
+  });
+});
+
+describe("Write your own: stored next to settings (design of 15 Dec 2026, A3-A5, A7)", () => {
+  const TEXT = "Up to two short questions when they are about the same thing.";
+  const base = defaultPlaybook("Polar", 500);
+  const own = withPlaybookSettingTexts(withPlaybookSettings(base, { questions_per_message: "custom" }), { questions_per_message: TEXT });
+
+  it("read: with the texts for chat and the screens, without them (calls) the default", () => {
+    expect(settingTextsOf(own)).toEqual({ questions_per_message: TEXT });
+    expect(salesSettingsWithTextsOf(own).questions_per_message).toBe("custom");
+    expect(salesSettingsOf(own).questions_per_message).toBe("one");
+    expect(ownTextSettingTitles(own)).toEqual(["Questions in one message"]);
+    expect(ownTextSettingTitles(base)).toEqual([]);
+    expect(ownTextSettingTitles(withPlaybookSettings(base, { questions_per_message: "custom" }))).toEqual([]);
+    expect(withPlaybookSettingTexts(own, undefined)).toEqual(withPlaybookSettings(base, { questions_per_message: "custom" }));
+    expect("settingTexts" in withPlaybookSettingTexts(base, {})).toBe(false);
+  });
+
+  it("parsePlaybookSettingTexts: only the texts of custom keys, checked; errors keyed settings.<key>", () => {
+    const errors: Record<string, string> = {};
+    expect(parsePlaybookSettingTexts({ questions_per_message: "custom" }, { questions_per_message: ` ${TEXT}\n` }, errors)).toEqual({ questions_per_message: TEXT });
+    expect(parsePlaybookSettingTexts({ questions_per_message: "one_or_two" }, { questions_per_message: TEXT }, errors)).toBeUndefined();
+    expect(parsePlaybookSettingTexts(undefined, { questions_per_message: TEXT }, errors)).toBeUndefined();
+    expect(errors).toEqual({});
+    parsePlaybookSettingTexts({ questions_per_message: "custom" }, { questions_per_message: "Give 10% off." }, errors);
+    expect(errors).toEqual({ "settings.questions_per_message": "Write how the agent should speak, not a price or a discount. Amounts come from your price list and offers." });
+  });
+
+  it("keptSettingTexts: a text never outlives its Write your own", () => {
+    expect(keptSettingTexts({ questions_per_message: "custom" }, { questions_per_message: TEXT, amounts_said: "x" })).toEqual({ questions_per_message: TEXT });
+    expect(keptSettingTexts({ questions_per_message: "one" }, { questions_per_message: TEXT })).toBeUndefined();
+    expect(keptSettingTexts(undefined, { questions_per_message: TEXT })).toBeUndefined();
+  });
+
+  it("mergeSalesSettings: only the section's keys; store, merge, drop a text when a ready option is chosen; other keys untouched", () => {
+    const stored = { volume_prices: "never", questions_per_message: "custom", quote_style: "bogus" };
+    const storedTexts = { questions_per_message: TEXT };
+    // Another key of the same section kept as stored, with its text (nothing sent for it).
+    expect(mergeSalesSettings(stored, storedTexts, {}, {}, AGENT_SETTINGS)).toEqual({ ok: true, value: { volume_prices: "never", questions_per_message: "custom" }, texts: storedTexts });
+    // A new own text replaces the stored one.
+    expect(mergeSalesSettings(stored, storedTexts, { questions_per_message: "custom" }, { questions_per_message: "One short question,\nthen wait." }, AGENT_SETTINGS))
+      .toEqual({ ok: true, value: { volume_prices: "never", questions_per_message: "custom" }, texts: { questions_per_message: "One short question, then wait." } });
+    // A ready option drops the text; the default is not stored.
+    expect(mergeSalesSettings(stored, storedTexts, { questions_per_message: "one" }, { questions_per_message: TEXT }, AGENT_SETTINGS)).toEqual({ ok: true, value: { volume_prices: "never" }, texts: {} });
+    expect(mergeSalesSettings(stored, storedTexts, { questions_per_message: "one_or_two" }, {}, AGENT_SETTINGS)).toEqual({ ok: true, value: { volume_prices: "never", questions_per_message: "one_or_two" }, texts: {} });
+    // Refusals.
+    expect(mergeSalesSettings(stored, storedTexts, { questions_per_message: "custom" }, {}, AGENT_SETTINGS)).toEqual({ ok: false, errors: { "settings.questions_per_message": "Write your sentence, or choose one of the ready options." } });
+    expect(mergeSalesSettings(stored, storedTexts, { questions_per_message: "custom" }, { questions_per_message: "y".repeat(241) }, AGENT_SETTINGS)).toEqual({ ok: false, errors: { "settings.questions_per_message": "Use 240 characters or fewer." } });
+    expect(mergeSalesSettings(stored, storedTexts, { volume_prices: "always" }, {}, AGENT_SETTINGS)).toEqual({ ok: false, errors: { "settings.volume_prices": "This setting cannot be changed here." } });
+    expect(mergeSalesSettings(stored, storedTexts, "x", {}, AGENT_SETTINGS)).toEqual({ ok: false, errors: { settings: "Settings must be an object." } });
+    // The prices section's merge keeps a stored Write your own as it is.
+    expect(mergePricesQuoteSettings(stored, { volume_prices: "always" })).toEqual({ ok: true, value: { volume_prices: "always", questions_per_message: "custom" } });
+  });
+
+  it("Compare: the option label and one row for the own text", () => {
+    const version = (playbook: Playbook) => ({ playbook, model: "m", effort: "medium", voiceSettings: null });
+    const diff = (a: Playbook, b: Playbook) => diffVersions(version(a), version(b), { platformDetails: false, voiceModel: { before: "x", after: "x" } });
+    const text = (segs: { text: string }[] | null) => (segs ?? []).map((x) => x.text).join("");
+    const rows = diff(base, own);
+    expect(rows.map((r) => [r.area, r.item, r.kind])).toEqual([
+      ["settings", "Questions in one message", "changed"],
+      ["settings", "Questions in one message · your own text", "added"],
+    ]);
+    expect([text(rows[0].before), text(rows[0].after)]).toEqual(["One at a time", "Write your own"]);
+    expect(text(rows[1].after)).toBe(TEXT);
+    const edited = withPlaybookSettingTexts(own, { questions_per_message: "One short question." });
+    expect(diff(own, edited).map((r) => [r.item, r.kind])).toEqual([["Questions in one message · your own text", "changed"]]);
+    // A text with no Write your own is not read: nothing to compare, and nothing under Other.
+    expect(diff(base, withPlaybookSettingTexts(base, { questions_per_message: TEXT }))).toEqual([]);
   });
 });
 
